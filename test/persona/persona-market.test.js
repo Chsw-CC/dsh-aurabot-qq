@@ -9,7 +9,7 @@ import { registerPersonaRoutes } from '../../packages/app/panel/agent/personas.t
 import { createCommunity } from '../../src/core/module/market/community.ts'
 import { currentPersonaText, readPersona, savePersona } from '../../src/persona/personas.ts'
 
-test('从市场预览、下载新卡，立即列出并切换，同时保留本机编辑', async t => {
+test('从市场预览、下载新卡，立即列出并切换，同时保留本机编辑', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'aura-persona-market-'))
   const previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = root
@@ -25,24 +25,56 @@ test('从市场预览、下载新卡，立即列出并切换，同时保留本�
   const rawUrl = 'https://raw.githubusercontent.com/tester/cards/' + 'a'.repeat(40) + '/sea.md'
   const card = { id, name: '海风', sha256, size: Buffer.byteLength(raw), source, rawUrl }
   const plainText = '# 海岸笔记\n现在是 ${weekday}。'
-  const plain = { ...card, id: 'card-123', name: '海岸', rawUrl: rawUrl.replace('sea.md', 'coast.md'),
-    size: Buffer.byteLength(plainText), sha256: createHash('sha256').update(plainText).digest('hex') }
+  const plain = {
+    ...card,
+    id: 'card-123',
+    name: '海岸',
+    rawUrl: rawUrl.replace('sea.md', 'coast.md'),
+    size: Buffer.byteLength(plainText),
+    sha256: createHash('sha256').update(plainText).digest('hex'),
+  }
   const requests = []
   const registryUrl = 'https://example.org/market.json'
   let file = raw
   let cfg = { persona: { current: 'dafeiyu' } }
   let refreshes = 0
-  const community = createCommunity({ registryUrl, getConfig: () => cfg,
-    httpTransport: () => ({ mirrors: { proxyEnabled: false }, fetcher: async url => {
-      if (String(url) === registryUrl) return Response.json({ schema: 2, generatedAt: '2026-12-08T06:00:00.000Z', entries: [], personas: [card, plain] })
-      requests.push(String(url))
-      return new Response(String(url) === plain.rawUrl ? plainText : file)
-    } }),
+  const community = createCommunity({
+    registryUrl,
+    getConfig: () => cfg,
+    httpTransport: () => ({
+      mirrors: { proxyEnabled: false },
+      fetcher: async (url) => {
+        if (String(url) === registryUrl)
+          return Response.json({
+            schema: 2,
+            generatedAt: '2026-12-08T06:00:00.000Z',
+            entries: [],
+            personas: [card, plain],
+          })
+        requests.push(String(url))
+        return new Response(String(url) === plain.rawUrl ? plainText : file)
+      },
+    }),
   })
   const routes = new Map()
-  registerPersonaRoutes({ http: { route: (path, fn) => routes.set(path, fn), query: req => req, readBody: req => req },
-    community, bridge: { refresh: () => { refreshes++ } }, hub: { busy: () => false }, log: { info() {} },
-    getConfig: () => cfg, setConfig: next => { cfg = next },
+  registerPersonaRoutes({
+    http: {
+      route: (path, fn) => routes.set(path, fn),
+      query: (req) => req,
+      readBody: (req) => req,
+    },
+    community,
+    bridge: {
+      refresh: () => {
+        refreshes++
+      },
+    },
+    hub: { busy: () => false },
+    log: { info() {} },
+    getConfig: () => cfg,
+    setConfig: (next) => {
+      cfg = next
+    },
   })
   const call = (path, data = {}) => routes.get(path)({ method: 'POST', ...data })
   const marketRes = await call('/persona/market')
@@ -59,7 +91,7 @@ test('从市场预览、下载新卡，立即列出并切换，同时保留本�
   assert.equal(refreshes, 1)
   assert.equal(readPersona(id).raw, raw)
   assert.equal((await call('/persona/market')).cards[0].installed, true)
-  assert.ok((await call('/personas')).list.some(p => p.id === id))
+  assert.ok((await call('/personas')).list.some((p) => p.id === id))
   assert.equal(cfg.persona.current, 'dafeiyu')
   assert.equal((await call('/persona/use', { id })).ok, true)
   assert.equal(currentPersonaText(cfg.persona.current), '你喜欢看海。')
@@ -71,8 +103,11 @@ test('从市场预览、下载新卡，立即列出并切换，同时保留本�
     assert.equal((await call('/persona/market/install', { ...card, localId })).ok, false)
   }
   const copy = { ...card, localId: 'seabreeze-copy' }
-  const parallel = await Promise.all([call('/persona/market/install', copy), call('/persona/market/install', copy)])
-  assert.equal(parallel.filter(result => result.ok).length, 1)
+  const parallel = await Promise.all([
+    call('/persona/market/install', copy),
+    call('/persona/market/install', copy),
+  ])
+  assert.equal(parallel.filter((result) => result.ok).length, 1)
   assert.equal(readPersona(copy.localId).raw, raw)
   assert.equal(currentPersonaText(id), '本机修改')
   assert.equal((await call('/persona/market/preview', plain)).raw, plainText)
@@ -80,5 +115,4 @@ test('从市场预览、下载新卡，立即列出并切换，同时保留本�
   assert.equal(readPersona(plain.id).name, '海岸')
   assert.equal(readPersona(plain.id).body, plainText)
   assert.match(currentPersonaText(plain.id), /现在是 星期[一二三四五六日]。/)
-
 })

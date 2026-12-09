@@ -21,7 +21,6 @@ import { useNavMenu } from './nav-menu.ts'
 import { WhaleIcon, navIcon } from './ui/icons.ts'
 import { Btn, Card, cx } from './ui/ui.ts'
 
-// ---------------- 标签页 ----------------
 type TabDef = {
   id: string
   label: string
@@ -62,8 +61,19 @@ const TABS: TabDef[] = [
     },
   },
   { id: 'speakup', label: '主动私聊', flag: 'modules.purpose.enabled', flagDefault: true },
-  { id: 'output-style', label: '输出风格控制', flag: 'modules.output-style.enabled', flagDefault: true },
+  {
+    id: 'output-style',
+    label: '输出风格控制',
+    flag: 'modules.output-style.enabled',
+    flagDefault: true,
+  },
   { id: 'meme-wiki', label: '梗知识库', flag: 'modules.meme-wiki.enabled', flagDefault: true },
+  {
+    id: 'module-wish',
+    label: '模块心愿单',
+    flag: 'modules.module-wish.enabled',
+    flagDefault: true,
+  },
   { id: 'autotelic', label: '自主计划', flag: 'modules.autotelic.enabled', flagDefault: true },
   { id: 'mood', label: '心情', flag: 'mood.enabled' },
   { id: 'memory', label: '记忆', flag: 'memory.enabled' },
@@ -80,7 +90,6 @@ const TABS: TabDef[] = [
   { id: 'database', label: '数据库' },
 ]
 
-// 内置标签页属于哪个模块：模块都没在跑就不显示这一页（语音识别 asr 已并入「语音」页）
 const TAB_MODS = {
   voice: ['voice'],
   stickers: ['stickers'],
@@ -89,6 +98,7 @@ const TAB_MODS = {
   speakup: ['speakup', 'purpose'],
   'output-style': ['output-style'],
   'meme-wiki': ['meme-wiki'],
+  'module-wish': ['module-wish'],
   mood: ['mood', 'memory'],
   memory: ['memory', 'persona'],
   song: ['song'],
@@ -103,6 +113,7 @@ const BUILTIN_PAGES = {
   purpose: 'speakup',
   'output-style': 'output-style',
   'meme-wiki': 'meme-wiki',
+  'module-wish': 'module-wish',
   logger: 'logs',
   database: 'database',
   voice: 'voice',
@@ -123,12 +134,13 @@ export function pluginSettingsTab(id, kind, state) {
   return first?.id ? 'ext:' + id + '@' + first.id : 'new-bot:' + id
 }
 export const pagePlugin = (tab) =>
-  tab.startsWith('ext:') ? tab.slice(4) : Object.keys(BUILTIN_PAGES).find((id) => BUILTIN_PAGES[id] === tab)
+  tab.startsWith('ext:')
+    ? tab.slice(4)
+    : Object.keys(BUILTIN_PAGES).find((id) => BUILTIN_PAGES[id] === tab)
 export const pluginEnabled = (mod) => Boolean(mod.enabled)
 export const togglePlugin = (mod, enabled) => ({ modules: { [mod.id]: { enabled } } })
 const modOn = (st, id) => (st.modules || []).some((m) => m.id === id && m.running)
 
-// 左栏分组导航：桌面常驻，手机收进抽屉；Alt+K 查找功能
 const NAV_GROUPS = [
   {
     id: 'home',
@@ -149,12 +161,30 @@ const NAV_GROUPS = [
     tabs: ['browser', 'ext:ffmpeg', 'voice', 'ext:asr', 'imagegen', 'video', 'song', 'local'],
   },
   { id: 'platform', label: '浏览', icon: 'M3.5 6.5h17v11h-17zM10.5 9.8v4.4l3.8-2.2z', tabs: [] },
-  { id: 'adapters', label: '平台', icon: 'M12 16H4a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 4 4h13a1.5 1.5 0 0 1 1.5 1.5V7 M8.5 16v4 M5.5 20h6 M16 10h4a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 20 21h-4a1.5 1.5 0 0 1-1.5-1.5v-8A1.5 1.5 0 0 1 16 10z', tabs: ['bots'] },
+  {
+    id: 'adapters',
+    label: '平台',
+    icon: 'M12 16H4a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 4 4h13a1.5 1.5 0 0 1 1.5 1.5V7 M8.5 16v4 M5.5 20h6 M16 10h4a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 20 21h-4a1.5 1.5 0 0 1-1.5-1.5v-8A1.5 1.5 0 0 1 16 10z',
+    tabs: ['bots'],
+  },
   {
     id: 'builtin',
     label: '内置插件',
     icon: 'M3 7.5 12 3l9 4.5-9 4.5z M3 12l9 4.5 9-4.5 M3 16.5l9 4.5 9-4.5',
-    tabs: ['character', 'group', 'model', 'stickers', 'memory', 'mood', 'speakup', 'output-style', 'meme-wiki', 'ext:gif-to-grid', 'autotelic'],
+    tabs: [
+      'character',
+      'group',
+      'model',
+      'stickers',
+      'memory',
+      'mood',
+      'speakup',
+      'output-style',
+      'meme-wiki',
+      'module-wish',
+      'ext:gif-to-grid',
+      'autotelic',
+    ],
   },
   {
     id: 'market',
@@ -162,25 +192,32 @@ const NAV_GROUPS = [
     icon: 'M4 9.5 5.5 4h13L20 9.5M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0M5.5 12.5V20h13v-7.5M10 20v-4.5h4V20',
     tabs: ['market', 'modules'],
   },
-  { id: 'plugins', label: '普通插件', icon: 'M4 7h5V5a2.5 2.5 0 0 1 5 0v2h4v5h1.5a2.5 2.5 0 0 1 0 5H18v4H4v-5h1.5a2.5 2.5 0 0 0 0-5H4z', tabs: [] },
+  {
+    id: 'plugins',
+    label: '普通插件',
+    icon: 'M4 7h5V5a2.5 2.5 0 0 1 5 0v2h4v5h1.5a2.5 2.5 0 0 1 0 5H18v4H4v-5h1.5a2.5 2.5 0 0 0 0-5H4z',
+    tabs: [],
+  },
 ]
 
 const navGroupById = (id) => NAV_GROUPS.find((group) => group.id === id)
 
-// 固定入口不进入目录分组。
 export const internalFeatures = new Set(['chat-tools', 'image-recovery', sandboxAdapterId])
 const footer = ['appearance', 'about']
 const PINNED = ['global', 'archive', ...footer]
 const navGroupOf = (t) =>
   PINNED.includes(t.id)
     ? undefined
-    : NAV_GROUPS.find((g) => g.tabs.includes(t.id)) || navGroupById(t.navGroup) || navGroupById('market')
+    : NAV_GROUPS.find((g) => g.tabs.includes(t.id)) ||
+      navGroupById(t.navGroup) ||
+      navGroupById('market')
 
 export function settingsGroupOfTab(tab: TabDef) {
   const id = navGroupOf(tab)?.id
   return (
-    { builtin: '内置插件', services: '服务', adapters: '平台', plugins: '插件', market: '插件' }[id] ||
-    '控制台'
+    { builtin: '内置插件', services: '服务', adapters: '平台', plugins: '插件', market: '插件' }[
+      id
+    ] || '控制台'
   )
 }
 
@@ -210,6 +247,7 @@ const NAV_ALIAS = {
   speakup: '搭话 主动 目的引擎 目的 素材 立目标 小闹钟 追问',
   'output-style': '输出 风格 人机味 语气 主动推送 策略',
   'meme-wiki': '梗 知识库 黑话 流行语 萌娘百科 cnmeme 拼音 查梗',
+  'module-wish': '心愿单 脚本 插件 开发 主人私聊 审核 同意 data/modules',
   autotelic: '自驱 自主 后台 账本 审计 做梦 立项',
   mood: '心情',
   memory: '记忆 星图 联想 翻一翻 向量 重排 人物 画像 小档案 群印象 梗概 时间轴 相处经验 说话方式',
@@ -234,7 +272,20 @@ const readFolded = (): string[] => {
   }
 }
 
-function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], rename, add, remove, toast, mood = '' }: any) {
+function NavBar({
+  tour,
+  tabs,
+  cur,
+  go,
+  mark,
+  runtimeStatus = null,
+  mods = [],
+  rename,
+  add,
+  remove,
+  toast,
+  mood = '',
+}: any) {
   const root = useRef(null),
     drawer = useRef(null),
     launcher = useRef(null),
@@ -256,7 +307,7 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
     window.addEventListener(NAV_ARCHIVE_EVENT, syncArchived)
     return () => window.removeEventListener(NAV_ARCHIVE_EVENT, syncArchived)
   }, [])
-  // 导航只在用户主动点击收起/展开时切换，切页不自动收起。
+
   const [manual, setManualState] = useState(() => {
     try {
       return localStorage.getItem('aurabot.nav-stowed') === '1' ? true : null
@@ -282,7 +333,6 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
     if (!tour) return
     const showMenu = ['entries', 'global', 'footer'].includes(tour)
     if (!narrow) {
-      // 导览要指着导航里的东西：桌面上先把抽屉拉出来（不记成用户的选择）
       setManualState(false)
       return
     }
@@ -350,7 +400,9 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
   const archivedByGroup = groups
     .map((group) => ({
       group,
-      ids: ordered(sorting.order, group, defaults[group]).filter((id) => archivedSet.has(id) && byId.has(id)),
+      ids: ordered(sorting.order, group, defaults[group]).filter(
+        (id) => archivedSet.has(id) && byId.has(id),
+      ),
     }))
     .filter((entry) => entry.ids.length > 0)
   const archivedTotal = archivedByGroup.reduce((sum, entry) => sum + entry.ids.length, 0)
@@ -382,12 +434,15 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
       const next = {}
       for (const region of ['workbench', 'settings']) {
         const area = el.querySelector('[data-region="' + region + '"]'),
-          active = area?.querySelector('[data-active-more]') || area?.querySelector('[aria-current=page]')
+          active =
+            area?.querySelector('[data-active-more]') || area?.querySelector('[aria-current=page]')
         if (active && !active.closest('[inert]') && active.offsetHeight)
           next[region] = {
             height: active.offsetHeight,
             transform:
-              'translateY(' + (active.getBoundingClientRect().top - area.getBoundingClientRect().top) + 'px)',
+              'translateY(' +
+              (active.getBoundingClientRect().top - area.getBoundingClientRect().top) +
+              'px)',
             opacity: 1,
           }
       }
@@ -417,12 +472,14 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
     about: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v5.5M12 7.6v.1',
     overview: overviewIcon,
     global: settingsIcon,
-    archive: 'M3.5 4h17a.5.5 0 0 1 .5.5v3H3v-3a.5.5 0 0 1 .5-.5zM4.5 7.5h15l-1 11.5a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19L4.5 7.5zM9.5 12h5',
+    archive:
+      'M3.5 4h17a.5.5 0 0 1 .5.5v3H3v-3a.5.5 0 0 1 .5-.5zM4.5 7.5h15l-1 11.5a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19L4.5 7.5zM9.5 12h5',
     group: chatIcon,
     logs: logIcon,
     database: databaseIcon,
   }
-  const isEntry = (id) => Boolean(byId.get(id)?.page) || ['database', 'logs', 'archive'].includes(id)
+  const isEntry = (id) =>
+    Boolean(byId.get(id)?.page) || ['database', 'logs', 'archive'].includes(id)
   const grip = (
     <span className="v2-grip" aria-hidden>
       ⠿
@@ -474,7 +531,9 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
             </span>
           )}
           <span className="v2-label">{label}</span>
-          {id === 'archive' && archivedTotal > 0 && <small className="v2-archive-count">{archivedTotal}</small>}
+          {id === 'archive' && archivedTotal > 0 && (
+            <small className="v2-archive-count">{archivedTotal}</small>
+          )}
           {community && <small className="v2-community">社区</small>}
           {!isEntry(id) && mark(t)}
         </button>
@@ -554,11 +613,19 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
             aria-expanded={!collapsed}
             onClick={() => dock(collapsed)}
           >
-            {navIcon('M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5zM9.5 4v16')}
+            {navIcon(
+              'M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5zM9.5 4v16',
+            )}
           </button>
         )}
       </header>
-      <button type="button" className="v2-search" title="查找功能（Ctrl K）" aria-label="查找功能" onClick={openPalette}>
+      <button
+        type="button"
+        className="v2-search"
+        title="查找功能（Ctrl K）"
+        aria-label="查找功能"
+        onClick={openPalette}
+      >
         {navIcon('M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM20 20l-4.8-4.8')}
         <span>查找页面或设置</span>
         <kbd>Ctrl K</kbd>
@@ -568,9 +635,15 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
           {indicator('workbench')}
           <h3 onContextMenu={(e) => toggleContext(e, 'workbench')}>工作台</h3>
           {resetMenu('workbench')}
-          {apps.slice(0, overflow.length ? Math.max(0, pinnedCount - 1) : pinnedCount).map((id) => item(id, 'workbench'))}
+          {apps
+            .slice(0, overflow.length ? Math.max(0, pinnedCount - 1) : pinnedCount)
+            .map((id) => item(id, 'workbench'))}
           {overflow.length > 0 && (
-            <MoreApps entry={item(apps[Math.max(0, pinnedCount - 1)], 'workbench')} active={overflow.includes(cur.id)} route={cur.id}>
+            <MoreApps
+              entry={item(apps[Math.max(0, pinnedCount - 1)], 'workbench')}
+              active={overflow.includes(cur.id)}
+              route={cur.id}
+            >
               {overflow.map((id) => item(id, 'workbench'))}
             </MoreApps>
           )}
@@ -589,7 +662,12 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
             const open = !folded.includes(key)
             const ids = arrange(g).filter((id) => !archivedSet.has(id))
             return (
-              <section key={g} className="v2-group" data-group={g} {...sorting.bindings('groups', g)}>
+              <section
+                key={g}
+                className="v2-group"
+                data-group={g}
+                {...sorting.bindings('groups', g)}
+              >
                 <div className="v2-group-head">
                   <button
                     type="button"
@@ -655,7 +733,6 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
     <React.Fragment>
       {narrow ? (
         <React.Fragment>
-          {/* 手机顶栏：占一行，内容从它下面开始，菜单按钮不再浮在正文上 */}
           <div className="v2-mobilebar">
             <button
               type="button"
@@ -683,7 +760,9 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
             onKeyDown={(e) => {
               if (tour || e.key !== 'Tab') return
               const focusable = Array.from(
-                e.currentTarget.querySelectorAll('button:not(:disabled),input,a[href],[tabindex="0"]'),
+                e.currentTarget.querySelectorAll(
+                  'button:not(:disabled),input,a[href],[tabindex="0"]',
+                ),
               ).filter(
                 (el: HTMLElement) => el.getClientRects().length && !el.closest('[inert]'),
               ) as HTMLElement[]
@@ -718,7 +797,12 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
         onClick={(e) => {
           if (e.target !== e.currentTarget) return
           const r = e.currentTarget.getBoundingClientRect()
-          if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)
+          if (
+            e.clientX < r.left ||
+            e.clientX > r.right ||
+            e.clientY < r.top ||
+            e.clientY > r.bottom
+          )
             palette.current.close()
         }}
         onKeyDown={(e) => {
@@ -772,9 +856,11 @@ function ModOff({ name }) {
     </Card>
   )
 }
-/** 一个标签页出错时只坏这一页：显示原因和「回到概览」，不会整个面板白屏（也不会因为记住了这一页而一直白）。 */
 
-class TabBoundary extends Component<{ children?: ReactNode; onHome?: () => void }, { error: Error | null }> {
+class TabBoundary extends Component<
+  { children?: ReactNode; onHome?: () => void },
+  { error: Error | null }
+> {
   constructor(p) {
     super(p)
     this.state = { error: null }

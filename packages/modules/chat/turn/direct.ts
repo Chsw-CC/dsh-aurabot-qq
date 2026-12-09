@@ -124,7 +124,8 @@ export function createDirectTurns({
 
       onTurnEnd: (r) => {
         if (suppressDelivery) {
-          if (r?.ok === false) return settle({ ok: false, reason: 'generation-failed', error: r.error })
+          if (r?.ok === false)
+            return settle({ ok: false, reason: 'generation-failed', error: r.error })
           return settle({ ok: true, silent: !String(r?.text || ''), raw: String(r?.text || '') })
         }
 
@@ -160,7 +161,10 @@ export function createDirectTurns({
       if (!match || !map().chats[chatId]?.sessionId)
         throw Object.assign(new Error('会话不存在'), { status: 404, code: 'chat_not_found' })
       if (!cfg.enabled || !owner || ownersForRoom(cfg, chatId)[0] !== owner)
-        throw Object.assign(new Error('请先启用 Aurabot 并为当前机器人配置主人'), { status: 503, code: 'not_ready' })
+        throw Object.assign(new Error('请先启用 Aurabot 并为当前机器人配置主人'), {
+          status: 503,
+          code: 'not_ready',
+        })
       const chat = {
         chatId,
         kind: match.kind === 'private' ? 'private' : 'group',
@@ -169,7 +173,10 @@ export function createDirectTurns({
         nickname: cfg.ownerName || '主人',
       }
       if (!checkAllowed(cfg, chat).allowed || isMuted?.(chatId))
-        throw Object.assign(new Error('这个聊天未开放或已暂停'), { status: 403, code: 'chat_disabled' })
+        throw Object.assign(new Error('这个聊天未开放或已暂停'), {
+          status: 403,
+          code: 'chat_disabled',
+        })
       return chat
     }
     let chat = validate()

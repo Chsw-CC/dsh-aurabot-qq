@@ -20,7 +20,13 @@ interface ListResponse {
   pageSize?: number
   totalPages?: number
   stats?: { total: number; bySource?: Record<string, number>; lastSyncedAt?: string }
-  sync?: { running?: boolean; fetchedPages?: number; fetchedItems?: number; totalPages?: number; lastError?: string }
+  sync?: {
+    running?: boolean
+    fetchedPages?: number
+    fetchedItems?: number
+    totalPages?: number
+    lastError?: string
+  }
   message?: string
 }
 
@@ -30,11 +36,12 @@ const SOURCE_LABEL: Record<string, string> = {
   import: '本地导入',
   builtin: '内置示例',
   'cnmeme.wiki': 'cnmeme.wiki',
-  '萌娘百科': '萌娘百科',
+  萌娘百科: '萌娘百科',
 }
 
 function useAnimatedNumber(target: number | undefined, durationMs = 360) {
-  const initial = typeof target === 'number' && Number.isFinite(target) ? Math.max(0, Math.round(target)) : 0
+  const initial =
+    typeof target === 'number' && Number.isFinite(target) ? Math.max(0, Math.round(target)) : 0
   const [shown, setShown] = useState(initial)
   const shownRef = useRef(initial)
   const readyRef = useRef(false)
@@ -87,7 +94,7 @@ export function MemeWikiPanel({ draft, setDraft, toast }) {
   const maxSyncPages = Number(saved.maxSyncPages) || 30
 
   const change = (patch: Partial<typeof saved>) =>
-    setDraft(current => ({
+    setDraft((current) => ({
       ...current,
       ext: { ...current.ext, 'meme-wiki': { ...current.ext?.['meme-wiki'], ...patch } },
     }))
@@ -107,7 +114,9 @@ export function MemeWikiPanel({ draft, setDraft, toast }) {
   const [adding, setAdding] = useState(false)
 
   const [onlineQuery, setOnlineQuery] = useState('')
-  const [onlineHits, setOnlineHits] = useState(null as Array<{ title: string; summary: string; source: string; url?: string }> | null)
+  const [onlineHits, setOnlineHits] = useState(
+    null as Array<{ title: string; summary: string; source: string; url?: string }> | null,
+  )
   const [onlineBusy, setOnlineBusy] = useState(false)
 
   const reqRef = useRef(0)
@@ -151,7 +160,7 @@ export function MemeWikiPanel({ draft, setDraft, toast }) {
           sync?: ListResponse['sync']
         }
         if (!active || !res?.ok) return
-        setData(prev =>
+        setData((prev) =>
           prev
             ? { ...prev, stats: res.stats ?? prev.stats, sync: res.sync ?? prev.sync }
             : { ok: true, stats: res.stats, sync: res.sync },
@@ -160,8 +169,8 @@ export function MemeWikiPanel({ draft, setDraft, toast }) {
           setSyncing(false)
           void loadPage(page, query, source)
         }
-      } catch {}
-      finally {
+      } catch {
+      } finally {
         inFlight = false
       }
     }
@@ -274,10 +283,10 @@ export function MemeWikiPanel({ draft, setDraft, toast }) {
   const stats = data?.stats
   const syncInfo = data?.sync
   const animatedTotal = useAnimatedNumber(stats ? stats.total : undefined)
-  const animatedCloud = useAnimatedNumber(stats ? stats.bySource?.cloud ?? 0 : undefined)
-  const animatedManual = useAnimatedNumber(stats ? stats.bySource?.manual ?? 0 : undefined)
-  const animatedImport = useAnimatedNumber(stats ? stats.bySource?.import ?? 0 : undefined)
-  const animatedFetched = useAnimatedNumber(syncing ? syncInfo?.fetchedItems ?? 0 : 0)
+  const animatedCloud = useAnimatedNumber(stats ? (stats.bySource?.cloud ?? 0) : undefined)
+  const animatedManual = useAnimatedNumber(stats ? (stats.bySource?.manual ?? 0) : undefined)
+  const animatedImport = useAnimatedNumber(stats ? (stats.bySource?.import ?? 0) : undefined)
+  const animatedFetched = useAnimatedNumber(syncing ? (syncInfo?.fetchedItems ?? 0) : 0)
 
   const statsHint = stats ? (
     <span style={{ fontVariantNumeric: 'tabular-nums' }}>
@@ -294,15 +303,32 @@ export function MemeWikiPanel({ draft, setDraft, toast }) {
 
   return (
     <div className="ab-grid">
-      <Card title="同步与检索设置" desc="模型只在察觉陌生黑话/热梗时按需调用 aura-tool-lookup_meme，普通闲聊零额外 token 消耗。">
-        <Row label="启动时自动同步云端词库" hint="启动短暂等待后后台无感同步：本地无云端词条时 20 分钟内静默初始化；已有记录时 30 分钟内缓慢增量更新。">
+      <Card
+        title="同步与检索设置"
+        desc="模型只在察觉陌生黑话/热梗时按需调用 aura-tool-lookup_meme，普通闲聊零额外 token 消耗。"
+      >
+        <Row
+          label="启动时自动同步云端词库"
+          hint="启动短暂等待后后台无感同步：本地无云端词条时 20 分钟内静默初始化；已有记录时 30 分钟内缓慢增量更新。"
+        >
           <BoundField path="ext.meme-wiki.autoSync" draft={draft} setDraft={setDraft}>
-            <Switch on={autoSync} title="启动时自动同步云端词库" onChange={v => change({ autoSync: v })} />
+            <Switch
+              on={autoSync}
+              title="启动时自动同步云端词库"
+              onChange={(v) => change({ autoSync: v })}
+            />
           </BoundField>
         </Row>
-        <Row label="启用萌娘百科在线补全" hint="本地词库未强命中时，自动联机查 zh.moegirl.org.cn 补全二次元与最新热梗。">
+        <Row
+          label="启用萌娘百科在线补全"
+          hint="本地词库未强命中时，自动联机查 zh.moegirl.org.cn 补全二次元与最新热梗。"
+        >
           <BoundField path="ext.meme-wiki.moegirlEnabled" draft={draft} setDraft={setDraft}>
-            <Switch on={moegirlEnabled} title="启用萌娘百科在线补全" onChange={v => change({ moegirlEnabled: v })} />
+            <Switch
+              on={moegirlEnabled}
+              title="启用萌娘百科在线补全"
+              onChange={(v) => change({ moegirlEnabled: v })}
+            />
           </BoundField>
         </Row>
         <Row label="单次同步页数上限" hint="cnmeme.wiki 每页上限 30 条，页数越大首次初始化越完整。">
@@ -314,17 +340,14 @@ export function MemeWikiPanel({ draft, setDraft, toast }) {
               max={200}
               aria-label="单次同步页数上限"
               value={maxSyncPages}
-              onChange={e => {
+              onChange={(e) => {
                 const v = e.currentTarget.valueAsNumber
                 if (Number.isSafeInteger(v) && v >= 1 && v <= 200) change({ maxSyncPages: v })
               }}
             />
           </BoundField>
         </Row>
-        <Row
-          label="云端同步与导入"
-          hint={statsHint}
-        >
+        <Row label="云端同步与导入" hint={statsHint}>
           <div className="ab-flex" style={{ flexWrap: 'wrap', gap: 8 }}>
             <Btn kind="primary" small disabled={syncing} onClick={() => void triggerSync(false)}>
               {syncing ? '同步中…' : '增量同步 cnmeme.wiki'}
@@ -339,7 +362,7 @@ export function MemeWikiPanel({ draft, setDraft, toast }) {
                 accept=".json,.db,.sqlite,.sqlite3"
                 disabled={importing}
                 style={{ display: 'none' }}
-                onChange={e => {
+                onChange={(e) => {
                   const file = e.currentTarget.files?.[0]
                   e.currentTarget.value = ''
                   void importFile(file)
@@ -353,12 +376,16 @@ export function MemeWikiPanel({ draft, setDraft, toast }) {
       <Card
         title="词库分页预览"
         desc="支持拼音首字母（如 dzzc）、同音错别字与模糊检索，一页一页翻阅全部本地词条。"
-        right={<span className="ab-muted ab-small">匹配 {total} 条 · 第 {page} / {totalPages} 页</span>}
+        right={
+          <span className="ab-muted ab-small">
+            匹配 {total} 条 · 第 {page} / {totalPages} 页
+          </span>
+        }
       >
         <form
           className="ab-flex"
           style={{ flexWrap: 'wrap', gap: 8, marginBottom: 12 }}
-          onSubmit={e => {
+          onSubmit={(e) => {
             e.preventDefault()
             setPage(1)
             void loadPage(1, query, source)
@@ -371,7 +398,7 @@ export function MemeWikiPanel({ draft, setDraft, toast }) {
             placeholder="输入梗词、别名或拼音首字母（如 电子榨菜 / dzzc）"
             aria-label="筛选本地词库"
             value={query}
-            onChange={e => setQuery(e.target.value)}
+            onChange={(e) => setQuery(e.target.value)}
           />
           <Select
             ariaLabel="按来源筛选"
@@ -383,7 +410,7 @@ export function MemeWikiPanel({ draft, setDraft, toast }) {
               { value: 'import', label: '本地导入' },
               { value: 'builtin', label: '内置示例' },
             ]}
-            onChange={val => {
+            onChange={(val) => {
               setSource(val)
               setPage(1)
             }}
@@ -411,14 +438,20 @@ export function MemeWikiPanel({ draft, setDraft, toast }) {
           <p className="ab-muted">当前筛选下没有匹配的词条。</p>
         ) : (
           <div style={{ display: 'grid', gap: 8 }}>
-            {items.map(item => (
+            {items.map((item) => (
               <div
                 key={item.title}
                 className="ab-note"
                 style={{ margin: 0, display: 'grid', gap: 6, padding: '10px 12px' }}
               >
-                <div className="ab-flex" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                  <div className="ab-flex" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <div
+                  className="ab-flex"
+                  style={{ justifyContent: 'space-between', alignItems: 'center', gap: 8 }}
+                >
+                  <div
+                    className="ab-flex"
+                    style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}
+                  >
                     <strong>{item.title}</strong>
                     <span className="ab-chip">{SOURCE_LABEL[item.source] || item.source}</span>
                     {item.aliases?.length ? (
@@ -435,29 +468,59 @@ export function MemeWikiPanel({ draft, setDraft, toast }) {
           </div>
         )}
 
-        <div className="ab-flex" style={{ justifyContent: 'space-between', alignItems: 'center', marginTop: 12, flexWrap: 'wrap', gap: 8 }}>
+        <div
+          className="ab-flex"
+          style={{
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            marginTop: 12,
+            flexWrap: 'wrap',
+            gap: 8,
+          }}
+        >
           <div className="ab-flex" style={{ gap: 6 }}>
-            <Btn small disabled={page <= 1 || loading} onClick={() => setPage(1)}>首页</Btn>
-            <Btn small disabled={page <= 1 || loading} onClick={() => setPage(p => Math.max(1, p - 1))}>上一页</Btn>
+            <Btn small disabled={page <= 1 || loading} onClick={() => setPage(1)}>
+              首页
+            </Btn>
+            <Btn
+              small
+              disabled={page <= 1 || loading}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              上一页
+            </Btn>
             <span className="ab-muted ab-small" style={{ paddingInline: 6 }}>
               第 {page} / {totalPages} 页
             </span>
-            <Btn small disabled={page >= totalPages || loading} onClick={() => setPage(p => Math.min(totalPages, p + 1))}>下一页</Btn>
-            <Btn small disabled={page >= totalPages || loading} onClick={() => setPage(totalPages)}>末页</Btn>
+            <Btn
+              small
+              disabled={page >= totalPages || loading}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+            >
+              下一页
+            </Btn>
+            <Btn small disabled={page >= totalPages || loading} onClick={() => setPage(totalPages)}>
+              末页
+            </Btn>
           </div>
-          <span className="ab-muted ab-small">每页 {pageSize} 条，共 {total} 条</span>
+          <span className="ab-muted ab-small">
+            每页 {pageSize} 条，共 {total} 条
+          </span>
         </div>
       </Card>
 
-      <Card title="手动新增词条" desc="自定义群内黑话、内部梗或覆盖云端释义（手工词条在云端同步时不会被覆盖）。">
-        <form onSubmit={e => void addManual(e)} style={{ display: 'grid', gap: 10 }}>
+      <Card
+        title="手动新增词条"
+        desc="自定义群内黑话、内部梗或覆盖云端释义（手工词条在云端同步时不会被覆盖）。"
+      >
+        <form onSubmit={(e) => void addManual(e)} style={{ display: 'grid', gap: 10 }}>
           <Row label="词条名称">
             <input
               className="ab-input"
               placeholder="例如：群内黑话名"
               value={newTitle}
               maxLength={96}
-              onChange={e => setNewTitle(e.target.value)}
+              onChange={(e) => setNewTitle(e.target.value)}
             />
           </Row>
           <Row label="别名（可选）" hint="多个别名用逗号分隔。">
@@ -466,7 +529,7 @@ export function MemeWikiPanel({ draft, setDraft, toast }) {
               placeholder="例如：缩写1, 同义词2"
               value={newAliases}
               maxLength={256}
-              onChange={e => setNewAliases(e.target.value)}
+              onChange={(e) => setNewAliases(e.target.value)}
             />
           </Row>
           <Row label="词条释义">
@@ -476,25 +539,33 @@ export function MemeWikiPanel({ draft, setDraft, toast }) {
               placeholder="简要说明这个梗的来源与用法"
               value={newSummary}
               maxLength={1000}
-              onChange={e => setNewSummary(e.target.value)}
+              onChange={(e) => setNewSummary(e.target.value)}
             />
           </Row>
           <div>
-            <Btn kind="primary" small disabled={adding || !newTitle.trim() || !newSummary.trim()} onClick={() => void addManual()}>
+            <Btn
+              kind="primary"
+              small
+              disabled={adding || !newTitle.trim() || !newSummary.trim()}
+              onClick={() => void addManual()}
+            >
               {adding ? '保存中…' : '添加词条'}
             </Btn>
           </div>
         </form>
       </Card>
 
-      <Card title="联机查梗测试" desc="模拟模型调用 aura-tool-lookup_meme，依次查询本地模糊库、cnmeme.wiki 与萌娘百科。">
-        <form className="ab-flex" style={{ gap: 8 }} onSubmit={e => void testOnlineLookup(e)}>
+      <Card
+        title="联机查梗测试"
+        desc="模拟模型调用 aura-tool-lookup_meme，依次查询本地模糊库、cnmeme.wiki 与萌娘百科。"
+      >
+        <form className="ab-flex" style={{ gap: 8 }} onSubmit={(e) => void testOnlineLookup(e)}>
           <input
             className="ab-input"
             style={{ flex: '1 1 220px' }}
             placeholder="输入想测的热梗，例如：鱼灾、电子榨菜、dzzc"
             value={onlineQuery}
-            onChange={e => setOnlineQuery(e.target.value)}
+            onChange={(e) => setOnlineQuery(e.target.value)}
           />
           <button type="submit" className="ab-btn" disabled={!onlineQuery.trim() || onlineBusy}>
             {onlineBusy ? '查询中…' : '测试查询'}
@@ -505,8 +576,12 @@ export function MemeWikiPanel({ draft, setDraft, toast }) {
             {onlineHits.length === 0 ? (
               <p className="ab-muted">未找到相关词条。</p>
             ) : (
-              onlineHits.map(hit => (
-                <div key={hit.title + hit.source} className="ab-note" style={{ margin: 0, display: 'grid', gap: 4 }}>
+              onlineHits.map((hit) => (
+                <div
+                  key={hit.title + hit.source}
+                  className="ab-note"
+                  style={{ margin: 0, display: 'grid', gap: 4 }}
+                >
                   <div className="ab-flex" style={{ gap: 8, alignItems: 'center' }}>
                     <strong>{hit.title}</strong>
                     <span className="ab-chip">{SOURCE_LABEL[hit.source] || hit.source}</span>

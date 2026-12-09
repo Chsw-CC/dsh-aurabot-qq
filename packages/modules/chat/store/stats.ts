@@ -1,4 +1,3 @@
-// 今日统计：按日期落盘，同一天重启继续累计，跨天自动重置；只在脏了时节流写盘。
 import { readJson, writeJson } from '../../../../src/core/store/index.ts'
 
 export interface HubStats {
@@ -14,9 +13,18 @@ export interface HubStats {
 
 const KEYS = ['received', 'sent', 'voice', 'stickers', 'images', 'videos', 'errors'] as const
 
-const empty = (day: string): HubStats => ({ received: 0, sent: 0, voice: 0, stickers: 0, images: 0, videos: 0, errors: 0, day })
+const empty = (day: string): HubStats => ({
+  received: 0,
+  sent: 0,
+  voice: 0,
+  stickers: 0,
+  images: 0,
+  videos: 0,
+  errors: 0,
+  day,
+})
 
-export function createStats ({ file, log }) {
+export function createStats({ file, log }) {
   let value: HubStats = (() => {
     const today = new Date().toDateString()
     try {
@@ -29,27 +37,39 @@ export function createStats ({ file, log }) {
         }
         return next
       }
-    } catch (error) { log.debug('今日统计读不出来，从零开始：', error.message) }
+    } catch (error) {
+      log.debug('今日统计读不出来，从零开始：', error.message)
+    }
     return empty(today)
   })()
 
   let dirty = false
   let timer = null
 
-  function save (force = false) {
-    if (force && timer) { clearTimeout(timer); timer = null }
+  function save(force = false) {
+    if (force && timer) {
+      clearTimeout(timer)
+      timer = null
+    }
     if (!dirty && !force) return
     dirty = false
-    try { writeJson(file, value) } catch (error) { log.debug('今日统计写盘失败：', error.message) }
+    try {
+      writeJson(file, value)
+    } catch (error) {
+      log.debug('今日统计写盘失败：', error.message)
+    }
   }
 
-  function schedule () {
+  function schedule() {
     if (timer) return
-    timer = setTimeout(() => { timer = null; save() }, 5000)
+    timer = setTimeout(() => {
+      timer = null
+      save()
+    }, 5000)
     timer.unref?.()
   }
 
-  function bump (key: keyof Omit<HubStats, 'day'>) {
+  function bump(key: keyof Omit<HubStats, 'day'>) {
     const day = new Date().toDateString()
     if (value.day !== day) value = empty(day)
     value[key]++
@@ -57,9 +77,13 @@ export function createStats ({ file, log }) {
     schedule()
   }
 
-  return { get value () {
-    const today = new Date().toDateString()
-    if (value.day !== today) value = empty(today)
-    return value
-  }, bump, save }
+  return {
+    get value() {
+      const today = new Date().toDateString()
+      if (value.day !== today) value = empty(today)
+      return value
+    },
+    bump,
+    save,
+  }
 }

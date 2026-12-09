@@ -7,7 +7,9 @@ import { bindingKey } from '../../../../src/persona/bindings.ts'
 
 const kinds = { group: '群聊', private: '私聊', channel: '频道', user: '用户' }
 const targetLabel = (scope) =>
-  [scope.platform, scope.botId, scope.type && kinds[scope.type] + ' ' + scope.id].filter(Boolean).join(' / ')
+  [scope.platform, scope.botId, scope.type && kinds[scope.type] + ' ' + scope.id]
+    .filter(Boolean)
+    .join(' / ')
 
 export function PersonaBindings({ st, toast, reload }) {
   const editor = useRef(null)
@@ -153,7 +155,9 @@ export function PersonaBindings({ st, toast, reload }) {
               <select
                 aria-label="已知会话"
                 className="ab-input"
-                value={channels.some((c) => c.kind === targetKind && c.id === channel) ? channel : ''}
+                value={
+                  channels.some((c) => c.kind === targetKind && c.id === channel) ? channel : ''
+                }
                 onChange={(e) => setChannel(e.target.value)}
               >
                 <option value="">选择或填写 ID</option>
@@ -190,7 +194,11 @@ export function PersonaBindings({ st, toast, reload }) {
               {options}
             </select>
           </label>
-          <button type="submit" className="ab-btn primary" disabled={busy || !fieldsReady || !selected}>
+          <button
+            type="submit"
+            className="ab-btn primary"
+            disabled={busy || !fieldsReady || !selected}
+          >
             保存绑定
           </button>
         </form>
@@ -203,7 +211,12 @@ export function PersonaBindings({ st, toast, reload }) {
                 <b>{cards.find((card) => card.id === row.persona)?.name || row.persona}</b>
                 <small>{targetLabel(row)}</small>
               </div>
-              <button type="button" className="ab-btn sm" disabled={busy} onClick={() => bind(row, null)}>
+              <button
+                type="button"
+                className="ab-btn sm"
+                disabled={busy}
+                onClick={() => bind(row, null)}
+              >
                 解除绑定
               </button>
             </div>

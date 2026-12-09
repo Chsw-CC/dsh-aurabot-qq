@@ -1,4 +1,3 @@
-/** JSON settings have ordered arrays and unordered object keys; undefined keys match missing keys. */
 export function settingsEqual(a: unknown, b: unknown): boolean {
   if (a === b) return true
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false
@@ -6,8 +5,12 @@ export function settingsEqual(a: unknown, b: unknown): boolean {
   if (Array.isArray(a) && Array.isArray(b)) {
     return a.length === b.length && a.every((item, idx) => settingsEqual(item, b[idx]))
   }
-  const keysA = Object.keys(a as Record<string, unknown>).filter((k) => (a as Record<string, unknown>)[k] !== undefined)
-  const keysB = Object.keys(b as Record<string, unknown>).filter((k) => (b as Record<string, unknown>)[k] !== undefined)
+  const keysA = Object.keys(a as Record<string, unknown>).filter(
+    (k) => (a as Record<string, unknown>)[k] !== undefined,
+  )
+  const keysB = Object.keys(b as Record<string, unknown>).filter(
+    (k) => (b as Record<string, unknown>)[k] !== undefined,
+  )
   return (
     keysA.length === keysB.length &&
     keysA.every(
@@ -24,10 +27,13 @@ function fieldInitialValue(field: any): unknown {
   if (field.type === 'dict') return {}
   if (field.type === 'bitset') return 0
   if (field.type === 'constant') return field.literal
-  if (field.type === 'tuple') return Array.isArray(field.branches) ? field.branches.map(fieldInitialValue) : []
-  if (field.type === 'variant') return field.branches?.length ? fieldInitialValue(field.branches[0]) : ''
+  if (field.type === 'tuple')
+    return Array.isArray(field.branches) ? field.branches.map(fieldInitialValue) : []
+  if (field.type === 'variant')
+    return field.branches?.length ? fieldInitialValue(field.branches[0]) : ''
   if (field.item) return []
-  if (field.fields) return Object.fromEntries(field.fields.map((f: any) => [f.key, fieldInitialValue(f)]))
+  if (field.fields)
+    return Object.fromEntries(field.fields.map((f: any) => [f.key, fieldInitialValue(f)]))
   if (field.type === 'boolean' || field.type === 'switch') return false
   if (field.type === 'number') return field.min ?? 0
   if (field.type === 'select') {
@@ -66,7 +72,9 @@ function moduleEffectiveDefaults(mod: any): Record<string, unknown> {
   return defs
 }
 
-function normalizeBotOverrides(raw: Record<string, any> | undefined): Record<string, any> | undefined {
+function normalizeBotOverrides(
+  raw: Record<string, any> | undefined,
+): Record<string, any> | undefined {
   if (!raw || typeof raw !== 'object') return undefined
   const out: Record<string, any> = {}
   for (const [pluginId, pluginMap] of Object.entries(raw)) {
@@ -74,7 +82,10 @@ function normalizeBotOverrides(raw: Record<string, any> | undefined): Record<str
     const cleanPlugin: Record<string, any> = {}
     for (const [botKey, entry] of Object.entries(pluginMap as Record<string, any>)) {
       if (!entry || typeof entry !== 'object') continue
-      const cfg = (entry as any).config && typeof (entry as any).config === 'object' ? (entry as any).config : {}
+      const cfg =
+        (entry as any).config && typeof (entry as any).config === 'object'
+          ? (entry as any).config
+          : {}
       const cleanCfg: Record<string, unknown> = {}
       for (const [k, v] of Object.entries(cfg)) {
         if (v !== undefined) cleanCfg[k] = v
@@ -89,18 +100,21 @@ function normalizeBotOverrides(raw: Record<string, any> | undefined): Record<str
 function stripMatchingDefaults(value: unknown, baseline: unknown, defaults: unknown): unknown {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return value
   if (!defaults || typeof defaults !== 'object' || Array.isArray(defaults)) return value
-  const baseObj = baseline && typeof baseline === 'object' && !Array.isArray(baseline) ? (baseline as Record<string, unknown>) : {}
+  const baseObj =
+    baseline && typeof baseline === 'object' && !Array.isArray(baseline)
+      ? (baseline as Record<string, unknown>)
+      : {}
   const defObj = defaults as Record<string, unknown>
   const out: Record<string, unknown> = {}
   for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
     if (v === undefined) continue
-    if (!Object.hasOwn(baseObj, k) && Object.hasOwn(defObj, k) && settingsEqual(v, defObj[k])) continue
+    if (!Object.hasOwn(baseObj, k) && Object.hasOwn(defObj, k) && settingsEqual(v, defObj[k]))
+      continue
     out[k] = stripMatchingDefaults(v, baseObj[k], defObj[k])
   }
   return out
 }
 
-/** Canonicalize draft/baseline config so reverting a field to default clears dirty cleanly. */
 export function canonicalizeConfig(
   cfg: Record<string, any> | null | undefined,
   modules: any[] = [],
@@ -116,7 +130,11 @@ export function canonicalizeConfig(
       if (!rawMod || typeof rawMod !== 'object') continue
       const mod = byId.get(id)
       const defs = mod ? moduleEffectiveDefaults(mod) : {}
-      const cleaned = stripDefaultsFromRecord(rawMod as Record<string, unknown>, defs, new Set(['instances']))
+      const cleaned = stripDefaultsFromRecord(
+        rawMod as Record<string, unknown>,
+        defs,
+        new Set(['instances']),
+      )
       if (Array.isArray((rawMod as any).instances)) {
         cleaned.instances = (rawMod as any).instances.map((inst: any) => {
           if (!inst || typeof inst !== 'object') return inst

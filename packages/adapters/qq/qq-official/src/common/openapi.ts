@@ -1,11 +1,3 @@
-/**
- * QQ 开放平台 HTTP 调用。
- *
- * 两种机器人共用同一个域名，区别只在路径：
- *   频道：/channels/{channel_id}/messages、/users/@me/dms
- *   官方：/v2/groups/{group_openid}/messages、/v2/users/{openid}/messages
- */
-
 export interface QQOpenApiOptions {
   token: () => Promise<string>
   baseUrl?: string

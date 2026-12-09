@@ -16,9 +16,12 @@ function roomKey(bot: BotLike, channel: Pick<InboundMessage, 'type' | 'channelId
   return JSON.stringify([bot.platform, bot.id, bot.selfId, channel.type, channel.channelId])
 }
 
-export function createQuoteHistory(file: () => string, database: () => Database | null | undefined) {
+export function createQuoteHistory(
+  file: () => string,
+  database: () => Database | null | undefined,
+) {
   let closed = false
-  const db = bindDatabaseStore(database, service => openQuoteIndex(service, file()))
+  const db = bindDatabaseStore(database, (service) => openQuoteIndex(service, file()))
   async function resolve(
     bot: BotLike,
     message: InboundMessage,
@@ -67,7 +70,9 @@ export function createQuoteHistory(file: () => string, database: () => Database 
       const [quote] = h.select(message.elements || [], 'quote')
       const id = String(quote?.attrs.id || '')
       if (message.messageId && !closed)
-        await (await db())?.record(
+        await (
+          await db()
+        )?.record(
           room,
           message.messageId,
           message.userId,

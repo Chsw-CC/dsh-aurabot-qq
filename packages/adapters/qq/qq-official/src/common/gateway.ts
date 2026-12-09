@@ -1,10 +1,3 @@
-/**
- * QQ 开放平台网关（WebSocket）。
- *
- * QQ 频道机器人与 QQ 官方机器人共用同一套 op 协议，区别只有 intents 和事件名。
- * 这里只做「连接 + 心跳 + 鉴权 + 分发」，事件翻译在各适配器自己的 index.ts 里。
- */
-
 export const QQ_OP = {
   DISPATCH: 0,
   HEARTBEAT: 1,
@@ -16,30 +9,31 @@ export const QQ_OP = {
   HEARTBEAT_ACK: 11,
 } as const
 
-/** 只用到 WebSocket 的这一小撮能力，方便测试里换成假实现。 */
 export interface GatewaySocket {
   readyState: number
   send(data: string): void
   close(): void
-  addEventListener(type: 'open' | 'message' | 'close' | 'error', handler: (event: any) => void): void
+  addEventListener(
+    type: 'open' | 'message' | 'close' | 'error',
+    handler: (event: any) => void,
+  ): void
 }
 
 export type GatewaySocketFactory = (url: string) => GatewaySocket
 
 export interface QQGatewayOptions {
-  /** 腾讯 /gateway 接口返回的 WebSocket 地址。 */
   url: string
-  /** 每次 IDENTIFY / RESUME 现取，token 会过期。 */
+
   token: () => Promise<string>
   intents: number
   log?: (message: string) => void
-  /** 收到 DISPATCH 时调用；`READY` 也会走这里，方便拿 selfId。 */
+
   onDown?: (reason: string) => void
   onDispatch: (type: string, data: Record<string, any>, sn?: number) => void
   socketFactory?: GatewaySocketFactory
-  /** 断线自动重连次数，默认 3；0 表示不重连。 */
+
   maxRetries?: number
-  /** 等 READY 的超时，默认 20 秒。 */
+
   readyTimeoutMs?: number
 }
 
@@ -50,12 +44,6 @@ interface GatewayPayload {
   d?: any
 }
 
-
-/**
- * 一个网关连接。`connect()` 在收到 READY 后 resolve，失败或超时则 reject。
- *
- * 不要自己写重连循环：断线重连、RESUME、心跳都在这里，适配器只管收事件。
- */
 export class QQGateway {
   private readonly options: QQGatewayOptions
   private socket: GatewaySocket | null = null
@@ -92,9 +80,7 @@ export class QQGateway {
     this.stopHeartbeat()
     try {
       this.socket?.close()
-    } catch {
-      // 已经断了，忽略
-    }
+    } catch {}
     this.socket = null
     this.rejectReady(new Error('QQ 网关已关闭'))
   }
@@ -111,7 +97,7 @@ export class QQGateway {
     }
     this.socket = socket
 
-    socket.addEventListener('message', event => {
+    socket.addEventListener('message', (event) => {
       if (this.socket === socket && !this.closed) this.onMessage(event)
     })
     socket.addEventListener('close', () => {
@@ -211,7 +197,7 @@ export class QQGateway {
   private startHeartbeat(intervalMs: number): void {
     this.stopHeartbeat()
     const interval = Math.max(5_000, intervalMs)
-    // lifecycle-safe: close / dispose 调 stopHeartbeat() 清掉，socket 生命周期内的心跳
+
     this.heartbeatTimer = setInterval(() => this.sendHeartbeat(), interval)
     this.heartbeatTimer.unref?.()
   }
@@ -225,9 +211,7 @@ export class QQGateway {
   private sendHeartbeat(): void {
     try {
       this.socket?.send(JSON.stringify({ op: QQ_OP.HEARTBEAT, d: this.seq }))
-    } catch {
-      // 发不出去说明已经断了，close 事件会接管重连
-    }
+    } catch {}
   }
 
   private scheduleReconnect(reason: string): void {
@@ -239,9 +223,7 @@ export class QQGateway {
     this.stopHeartbeat()
     try {
       socket?.close()
-    } catch {
-      // 连接已经关闭。
-    }
+    } catch {}
     if (this.retries >= max) {
       this.rejectReady(new Error(`QQ 网关重连 ${max} 次仍失败：${reason}`))
       return

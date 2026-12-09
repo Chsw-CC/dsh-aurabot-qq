@@ -32,9 +32,7 @@ export function RuntimeStatus({ rows }) {
             setMachine(result.machine)
           }
         }
-      } catch {
-        /* 下次采样重试 */
-      }
+      } catch {}
     }
     const dismissOutside = (event) => {
       if (!panel.current?.contains(event.target)) setOpen(false)
@@ -94,7 +92,9 @@ export function RuntimeStatus({ rows }) {
         aria-expanded={open}
         onClick={(event) =>
           setOpen((previous) =>
-            event.detail && (event.nativeEvent as PointerEvent).pointerType === 'mouse' ? true : !previous,
+            event.detail && (event.nativeEvent as PointerEvent).pointerType === 'mouse'
+              ? true
+              : !previous,
           )
         }
       >
@@ -121,7 +121,10 @@ export function RuntimeStatus({ rows }) {
             rows.map((row) => {
               const status = row.status
               return (
-                <div className="ab-runtime-bot" key={JSON.stringify([row.platform, row.instanceId, row.id])}>
+                <div
+                  className="ab-runtime-bot"
+                  key={JSON.stringify([row.platform, row.instanceId, row.id])}
+                >
                   <AccountIdentity row={row} rows={rows} />
                   <span className="ab-account-status" title={row.reason || undefined}>
                     <i className={cx('ab-dot', STATUS_DOT[status])} />

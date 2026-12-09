@@ -1,6 +1,3 @@
-// 面板「关于」页的源码契约：页签注册、组件接线、核心开发者与贡献者头像墙。
-// 客户端拆成 client/**/*.ts（数据目录里没有构建产物），契约只能在源码上断言；
-// 这样合并或重构时把这一页连同接线丢掉会直接红，而不是上线后才发现点不开。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readClientFile, readClientSource } from '../helpers/client-source.js'
@@ -13,7 +10,9 @@ test('面板源码契约：「关于」在独立侧栏底部，全局设置固�
   assert.ok(src.includes("const footer = ['appearance', 'about']"), '底部入口固定为外观、关于')
   assert.ok(src.includes("const PINNED = ['global', ...footer]"), '固定入口不能重复进入分组')
   assert.match(src, /className="v2-foot-actions">\s*\{item\('appearance'\)\}\s*\{item\('about'\)\}/)
-  assert.ok(src.includes("const pinned = ['overview', 'global', 'page:/sandbox', 'database', 'logs']"))
+  assert.ok(
+    src.includes("const pinned = ['overview', 'global', 'page:/sandbox', 'database', 'logs']"),
+  )
   assert.match(about, /<BrandMark\s+size=\{160\}\s+interactive\s*\/>/)
 
   assert.ok(src.includes('about: About'), '组件表缺 about → About 的接线')
@@ -27,18 +26,30 @@ test('面板源码契约：「关于」页移除核心开发者和贡献者文�
   assert.ok(!about.includes('报问题、提建议的'), '不应保留报问题文字名单')
   assert.ok(about.includes('title="贡献者"'), '应保留贡献者头像卡片')
   assert.ok(about.includes('title="鸣谢与许可"'), '应保留鸣谢与许可卡片')
-  assert.ok(about.includes('https://aureth-labs.github.io/dsh-aurabot-qq-docs/reference/third-party'), '鸣谢与许可应直接提供文档链接')
+  assert.ok(
+    about.includes('https://aureth-labs.github.io/dsh-aurabot-qq-docs/reference/third-party'),
+    '鸣谢与许可应直接提供文档链接',
+  )
 })
 
 test('面板源码契约：贡献者头像墙走 contrib.rocks 自动更新', () => {
-  assert.ok(src.includes('https://contrib.rocks/image?repo=aureth-labs/dsh-aurabot-qq'), '贡献者头像墙地址没了，新人提交就不会自动出现')
-  assert.ok(src.includes("referrerPolicy=\"no-referrer\""), '头像墙要带 no-referrer')
-  assert.ok(src.includes("loading=\"lazy\""), '头像墙要懒加载，别拖慢面板首屏')
+  assert.ok(
+    src.includes('https://contrib.rocks/image?repo=aureth-labs/dsh-aurabot-qq'),
+    '贡献者头像墙地址没了，新人提交就不会自动出现',
+  )
+  assert.ok(src.includes('referrerPolicy="no-referrer"'), '头像墙要带 no-referrer')
+  assert.ok(src.includes('loading="lazy"'), '头像墙要懒加载，别拖慢面板首屏')
 })
 
 test('面板源码契约：仓库地址走 aureth-labs 组织，且带模块仓库入口', () => {
-  assert.ok(src.includes("const repo = 'https://github.com/aureth-labs/dsh-aurabot-qq-v2'"), '主仓库地址要指向组织 aureth-labs')
-  assert.ok(src.includes("const mods = 'https://github.com/shangxueink/dsh-aurabot-qq-market-dev-plugins'"), '模块仓库应指向社区插件源码')
+  assert.ok(
+    src.includes("const repo = 'https://github.com/aureth-labs/dsh-aurabot-qq-v2'"),
+    '主仓库地址要指向组织 aureth-labs',
+  )
+  assert.ok(
+    src.includes("const mods = 'https://github.com/shangxueink/dsh-aurabot-qq-market-dev-plugins'"),
+    '模块仓库应指向社区插件源码',
+  )
   assert.ok(/href=\{mods\}/.test(src), '「关于」页要有模块仓库入口按钮或链接')
 })
 

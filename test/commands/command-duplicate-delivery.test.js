@@ -1,6 +1,5 @@
 import { tempV2Dir } from '../helpers/v2-data.js'
-// #14：同一条 QQ 消息被重复投递（重连后网关重放 / 两条 WS 同时在线）时，命令只能执行一次。
-// 用真实 host + 假 OneBot：同 message_id 推两遍，/help 只能回一条。
+
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { writeFileSync, mkdirSync } from 'node:fs'
@@ -14,7 +13,10 @@ const BOT = '20000002'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const until = async (fn, ms = 10000) => {
   const t = Date.now()
-  while (Date.now() - t < ms) { if (await fn()) return true; await sleep(20) }
+  while (Date.now() - t < ms) {
+    if (await fn()) return true
+    await sleep(20)
+  }
   return false
 }
 
@@ -28,19 +30,32 @@ before(async () => {
   process.env.AURABOT_WORKSPACE = join(dataDir, 'ws')
   mock = await startMockOneBot({ selfId: BOT })
   mkdirSync(dataDir, { recursive: true })
-  writeFileSync(join(dataDir, 'config.json'), JSON.stringify({
-    enabled: true,
-    setupDone: true,
-    gateway: 'onebot',
-    owners: [{ platform: 'qq', userId: String(OWNER) }],
-    inboundAccess: { privateUsers: [{ platform: 'qq', id: OWNER }] },
-    ext: { 'owner-commands': { help: true }, 'adapter-onebot': { selfId: BOT, httpEnabled: true, httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },
-    voice: { enabled: false },
-    stickers: { autoChance: 0, collect: false },
-    merge: { enabled: false },
-    // 内置命令表默认关；这里要测「同一条 /help 只执行一次」，显式打开
-    modules: { 'adapter-onebot': { enabled: true }, 'owner-commands': { enabled: true } },
-  }))
+  writeFileSync(
+    join(dataDir, 'config.json'),
+    JSON.stringify({
+      enabled: true,
+      setupDone: true,
+      gateway: 'onebot',
+      owners: [{ platform: 'qq', userId: String(OWNER) }],
+      inboundAccess: { privateUsers: [{ platform: 'qq', id: OWNER }] },
+      ext: {
+        'owner-commands': { help: true },
+        'adapter-onebot': {
+          selfId: BOT,
+          httpEnabled: true,
+          httpUrl: mock.httpUrl,
+          wsUrl: mock.wsUrl,
+          httpToken: mock.token,
+          wsToken: mock.token,
+        },
+      },
+      voice: { enabled: false },
+      stickers: { autoChance: 0, collect: false },
+      merge: { enabled: false },
+
+      modules: { 'adapter-onebot': { enabled: true }, 'owner-commands': { enabled: true } },
+    }),
+  )
   fake = createFakeDsh({ brain: async () => '收到啦' })
   const host = await import('../../packages/app/index.ts')
   await host.apply(fake.ctx).ready
@@ -55,20 +70,27 @@ after(async () => {
 })
 
 const helpEvent = (id) => ({
-  post_type: 'message', message_type: 'private', sub_type: 'friend',
-  self_id: Number(BOT), user_id: Number(OWNER), time: Math.floor(Date.now() / 1000),
+  post_type: 'message',
+  message_type: 'private',
+  sub_type: 'friend',
+  self_id: Number(BOT),
+  user_id: Number(OWNER),
+  time: Math.floor(Date.now() / 1000),
   message_id: id,
   message: [{ type: 'text', data: { text: '/help' } }],
   sender: { user_id: Number(OWNER), nickname: '主人' },
 })
-const helpSends = () => mock.calls.filter((c) => c.action === 'send_private_msg' && String(c.params.user_id) === String(OWNER))
+const helpSends = () =>
+  mock.calls.filter(
+    (c) => c.action === 'send_private_msg' && String(c.params.user_id) === String(OWNER),
+  )
 
 test('同一条命令被重复投递：只执行一次、只回一条', { timeout: 15000 }, async () => {
   const ev = helpEvent(7001)
   mock.push(ev)
   mock.push(ev)
   assert.equal(await until(() => helpSends().length >= 1), true, '应该执行命令并回复')
-  await sleep(400) // 给重复事件留足处理时间
+  await sleep(400)
   seen.first = helpSends().length
   assert.equal(seen.first, 1, '同 message_id 的命令只能回一条')
 })

@@ -1,6 +1,5 @@
 import { resolveTurnTool } from '../../src/core/llm/tool-turn.ts'
-// 收表情的体积口径（#332）：5MB 硬上限让「看得见的表情存不进去」，而且失败只回三个字「太大了」。
-// 这里守住三件事：各入口共用同一个上限、超限错误带真实大小、面板上传有自己的一档且说清楚。
+
 import { test, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
@@ -26,21 +25,37 @@ before(async () => {
 
 const OWNER = '10000001'
 
-// 一张 200x200 的「表情」，大小可控（PNG 头 + 填充，够 imageSize / mimeOf 认出来）
 function pngOf(bytes, salt = 0) {
   const b = Buffer.alloc(Math.max(64, bytes), salt)
-  b[0] = 0x89; b[1] = 0x50; b[2] = 0x4e; b[3] = 0x47; b[7] = 0x0a
-  b.writeUInt32BE(200, 16); b.writeUInt32BE(200, 20)
+  b[0] = 0x89
+  b[1] = 0x50
+  b[2] = 0x4e
+  b[3] = 0x47
+  b[7] = 0x0a
+  b.writeUInt32BE(200, 16)
+  b.writeUInt32BE(200, 20)
   return b
 }
 
-const segOf = (buf) => ({ type: 'image', attrs: { src: 'data:image/png;base64,' + buf.toString('base64') } })
+const segOf = (buf) => ({
+  type: 'image',
+  attrs: { src: 'data:image/png;base64,' + buf.toString('base64') },
+})
 
-/** 只搭表情模块要用的那点 api：工具、路由、配置、日志。 */
 function fixture({ recent = [], uploadBytes = 0, bots, source, providers } = {}) {
   const cfg = {
     owners: [{ platform: 'qq', userId: String(OWNER) }],
-    stickers: { enabled: true, collect: true, collectWho: 'owner', fromPrivate: true, fromGroups: true, caption: false, autoChance: 0, maxPerHour: 20, maxLibrary: 300 },
+    stickers: {
+      enabled: true,
+      collect: true,
+      collectWho: 'owner',
+      fromPrivate: true,
+      fromGroups: true,
+      caption: false,
+      autoChance: 0,
+      maxPerHour: 20,
+      maxLibrary: 300,
+    },
   }
   const routes = new Map()
   const builders = []
@@ -50,52 +65,73 @@ function fixture({ recent = [], uploadBytes = 0, bots, source, providers } = {})
       bots,
       hub: {
         turnSendersAllOwner: () => true,
-        recentImages: () => recent.map(entry => ({ ...entry, element: entry.seg, sticker: true })),
+        recentImages: () =>
+          recent.map((entry) => ({ ...entry, element: entry.seg, sticker: true })),
         stickerOf: () => recent[0]?.seg || null,
         sendSticker: async () => true,
       },
       onebot: { call: async () => ({}) },
       http: {
-        body: async () => (uploadBytes ? { data: Buffer.alloc(uploadBytes, 1).toString('base64') } : {}),
+        body: async () =>
+          uploadBytes ? { data: Buffer.alloc(uploadBytes, 1).toString('base64') } : {},
         query: () => ({}),
         send: () => {},
       },
     }),
     ...(source && { get: () => ({ capture: () => source }) }),
-    ...(providers && { get: key => providers.get(key) }),
+    ...(providers && { get: (key) => providers.get(key) }),
     root: { config: cfg, read: () => cfg },
     logger: { info() {}, warn() {}, debug() {} },
     harness: {},
     tool: (builder) => builders.push(builder),
     server: {
-      get: (path, handler) => routes.set(path, handler), post: (path, handler) => routes.set(path, handler),
+      get: (path, handler) => routes.set(path, handler),
+      post: (path, handler) => routes.set(path, handler),
       body: async () => ({ data: Buffer.alloc(uploadBytes, 1).toString('base64') }),
     },
     rule: () => {},
   }
   const store = stickersModule.apply(api)
-  const available = (bot = api.bots.list()[0]) => builders
-    .flatMap((b) => { const chat = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot` }; return b({ chat, target: stickerTarget(chat, bot), level: 'full', sessionId: 'test' }) })
+  const available = (bot = api.bots.list()[0]) =>
+    builders.flatMap((b) => {
+      const chat = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot` }
+      return b({ chat, target: stickerTarget(chat, bot), level: 'full', sessionId: 'test' })
+    })
   const tool = (name, bot) => resolveTurnTool(available(bot), name)
   return { cfg, store: store.of(api.bots.list()[0]), routes, tool, libraryOf: store.of }
 }
 
 test('不支持发图的会话仍可查找和收藏表情', async () => {
-  const bot = { platform: 'qq', id: 'adapter-onebot', selfId: 'text-bot', status: 'online', supports: cap => cap === 'text' }
-  const f = fixture({ bots: { get: () => bot, list: () => [bot] }, recent: [{ userId: OWNER, seg: segOf(pngOf(256, 8)) }] })
+  const bot = {
+    platform: 'qq',
+    id: 'adapter-onebot',
+    selfId: 'text-bot',
+    status: 'online',
+    supports: (cap) => cap === 'text',
+  }
+  const f = fixture({
+    bots: { get: () => bot, list: () => [bot] },
+    recent: [{ userId: OWNER, seg: segOf(pngOf(256, 8)) }],
+  })
   assert.ok(!f.tool('send_sticker'))
   assert.ok(f.tool('list_stickers'))
   assert.equal((await f.tool('save_sticker').execute({ name: '收藏图片' })).ok, true)
 })
 
 test('同一账号经过聊天层和插件视图后，已挂载的收藏工具仍可使用', async () => {
-  const bot = { platform: 'qq', id: 'adapter-onebot', selfId: '123', status: 'online', supports: () => true }
+  const bot = {
+    platform: 'qq',
+    id: 'adapter-onebot',
+    selfId: '123',
+    status: 'online',
+    supports: () => true,
+  }
   let registered = new Proxy(bot, {})
   const bots = { get: () => registered, list: () => [registered] }
   const image = pngOf(256, 9)
   const f = fixture({ bots, recent: [{ userId: OWNER, seg: segOf(image) }] })
   const save = f.tool('save_sticker')
-  f.libraryOf(bot) // The chat hub supplies the registry object, not the plugin-scoped proxy.
+  f.libraryOf(bot)
   const saved = await save.execute({ name: '同一账号' })
   assert.equal(saved.ok, true, saved.message)
   assert.equal(f.libraryOf(bot), f.store)
@@ -108,12 +144,21 @@ test('同一账号经过聊天层和插件视图后，已挂载的收藏工具�
 })
 
 test('下载表情途中切换账号，收藏工具不能写入任何一个账号', async () => {
-  const bot = { platform: 'qq', id: 'adapter-onebot', selfId: 'before', status: 'online', supports: () => true }
+  const bot = {
+    platform: 'qq',
+    id: 'adapter-onebot',
+    selfId: 'before',
+    status: 'online',
+    supports: () => true,
+  }
   let registered = bot
   const download = Promise.withResolvers()
   const image = pngOf(256, 12)
-  const f = fixture({ bots: { get: () => registered, list: () => [registered] },
-    recent: [{ userId: OWNER, seg: segOf(image) }], source: { selfId: bot.selfId, read: () => download.promise, active: () => true } })
+  const f = fixture({
+    bots: { get: () => registered, list: () => [registered] },
+    recent: [{ userId: OWNER, seg: segOf(image) }],
+    source: { selfId: bot.selfId, read: () => download.promise, active: () => true },
+  })
   const pending = f.tool('collect_sticker').execute({ name: '换号测试' })
   registered = { ...bot, selfId: 'after' }
   download.resolve(image)
@@ -123,7 +168,7 @@ test('下载表情途中切换账号，收藏工具不能写入任何一个账�
 })
 
 test('#332 超过 5MB 的表情也能存进库（以前卡在 5MB 硬上限）', async () => {
-  const big = pngOf(7 * 1024 * 1024, 3) // 7MB > 旧的 5MB 上限
+  const big = pngOf(7 * 1024 * 1024, 3)
   const f = fixture({ recent: [{ userId: OWNER, seg: segOf(big) }] })
   const r = await f.tool('save_sticker').execute({ name: '大动图' })
   assert.equal(r.ok, true, JSON.stringify(r))
@@ -143,8 +188,11 @@ test('#332 真的超限时，错误信息要说清多大、上限多少（不再
 })
 
 test('#332 下载失败的原因会带回给模型（以前这里没 try，异常被压成三个字）', async () => {
-  // 段里给一个取不到的地址：工具应该回「这张表情下载失败了：…」，而不是让异常冒出去变成空话
-  const f = fixture({ recent: [{ userId: OWNER, seg: { type: 'image', attrs: { src: 'not-a-real-path-' + Date.now() } } }] })
+  const f = fixture({
+    recent: [
+      { userId: OWNER, seg: { type: 'image', attrs: { src: 'not-a-real-path-' + Date.now() } } },
+    ],
+  })
   const r = await f.tool('save_sticker').execute({})
   assert.equal(r.ok, false)
   assert.match(String(r.message), /下载失败|取不到/, '要说明是哪一步失败：' + JSON.stringify(r))
@@ -172,18 +220,41 @@ test('formatBytes 说人话', () => {
 })
 
 test('按当前实例导入平台收藏，只读接口可用，其他 bot 保有独立本地库', async () => {
-  const bot = id => ({ platform: 'qq', id, selfId: id + '-login', status: 'online', supports: () => true })
-  const first = bot('one'), second = bot('two'), tg = { ...bot('three'), platform: 'telegram' }
+  const bot = (id) => ({
+    platform: 'qq',
+    id,
+    selfId: id + '-login',
+    status: 'online',
+    supports: () => true,
+  })
+  const first = bot('one'),
+    second = bot('two'),
+    tg = { ...bot('three'), platform: 'telegram' }
   const accounts = [first, second, tg]
   const called = []
   const { stickerService } = await import('../../src/core/message/media/sticker.ts')
-  const providers = new Map([first, second].map((b, i) => [stickerService(b.platform, b.id), {
-    capture: () => ({ selfId: b.selfId, active: () => true, async list() {
-      called.push(b.id)
-      return ['base64://' + pngOf(256, i + 1).toString('base64')]
-    } }),
-  }]))
-  const f = fixture({ bots: { list: () => accounts, get: (id, platform) => accounts.find(b => b.id === id && b.platform === platform) }, providers })
+  const providers = new Map(
+    [first, second].map((b, i) => [
+      stickerService(b.platform, b.id),
+      {
+        capture: () => ({
+          selfId: b.selfId,
+          active: () => true,
+          async list() {
+            called.push(b.id)
+            return ['base64://' + pngOf(256, i + 1).toString('base64')]
+          },
+        }),
+      },
+    ]),
+  )
+  const f = fixture({
+    bots: {
+      list: () => accounts,
+      get: (id, platform) => accounts.find((b) => b.id === id && b.platform === platform),
+    },
+    providers,
+  })
   assert.equal(f.tool('import_stickers', tg), undefined)
   assert.ok(f.tool('save_sticker', tg))
   assert.equal((await f.tool('import_stickers', second).execute({})).added, 1)
@@ -191,6 +262,9 @@ test('按当前实例导入平台收藏，只读接口可用，其他 bot 保有
   assert.equal(f.libraryOf(second).library().items.length, 1)
   assert.equal(f.libraryOf(first).library().items.length, 0)
   assert.equal(f.libraryOf(tg).library().items.length, 0)
-  providers.set(stickerService(first.platform, first.id), providers.get(stickerService(second.platform, second.id)))
+  providers.set(
+    stickerService(first.platform, first.id),
+    providers.get(stickerService(second.platform, second.id)),
+  )
   assert.equal(f.tool('import_stickers', first), undefined)
 })

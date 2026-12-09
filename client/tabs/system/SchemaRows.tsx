@@ -22,12 +22,15 @@ export function SchemaRows({
   const needle = searchable ? query.trim().toLocaleLowerCase() : ''
   const matches = needle
     ? fields.filter((field) =>
-        [field.label, field.key, field.hint].some((text) => text?.toLocaleLowerCase().includes(needle)),
+        [field.label, field.key, field.hint].some((text) =>
+          text?.toLocaleLowerCase().includes(needle),
+        ),
       )
     : fields
   const row = (field) => {
     const title = field.label || field.key
-    const label = field.required && !title.includes('必填') ? title + '（' + requiredLabel + '）' : title
+    const label =
+      field.required && !title.includes('必填') ? title + '（' + requiredLabel + '）' : title
     const command = /^(\/[^\s]+) · (.+)$/.exec(label)
     const emptyRequired = Boolean(
       field.required &&
@@ -52,8 +55,10 @@ export function SchemaRows({
     )
   }
   const remaining = new Map(matches.map((field) => [field.key, field] as const))
-  const declared = [...new Set<string>(matches.map(f => f.section).filter(Boolean))].map(title => ({title, fields:matches.filter(f=>f.section===title).map(f=>f.key)}))
-  const groups = [...sections,...declared].map((section) => {
+  const declared = [...new Set<string>(matches.map((f) => f.section).filter(Boolean))].map(
+    (title) => ({ title, fields: matches.filter((f) => f.section === title).map((f) => f.key) }),
+  )
+  const groups = [...sections, ...declared].map((section) => {
     const rows = []
     for (const key of section.fields) {
       if (!remaining.has(key)) continue

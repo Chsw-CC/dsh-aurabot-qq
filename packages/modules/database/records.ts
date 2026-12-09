@@ -27,7 +27,6 @@ export const keyOf = (row: any, keys: string | string[]) =>
     (_k, v) => (typeof v === 'bigint' ? String(v) : v),
   )
 
-// Only non-JSON types carry a tag. Escape a literal object containing our reserved key.
 export function pack(value: any): any {
   if (typeof value === 'bigint') return { $aura: ['integer', String(value)] }
   if (value instanceof Date) return { $aura: ['date', value.getTime()] }
@@ -94,7 +93,7 @@ export function verifyTables(expected: TableData[], actual: TableData[]) {
   const fail = (table: string, detail: string): never => {
     throw Error(`目标库的结构或数据与原库不一致（${table}：${detail}），已取消切换。`)
   }
-  const target = new Map(actual.map(t => [t.name, t]))
+  const target = new Map(actual.map((t) => [t.name, t]))
   if (target.size !== expected.length) fail('表数量', `${expected.length} → ${target.size}`)
   for (const t of expected) {
     const other = target.get(t.name)
@@ -103,14 +102,18 @@ export function verifyTables(expected: TableData[], actual: TableData[]) {
       if (!isDeepStrictEqual(t[key], other[key])) fail(t.name, key)
     }
     if (t.rows.length !== other.rows.length) fail(t.name, '行数')
-    const rows = new Map(other.rows.map(row => [keyOf(row, t.config.primary), row]))
+    const rows = new Map(other.rows.map((row) => [keyOf(row, t.config.primary), row]))
     for (const row of t.rows) {
       const key = keyOf(row, t.config.primary)
       const match = rows.get(key)
       if (!match) return fail(t.name, '主键')
       if (!isDeepStrictEqual(row, match)) {
-        const fields = Object.keys({ ...row, ...match }).filter(k =>
-          !Object.hasOwn(row, k) || !Object.hasOwn(match, k) || !isDeepStrictEqual(row[k], match[k]))
+        const fields = Object.keys({ ...row, ...match }).filter(
+          (k) =>
+            !Object.hasOwn(row, k) ||
+            !Object.hasOwn(match, k) ||
+            !isDeepStrictEqual(row[k], match[k]),
+        )
         fail(t.name, '字段 ' + fields.join('、'))
       }
       rows.delete(key)

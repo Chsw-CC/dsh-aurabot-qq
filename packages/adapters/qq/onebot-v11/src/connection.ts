@@ -11,7 +11,11 @@ interface ConnectionOptions {
   enabled(): boolean
   speak?: VoiceResolver
   recordFile?: VoiceResolver
-  log: { info(message: string): void; warn(message: string, detail?: unknown): void; debug(message: string): void }
+  log: {
+    info(message: string): void
+    warn(message: string, detail?: unknown): void
+    debug(message: string): void
+  }
   onState(state: string, detail?: string): void
   onOnline(bot: OneBotBot): void
   onOffline(bot: OneBotBot, reason: string): void
@@ -40,7 +44,7 @@ export function createOneBotConnection(options: ConnectionOptions) {
       const current = ++generation
       pending = []
       if (state === 'connected') {
-        void verify(current).catch(error => options.log.warn('处理登录事件失败', error))
+        void verify(current).catch((error) => options.log.warn('处理登录事件失败', error))
       } else {
         const wasVerified = verified
         verified = false
@@ -59,9 +63,10 @@ export function createOneBotConnection(options: ConnectionOptions) {
     speak: options.speak,
     recordFile: options.recordFile,
     log: options.log,
-    call: (action, params, opts) => options.enabled()
-      ? client.call(action, params, opts)
-      : Promise.resolve({ ok: false, simulated: true }),
+    call: (action, params, opts) =>
+      options.enabled()
+        ? client.call(action, params, opts)
+        : Promise.resolve({ ok: false, simulated: true }),
   })
 
   async function verify(current: number) {
@@ -89,7 +94,7 @@ export function createOneBotConnection(options: ConnectionOptions) {
     verified = true
     bot.setSelfId(uin, info.nickname)
     bot.markOnline()
-    void bot.discoverNativeActions().catch(error => options.log.debug(String(error)))
+    void bot.discoverNativeActions().catch((error) => options.log.debug(String(error)))
     options.onOnline(bot)
     for (const event of pending.splice(0)) {
       if (current !== generation) return
@@ -99,10 +104,19 @@ export function createOneBotConnection(options: ConnectionOptions) {
   }
 
   return {
-    client, bot,
-    get verified() { return verified },
-    get login() { return login },
-    get wrongAccount() { return wrongAccount },
-    clearMismatch() { wrongAccount = '' },
+    client,
+    bot,
+    get verified() {
+      return verified
+    },
+    get login() {
+      return login
+    },
+    get wrongAccount() {
+      return wrongAccount
+    },
+    clearMismatch() {
+      wrongAccount = ''
+    },
   }
 }

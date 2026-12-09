@@ -2,7 +2,6 @@ import React, { useState, useEffect } from '../../../../client/core/ui/react.ts'
 import { get, post } from '../../../../client/core/api/api.ts'
 import { Btn, Card, Row } from '../../../../client/core/ui/ui.ts'
 
-// 「目的机制」状态卡：链路计数、驱力条、目标假设、载体与节奏。数据走 /panel/purpose/* 代理（模块缺新接口时降级提示）。
 const DRIVE_LABELS = {
   play: '玩闹',
   learn: '学习',
@@ -15,8 +14,6 @@ const DRIVE_LABELS = {
   consume: '体验',
 }
 
-// 情绪图标：只为「上一轮的情绪」这一行做展示兜底。真正的图标/名字来自用户配的心情项
-// （st.mood.emotionsItems 与 status.lastEmotionLabel），这里只是没配图标时的形状提示。
 const EMOTION_ICONS = {
   curious: '🤔',
   excited: '🤩',
@@ -33,9 +30,27 @@ const EMOTION_ICONS = {
 const GOAL_OWNER_LABELS = { self: '自己', owner: '主人', member: '群友', media: '媒体' }
 
 const PACING_PRESETS = [
-  { label: '轻声问候', idleMinutes: 180, minIntervalMinutes: 180, maxIntervalMinutes: 360, maxPerDay: 1 },
-  { label: '日常陪伴', idleMinutes: 40, minIntervalMinutes: 60, maxIntervalMinutes: 180, maxPerDay: 3 },
-  { label: '常来聊天', idleMinutes: 10, minIntervalMinutes: 30, maxIntervalMinutes: 90, maxPerDay: 6 },
+  {
+    label: '轻声问候',
+    idleMinutes: 180,
+    minIntervalMinutes: 180,
+    maxIntervalMinutes: 360,
+    maxPerDay: 1,
+  },
+  {
+    label: '日常陪伴',
+    idleMinutes: 40,
+    minIntervalMinutes: 60,
+    maxIntervalMinutes: 180,
+    maxPerDay: 3,
+  },
+  {
+    label: '常来聊天',
+    idleMinutes: 10,
+    minIntervalMinutes: 30,
+    maxIntervalMinutes: 90,
+    maxPerDay: 6,
+  },
 ]
 
 function PurposeStatus({ target, toast }) {
@@ -44,7 +59,8 @@ function PurposeStatus({ target, toast }) {
   const [preview, setPreview] = useState(null)
   const load = () =>
     get(
-      '/panel/purpose/status' + (target ? '?target=' + encodeURIComponent(JSON.stringify(target)) : ''),
+      '/panel/purpose/status' +
+        (target ? '?target=' + encodeURIComponent(JSON.stringify(target)) : ''),
     ).then((r) => {
       if (!r.ok) return
       setD(r)
@@ -107,7 +123,10 @@ function PurposeStatus({ target, toast }) {
         </Row>
       ) : null}
       {p.enabled ? (
-        <Row label="上一轮的情绪" hint="这轮主动搭话时她的情绪（影响措辞的强弱）；跨轮的心情在「心情」页">
+        <Row
+          label="上一轮的情绪"
+          hint="这轮主动搭话时她的情绪（影响措辞的强弱）；跨轮的心情在「心情」页"
+        >
           <span className="ab-muted ab-small">
             {s.lastEmotionLabel
               ? (EMOTION_ICONS[s.lastEmotion] || '💭') +
@@ -144,7 +163,11 @@ function PurposeStatus({ target, toast }) {
       {p.enabled && (s.nextFireText || s.lastOutcome) ? (
         <Row
           label="下次 / 上轮"
-          hint={'上轮结果：' + (s.lastOutcome || '—') + (s.lastPurpose ? '（' + s.lastPurpose + '）' : '')}
+          hint={
+            '上轮结果：' +
+            (s.lastOutcome || '—') +
+            (s.lastPurpose ? '（' + s.lastPurpose + '）' : '')
+          }
         >
           <span className="ab-muted ab-small">{s.nextFireText || '待排'}</span>
         </Row>

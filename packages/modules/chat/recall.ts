@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT
 import { randomUUID } from 'node:crypto'
 import type { openEvidenceStore, Evidence } from '../../../src/core/store/evidence.ts'
 
@@ -14,16 +13,38 @@ interface ArchiveOptions {
 type EpisodesOptions = Partial<Record<'maxCharacters', any>>
 type RecallOptions = Partial<Record<'maxCharacters' | 'recentMessages' | 'excludeIds', any>>
 
-const POINTER = /然后|后来|那个|这个|那件|这件|当时|刚才|继续|上次|之前|还记得|接着|\b(it|that|then|continue|previous|earlier)\b/i
+const POINTER =
+  /然后|后来|那个|这个|那件|这件|当时|刚才|继续|上次|之前|还记得|接着|\b(it|that|then|continue|previous|earlier)\b/i
 const RESET = /^(换个话题|另一个问题|不说这个|先不聊|new topic\b)/i
-const STOP = new Set(['然后', '后来', '那个', '这个', '什么', '怎么', '之前', '刚才', '我们', '你们', '他们', '一下', '记得', '时候'])
-export const clip = (text, length) => Array.from(String(text || '')).slice(0, Math.max(0, length)).join('')
+const STOP = new Set([
+  '然后',
+  '后来',
+  '那个',
+  '这个',
+  '什么',
+  '怎么',
+  '之前',
+  '刚才',
+  '我们',
+  '你们',
+  '他们',
+  '一下',
+  '记得',
+  '时候',
+])
+export const clip = (text, length) =>
+  Array.from(String(text || ''))
+    .slice(0, Math.max(0, length))
+    .join('')
 
 export function terms(text) {
-  const normalized = String(text || '').normalize('NFKC').toLowerCase()
+  const normalized = String(text || '')
+    .normalize('NFKC')
+    .toLowerCase()
   const result: string[] = normalized.match(/[a-z0-9][a-z0-9_+.-]*/g) || []
   for (const run of normalized.match(/[\p{Script=Han}]+/gu) || []) {
-    for (let i = 0; i + 1 < run.length; i++) if (!STOP.has(run.slice(i, i + 2))) result.push(run.slice(i, i + 2))
+    for (let i = 0; i + 1 < run.length; i++)
+      if (!STOP.has(run.slice(i, i + 2))) result.push(run.slice(i, i + 2))
   }
   return result
 }
@@ -34,76 +55,95 @@ export function queriesFor(query, recent = []) {
   const result = [clip(current, 600)]
   const hasNamedTopic = /[a-z][a-z0-9_+.-]{2,}/i.test(current) || terms(current).length >= 2
   if (RESET.test(current) || (!POINTER.test(current) && hasNamedTopic)) return result
-  // Most recent user cues have priority. Assistant text is only a last-resort
-  // discourse cue and is never evidence for a user/prototype fact.
-  const users = recent.filter(m => m.role === 'user' && m.text).slice(-3).reverse()
+
+  const users = recent
+    .filter((m) => m.role === 'user' && m.text)
+    .slice(-3)
+    .reverse()
   for (const m of users) if (terms(m.text).length) result.push(clip(m.text, 400))
   if (result.length === 1) {
-    const last = recent.filter(m => m.role === 'assistant' && m.text).at(-1)
+    const last = recent.filter((m) => m.role === 'assistant' && m.text).at(-1)
     if (last) result.push(clip(last.text, 250))
   }
   return [...new Set(result)].slice(0, 4)
 }
 
-/** BM25 over independent query variants, reciprocal-rank fusion, and diversity. */
-export function retrieve(queries, documents, { limit = 6, textOf = d => d.text, eligible = () => true } : RetrieveOptions = {}) {
-  const docs = documents.filter(eligible).map(item => {
-    // 片段的分词结果可以随片段对象缓存（群里每轮都要对几千个片段重新分词，占大半时间）
-    const words = item._terms || terms(textOf(item)), tf = new Map()
+export function retrieve(
+  queries,
+  documents,
+  { limit = 6, textOf = (d) => d.text, eligible = () => true }: RetrieveOptions = {},
+) {
+  const docs = documents.filter(eligible).map((item) => {
+    const words = item._terms || terms(textOf(item)),
+      tf = new Map()
     for (const word of words) tf.set(word, (tf.get(word) || 0) + 1)
     return { item, tf, length: words.length || 1 }
   })
-  const df = new Map(), avg = docs.reduce((n, d) => n + d.length, 0) / (docs.length || 1)
+  const df = new Map(),
+    avg = docs.reduce((n, d) => n + d.length, 0) / (docs.length || 1)
   for (const d of docs) for (const t of d.tf.keys()) df.set(t, (df.get(t) || 0) + 1)
   const fused = new Map()
   queries.forEach((query, qi) => {
     const words = [...new Set(terms(query))]
-    const hits = docs.map(d => {
-      let score = 0
-      for (const word of words) {
-        const f = d.tf.get(word) || 0
-        if (f) score += Math.log(1 + (docs.length - df.get(word) + .5) / (df.get(word) + .5)) * f * 2.2 / (f + 1.2 * (.25 + .75 * d.length / avg))
-      }
-      return { d, score }
-    }).filter(h => h.score >= (docs.length < 4 ? .1 : .45)).sort((a, b) => b.score - a.score).slice(0, 30)
+    const hits = docs
+      .map((d) => {
+        let score = 0
+        for (const word of words) {
+          const f = d.tf.get(word) || 0
+          if (f)
+            score +=
+              (Math.log(1 + (docs.length - df.get(word) + 0.5) / (df.get(word) + 0.5)) * f * 2.2) /
+              (f + 1.2 * (0.25 + (0.75 * d.length) / avg))
+        }
+        return { d, score }
+      })
+      .filter((h) => h.score >= (docs.length < 4 ? 0.1 : 0.45))
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 30)
     hits.forEach((h, i) => {
       const previous = fused.get(h.d.item) || { item: h.d.item, score: 0, lexical: 0, tf: h.d.tf }
-      previous.score += (qi === 0 ? 2.5 : .65) / (30 + i + 1)
+      previous.score += (qi === 0 ? 2.5 : 0.65) / (30 + i + 1)
       previous.lexical = Math.max(previous.lexical, h.score)
       fused.set(h.d.item, previous)
     })
   })
   const selected = []
-  for (const hit of [...fused.values()].sort((a, b) => b.score - a.score || b.lexical - a.lexical)) {
-    const duplicate = selected.some(other => {
+  for (const hit of [...fused.values()].sort(
+    (a, b) => b.score - a.score || b.lexical - a.lexical,
+  )) {
+    const duplicate = selected.some((other) => {
       let shared = 0
       for (const t of hit.tf.keys()) if (other.tf.has(t)) shared++
       const overlap = shared / (hit.tf.size + other.tf.size - shared || 1)
-      // Keep versions of a fact: similar wording can contain a crucial negation.
-      return overlap > .94 && String(textOf(hit.item)) === String(textOf(other.item))
+
+      return overlap > 0.94 && String(textOf(hit.item)) === String(textOf(other.item))
     })
     if (!duplicate) selected.push(hit)
     if (selected.length >= limit) break
   }
-  return selected.map(h => ({ ...h.item, retrievalScore: h.score }))
+  return selected.map((h) => ({ ...h.item, retrievalScore: h.score }))
 }
 
 export function packEvidence(items, render, maxCharacters = 4000) {
-  const result = [], selected = []
+  const result = [],
+    selected = []
   let used = 0
   for (const item of items) {
-    const line = render(item), size = Array.from(line).length + 1
-    // Do not cut JSON/source records in half, and try smaller remaining records.
+    const line = render(item),
+      size = Array.from(line).length + 1
+
     if (used + size > maxCharacters) continue
-    result.push(line); selected.push(item); used += size
+    result.push(line)
+    selected.push(item)
+    used += size
   }
   return { text: result.join('\n'), selected, characters: Math.max(0, used - 1) }
 }
 
 export function recentWithin(messages, maxCharacters = 6000) {
-  const result = []; let used = 0
-  // Preserve complete user/assistant exchanges. A final outstanding user message
-  // is also retained as a complete unit. Oversized units are skipped, not sliced.
+  const result = []
+  let used = 0
+
   const units = []
   for (const message of messages) {
     if (message.role === 'user' || !units.length) units.push([])
@@ -112,29 +152,57 @@ export function recentWithin(messages, maxCharacters = 6000) {
   for (const unit of units.reverse()) {
     const size = unit.reduce((n, m) => n + Array.from(m.text || '').length, 0)
     if (used + size > maxCharacters) break
-    result.unshift(...unit); used += size
+    result.unshift(...unit)
+    used += size
   }
   return result
 }
 
-export function createConversationArchive({ directory, namespace = 'default', now = Date.now, store, visible = () => true, visibleKey }: ArchiveOptions) {
+export function createConversationArchive({
+  directory,
+  namespace = 'default',
+  now = Date.now,
+  store,
+  visible = () => true,
+  visibleKey,
+}: ArchiveOptions) {
   let previous: Awaited<ReturnType<typeof openEvidenceStore>> | undefined
   let closed = false
   async function room(chatId: string) {
     if (closed) throw Error('Conversation archive closed')
     if (!chatId) throw Error('Conversation identity required')
     const db = await store()
-    if (previous !== db) { episodeCache.clear(); previous = db }
+    if (previous !== db) {
+      episodeCache.clear()
+      previous = db
+    }
     await db?.migrate(namespace, chatId)
     return db
   }
 
-  async function append(chatId: string, { role, text, id = randomUUID(), speakerId = '', at = now(), contextAt = at }: Pick<Evidence, 'role' | 'text'> & Partial<Evidence>) {
+  async function append(
+    chatId: string,
+    {
+      role,
+      text,
+      id = randomUUID(),
+      speakerId = '',
+      at = now(),
+      contextAt = at,
+    }: Pick<Evidence, 'role' | 'text'> & Partial<Evidence>,
+  ) {
     if (role !== 'user' && role !== 'assistant') throw Error('Invalid conversation role')
     const body = String(text || '').trim()
     if (!body) return false
     const timestamp = Number(at) || now()
-    return (await room(chatId))?.append(namespace, chatId, { id, role, text: body, speakerId: String(speakerId), at: timestamp, contextAt: Number(contextAt) || timestamp })
+    return (await room(chatId))?.append(namespace, chatId, {
+      id,
+      role,
+      text: body,
+      speakerId: String(speakerId),
+      at: timestamp,
+      contextAt: Number(contextAt) || timestamp,
+    })
   }
 
   async function recent(chatId: string, limit = 32) {
@@ -146,73 +214,109 @@ export function createConversationArchive({ directory, namespace = 'default', no
     const result: Evidence[] = []
     while (end > 0 && result.length < count) {
       const start = Math.max(0, end - Math.max(64, count))
-      const rows = (await store.range(namespace, chatId, start, end)).filter(row => visible(chatId, row))
+      const rows = (await store.range(namespace, chatId, start, end)).filter((row) =>
+        visible(chatId, row),
+      )
       result.unshift(...rows.slice(result.length - count))
       end = start
     }
-    return result.map(row => ({ ...row }))
+    return result.map((row) => ({ ...row }))
   }
 
-  const episodeCache = new Map() // `${chatId}|${maxCharacters}` → { vis, start, consumed, list, block, serializedSize }
+  const episodeCache = new Map()
   const EPISODE_CACHE_MAX = 16
   const EPISODE_SCAN_MAX = 20_000
-  // 窗口起点按步长对齐：否则每来一条消息窗口就滑动一格，缓存全废、整份重切。
+
   const EPISODE_WINDOW_STEP = 2_000
   const viewStamp = (chatId) => {
     if (!visibleKey) return ''
-    try { return String(visibleKey(chatId)) } catch (error) { return 'error:' + error.message }
+    try {
+      return String(visibleKey(chatId))
+    } catch (error) {
+      return 'error:' + error.message
+    }
   }
-  function episodeOf (block) {
-    return { id: 'conversation-' + block[0].id, at: block[0].at, source: 'new_conversation',
-      visibility: 'same_conversation', evidence_ids: block.map(m => m.id), context: block.map(m => ({ ...m })),
-      text: block.map(m => `${m.role}: ${m.text}`).join('\n') }
+  function episodeOf(block) {
+    return {
+      id: 'conversation-' + block[0].id,
+      at: block[0].at,
+      source: 'new_conversation',
+      visibility: 'same_conversation',
+      evidence_ids: block.map((m) => m.id),
+      context: block.map((m) => ({ ...m })),
+      text: block.map((m) => `${m.role}: ${m.text}`).join('\n'),
+    }
   }
-  async function episodes(chatId, { maxCharacters = 2000 } : EpisodesOptions = {}) {
+  async function episodes(chatId, { maxCharacters = 2000 }: EpisodesOptions = {}) {
     const store = await room(chatId)
     if (!store) return []
     const length = await store.length(namespace, chatId)
-    // Reserve the episode wrapper and evidence IDs. Split at source-message
-    // boundaries, so a large paste cannot hide its small neighboring facts.
+
     const recordBudget = Math.max(1, maxCharacters - 256)
     const vis = viewStamp(chatId)
     const key = chatId + '|' + maxCharacters
     const overflow = length - EPISODE_SCAN_MAX
-    const start = overflow <= 0 ? 0 : Math.floor(overflow / EPISODE_WINDOW_STEP) * EPISODE_WINDOW_STEP
+    const start =
+      overflow <= 0 ? 0 : Math.floor(overflow / EPISODE_WINDOW_STEP) * EPISODE_WINDOW_STEP
     let entry = episodeCache.get(key)
-    episodeCache.delete(key) // 命中与否都重插到队尾，当 LRU 用
+    episodeCache.delete(key)
     if (!entry || entry.vis !== vis || entry.start !== start || entry.consumed > length) {
       entry = { vis, start, consumed: start, list: [], block: [], serializedSize: 0 }
     }
     const emit = () => {
       if (!entry.block.length) return
-      entry.list.push(episodeOf(entry.block)); entry.block = []; entry.serializedSize = 0
+      entry.list.push(episodeOf(entry.block))
+      entry.block = []
+      entry.serializedSize = 0
     }
     for (const m of await store.range(namespace, chatId, entry.consumed, length)) {
       entry.consumed++
       if (!visible(chatId, m)) continue
       const size = JSON.stringify(m).length + JSON.stringify(m.id).length + 2
       const block = entry.block
-      if (block.length && (m.at - block.at(-1).at > 30 * 60_000 || (m.role === 'user' && block.length >= 8) || entry.serializedSize + size > recordBudget)) emit()
-      entry.block.push(m); entry.serializedSize += size
+      if (
+        block.length &&
+        (m.at - block.at(-1).at > 30 * 60_000 ||
+          (m.role === 'user' && block.length >= 8) ||
+          entry.serializedSize + size > recordBudget)
+      )
+        emit()
+      entry.block.push(m)
+      entry.serializedSize += size
       if (entry.serializedSize >= recordBudget) emit()
     }
     episodeCache.set(key, entry)
-    while (episodeCache.size > EPISODE_CACHE_MAX) episodeCache.delete(episodeCache.keys().next().value)
-    // 尾部那段还开着（下一条可能接着进同一段），返回时只临时包一层，不改缓存状态。
+    while (episodeCache.size > EPISODE_CACHE_MAX)
+      episodeCache.delete(episodeCache.keys().next().value)
+
     return entry.block.length ? [...entry.list, episodeOf(entry.block)] : entry.list.slice()
   }
-  // 每轮的预算过滤也要把每个片段重新 stringify 一遍，几千个片段就是几百毫秒。
-  // 片段内容不随查询变，只有「含近期窗口里那些消息」的片段才需要重算，其余记下长度复用。
-  const renderCache = new WeakMap() // episode → 全量渲染字数
-  async function recall(chatId, query, { maxCharacters = 4000, recentMessages, excludeIds = [] } : RecallOptions = {}) {
+
+  const renderCache = new WeakMap()
+  async function recall(
+    chatId,
+    query,
+    { maxCharacters = 4000, recentMessages, excludeIds = [] }: RecallOptions = {},
+  ) {
     recentMessages ??= await recent(chatId)
-    const excluded = new Set([...excludeIds, ...recentMessages.map(m => m.id)])
-    const render = e => JSON.stringify({ id: e.id, source: e.source, evidence_ids: e.evidence_ids, context: e.context })
+    const excluded = new Set([...excludeIds, ...recentMessages.map((m) => m.id)])
+    const render = (e) =>
+      JSON.stringify({
+        id: e.id,
+        source: e.source,
+        evidence_ids: e.evidence_ids,
+        context: e.context,
+      })
     const docs = []
     for (const e of await episodes(chatId, { maxCharacters: Math.min(2000, maxCharacters) })) {
-      if (e.context.some(m => excluded.has(m.id))) {
-        const context = e.context.filter(m => !excluded.has(m.id))
-        const doc = { ...e, context, evidence_ids: context.map(m => m.id), text: context.map(m => `${m.role}: ${m.text}`).join('\n') }
+      if (e.context.some((m) => excluded.has(m.id))) {
+        const context = e.context.filter((m) => !excluded.has(m.id))
+        const doc = {
+          ...e,
+          context,
+          evidence_ids: context.map((m) => m.id),
+          text: context.map((m) => `${m.role}: ${m.text}`).join('\n'),
+        }
         if (render(doc).length <= maxCharacters) docs.push(doc)
         continue
       }
@@ -222,7 +326,12 @@ export function createConversationArchive({ directory, namespace = 'default', no
         renderCache.set(e, cached)
       }
       if (cached.chars <= maxCharacters) {
-        if (!e._terms) Object.defineProperty(e, '_terms', { value: terms(e.text), enumerable: false, configurable: true })
+        if (!e._terms)
+          Object.defineProperty(e, '_terms', {
+            value: terms(e.text),
+            enumerable: false,
+            configurable: true,
+          })
         docs.push(e)
       }
     }

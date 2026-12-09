@@ -61,8 +61,6 @@ function Connect({ st, draft, setDraft, toast, reload }) {
   )
 }
 
-/** 选一张图片当头像（最多 5MB）。 */
-
 async function pickAvatar(toast, reload) {
   const inp = document.createElement('input')
   inp.type = 'file'

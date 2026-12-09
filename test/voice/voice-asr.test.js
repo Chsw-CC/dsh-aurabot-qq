@@ -1,8 +1,12 @@
-// 云端语音识别：配置收敛、预置默认值、multipart 请求、密钥遮罩。全部假 fetch，不联网。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { normalize, publicConfig, mergeFromPanel } from '../../src/core/config/index.ts'
-import { asrConfigured, asrSettings, transcribeAudio, ASR_PRESETS } from '../../packages/modules/asr/cloud.ts'
+import {
+  asrConfigured,
+  asrSettings,
+  transcribeAudio,
+  ASR_PRESETS,
+} from '../../packages/modules/asr/cloud.ts'
 import { buildWav } from '../../src/core/message/media/wav.ts'
 
 const log = { info() {}, warn() {}, debug() {} }
@@ -10,7 +14,15 @@ const wav = () => buildWav(new Int16Array(24000), 24000)
 
 test('默认使用魔搭社区；选硅基只填 Key 就能用预置地址和模型', () => {
   const empty = normalize({})
-  assert.deepEqual(empty.voice.asrApi, { provider: 'modelscope', modelscopeToken: '', baseUrl: '', model: '', apiKey: '', language: '', prefer: 'platform' })
+  assert.deepEqual(empty.voice.asrApi, {
+    provider: 'modelscope',
+    modelscopeToken: '',
+    baseUrl: '',
+    model: '',
+    apiKey: '',
+    language: '',
+    prefer: 'platform',
+  })
   assert.equal(asrConfigured(empty.voice), true)
 
   const cfg = normalize({ voice: { asrApi: { provider: 'siliconflow', apiKey: 'sk-asr' } } })
@@ -35,7 +47,9 @@ test('密钥在面板不回显，保存时保留；显式清空才清掉', () =>
 })
 
 test('运行时默认值：地址/模型留空用预置，prefer 乱写回 platform', () => {
-  const cfg = normalize({ voice: { asrApi: { provider: 'openai', baseUrl: '', model: '', prefer: '乱写' } } })
+  const cfg = normalize({
+    voice: { asrApi: { provider: 'openai', baseUrl: '', model: '', prefer: '乱写' } },
+  })
   const s = asrSettings(cfg.voice)
   assert.equal(s.baseUrl, 'https://api.openai.com/v1')
   assert.equal(s.model, 'whisper-1')
@@ -81,27 +95,51 @@ test('multipart 上传 wav，取回 text；带 Authorization', async () => {
 })
 
 test('没密钥也能用；HTTP 失败报状态但不泄露密钥', async () => {
-  const cfg = normalize({ voice: { asrApi: { provider: 'custom', baseUrl: 'http://127.0.0.1:8000/v1', model: 'whisper-1' } } })
+  const cfg = normalize({
+    voice: {
+      asrApi: { provider: 'custom', baseUrl: 'http://127.0.0.1:8000/v1', model: 'whisper-1' },
+    },
+  })
   let seen
   const ok = await transcribeAudio(wav(), cfg.voice, log, {
-    fetchImpl: async (url, init) => { seen = init; return { ok: true, text: async () => '{"text":"嗯"}' } },
+    fetchImpl: async (url, init) => {
+      seen = init
+      return { ok: true, text: async () => '{"text":"嗯"}' }
+    },
   })
   assert.equal(ok, '嗯')
   assert.equal(seen.headers.Authorization, undefined, '本地服务不该硬塞 Bearer')
 
   const cfg2 = normalize({ voice: { asrApi: { provider: 'siliconflow', apiKey: 'sk-secret' } } })
   await assert.rejects(
-    transcribeAudio(wav(), cfg2.voice, log, { fetchImpl: async () => ({ ok: false, status: 401, text: async () => '{"message":"bad key"}' }) }),
+    transcribeAudio(wav(), cfg2.voice, log, {
+      fetchImpl: async () => ({
+        ok: false,
+        status: 401,
+        text: async () => '{"message":"bad key"}',
+      }),
+    }),
     (error) => /HTTP 401/.test(error.message) && !error.message.includes('sk-secret'),
   )
 })
 
 test('没配置或空音频时给人话，不发请求', async () => {
   let calls = 0
-  const fake = async () => { calls++; return { ok: true, text: async () => '{"text":"x"}' } }
-  await assert.rejects(transcribeAudio(wav(), normalize({ voice: { asrApi: { provider: '' } } }).voice, log, { fetchImpl: fake }), /没配置云端识别/)
+  const fake = async () => {
+    calls++
+    return { ok: true, text: async () => '{"text":"x"}' }
+  }
+  await assert.rejects(
+    transcribeAudio(wav(), normalize({ voice: { asrApi: { provider: '' } } }).voice, log, {
+      fetchImpl: fake,
+    }),
+    /没配置云端识别/,
+  )
   const cfg = normalize({ voice: { asrApi: { provider: 'siliconflow', apiKey: 'k' } } })
-  await assert.rejects(transcribeAudio(Buffer.alloc(0), cfg.voice, log, { fetchImpl: fake }), /没有音频/)
+  await assert.rejects(
+    transcribeAudio(Buffer.alloc(0), cfg.voice, log, { fetchImpl: fake }),
+    /没有音频/,
+  )
   assert.equal(calls, 0)
 })
 
@@ -112,7 +150,9 @@ test('社区转写调用 Gradio 上传和队列，仅向魔搭发送 Token', asy
     ['modelscope', '', false, ['huggingface']],
     ['huggingface', 'unused', false, ['huggingface']],
   ]) {
-    const voice = normalize({ voice: { asrApi: { provider, modelscopeToken: token, language: 'zh' } } }).voice
+    const voice = normalize({
+      voice: { asrApi: { provider, modelscopeToken: token, language: 'zh' } },
+    }).voice
     const uploads = []
     const fetchImpl = async (url, init) => {
       const ms = new URL(url).host === 'studio-iic-sensevoice.api-inference.modelscope.net'

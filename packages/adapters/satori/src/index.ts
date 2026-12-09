@@ -1,13 +1,8 @@
-// Satori 适配器：把任意 Satori 协议实现接成 AuraBot 的一个平台。
-//
-// 刻意做成「普通适配器」——不碰任何业务逻辑，只做三件事：
-//   1. 连上 Satori（WebSocket 收事件 + HTTP 发消息）
-//   2. 事件 → InboundMessage（元素树）
-//   3. 发送：元素树 → Satori content
-//
-// 业务插件对它是无感的：`ctx.command` / `ctx.middleware` / `session.send` 照旧。
-
-import type { AdapterRuntime, AdapterSpec, InboundMessage } from '../../../../src/types/adapter/adapter.ts'
+import type {
+  AdapterRuntime,
+  AdapterSpec,
+  InboundMessage,
+} from '../../../../src/types/adapter/adapter.ts'
 import type {
   BotLike,
   BotStatus,
@@ -27,26 +22,25 @@ import { MessageEncoder } from '../../../../src/core/message/element/encoder.ts'
 import type { Element } from '../../../../src/types/core/element.ts'
 import { Bot } from '../../../../src/core/bot/index.ts'
 import { normalize, toText } from '../../../../src/core/message/element/element.ts'
-import { fromSatori, standardMessageElements, toSatoriBody } from '../../../../src/core/message/satori/satori.ts'
+import {
+  fromSatori,
+  standardMessageElements,
+  toSatoriBody,
+} from '../../../../src/core/message/satori/satori.ts'
 import { isAbsolute } from 'node:path'
 import { mediaBlob } from '../../messaging.ts'
 import { UnsupportedApiError } from '../../../../src/core/bot/index.ts'
 import { SatoriClient, SatoriHttpError, type SatoriEvent, type SatoriLogin } from './client.ts'
 
 export interface SatoriAdapterConfig {
-  /** Satori 服务地址，`http://127.0.0.1:5140` / `ws://…` 都行。 */
   endpoint: string
   token?: string
   selfId?: string
   loginPlatform?: string
-  /**
-   * 真实平台名，进 `Target.platform`（discord / telegram / qq……）。
-   * 不写就用 `satori`——插件里 `ctx.platform('discord')` 要能对上，所以建议写上。
-   */
+
   platform?: string
 }
 
-/** Satori 的频道类型：0 文本 / 1 私聊 / 2 分类 / 3 语音。 */
 const CHANNEL_DIRECT = 1
 
 const routes: Record<string, string> = {
@@ -98,8 +92,12 @@ class SatoriMessageEncoder extends MessageEncoder {
     this.submit = submit
   }
 
-  protected visit(element: Element) { this.elements.push(element) }
-  protected flush() { return this.submit(this.elements) }
+  protected visit(element: Element) {
+    this.elements.push(element)
+  }
+  protected flush() {
+    return this.submit(this.elements)
+  }
 }
 
 class SatoriBot extends Bot {
@@ -119,8 +117,14 @@ class SatoriBot extends Bot {
   private readonly messageCapabilities: ReadonlySet<Capability>
   private readonly onlineElements?: ReplyElements
 
-  constructor(platform: string, client: SatoriClient, log: (message: string) => void,
-    capabilities: ReadonlySet<Capability>, prepareContent?: (body: string) => string | Promise<string>, replyElements?: ReplyElements) {
+  constructor(
+    platform: string,
+    client: SatoriClient,
+    log: (message: string) => void,
+    capabilities: ReadonlySet<Capability>,
+    prepareContent?: (body: string) => string | Promise<string>,
+    replyElements?: ReplyElements,
+  ) {
     super()
     this.prepareContent = prepareContent
     this.onlineElements = replyElements
@@ -183,22 +187,30 @@ class SatoriBot extends Bot {
   }
 
   supports(capability: Capability): boolean {
-    if (capability === 'reaction') return this.state === 'online' && this.features?.has('reaction.create') === true
+    if (capability === 'reaction')
+      return this.state === 'online' && this.features?.has('reaction.create') === true
     if (!this.canCreateMessage) return false
-    return this.messageCapabilities.has(capability) || Object.hasOwn(this.replyElements ?? {}, capability)
+    return (
+      this.messageCapabilities.has(capability) ||
+      Object.hasOwn(this.replyElements ?? {}, capability)
+    )
   }
 
   protected createMessageEncoder(channelId: string) {
     this.assertOnline('sendMessage')
     if (!this.canCreateMessage) throw new UnsupportedApiError(this, 'sendMessage')
-    return new SatoriMessageEncoder(async elements => {
+    return new SatoriMessageEncoder(async (elements) => {
       const body = await render(elements, this.prepareContent, this.replyElements)
       if (!body.trim()) return { ok: false, skipped: true }
       return this.client.call('message.create', { channel_id: String(channelId), content: body })
     })
   }
 
-  async sendPrivateMessage(userId: string, content: unknown, _options?: SendOptions): Promise<unknown> {
+  async sendPrivateMessage(
+    userId: string,
+    content: unknown,
+    _options?: SendOptions,
+  ): Promise<unknown> {
     const revision = this.loginRevision
     const channelId = await this.directChannel(userId)
     this.checkLogin(revision)
@@ -227,7 +239,10 @@ class SatoriBot extends Bot {
   }
 
   private assertOnline(action: string): void {
-    if (this.state !== 'online') throw new Error(`机器人 ${this.platform}/${this.id} 不在线，不能 ${action}（${this.reason || '未连接'}）`)
+    if (this.state !== 'online')
+      throw new Error(
+        `机器人 ${this.platform}/${this.id} 不在线，不能 ${action}（${this.reason || '未连接'}）`,
+      )
   }
 
   get user(): User | undefined {
@@ -240,9 +255,12 @@ class SatoriBot extends Bot {
 
   async getLogin() {
     return {
-      platform: this.loginInfo?.platform ?? this.platform, user: await this.getSelf(),
-      status: this.state === 'online' ? 1 as const : 0 as const,
-      sn: this.loginInfo?.sn, adapter: this.loginInfo?.adapter, features: this.loginInfo?.features?.slice(),
+      platform: this.loginInfo?.platform ?? this.platform,
+      user: await this.getSelf(),
+      status: this.state === 'online' ? (1 as const) : (0 as const),
+      sn: this.loginInfo?.sn,
+      adapter: this.loginInfo?.adapter,
+      features: this.loginInfo?.features?.slice(),
     }
   }
 
@@ -251,7 +269,8 @@ class SatoriBot extends Bot {
   }
 
   async internal<T>(action: string, params: Record<string, unknown> = {}): Promise<T> {
-    if (!action || action === '.' || action === '..' || /[/\\?#]/.test(action)) throw Error('无效的平台方法名')
+    if (!action || action === '.' || action === '..' || /[/\\?#]/.test(action))
+      throw Error('无效的平台方法名')
     this.assertOnline(action)
     return this.client.call<T>('internal/' + encodeURIComponent(action), params)
   }
@@ -263,29 +282,53 @@ class SatoriBot extends Bot {
 
   private async page<T>(route: string, params: Record<string, unknown>, map: (value: any) => T) {
     const raw = await this.api(route, params)
-    return { data: rowsOf(raw).map(map), next: typeof raw?.next === 'string' ? raw.next : undefined }
+    return {
+      data: rowsOf(raw).map(map),
+      next: typeof raw?.next === 'string' ? raw.next : undefined,
+    }
   }
 
-  getFriendPage(next?: string) { return this.page('friend.list', { next }, row => mapUser(row)) }
-  async getFriendList() { return (await this.getFriendPage()).data }
-  async getGuild(id: string) { return mapGuild(await this.api('guild.get', { guild_id: id })) }
-  getGuildPage(next?: string) { return this.page('guild.list', { next }, mapGuild) }
-  async getGuildList() { return (await this.getGuildPage()).data }
+  getFriendPage(next?: string) {
+    return this.page('friend.list', { next }, (row) => mapUser(row))
+  }
+  async getFriendList() {
+    return (await this.getFriendPage()).data
+  }
+  async getGuild(id: string) {
+    return mapGuild(await this.api('guild.get', { guild_id: id }))
+  }
+  getGuildPage(next?: string) {
+    return this.page('guild.list', { next }, mapGuild)
+  }
+  async getGuildList() {
+    return (await this.getGuildPage()).data
+  }
   async getGuildMember(guildId: string, userId: string) {
     return mapMember(await this.api('guild.member.get', { guild_id: guildId, user_id: userId }))
   }
   getGuildMemberList(guildId: string, next?: string) {
     return this.page('guild.member.list', { guild_id: guildId, next }, mapMember)
   }
-  async getUserList(guildId: string) { return (await this.getGuildMemberList(guildId)).data }
-  async getChannel(id: string) { return mapChannel(await this.api('channel.get', { channel_id: id }), id) }
-  getChannelPage(guildId: string, next?: string) {
-    return this.page('channel.list', { guild_id: guildId, next }, row => mapChannel(row))
+  async getUserList(guildId: string) {
+    return (await this.getGuildMemberList(guildId)).data
   }
-  async getChannelList(guildId: string) { return (await this.getChannelPage(guildId)).data }
-  async createDirectChannel(userId: string): Promise<Channel> { return { id: await this.directChannel(userId), type: 'direct' } }
+  async getChannel(id: string) {
+    return mapChannel(await this.api('channel.get', { channel_id: id }), id)
+  }
+  getChannelPage(guildId: string, next?: string) {
+    return this.page('channel.list', { guild_id: guildId, next }, (row) => mapChannel(row))
+  }
+  async getChannelList(guildId: string) {
+    return (await this.getChannelPage(guildId)).data
+  }
+  async createDirectChannel(userId: string): Promise<Channel> {
+    return { id: await this.directChannel(userId), type: 'direct' }
+  }
   async getMessage(channelId: string, messageId: string): Promise<Message> {
-    const raw = await this.api('message.get', { channel_id: String(channelId), message_id: String(messageId) })
+    const raw = await this.api('message.get', {
+      channel_id: String(channelId),
+      message_id: String(messageId),
+    })
     return mapMessage(raw, channelId)
   }
 
@@ -295,7 +338,8 @@ class SatoriBot extends Bot {
 
   async getMessagePage(channelId: string, query: MessageQuery = {}) {
     const revision = this.loginRevision
-    const channel = query.address === 'user' ? await this.directChannel(channelId) : String(channelId)
+    const channel =
+      query.address === 'user' ? await this.directChannel(channelId) : String(channelId)
     this.checkLogin(revision)
     const raw = await this.api('message.list', {
       channel_id: channel,
@@ -306,13 +350,17 @@ class SatoriBot extends Bot {
     })
     this.checkLogin(revision)
     return {
-      data: rowsOf(raw).map(item => mapMessage(item, channel)),
-      ...(typeof raw?.next === 'string' && { next: raw.next }), ...(typeof raw?.prev === 'string' && { prev: raw.prev })
+      data: rowsOf(raw).map((item) => mapMessage(item, channel)),
+      ...(typeof raw?.next === 'string' && { next: raw.next }),
+      ...(typeof raw?.prev === 'string' && { prev: raw.prev }),
     }
   }
 
   async deleteMessage(channelId: string, messageId: string): Promise<void> {
-    await this.api('message.delete', { channel_id: String(channelId), message_id: String(messageId) })
+    await this.api('message.delete', {
+      channel_id: String(channelId),
+      message_id: String(messageId),
+    })
   }
 
   async updateMessage(channelId: string, messageId: string, content: unknown): Promise<Message> {
@@ -325,11 +373,19 @@ class SatoriBot extends Bot {
   }
 
   async createReaction(channelId: string, messageId: string, emoji: string): Promise<void> {
-    await this.api('reaction.create', { channel_id: String(channelId), message_id: String(messageId), emoji })
+    await this.api('reaction.create', {
+      channel_id: String(channelId),
+      message_id: String(messageId),
+      emoji,
+    })
   }
 
   async deleteReaction(channelId: string, messageId: string, emoji: string): Promise<void> {
-    await this.api('reaction.delete', { channel_id: String(channelId), message_id: String(messageId), emoji })
+    await this.api('reaction.delete', {
+      channel_id: String(channelId),
+      message_id: String(messageId),
+      emoji,
+    })
   }
 
   async handleFriendRequest(messageId: string, approve: boolean, comment?: string) {
@@ -360,23 +416,36 @@ class SatoriBot extends Bot {
     await this.api('guild.member.role.set', { guild_id: guildId, user_id: userId, role_id: roleId })
   }
   async unsetGuildMemberRole(guildId: string, userId: string, roleId: string) {
-    await this.api('guild.member.role.unset', { guild_id: guildId, user_id: userId, role_id: roleId })
+    await this.api('guild.member.role.unset', {
+      guild_id: guildId,
+      user_id: userId,
+      role_id: roleId,
+    })
   }
   async clearReaction(channelId: string, messageId: string, emoji?: string) {
     await this.api('reaction.clear', { channel_id: channelId, message_id: messageId, emoji })
   }
   getReactionList(channelId: string, messageId: string, emoji: string, next?: string) {
-    return this.page('reaction.list', { channel_id: channelId, message_id: messageId, emoji, next }, row => mapUser(row))
+    return this.page(
+      'reaction.list',
+      { channel_id: channelId, message_id: messageId, emoji, next },
+      (row) => mapUser(row),
+    )
   }
   getGuildRoleList(guildId: string, next?: string) {
-    return this.page('guild.role.list', { guild_id: guildId, next }, row => ({ id: String(row.id), name: row.name }))
+    return this.page('guild.role.list', { guild_id: guildId, next }, (row) => ({
+      id: String(row.id),
+      name: row.name,
+    }))
   }
   async createGuildRole(guildId: string, data: { name?: string }) {
     const row = await this.api('guild.role.create', { guild_id: guildId, data })
     return { id: String(row.id), name: row.name }
   }
   async createChannel(guildId: string, data: Partial<Channel>) {
-    return mapChannel(await this.api('channel.create', { guild_id: guildId, data: channelData(data) }))
+    return mapChannel(
+      await this.api('channel.create', { guild_id: guildId, data: channelData(data) }),
+    )
   }
   async updateChannel(id: string, data: Partial<Channel>) {
     await this.api('channel.update', { channel_id: id, data: channelData(data) })
@@ -384,9 +453,16 @@ class SatoriBot extends Bot {
 
   private async api(method: string, params: Record<string, unknown>): Promise<any> {
     this.assertOnline(method)
-    try { return await this.client.call(method, params) }
-    catch (error) {
-      if (error instanceof SatoriHttpError && (error.status === 501 || error.status === 404 && !this.features && /unknown api|unknown route|unsupported api/i.test(error.message))) {
+    try {
+      return await this.client.call(method, params)
+    } catch (error) {
+      if (
+        error instanceof SatoriHttpError &&
+        (error.status === 501 ||
+          (error.status === 404 &&
+            !this.features &&
+            /unknown api|unknown route|unsupported api/i.test(error.message)))
+      ) {
         throw new UnsupportedApiError(this, method)
       }
       throw error
@@ -394,12 +470,19 @@ class SatoriBot extends Bot {
   }
 }
 
-/** 元素树 → Satori content；已经是字符串就原样当消息体（含标签时按元素解析）。 */
-async function render(content: unknown, prepare?: (body: string) => string | Promise<string>, declared?: ReplyElements): Promise<string> {
+async function render(
+  content: unknown,
+  prepare?: (body: string) => string | Promise<string>,
+  declared?: ReplyElements,
+): Promise<string> {
   async function visit(elements: Element[]): Promise<Element[]> {
     const nodes: Element[] = []
     for (let element of elements) {
-      if ((element.type === 'poke' || element.type.includes(':')) && !Object.hasOwn(declared ?? {}, element.type)) continue
+      if (
+        (element.type === 'poke' || element.type.includes(':')) &&
+        !Object.hasOwn(declared ?? {}, element.type)
+      )
+        continue
       if (element.children?.length) {
         const children = await visit(element.children)
         if (!children.length) continue
@@ -408,9 +491,17 @@ async function render(content: unknown, prepare?: (body: string) => string | Pro
       if (!prepare && ['image', 'img', 'file', 'voice', 'audio', 'video'].includes(element.type)) {
         const src = String(element.attrs.url ?? element.attrs.src ?? '')
         if (isAbsolute(src) || /^(?:file:|base64:\/\/)/i.test(src)) {
-          const kind = ['image', 'img'].includes(element.type) ? 'image' : ['voice', 'audio'].includes(element.type) ? 'audio' : 'other'
+          const kind = ['image', 'img'].includes(element.type)
+            ? 'image'
+            : ['voice', 'audio'].includes(element.type)
+              ? 'audio'
+              : 'other'
           const blob = await mediaBlob(src, undefined, kind)
-          const source = 'data:' + blob.type + ';base64,' + Buffer.from(await blob.arrayBuffer()).toString('base64')
+          const source =
+            'data:' +
+            blob.type +
+            ';base64,' +
+            Buffer.from(await blob.arrayBuffer()).toString('base64')
           const { src: _, ...attrs } = element.attrs
           element = { ...element, attrs: { ...attrs, url: source } }
         }
@@ -423,8 +514,10 @@ async function render(content: unknown, prepare?: (body: string) => string | Pro
   return prepare ? prepare(body) : body
 }
 
-/** 事件 → InboundMessage。认不出来的事件返回 null。 */
-export function inboundOf(event: SatoriEvent, bot: { rememberDirect(userId: string, channelId: string): void }): InboundMessage | null {
+export function inboundOf(
+  event: SatoriEvent,
+  bot: { rememberDirect(userId: string, channelId: string): void },
+): InboundMessage | null {
   if (event.type !== 'message-created' || !event.message) return null
   const userId = String(event.user?.id ?? '')
   const channelId = String(event.channel?.id ?? '')
@@ -452,13 +545,18 @@ export function inboundOf(event: SatoriEvent, bot: { rememberDirect(userId: stri
   }
 }
 
-export function satoriAdapter(prepareContent?: (body: string) => string | Promise<string>, webSocketImpl?: typeof WebSocket,
-  replyElements?: ReplyElements, capabilities: readonly Capability[] = standardMessageElements.map(([cap]) => cap)): AdapterSpec {
+export function satoriAdapter(
+  prepareContent?: (body: string) => string | Promise<string>,
+  webSocketImpl?: typeof WebSocket,
+  replyElements?: ReplyElements,
+  capabilities: readonly Capability[] = standardMessageElements.map(([cap]) => cap),
+): AdapterSpec {
   const messageCapabilities = new Set(capabilities)
   return {
     platform: 'satori',
-    // 真正的平台名在配置里（discord / telegram / qq……）；没写才退回协议名
-    resolvePlatform: (config) => String((config as SatoriAdapterConfig | undefined)?.platform || 'satori'),
+
+    resolvePlatform: (config) =>
+      String((config as SatoriAdapterConfig | undefined)?.platform || 'satori'),
     name: 'Satori 协议',
 
     async connect(config, runtime: AdapterRuntime): Promise<BotLike> {
@@ -481,22 +579,41 @@ export function satoriAdapter(prepareContent?: (body: string) => string | Promis
           warn: (...args) => runtime.log(args.map(String).join(' ')),
           error: (...args) => runtime.log(args.map(String).join(' ')),
         },
-        onReady: logins => {
+        onReady: (logins) => {
           singleLogin = logins.length === 1
-          const generic = !selected && !cfg.loginPlatform && (cfg.platform === 'satori' || LEGACY_SATORI_PLATFORMS.includes(cfg.platform || ''))
+          const generic =
+            !selected &&
+            !cfg.loginPlatform &&
+            (cfg.platform === 'satori' || LEGACY_SATORI_PLATFORMS.includes(cfg.platform || ''))
           const platform = selected?.platform || cfg.loginPlatform || cfg.platform
           const selfId = selected?.user?.id || cfg.selfId
-          const matches = logins.filter(login => login.user?.id && (generic || !platform || login.platform === platform || (!cfg.loginPlatform && !selected && platform === 'qq' && login.platform === 'onebot')) && (!selfId || login.user.id === selfId))
+          const matches = logins.filter(
+            (login) =>
+              login.user?.id &&
+              (generic ||
+                !platform ||
+                login.platform === platform ||
+                (!cfg.loginPlatform &&
+                  !selected &&
+                  platform === 'qq' &&
+                  login.platform === 'onebot')) &&
+              (!selfId || login.user.id === selfId),
+          )
           bound = matches.length === 1
           if (!bound) {
-            bot.markOffline(matches.length ? '存在多个匹配账号，请读取账号并选择要接入的机器人' : '服务端没有匹配的账号，请重新读取账号并选择机器人')
+            bot.markOffline(
+              matches.length
+                ? '存在多个匹配账号，请读取账号并选择要接入的机器人'
+                : '服务端没有匹配的账号，请重新读取账号并选择机器人',
+            )
             runtime.statusChanged?.(bot.lastError)
             return
           }
           selected = matches[0]
           client.bindLogin(selected)
           bot.setLogin(selected)
-          if (selected.status != null && selected.status !== 1) bot.markOffline('已连接服务端，等待账号上线或收到该账号的消息')
+          if (selected.status != null && selected.status !== 1)
+            bot.markOffline('已连接服务端，等待账号上线或收到该账号的消息')
           else bot.markOnline()
           runtime.emitEvent?.('login-added', { login: selected })
           runtime.statusChanged?.(bot.lastError || undefined)
@@ -504,24 +621,45 @@ export function satoriAdapter(prepareContent?: (body: string) => string | Promis
         onEvent: (event) => {
           const eventPlatform = event.login?.platform ?? event.platform
           const eventAccount = event.login?.user?.id ?? event.self_id
-          if (eventPlatform != null && eventPlatform !== selected?.platform || eventAccount != null && String(eventAccount) !== selected?.user?.id ||
-              !singleLogin && (eventPlatform == null || eventAccount == null)) return
+          if (
+            (eventPlatform != null && eventPlatform !== selected?.platform) ||
+            (eventAccount != null && String(eventAccount) !== selected?.user?.id) ||
+            (!singleLogin && (eventPlatform == null || eventAccount == null))
+          )
+            return
           if (!selected) return
-          if (event.type === 'login-added' || event.type === 'login-updated' || event.type === 'login-removed') {
+          if (
+            event.type === 'login-added' ||
+            event.type === 'login-updated' ||
+            event.type === 'login-removed'
+          ) {
             bound = event.type !== 'login-removed'
             if (event.login) {
-              selected = { ...selected, ...event.login, user: { ...selected.user, ...event.login.user } }
+              selected = {
+                ...selected,
+                ...event.login,
+                user: { ...selected.user, ...event.login.user },
+              }
               bot.setLogin(selected)
               client.bindLogin(selected)
             }
-            if (event.type === 'login-removed' || event.login?.status != null && event.login.status !== 1) bot.markOffline('服务端报告该账号离线')
+            if (
+              event.type === 'login-removed' ||
+              (event.login?.status != null && event.login.status !== 1)
+            )
+              bot.markOffline('服务端报告该账号离线')
             else if (event.login?.status === 1) bot.markOnline()
-            runtime.emitEvent?.(event.type,event)
+            runtime.emitEvent?.(event.type, event)
             runtime.statusChanged?.(bot.lastError || undefined)
             return
           }
           if (!bound) return
-          if (bot.status !== 'online' && event.type === 'message-created' && eventPlatform === selected.platform && String(eventAccount) === selected.user.id) {
+          if (
+            bot.status !== 'online' &&
+            event.type === 'message-created' &&
+            eventPlatform === selected.platform &&
+            String(eventAccount) === selected.user.id
+          ) {
             bot.markOnline()
             runtime.statusChanged?.()
           }
@@ -540,7 +678,14 @@ export function satoriAdapter(prepareContent?: (body: string) => string | Promis
         },
       })
 
-      bot = new SatoriBot(platform, client, runtime.log, messageCapabilities, prepareContent, replyElements)
+      bot = new SatoriBot(
+        platform,
+        client,
+        runtime.log,
+        messageCapabilities,
+        prepareContent,
+        replyElements,
+      )
       const cancel = () => client.close()
       runtime.signal?.throwIfAborted()
       runtime.signal?.addEventListener('abort', cancel, { once: true })
@@ -570,17 +715,32 @@ export function satoriAdapter(prepareContent?: (body: string) => string | Promis
 
 const disconnectOf = new WeakMap<BotLike, () => void>()
 
-const CHANNEL_TYPES: Record<number, ChannelType> = { 0: 'text', 1: 'direct', 2: 'category', 3: 'voice' }
+const CHANNEL_TYPES: Record<number, ChannelType> = {
+  0: 'text',
+  1: 'direct',
+  2: 'category',
+  3: 'voice',
+}
 
-function channelData(channel:Partial<Channel>) {
-  const types = {text:0,direct:1,category:2,voice:3}
-  return {name:channel.name,type:channel.type && types[channel.type],parent_id:channel.parentId}
+function channelData(channel: Partial<Channel>) {
+  const types = { text: 0, direct: 1, category: 2, voice: 3 }
+  return {
+    name: channel.name,
+    type: channel.type && types[channel.type],
+    parent_id: channel.parentId,
+  }
 }
-function mapGuild(row:any): Guild {
-  return {id:String(row?.id ?? ''),name:row?.name,avatar:row?.avatar,raw:row}
+function mapGuild(row: any): Guild {
+  return { id: String(row?.id ?? ''), name: row?.name, avatar: row?.avatar, raw: row }
 }
-function mapMember(row:any): GuildMember {
-  return {user:mapUser(row?.user ?? row),nick:row?.nick,roles:row?.roles?.map(String),joinedAt:row?.joined_at,raw:row}
+function mapMember(row: any): GuildMember {
+  return {
+    user: mapUser(row?.user ?? row),
+    nick: row?.nick,
+    roles: row?.roles?.map(String),
+    joinedAt: row?.joined_at,
+    raw: row,
+  }
 }
 
 function rowsOf(value: any): any[] {

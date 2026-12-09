@@ -1,4 +1,3 @@
-/** Bot-scoped identity rows exposed through Minato's built-in tables. */
 export interface IdentityRecord {
   platform: string
   botId: string

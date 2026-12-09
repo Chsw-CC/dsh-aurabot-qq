@@ -1,4 +1,3 @@
-// 语音条变声（用翻唱里导入的 RVC 音色）：配置归一化 + 组合逻辑（不跑真 RVC）。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { normalize } from '../../src/core/config/index.ts'
@@ -15,12 +14,22 @@ test('语音变声配置：默认不变声；变调夹在 ±24 半音', () => {
 })
 
 test('没选翻唱音色时，语音保持 TTS 原声', async () => {
-  const conv = createSongVoice({ getConfig: () => ({ voice: { songVoice: '' } }), getSong: () => { throw new Error('不该调用') }, dataDir: () => '/tmp/x' })
+  const conv = createSongVoice({
+    getConfig: () => ({ voice: { songVoice: '' } }),
+    getSong: () => {
+      throw new Error('不该调用')
+    },
+    dataDir: () => '/tmp/x',
+  })
   assert.equal(await conv('/tmp/a.wav'), '/tmp/a.wav')
 })
 
 test('翻唱模块没在跑时，语音保持 TTS 原声', async () => {
-  const conv = createSongVoice({ getConfig: () => ({ voice: { songVoice: 'my-voice', songPitch: 12 } }), getSong: () => null, dataDir: () => '/tmp/x' })
+  const conv = createSongVoice({
+    getConfig: () => ({ voice: { songVoice: 'my-voice', songPitch: 12 } }),
+    getSong: () => null,
+    dataDir: () => '/tmp/x',
+  })
   assert.equal(await conv('/tmp/a.wav'), '/tmp/a.wav')
 })
 
@@ -28,17 +37,28 @@ test('选了翻唱音色时，用对应音色和变调调 RVC，返回变声后�
   const calls = []
   const conv = createSongVoice({
     getConfig: () => ({ voice: { songVoice: 'my-voice', songPitch: 12 } }),
-    getSong: () => ({ convertSpeech: async (file, opts) => { calls.push({ file, opts }); return '/tmp/out.wav' } }),
+    getSong: () => ({
+      convertSpeech: async (file, opts) => {
+        calls.push({ file, opts })
+        return '/tmp/out.wav'
+      },
+    }),
     dataDir: (sub) => '/tmp/data/' + sub,
   })
   assert.equal(await conv('/tmp/a.wav'), '/tmp/out.wav')
-  assert.deepEqual(calls, [{ file: '/tmp/a.wav', opts: { voice: 'my-voice', pitch: 12, outDir: '/tmp/data/voice-rvc' } }])
+  assert.deepEqual(calls, [
+    { file: '/tmp/a.wav', opts: { voice: 'my-voice', pitch: 12, outDir: '/tmp/data/voice-rvc' } },
+  ])
 })
 
 test('变声出错会抛出（由 tts 层兜底用原声），不会静默返回错误文件', async () => {
   const conv = createSongVoice({
     getConfig: () => ({ voice: { songVoice: 'my-voice' } }),
-    getSong: () => ({ convertSpeech: async () => { throw new Error('翻唱环境还没装好') } }),
+    getSong: () => ({
+      convertSpeech: async () => {
+        throw new Error('翻唱环境还没装好')
+      },
+    }),
     dataDir: () => '/tmp/data',
     log: { warn() {} },
   })

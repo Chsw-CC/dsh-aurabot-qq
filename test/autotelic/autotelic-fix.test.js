@@ -1,8 +1,3 @@
-// 自驱引擎 v5 · 机制回归三件套（原 v3「三病修复」回归的 v5 口径继承）：
-//   1. 防重入：回味在途时 tick/fire/ignite 一律 skipped-busy（原 runtime running 标记 → schedule）
-//   2. 瞬态退避：后台会话冷却/超时是瞬态——退避重试不计失败（原 runtime TRANSIENT_RE → exec-v5）
-//   3. 熔断：连续 3 轮全灭 / 连续 2 次叫停 → 静默 + 待检视（原 runtime 指纹熔断 → feedback）
-// 机制本体分别在成员 A（schedule.js）/ C（exec.js、feedback.js）的交付里，本文件是集成口径的回归保险。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -19,19 +14,26 @@ const tmp = (t, name) => {
   return root
 }
 
-// ---------- 1. 防重入 ----------
-
 test('防重入：在途回味期间 tick/fire 一律 skipped-busy，绝不叠轮', async (t) => {
   const dir = tmp(t, 'reentry')
   let resolveRun
-  const gate = new Promise((r) => { resolveRun = r })
+  const gate = new Promise((r) => {
+    resolveRun = r
+  })
   const schedule = createSchedule({
-    settings: () => ({ enabled: true, awakeFrom: 0, awakeTo: 24, minIntervalMinutes: 5, maxIntervalMinutes: 5, maxPerDay: 0 }),
+    settings: () => ({
+      enabled: true,
+      awakeFrom: 0,
+      awakeTo: 24,
+      minIntervalMinutes: 5,
+      maxIntervalMinutes: 5,
+      maxPerDay: 0,
+    }),
     file: join(dir, 'schedule.json'),
-    run: () => gate, // 第一轮挂住不放
+    run: () => gate,
   })
   const first = schedule.fire('回归', Date.now())
-  // 把下一次定时时刻拨到过去，让 tick 走到「到点」分支，撞上在途标记
+
   const st = schedule.load(Date.now() + 1000)
   st.nextFireAt = Date.now() - 1
   schedule.save()
@@ -45,8 +47,6 @@ test('防重入：在途回味期间 tick/fire 一律 skipped-busy，绝不叠�
   const again = await schedule.fire('回归3', Date.now() + 2000)
   assert.equal(again.outcome, 'run', '复位后可以再跑')
 })
-
-// ---------- 2. 瞬态退避与硬禁区 ----------
 
 test('瞬态识别：冷却/超时/断线是瞬态，普通失败不是（坑#7：冤死过 4 个任务）', () => {
   for (const msg of ['后台会话冷却，等太久', '执行超时(timeout)', 'ECONNRESET', '还没结束']) {
@@ -63,14 +63,20 @@ test('硬禁区：行动单模板没有表达空间（改配置/源码、碰凭�
   assert.equal(isForbidden({ path: 'C:/x/cookie.txt', desc: '读取登录态' }).forbidden, true)
   assert.equal(isForbidden({ desc: '删除聊天流水里的这段记录' }).forbidden, true)
   assert.equal(isForbidden({ desc: '跑一段 powershell 脚本' }).forbidden, true)
-  assert.equal(isForbidden({ desc: '把自己目录的 notes/ 里的笔记整理成一篇' }).forbidden, false, '自己的正常事不拦')
+  assert.equal(
+    isForbidden({ desc: '把自己目录的 notes/ 里的笔记整理成一篇' }).forbidden,
+    false,
+    '自己的正常事不拦',
+  )
 })
-
-// ---------- 3. 熔断 ----------
 
 test('熔断：连续 3 轮全灭 → 静默 + 待检视；有产出轮清零计数', (t) => {
   const dir = tmp(t, 'breaker')
-  const fb = createFeedback({ file: join(dir, 'feedback.json'), decisionsFile: join(dir, 'decisions.jsonl'), settings: () => ({}) })
+  const fb = createFeedback({
+    file: join(dir, 'feedback.json'),
+    decisionsFile: join(dir, 'decisions.jsonl'),
+    settings: () => ({}),
+  })
   assert.equal(fb.recordRound({ dead: true }).broken, false)
   assert.equal(fb.recordRound({ dead: true }).broken, false)
   assert.equal(fb.recordRound({ dead: false }).broken, false, '有产出的轮清零')

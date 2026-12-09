@@ -1,4 +1,3 @@
-// 使用面板真实的 bootstrap、配置和状态读取流程驱动首帧与就绪帧。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { setImmediate as flush } from 'node:timers/promises'
@@ -6,14 +5,15 @@ import { normalize } from '../../src/core/config/index.ts'
 import { Script } from 'node:vm'
 import { clientBundleText, injectExports } from '../helpers/client-bundle.js'
 
-const CLIENT = () => injectExports(clientBundleText(), '{ panelTest: { AurabotPage, TABS, nativePages } }')
+const CLIENT = () =>
+  injectExports(clientBundleText(), '{ panelTest: { AurabotPage, TABS, nativePages } }')
 
 function makeReact() {
   let slots = []
   let cursor = 0
   let runningEffects = false
   const rootSlots = []
-  const slot = initial => {
+  const slot = (initial) => {
     const i = cursor++
     if (!(i in slots)) slots[i] = initial()
     return i
@@ -26,31 +26,43 @@ function makeReact() {
     }
   }
   return {
-    frame(root) { slots = root ? rootSlots : []; cursor = 0; runningEffects = root },
+    frame(root) {
+      slots = root ? rootSlots : []
+      cursor = 0
+      runningEffects = root
+    },
     createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
     createContext(value) {
       const context = { value }
       context.Provider = { context }
       return context
     },
-    useContext: context => context.value,
+    useContext: (context) => context.value,
     Fragment: 'fragment',
-    Component: class { constructor(props) { this.props = props } },
+    Component: class {
+      constructor(props) {
+        this.props = props
+      }
+    },
     useState(initial) {
       const values = slots
-      const i = slot(() => typeof initial === 'function' ? initial() : initial)
-      return [values[i], value => { values[i] = typeof value === 'function' ? value(values[i]) : value }]
+      const i = slot(() => (typeof initial === 'function' ? initial() : initial))
+      return [
+        values[i],
+        (value) => {
+          values[i] = typeof value === 'function' ? value(values[i]) : value
+        },
+      ]
     },
     useEffect: effect,
     useLayoutEffect: effect,
     useId: () => 'field-' + slot(() => null),
-    useRef: value => slots[slot(() => ({ current: value }))],
-    useCallback: fn => fn,
-    useMemo: fn => fn(),
+    useRef: (value) => slots[slot(() => ({ current: value }))],
+    useCallback: (fn) => fn,
+    useMemo: (fn) => fn(),
   }
 }
 
-// ---- 加载 client.js：stub fetch/localStorage/document/AbortController 等 ----
 function loadPanel(tab = 'overview') {
   const source = CLIENT()
   const script = new Script(source, { filename: 'dist/client.js' })
@@ -60,7 +72,9 @@ function loadPanel(tab = 'overview') {
   const timeouts = []
   const React = makeReact()
   const env = {
-    URL, URLSearchParams, location: { search: '', href: 'http://localhost/' },
+    URL,
+    URLSearchParams,
+    location: { search: '', href: 'http://localhost/' },
     sessionStorage: { getItem: () => null },
     localStorage: {
       getItem: (k) => (store.has(k) ? store.get(k) : null),
@@ -68,24 +82,63 @@ function loadPanel(tab = 'overview') {
       removeItem: (k) => store.delete(k),
     },
     fetch: async (url, opts = {}) => {
-      calls.push({ url, method: opts.method || 'GET', body: opts.body ? JSON.parse(opts.body) : null })
+      calls.push({
+        url,
+        method: opts.method || 'GET',
+        body: opts.body ? JSON.parse(opts.body) : null,
+      })
       const path = url.replace('/aurabot/api', '')
-      const payload = { '/panel/bootstrap': minimalBoot, '/panel/state': minimalSt, '/panel/config': { ok: true, config: minimalSt.config } }[path]
+      const payload = {
+        '/panel/bootstrap': minimalBoot,
+        '/panel/state': minimalSt,
+        '/panel/config': { ok: true, config: minimalSt.config },
+      }[path]
       return { ok: true, status: 200, json: async () => payload || { ok: true } }
     },
-    window: { location: new URL('http://localhost/'), addEventListener() {}, removeEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }), __ModuleLoader__: { load(value) { env.loader = value } } },
-    document: { getElementById: () => null, head: { appendChild() {} }, visibilityState: 'visible', addEventListener() {}, removeEventListener() {}, createElement: () => ({ style: {}, setAttribute() {}, appendChild() {} }), body: { appendChild() {} } },
-    AbortController: class { constructor() { this.signal = { aborted: false, addEventListener() {}, removeEventListener() {} } } abort() { this.signal.aborted = true } },
-    setInterval: (fn, ms) => { intervals.push({ fn, ms }); return intervals.length },
+    window: {
+      location: new URL('http://localhost/'),
+      addEventListener() {},
+      removeEventListener() {},
+      matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+      __ModuleLoader__: {
+        load(value) {
+          env.loader = value
+        },
+      },
+    },
+    document: {
+      getElementById: () => null,
+      head: { appendChild() {} },
+      visibilityState: 'visible',
+      addEventListener() {},
+      removeEventListener() {},
+      createElement: () => ({ style: {}, setAttribute() {}, appendChild() {} }),
+      body: { appendChild() {} },
+    },
+    AbortController: class {
+      constructor() {
+        this.signal = { aborted: false, addEventListener() {}, removeEventListener() {} }
+      }
+      abort() {
+        this.signal.aborted = true
+      }
+    },
+    setInterval: (fn, ms) => {
+      intervals.push({ fn, ms })
+      return intervals.length
+    },
     clearInterval: () => {},
-    setTimeout: (fn) => { timeouts.push(fn); return timeouts.length },
+    setTimeout: (fn) => {
+      timeouts.push(fn)
+      return timeouts.length
+    },
     clearTimeout: () => {},
     requestAnimationFrame: () => 0,
   }
   script.runInNewContext(env)
   assert.ok(env.loader, 'client.js 没有走 ModuleLoader.load')
   const { panelTest } = env.loader.factory(() => React)
-  // 展开函数组件（React 语义：children 在 props.children 里）
+
   const expand = (node, depth = 0) => {
     if (node == null || typeof node !== 'object' || depth > 24) return node
     if (Array.isArray(node)) return node.map((n) => expand(n, depth))
@@ -93,14 +146,26 @@ function loadPanel(tab = 'overview') {
       const context = node.type.context
       const previous = context.value
       context.value = node.props.value
-      try { return expand(node.children, depth + 1) }
-      finally { context.value = previous }
+      try {
+        return expand(node.children, depth + 1)
+      } finally {
+        context.value = previous
+      }
     }
     if (typeof node.type === 'function') {
       React.frame(false)
       const kids = [].concat(node.children ?? []).filter((c) => c !== undefined)
-      const merged = Object.assign({}, node.props, kids.length || !node.props.children ? { children: kids.length ? kids : node.props.children } : {})
-      return expand(node.type.prototype?.render ? new node.type(merged).render() : node.type(merged), depth + 1)
+      const merged = Object.assign(
+        {},
+        node.props,
+        kids.length || !node.props.children
+          ? { children: kids.length ? kids : node.props.children }
+          : {},
+      )
+      return expand(
+        node.type.prototype?.render ? new node.type(merged).render() : node.type(merged),
+        depth + 1,
+      )
     }
     return { type: node.type, props: node.props, children: expand(node.children, depth) }
   }
@@ -112,43 +177,140 @@ function loadPanel(tab = 'overview') {
   return { panelTest, render, calls }
 }
 
-const text = (node) => (node == null || node === false || node === true ? '' : typeof node !== 'object' ? String(node) : Array.isArray(node) ? node.map(text).join('') : text(node.children))
+const text = (node) =>
+  node == null || node === false || node === true
+    ? ''
+    : typeof node !== 'object'
+      ? String(node)
+      : Array.isArray(node)
+        ? node.map(text).join('')
+        : text(node.children)
 
-// ---- ready 分支要用的最小状态 ----
 const PERSONAS = [{ id: 'dafeiyu', name: '大肥鱼', tags: [] }]
 const minimalSt = {
   ok: true,
   config: normalize({
-    enabled: true, debug: false, safeMode: false, setupDone: true,
-    persona: { current: 'dafeiyu' }, personas: PERSONAS,
+    enabled: true,
+    debug: false,
+    safeMode: false,
+    setupDone: true,
+    persona: { current: 'dafeiyu' },
+    personas: PERSONAS,
     allow: { private: [], groups: [] },
-    voice: { enabled: true, engine: 'windows' }, stickers: { enabled: true }, imageGen: { enabled: false },
-    memory: {}, onebot: {  }, security: {}, modules: {}, song: {}, diary: {}, speakUp: {}, group: {},
+    voice: { enabled: true, engine: 'windows' },
+    stickers: { enabled: true },
+    imageGen: { enabled: false },
+    memory: {},
+    onebot: {},
+    security: {},
+    modules: {},
+    song: {},
+    diary: {},
+    speakUp: {},
+    group: {},
   }),
-  connections: [{ platform: 'qq', instanceId: 'adapter-onebot', id: '', selfId: '', enabled: true, stage: 'disconnected', status: 'error', reason: '' }],
+  connections: [
+    {
+      platform: 'qq',
+      instanceId: 'adapter-onebot',
+      id: '',
+      selfId: '',
+      enabled: true,
+      stage: 'disconnected',
+      status: 'error',
+      reason: '',
+    },
+  ],
   personas: PERSONAS,
   persona: { current: 'dafeiyu', dataOwner: 'dafeiyu' },
   modules: [
     { id: 'logger', name: '日志', enabled: true, running: 'builtin', usage: '按 **级别** 筛选' },
-    ...['persona', 'chat', 'llm'].map(id => ({ id, name: id, builtin: true, running: 'builtin', enabled: true })),
-    { id: 'memory', name: '记忆', running: 'builtin', enabled: true, availability: 'ready', platforms: [] },
-    { id: 'voice', name: '语音', running: 'builtin', enabled: true, availability: 'ready', platforms: [] },
-    { id: 'bili', name: 'B站', running: 'builtin', enabled: true, availability: 'ready', platforms: ['qq'] },
-    { id: 'douyin', name: '抖音', description: '仅用于市场列表', usage: '输入 `hello`\n\n1. **保存**\n2. [帮助](https://example.com)\n\n<script>hello()</script>', running: 'user', enabled: true, availability: 'ready', platforms: [] },
-    { id: 'heybox', name: '小黑盒', description: '仅用于市场列表', running: null, enabled: false, availability: 'disabled', platforms: [] },
+    ...['persona', 'chat', 'llm'].map((id) => ({
+      id,
+      name: id,
+      builtin: true,
+      running: 'builtin',
+      enabled: true,
+    })),
+    {
+      id: 'memory',
+      name: '记忆',
+      running: 'builtin',
+      enabled: true,
+      availability: 'ready',
+      platforms: [],
+    },
+    {
+      id: 'voice',
+      name: '语音',
+      running: 'builtin',
+      enabled: true,
+      availability: 'ready',
+      platforms: [],
+    },
+    {
+      id: 'bili',
+      name: 'B站',
+      running: 'builtin',
+      enabled: true,
+      availability: 'ready',
+      platforms: ['qq'],
+    },
+    {
+      id: 'douyin',
+      name: '抖音',
+      description: '仅用于市场列表',
+      usage:
+        '输入 `hello`\n\n1. **保存**\n2. [帮助](https://example.com)\n\n<script>hello()</script>',
+      running: 'user',
+      enabled: true,
+      availability: 'ready',
+      platforms: [],
+    },
+    {
+      id: 'heybox',
+      name: '小黑盒',
+      description: '仅用于市场列表',
+      running: null,
+      enabled: false,
+      availability: 'disabled',
+      platforms: [],
+    },
   ],
   stickers: { count: 0 },
   voice: { edgeInstalled: false },
   mood: { label: '开心' },
-  bridge: { http: false }, backup: {}, browser: {}, usage: {}, approvals: { list: [] }, tasks: [],
-  chats: [], channels: [],
+  bridge: { http: false },
+  backup: {},
+  browser: {},
+  usage: {},
+  approvals: { list: [] },
+  tasks: [],
+  chats: [],
+  channels: [],
   stats: {},
 }
 const minimalBoot = {
-  ok: true, bootId: '00000000-0000-4000-8000-000000000000', version: 'test',
-  configRevision: 1, navigationRevision: 1, setupDone: true, modulesReady: true,
+  ok: true,
+  bootId: '00000000-0000-4000-8000-000000000000',
+  version: 'test',
+  configRevision: 1,
+  navigationRevision: 1,
+  setupDone: true,
+  modulesReady: true,
   controls: { enabled: true, debug: false, safeMode: false },
-  connections: [{ platform: 'qq', instanceId: 'adapter-onebot', id: '', selfId: '', enabled: true, stage: 'disconnected', status: 'error', reason: '' }],
+  connections: [
+    {
+      platform: 'qq',
+      instanceId: 'adapter-onebot',
+      id: '',
+      selfId: '',
+      enabled: true,
+      stage: 'disconnected',
+      status: 'error',
+      reason: '',
+    },
+  ],
   modules: minimalSt.modules,
 }
 
@@ -164,7 +326,10 @@ async function readyPanel(tab) {
   panel.render()
   await flush()
   for (const endpoint of ['/panel/bootstrap', '/panel/state', '/panel/config']) {
-    assert.ok(panel.calls.some(row => row.url === '/aurabot/api' + endpoint), '启动时应读取 ' + endpoint)
+    assert.ok(
+      panel.calls.some((row) => row.url === '/aurabot/api' + endpoint),
+      '启动时应读取 ' + endpoint,
+    )
   }
   return panel.render().tree
 }
@@ -179,9 +344,20 @@ test('AurabotPage 就绪后展示概览账号与总开关', async () => {
 
 test('关键页面在外壳内渲染各自的正文', async () => {
   for (const [tab, expected] of Object.entries({
-    appearance: '实时预览', logs: '跟随最新', global: '重置全部数据', about: '鸣谢与许可', overview: '机器人账号', bots: '添加机器人',
-    access: '平台权限', voice: '说话（文字转语音）', memory: '记忆条目', manage: '聊天命令',
-    connect: '聊天会话放在哪', group: '群聊通用设置', character: '新建人格', model: '按聊天选模型 / 思考强度',
+    appearance: '实时预览',
+    logs: '跟随最新',
+    global: '重置全部数据',
+    about: '鸣谢与许可',
+    overview: '机器人账号',
+    bots: '添加机器人',
+    access: '平台权限',
+    voice: '说话（文字转语音）',
+    memory: '记忆条目',
+    manage: '聊天命令',
+    connect: '聊天会话放在哪',
+    group: '群聊通用设置',
+    character: '新建人格',
+    model: '按聊天选模型 / 思考强度',
   })) {
     const tree = await readyPanel(tab)
     assert.ok(text(tree).includes(expected), tab + ' 应渲染 ' + expected)
@@ -194,7 +370,9 @@ test('插件配置页顶部渲染 usage Markdown，未导出时隐藏说明', as
   assert.equal(text(tree).split('使用说明').length - 1, 1)
   function markup(node) {
     if (Array.isArray(node)) return node.map(markup).join('')
-    return node?.props?.dangerouslySetInnerHTML?.__html || (node?.children ? markup(node.children) : '')
+    return (
+      node?.props?.dangerouslySetInnerHTML?.__html || (node?.children ? markup(node.children) : '')
+    )
   }
   const html = markup(tree)
   assert.match(html, /<code>hello<\/code>/)

@@ -29,7 +29,7 @@ export function createDirectory(botOf: () => BotLike | undefined, log: Pick<Area
       const members = await old.result
       return bot === botOf() ? members : []
     }
-    const result = bot.getUserList(guild).catch(error => {
+    const result = bot.getUserList(guild).catch((error) => {
       log.debug('获取成员列表失败', String(error))
       return old?.result ?? []
     })
@@ -42,7 +42,7 @@ export function createDirectory(botOf: () => BotLike | undefined, log: Pick<Area
     const bot = botOf()
     if (!bot) return ''
     if (guildId) {
-      const member = (await membersOf(guildId)).find(m => m.user.id === userId)
+      const member = (await membersOf(guildId)).find((m) => m.user.id === userId)
       if (member) return member.nick || member.user.name || member.user.nick || ''
     }
     const user = await bot.getUser(userId)
@@ -54,17 +54,22 @@ export function createDirectory(botOf: () => BotLike | undefined, log: Pick<Area
     if (!bot) return
     const state = account(bot)
     if (!state.friends || state.friends.expires <= Date.now()) {
-      const result = bot.getFriendList().then(friends => new Set(friends.map(friend => friend.id))).catch(error => {
-        log.debug('获取好友列表失败', String(error))
-        return state.friendIds
-      })
+      const result = bot
+        .getFriendList()
+        .then((friends) => new Set(friends.map((friend) => friend.id)))
+        .catch((error) => {
+          log.debug('获取好友列表失败', String(error))
+          return state.friendIds
+        })
       state.friends = { expires: Date.now() + 300_000, result }
     }
     state.friendIds = await state.friends.result
   }
 
   return {
-    membersOf, userName, refreshFriends,
+    membersOf,
+    userName,
+    refreshFriends,
     isFriend(id: string) {
       const bot = botOf()
       return Boolean(bot && accounts.get(bot)?.friendIds.has(id))

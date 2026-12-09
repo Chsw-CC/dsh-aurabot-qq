@@ -51,8 +51,16 @@ test('#90 & #92: 独立文件夹人格存储、内置三套完整人设与自动
     for (const id of ['dafeiyu', 'xiaohui', 'alice']) {
       const card = readPersona(id)
       assert.ok(card.body.length > 2000, `${id} 应为完整版人设`)
-      assert.doesNotMatch(card.body, /\b(?:qq_save_sticker|aura-tool-[a-z_]+|send_message|web_search)\b/, `${id} 不应写死内部工具名`)
-      assert.doesNotMatch(card.body, /<(?:voice|message|sticker|quote|at)\b/i, `${id} 不应包含平台 XML 协议标签`)
+      assert.doesNotMatch(
+        card.body,
+        /\b(?:qq_save_sticker|aura-tool-[a-z_]+|send_message|web_search)\b/,
+        `${id} 不应写死内部工具名`,
+      )
+      assert.doesNotMatch(
+        card.body,
+        /<(?:voice|message|sticker|quote|at)\b/i,
+        `${id} 不应包含平台 XML 协议标签`,
+      )
       assert.doesNotMatch(card.body, /\|\|\|/, `${id} 不应包含旧分条标记`)
     }
     const sys = aurabotSystemPrompt()
@@ -78,7 +86,8 @@ test('#91: referenceImages Front Matter 解析、序列化与导入自动下载�
   const prev = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = root
   try {
-    const url1 = 'https://github.com/aureth-labs/dsh-aurabot-qq-v2/blob/beta/data/personas/dafeiyu/deepseek.webp'
+    const url1 =
+      'https://github.com/aureth-labs/dsh-aurabot-qq-v2/blob/beta/data/personas/dafeiyu/deepseek.webp'
     const url2 = 'https://example.com/char/portrait.png'
     const md = serializePersonaFrontMatter({
       id: 'refcard',
@@ -90,7 +99,10 @@ test('#91: referenceImages Front Matter 解析、序列化与导入自动下载�
       referenceImages: [url1, url2],
       body: '你是测试人设。',
     })
-    assert.match(md, /referenceImages: \["https:\/\/github\.com\/.*deepseek\.webp", "https:\/\/example\.com\/char\/portrait\.png"\]/)
+    assert.match(
+      md,
+      /referenceImages: \["https:\/\/github\.com\/.*deepseek\.webp", "https:\/\/example\.com\/char\/portrait\.png"\]/,
+    )
     const parsed = parsePersonaFrontMatter('refcard', md)
     assert.deepEqual(parsed.referenceImages, [url1, url2])
     const imported = parseImportedPersonaMarkdown('refcard.md', md)
@@ -102,23 +114,30 @@ test('#91: referenceImages Front Matter 解析、序列化与导入自动下载�
       'https://raw.githubusercontent.com/aureth-labs/dsh-aurabot-qq-v2/beta/data/personas/dafeiyu/deepseek.webp',
     )
 
-    savePersona('refcard', { name: '测试人设', referenceImages: [url1, url2], body: '你是测试人设。' })
-    const requested = []
-    const result = await importReferenceImages('refcard', [url1, url2, 'https://example.com/broken.png'], {
-      mirrors: { proxyEnabled: false },
-      fetcher: async (u) => {
-        requested.push(String(u))
-        if (String(u).includes('deepseek.webp')) return new Response(PNG)
-        if (String(u).includes('portrait.png')) return new Response(PNG_2)
-        return new Response('not found', { status: 404 })
-      },
+    savePersona('refcard', {
+      name: '测试人设',
+      referenceImages: [url1, url2],
+      body: '你是测试人设。',
     })
+    const requested = []
+    const result = await importReferenceImages(
+      'refcard',
+      [url1, url2, 'https://example.com/broken.png'],
+      {
+        mirrors: { proxyEnabled: false },
+        fetcher: async (u) => {
+          requested.push(String(u))
+          if (String(u).includes('deepseek.webp')) return new Response(PNG)
+          if (String(u).includes('portrait.png')) return new Response(PNG_2)
+          return new Response('not found', { status: 404 })
+        },
+      },
+    )
     assert.equal(result.imported, 2)
     assert.equal(result.failed.length, 1)
     assert.equal(result.look.images.length, 2)
     assert.ok(requested.some((u) => u.startsWith('https://raw.githubusercontent.com/')))
 
-    // 再次导入相同图片应自动去重跳过
     const second = await importReferenceImages('refcard', [url1], {
       mirrors: { proxyEnabled: false },
       fetcher: async () => new Response(PNG),
@@ -127,9 +146,9 @@ test('#91: referenceImages Front Matter 解析、序列化与导入自动下载�
     assert.equal(second.skipped, 1)
     assert.equal(second.look.images.length, 2)
 
-    // 市场安装带 referenceImages 的人格卡时自动下载人设图
     const sha256 = createHash('sha256').update(md).digest('hex')
-    const rawUrl = 'https://raw.githubusercontent.com/tester/cards/' + 'b'.repeat(40) + '/refcard.md'
+    const rawUrl =
+      'https://raw.githubusercontent.com/tester/cards/' + 'b'.repeat(40) + '/refcard.md'
     const card = {
       id: 'market-ref',
       name: '市场测试',
@@ -148,7 +167,12 @@ test('#91: referenceImages Front Matter 解析、序列化与导入自动下载�
         mirrors: { proxyEnabled: false },
         fetcher: async (u) => {
           if (String(u) === registryUrl) {
-            return Response.json({ schema: 2, generatedAt: '2026-12-08T08:00:00.000Z', entries: [], personas: [card] })
+            return Response.json({
+              schema: 2,
+              generatedAt: '2026-12-08T08:00:00.000Z',
+              entries: [],
+              personas: [card],
+            })
           }
           if (String(u) === rawUrl) return new Response(md)
           if (String(u).includes('deepseek.webp')) return new Response(PNG)
@@ -159,13 +183,19 @@ test('#91: referenceImages Front Matter 解析、序列化与导入自动下载�
     })
     const routes = new Map()
     registerPersonaRoutes({
-      http: { route: (path, fn) => routes.set(path, fn), query: (req) => req, readBody: (req) => req },
+      http: {
+        route: (path, fn) => routes.set(path, fn),
+        query: (req) => req,
+        readBody: (req) => req,
+      },
       community,
       bridge: { refresh() {} },
       hub: { busy: () => false },
       log: { info() {}, warn() {} },
       getConfig: () => cfg,
-      setConfig: (next) => { cfg = next },
+      setConfig: (next) => {
+        cfg = next
+      },
     })
     const installRes = await routes.get('/persona/market/install')({ method: 'POST', ...card })
     assert.equal(installRes.ok, true)
@@ -195,7 +225,9 @@ test('#93: 人格插件提供 aura-tool-persona_edit_interests 允许模型编�
       },
     })
     assert.deepEqual(registeredNames, ['persona_edit_interests'])
-    const tools = registeredFactory({ target: { type: 'group', platform: 'qq', botId: 'b1', id: 'g1' } })
+    const tools = registeredFactory({
+      target: { type: 'group', platform: 'qq', botId: 'b1', id: 'g1' },
+    })
     assert.equal(tools.length, 1)
     assert.equal(tools[0].name, 'aura-tool-persona_edit_interests')
     const got = await tools[0].execute({ action: 'get' })

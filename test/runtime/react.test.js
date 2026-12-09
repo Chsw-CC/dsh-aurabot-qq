@@ -1,4 +1,3 @@
-// 主动贴表情的闸：#216 review 提的两点——默认不许改变现有用户、试运行/总开关必须拦得住。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -20,14 +19,18 @@ function setup(t, patch = {}, { failure = false, supported = true } = {}) {
   const hub = createHub({
     dsh: {},
     getConfig: () => cfg,
-    log: Object.fromEntries(['info', 'warn', 'debug', 'error'].map((k) => [k, (...v) => logs.push(v.join(' '))])),
-    onebot: { bot: {
-      supports: () => supported,
-      async createReaction(channelId, messageId, emoji) {
-        calls.push({ channelId, messageId, emoji })
-        if (failure) throw new Error('网关炸了')
+    log: Object.fromEntries(
+      ['info', 'warn', 'debug', 'error'].map((k) => [k, (...v) => logs.push(v.join(' '))]),
+    ),
+    onebot: {
+      bot: {
+        supports: () => supported,
+        async createReaction(channelId, messageId, emoji) {
+          calls.push({ channelId, messageId, emoji })
+          if (failure) throw new Error('网关炸了')
+        },
       },
-    } },
+    },
   })
   t.after(() => {
     hub.dispose()
@@ -81,7 +84,9 @@ test('概率设成 0 就不贴', async (t) => {
 })
 
 test('每小时上限之内只贴这么多次', async (t) => {
-  const s = setup(t, { stickers: { enabled: true, react: true, reactChance: 1, reactMaxPerHour: 1 } })
+  const s = setup(t, {
+    stickers: { enabled: true, react: true, reactChance: 1, reactMaxPerHour: 1 },
+  })
   await s.hub.maybeReact(msg)
   await s.hub.maybeReact(msg)
   await s.hub.maybeReact(msg)
@@ -89,7 +94,9 @@ test('每小时上限之内只贴这么多次', async (t) => {
 })
 
 test('上限是 0 就一次都不贴', async (t) => {
-  const s = setup(t, { stickers: { enabled: true, react: true, reactChance: 1, reactMaxPerHour: 0 } })
+  const s = setup(t, {
+    stickers: { enabled: true, react: true, reactChance: 1, reactMaxPerHour: 0 },
+  })
   await s.hub.maybeReact(msg)
   assert.equal(s.reacts().length, 0)
 })
@@ -103,7 +110,10 @@ test('没有消息编号（自己发的、系统消息）不贴', async (t) => {
 
 test('网关出错不影响主流程', async (t) => {
   const s = setup(t, ON, { failure: true })
-  await s.hub.maybeReact(msg) // 不该抛出来
+  await s.hub.maybeReact(msg)
   assert.equal(s.reacts().length, 1)
-  assert.ok(s.logs.some((l) => l.includes('贴表情失败')), s.logs.join('\n'))
+  assert.ok(
+    s.logs.some((l) => l.includes('贴表情失败')),
+    s.logs.join('\n'),
+  )
 })

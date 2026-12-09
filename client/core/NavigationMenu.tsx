@@ -85,7 +85,8 @@ export function useNavMenu({ select, rename, add, remove, toast }) {
         }
       },
       onPointerMove: (e) => {
-        if (hold.current && Math.hypot(e.clientX - hold.current.x, e.clientY - hold.current.y) > 9) clear()
+        if (hold.current && Math.hypot(e.clientX - hold.current.x, e.clientY - hold.current.y) > 9)
+          clear()
       },
       onPointerUp: clear,
       onPointerCancel: clear,

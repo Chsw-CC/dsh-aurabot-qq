@@ -244,7 +244,11 @@ function ResetData({ toast }) {
           >
             取消
           </Btn>
-          <Btn kind="danger" disabled={busy || text !== '重置全部数据'} onClick={() => submit(false)}>
+          <Btn
+            kind="danger"
+            disabled={busy || text !== '重置全部数据'}
+            onClick={() => submit(false)}
+          >
             {busy ? '正在归档会话…' : '确认重置'}
           </Btn>
         </Row>
@@ -263,8 +267,8 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
   const [check, setCheck] = useState(0)
   const [pocketCheck, setPocketCheck] = useState(0)
   function recheck() {
-    setCheck(n => n + 1)
-    setPocketCheck(n => n + 1)
+    setCheck((n) => n + 1)
+    setPocketCheck((n) => n + 1)
   }
   useEffect(() => {
     get('/panel/console-addresses').then(setNetwork)
@@ -272,49 +276,93 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
   useEffect(() => {
     let current = true
     setLan(null)
-    get('/panel/lan-console').then(result => { if (current) setLan(result) })
-    return () => { current = false }
+    get('/panel/lan-console').then((result) => {
+      if (current) setLan(result)
+    })
+    return () => {
+      current = false
+    }
   }, [check])
   const f = useField(draft, setDraft)
   const lanUrls: string[] = lan?.entry?.urls ?? []
-  const currentLanUrl = lanUrls.find(url => new URL(url).origin === location.origin)
+  const currentLanUrl = lanUrls.find((url) => new URL(url).origin === location.origin)
   return (
     <div className="ab-grid">
       <style>{styles}</style>
       <GlobalModel st={st} draft={draft} setDraft={setDraft} toast={toast} save={save} go={go} />
-      <Card title="局域网访问" desc="AuraBot 插件服务固定监听本机 127.0.0.1。要从同一局域网打开 DSH 控制台，可在这里安装并启用 DSH Pocket。">
+      <Card
+        title="局域网访问"
+        desc="AuraBot 插件服务固定监听本机 127.0.0.1。要从同一局域网打开 DSH 控制台，可在这里安装并启用 DSH Pocket。"
+      >
         <Row label="DSH 监听地址">
           {network?.host ? network.host + ':' + network.port : '尚未读取到监听地址'}
         </Row>
         <Row label="局域网控制台">
           <div className="ab-flex">
-            {lan?.entry
-              ? <><span>局域网入口已连通（{lan.entry.provider}）{{
-                'pocket-pin': '，首次访问需要 Pocket 局域网密码',
-                'pocket-no-pin': '，Pocket 未启用局域网密码',
-              }[lan.entry.access]}</span>
-                {(currentLanUrl ? [currentLanUrl] : lanUrls).map(url =>
-                  <a key={url} href={url} target="_blank" rel="noreferrer">{new URL(url).host}</a>)}</>
-              : <span>{!lan ? '正在检测局域网入口…' : '尚未验证到可用的局域网入口'}</span>}
-            <Btn small kind="ghost" disabled={!lan} onClick={recheck}>重新检测</Btn>
+            {lan?.entry ? (
+              <>
+                <span>
+                  局域网入口已连通（{lan.entry.provider}）
+                  {
+                    {
+                      'pocket-pin': '，首次访问需要 Pocket 局域网密码',
+                      'pocket-no-pin': '，Pocket 未启用局域网密码',
+                    }[lan.entry.access]
+                  }
+                </span>
+                {(currentLanUrl ? [currentLanUrl] : lanUrls).map((url) => (
+                  <a key={url} href={url} target="_blank" rel="noreferrer">
+                    {new URL(url).host}
+                  </a>
+                ))}
+              </>
+            ) : (
+              <span>{!lan ? '正在检测局域网入口…' : '尚未验证到可用的局域网入口'}</span>
+            )}
+            <Btn small kind="ghost" disabled={!lan} onClick={recheck}>
+              重新检测
+            </Btn>
           </div>
         </Row>
-        <PocketLanPin key={pocketCheck} onUpdated={recheck} onClosed={() => setCheck(n => n + 1)} />
+        <PocketLanPin
+          key={pocketCheck}
+          onUpdated={recheck}
+          onClosed={() => setCheck((n) => n + 1)}
+        />
       </Card>
       <Card title="GitHub 下载镜像">
-        <Row label="并行使用镜像" hint="插件市场和模型下载共用。直连与所选镜像并行，使用第一个通过校验的文件。">
+        <Row
+          label="并行使用镜像"
+          hint="插件市场和模型下载共用。直连与所选镜像并行，使用第一个通过校验的文件。"
+        >
           {f.sw('github.proxyEnabled')}
         </Row>
-        {draft.github?.proxyEnabled && <Row label="镜像线路">
-          <div className="ab-github-mirrors">{GITHUB_MIRRORS.map(({ id, label }) => (
-            <label key={id}>
-              <input type="checkbox" checked={draft.github.proxies.includes(id)}
-                onChange={event => setDraft(setPath(draft, 'github.proxies', event.target.checked
-                  ? [...draft.github.proxies, id] : draft.github.proxies.filter(value => value !== id)))} />
-              {label}
-            </label>
-          ))}</div>
-        </Row>}
+        {draft.github?.proxyEnabled && (
+          <Row label="镜像线路">
+            <div className="ab-github-mirrors">
+              {GITHUB_MIRRORS.map(({ id, label }) => (
+                <label key={id}>
+                  <input
+                    type="checkbox"
+                    checked={draft.github.proxies.includes(id)}
+                    onChange={(event) =>
+                      setDraft(
+                        setPath(
+                          draft,
+                          'github.proxies',
+                          event.target.checked
+                            ? [...draft.github.proxies, id]
+                            : draft.github.proxies.filter((value) => value !== id),
+                        ),
+                      )
+                    }
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+          </Row>
+        )}
       </Card>
       <Card title="主人" desc="绑定平台机器人与主人账号。">
         <Row label="主人">
@@ -331,7 +379,9 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
                 setPath(
                   draft,
                   'commandPrefixes',
-                  Array.isArray(rows) ? rows.map((row) => row.prefix || null) : draft.commandPrefixes,
+                  Array.isArray(rows)
+                    ? rows.map((row) => row.prefix || null)
+                    : draft.commandPrefixes,
                 ),
               )
             }
@@ -343,7 +393,9 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
         >
           {f.sw('middlewareAfterCommand')}
         </Row>
-        <Row label="ta怎么称呼你" className="ab-tour-setting">{f.text('ownerName', { placeholder: '主人' })}</Row>
+        <Row label="ta怎么称呼你" className="ab-tour-setting">
+          {f.text('ownerName', { placeholder: '主人' })}
+        </Row>
       </Card>
       <Card title="主人授权">
         <Row label="主人私聊的权限" hint="仅作用于主人私聊。群聊权限在「聊天」中配置。">
@@ -353,7 +405,11 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
               onChange={(v) => setDraft(setPath(draft, 'ownerLevel', v))}
               options={[
                 { value: 'full', label: '完整', desc: '允许查文件、运行命令和上网查询' },
-                { value: 'social', label: '受限', desc: '只有发表情、发动态这类平台工具，碰不到电脑' },
+                {
+                  value: 'social',
+                  label: '受限',
+                  desc: '只有发表情、发动态这类平台工具，碰不到电脑',
+                },
                 { value: 'chat', label: '纯聊天', desc: '什么工具都没有，只聊天' },
               ]}
             />
@@ -445,7 +501,5 @@ function WhitelistLevel({ draft, setDraft }) {
     </Card>
   )
 }
-
-/** 聊天里的主人命令一览。 */
 
 export { GlobalAccess, WhitelistLevel }

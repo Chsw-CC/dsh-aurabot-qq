@@ -1,5 +1,3 @@
-// 面板 JSON 响应压缩：只有 application/json、> 2 KB、客户端接受 gzip 时才压。
-// 返回 { payload, encoding }，编码为空表示原样发送。
 import { gzipSync } from 'node:zlib'
 
 export interface EncodedResponse {

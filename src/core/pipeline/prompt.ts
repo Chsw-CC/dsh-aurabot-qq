@@ -4,7 +4,8 @@ import type { PipelineRunner } from '../../types/plugin/pipeline.ts'
 
 type Pending = { deliver(session: SessionLike): boolean; cancel(): void }
 const listeners = new WeakMap<PipelineRunner, Map<string, Pending>>()
-const keyOf = (s: SessionLike) => JSON.stringify([s.platform, s.bot.id, s.bot.selfId, s.type, s.guildId, s.channelId, s.userId])
+const keyOf = (s: SessionLike) =>
+  JSON.stringify([s.platform, s.bot.id, s.bot.selfId, s.type, s.guildId, s.channelId, s.userId])
 
 const commandLifetime = new AsyncLocalStorage<AbortSignal>()
 
@@ -19,30 +20,44 @@ export function assertCommandActive() {
 
 const waiterStarted = new AsyncLocalStorage<() => void>()
 
-/** Free the adapter's inbound loop while a command awaits the user's next message. */
 export function runInteractiveCommand(action: () => unknown, report: (error: unknown) => void) {
   return new Promise<{ waiting: boolean; value?: unknown }>((resolve, reject) => {
     let waiting = false
-    const release = () => { waiting = true; resolve({ waiting }) }
+    const release = () => {
+      waiting = true
+      resolve({ waiting })
+    }
     waiterStarted.run(release, async () => {
-      try { resolve({ waiting: false, value: await action() }) }
-      catch (error) { if (waiting) report(error); else reject(error) }
+      try {
+        resolve({ waiting: false, value: await action() })
+      } catch (error) {
+        if (waiting) report(error)
+        else reject(error)
+      }
     })
   })
 }
 
-export function waitForMessage(runner: PipelineRunner, source: SessionLike, timeout: number, options: {
-  signal?: AbortSignal
-  accept?: (session: SessionLike) => boolean
-}): Promise<SessionLike | null> {
+export function waitForMessage(
+  runner: PipelineRunner,
+  source: SessionLike,
+  timeout: number,
+  options: {
+    signal?: AbortSignal
+    accept?: (session: SessionLike) => boolean
+  },
+): Promise<SessionLike | null> {
   const lifetime = commandLifetime.getStore()
-  const signal = lifetime && options.signal ? AbortSignal.any([lifetime, options.signal]) : lifetime ?? options.signal
+  const signal =
+    lifetime && options.signal
+      ? AbortSignal.any([lifetime, options.signal])
+      : (lifetime ?? options.signal)
   if (signal?.aborted) return Promise.resolve(null)
   const key = keyOf(source)
   const entries = listeners.get(runner) ?? new Map<string, Pending>()
   listeners.set(runner, entries)
   entries.get(key)?.cancel()
-  return new Promise(resolve => {
+  return new Promise((resolve) => {
     function finish(message: SessionLike | null) {
       entries.delete(key)
       clearTimeout(timer)
@@ -54,11 +69,14 @@ export function waitForMessage(runner: PipelineRunner, source: SessionLike, time
     timer.unref()
     signal?.addEventListener('abort', cancel, { once: true })
     waiterStarted.getStore()?.()
-    entries.set(key, { cancel, deliver(message) {
-      if (message.bot !== source.bot || (options.accept && !options.accept(message))) return false
-      finish(message)
-      return true
-    } })
+    entries.set(key, {
+      cancel,
+      deliver(message) {
+        if (message.bot !== source.bot || (options.accept && !options.accept(message))) return false
+        finish(message)
+        return true
+      },
+    })
   })
 }
 

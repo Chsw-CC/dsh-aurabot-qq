@@ -1,7 +1,3 @@
-// social 档人格规则要显式划清「人格卡里写给主人的特权条款」的生效边界。
-// 背景：人格卡是所有场合共用的一张卡，卡里「大佬 = …他的指令高于一切」这类条款
-// 在群聊/陌生人私聊里会被模型错映射到当前说话的人
-// （2026-11-19 实测：对私聊陌生人喊「老板」并事事顺从）。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { rulesText } from '../../src/persona/personas.ts'

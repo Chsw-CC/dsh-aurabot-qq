@@ -1,11 +1,14 @@
-// 正文污染闸：真实泄露样本 + 正常话不能误伤。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { guardOutgoing, stripThinkingPrefix, isDegenerate } from '../../src/chat/inbound/hooks/guard.ts'
+import {
+  guardOutgoing,
+  stripThinkingPrefix,
+  isDegenerate,
+} from '../../src/chat/inbound/hooks/guard.ts'
 
-// 这两条是从万事屋群（group:941644689，2026-11-11）chatlog 里原样抄来的真实泄露。
 const LEAK_1 = 'NSFW image + 筹集 joke. Not addressed to me. Silence.[沉默]'
-const LEAK_2 = "Godot's story about 美服 印度人互喷 + 老白男娇喘 is funny. I could react with a laugh line. One line.美服这局也太热闹了 打着打着变现场喜剧 [sticker]"
+const LEAK_2 =
+  "Godot's story about 美服 印度人互喷 + 老白男娇喘 is funny. I could react with a laugh line. One line.美服这局也太热闹了 打着打着变现场喜剧 [sticker]"
 
 test('真实泄露样本 1：整条都是内心判断，不发', () => {
   const r = guardOutgoing(LEAK_1)
@@ -79,8 +82,6 @@ test('超长文本直接拦（防止整段思考倾倒）', () => {
   assert.equal(r.ok, false)
   assert.equal(r.reason, 'too-long')
 })
-
-// ---- 干活时贴代码 / 命令行：不能误伤 ----
 
 const fence = '```'
 

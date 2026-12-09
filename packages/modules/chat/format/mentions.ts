@@ -30,7 +30,6 @@ export function resolveMember(who, byName) {
 }
 
 function longestName(rest, byName) {
-  // 名字里可能带标点（「。Luna」），所以只按空白和 @ 截；最长匹配会把后面跟着的标点让出来
   const head = rest.match(/^[^\s@＠]{1,20}/)?.[0] || ''
   for (let n = head.length; n >= 1; n--) {
     const qq = resolveMember(head.slice(0, n), byName)
@@ -42,9 +41,14 @@ function longestName(rest, byName) {
 export function expandMentions(segs, members, missed = []) {
   const byName = memberNames(members)
   const out = []
-  const pushText = (t) => { if (t) out.push({ type: 'text', attrs: { content: t } }) }
+  const pushText = (t) => {
+    if (t) out.push({ type: 'text', attrs: { content: t } })
+  }
   for (const seg of segs) {
-    if (seg.type !== 'text') { out.push(seg); continue }
+    if (seg.type !== 'text') {
+      out.push(seg)
+      continue
+    }
     const s = String(seg.attrs?.content ?? seg.data?.text ?? '')
     let buf = ''
     let i = 0
@@ -53,15 +57,22 @@ export function expandMentions(segs, members, missed = []) {
       const tag = s[i] === '<' ? AT_TAG.exec(s) : null
       if (tag && tag.index === i) {
         const qq = resolveMember(tag[1], byName)
-        if (qq) { pushText(buf); buf = ''; out.push({ type: 'at', attrs: { id: qq } }) }
-        else { missed.push(tag[1].replace(/^@/, '')); buf += '@' + tag[1].replace(/^@/, '') }
+        if (qq) {
+          pushText(buf)
+          buf = ''
+          out.push({ type: 'at', attrs: { id: qq } })
+        } else {
+          missed.push(tag[1].replace(/^@/, ''))
+          buf += '@' + tag[1].replace(/^@/, '')
+        }
         i += tag[0].length
         continue
       }
       if (s[i] === '@' || s[i] === '＠') {
         const hit = longestName(s.slice(i + 1), byName)
         if (hit) {
-          pushText(buf); buf = ''
+          pushText(buf)
+          buf = ''
           out.push({ type: 'at', attrs: { id: hit.qq } })
           i += 1 + hit.len
           if (i < s.length && !/\s/.test(s[i])) buf += ' '

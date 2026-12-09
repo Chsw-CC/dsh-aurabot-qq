@@ -1,4 +1,3 @@
-// 回归：某天提炼预算用完后，每日整理不能每分钟重试刷屏（runs 要标记成今天跑过）。
 import { test, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync } from 'node:fs'
@@ -15,23 +14,57 @@ before(async () => {
   ;({ normalize } = await import('../../src/core/config/index.ts'))
   ;({ createMemoryStore } = await import('../helpers/memory-engine.js'))
 })
-const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-const hhmm = (d = new Date()) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+const dayKey = (d = new Date()) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+const hhmm = (d = new Date()) =>
+  `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 
-function setup () {
+function setup() {
   const dir = join(ROOT, 'case', 'v2')
   mkdirSync(dir, { recursive: true })
   process.env.AURABOT_DATA_DIR = dir
   const today = dayKey()
   const cfg = normalize({
     owners: [{ platform: 'qq', userId: '10000001' }],
-    memory: { dailyConsolidate: true, extractDailyBatches: 0, consolidateTimes: [hhmm()], keepChatlogDays: 0, keepChatlogSet: true },
+    memory: {
+      dailyConsolidate: true,
+      extractDailyBatches: 0,
+      consolidateTimes: [hhmm()],
+      keepChatlogDays: 0,
+      keepChatlogSet: true,
+    },
   })
   const logs = []
-  const log = { info: (...a) => logs.push(a.join(' ')), warn: (...a) => logs.push('WARN ' + a.join(' ')), debug: () => {} }
-  const dsh = { get: () => null, llm: { async *stream () { yield { type: 'text-delta', text: '[]' }; yield { type: 'finish', reason: { kind: 'completed' } } }, listProviders: () => ['p'] } }
-  const line = { chatId: 'group:9#qq/adapter-onebot', who: '小明', text: '今天吃了白米饭', t: Date.now(), uid: '10000111' }
-  const hub = { chatLogDays: () => [today], chatLogOf: () => [line], deleteChatLog: () => {}, speakersOf: () => [], lastTextOf: () => '', prevTextOf: () => '' }
+  const log = {
+    info: (...a) => logs.push(a.join(' ')),
+    warn: (...a) => logs.push('WARN ' + a.join(' ')),
+    debug: () => {},
+  }
+  const dsh = {
+    get: () => null,
+    llm: {
+      async *stream() {
+        yield { type: 'text-delta', text: '[]' }
+        yield { type: 'finish', reason: { kind: 'completed' } }
+      },
+      listProviders: () => ['p'],
+    },
+  }
+  const line = {
+    chatId: 'group:9#qq/adapter-onebot',
+    who: '小明',
+    text: '今天吃了白米饭',
+    t: Date.now(),
+    uid: '10000111',
+  }
+  const hub = {
+    chatLogDays: () => [today],
+    chatLogOf: () => [line],
+    deleteChatLog: () => {},
+    speakersOf: () => [],
+    lastTextOf: () => '',
+    prevTextOf: () => '',
+  }
   const mem = createMemoryStore({ dsh, getConfig: () => cfg, hub, log })
   return { dir, cfg, mem, logs }
 }
@@ -41,7 +74,10 @@ test('提炼预算用完：当天标记跑过，下一分钟不再重复整理�
   await mem.tick()
   const first = logs.filter((l) => l.includes('整理临时记忆')).length
   assert.equal(first, 1, '第一次整理应该跑一次')
-  assert.ok(logs.some((l) => l.includes('提炼预算')), '应该说明今天预算用完')
+  assert.ok(
+    logs.some((l) => l.includes('提炼预算')),
+    '应该说明今天预算用完',
+  )
   const state = readMemoryState(dir)
   const runs = Object.values(state.runs || {})
   assert.ok(runs.includes(dayKey()), '今天的整理时间点要标记成跑过')

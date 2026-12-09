@@ -48,7 +48,11 @@ export interface FullSnapshotOptions {
 
 export function snapshotRoot(): string {
   const dir = resolve(storageRoot())
-  if (!isAbsolute(storageRoot()) || lstatSync(dir).isSymbolicLink() || relative(dir, realpathSync(dir)) !== '') {
+  if (
+    !isAbsolute(storageRoot()) ||
+    lstatSync(dir).isSymbolicLink() ||
+    relative(dir, realpathSync(dir)) !== ''
+  ) {
     throw Error('数据目录必须是独立的实际目录')
   }
   for (const path of [homedir(), dshHome(), tmpdir(), ROOT, process.cwd()]) {
@@ -66,7 +70,8 @@ export function snapshotsParentDir(root = snapshotRoot()): string {
 
 export function hasConfigProof(dir: string): boolean {
   return (
-    (existsSync(join(dir, 'config', 'global.json')) && lstatSync(join(dir, 'config', 'global.json')).isFile()) ||
+    (existsSync(join(dir, 'config', 'global.json')) &&
+      lstatSync(join(dir, 'config', 'global.json')).isFile()) ||
     (existsSync(join(dir, 'config.json')) && lstatSync(join(dir, 'config.json')).isFile())
   )
 }
@@ -103,7 +108,11 @@ export function measureDir(dir: string, depth = 0): { sizeBytes: number; files: 
 export function copyDirectory(
   source: string,
   target: string,
-  progress?: { done: number; total: number; onProgress?: (p: { done: number; total: number }) => void },
+  progress?: {
+    done: number
+    total: number
+    onProgress?: (p: { done: number; total: number }) => void
+  },
   skipped?: string[],
   relPrefix = '',
 ) {
@@ -139,7 +148,11 @@ export function archiveEntry(source: string, target: string, rollback: Array<() 
       rollback.push(() => renameSync(target, source))
       return
     } catch (error: any) {
-      if (!entry.isDirectory() || entry.isSymbolicLink() || !['EBUSY', 'EPERM', 'EACCES'].includes(error.code)) {
+      if (
+        !entry.isDirectory() ||
+        entry.isSymbolicLink() ||
+        !['EBUSY', 'EPERM', 'EACCES'].includes(error.code)
+      ) {
         throw error
       }
       mkdirSync(target)
@@ -153,12 +166,14 @@ export function archiveEntry(source: string, target: string, rollback: Array<() 
   ) {
     throw Error('归档中已有同名条目：' + basename(target))
   }
-  for (const name of readdirSync(source)) archiveEntry(join(source, name), join(target, name), rollback)
+  for (const name of readdirSync(source))
+    archiveEntry(join(source, name), join(target, name), rollback)
   try {
     rmdirSync(source)
     rollback.push(() => mkdirSync(source))
   } catch (error: any) {
-    if (!['EBUSY', 'EPERM', 'EACCES'].includes(error.code) || readdirSync(source).length) throw error
+    if (!['EBUSY', 'EPERM', 'EACCES'].includes(error.code) || readdirSync(source).length)
+      throw error
   }
 }
 
@@ -181,7 +196,9 @@ export function formatSnapshotStamp(now = new Date()): string {
   return now.toISOString().replace(/[-:T]/g, '').slice(0, 14)
 }
 
-export function createFullSnapshot(options: FullSnapshotOptions = {}): HistorySnapshot & { skipped: string[] } {
+export function createFullSnapshot(
+  options: FullSnapshotOptions = {},
+): HistorySnapshot & { skipped: string[] } {
   const root = snapshotRoot()
   if (!hasConfigProof(root)) throw Error('无法确认当前 AuraBot 数据目录')
   const kind: SnapshotKind = options.kind ?? 'backup'
@@ -261,7 +278,12 @@ export function listHistorySnapshots(): HistorySnapshot[] {
 }
 
 export function resolveSnapshotDir(root: string, snapshotId: string): string {
-  if (!snapshotId || snapshotId.includes('/') || snapshotId.includes('\\') || snapshotId.includes('..')) {
+  if (
+    !snapshotId ||
+    snapshotId.includes('/') ||
+    snapshotId.includes('\\') ||
+    snapshotId.includes('..')
+  ) {
     throw Error('历史快照名称无效')
   }
   const prefixes = snapshotPrefixes(root)

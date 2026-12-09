@@ -11,10 +11,22 @@ import {
 } from './affinity.ts'
 
 export function createPeople(deps: Record<string, any>) {
-  const { load, save, remembers, canProfile, rememberedKey, profileKey, getConfig, onPersonChanged } = deps
+  const {
+    load,
+    save,
+    remembers,
+    canProfile,
+    rememberedKey,
+    profileKey,
+    getConfig,
+    onPersonChanged,
+  } = deps
   function personKey(chat) {
-    if (isSharedRoom(chat.chatId)) return chat.kind === 'group' || chat.kind === 'channel' ? chat.chatId : ''
-    return chat.kind === 'private' && sameRoomKind(chat.chatId, 'private', chat.userId) ? chat.chatId : ''
+    if (isSharedRoom(chat.chatId))
+      return chat.kind === 'group' || chat.kind === 'channel' ? chat.chatId : ''
+    return chat.kind === 'private' && sameRoomKind(chat.chatId, 'private', chat.userId)
+      ? chat.chatId
+      : ''
   }
   function insightsOf(key, state = load()) {
     return rememberedKey(key) ? (state.insights || {})[key] || [] : []
@@ -30,7 +42,7 @@ export function createPeople(deps: Record<string, any>) {
     save(s)
     return true
   }
-  // ---------- 说话方式：聊久了潜移默化学到的（对方的说话习惯 + 她自己慢慢养成的说法） ----------
+
   function styleOf(key, state = load()) {
     return rememberedKey(key) ? (state.styles || {})[key] || [] : []
   }
@@ -38,16 +50,19 @@ export function createPeople(deps: Record<string, any>) {
     if (!profileKey(key)) return false
     const s = load()
     s.styles = s.styles || {}
-    s.styles[key] = list.map((t) => String(t).trim().slice(0, 40)).filter(Boolean).slice(0, key === 'self' ? 6 : 5)
+    s.styles[key] = list
+      .map((t) => String(t).trim().slice(0, 40))
+      .filter(Boolean)
+      .slice(0, key === 'self' ? 6 : 5)
     s.rev = (s.rev || 0) + 1
     save(s)
     return true
   }
-  // ---------- 人物小档案：每个人一小段印象（是谁、什么关系、喜好、近况），聊天时常驻 ----------
+
   function profileOf(qq, state = load()) {
     if (!remembers(qq, state)) return null
     const old = (state.profiles || {})[String(qq)] || null
-    // 待重写时仍把旧档案给面板看，避免重写失败把整张小档案变成空白。
+
     if ((state.dirtyProfiles || {})[String(qq)]) return old ? { ...old, stale: true } : null
     return old
   }
@@ -57,9 +72,19 @@ export function createPeople(deps: Record<string, any>) {
     s.profiles = s.profiles || {}
     const id = String(qq)
     const existing = s.profiles[id] || {}
-    const affinity = typeof existing.affinity === 'number' ? clampAffinity(existing.affinity) : DEFAULT_AFFINITY
-    const t = String(text || '').trim().slice(0, 200)
-    if (t) s.profiles[id] = { ...existing, affinity, text: t, name: name || existing.name || '', at: Date.now() }
+    const affinity =
+      typeof existing.affinity === 'number' ? clampAffinity(existing.affinity) : DEFAULT_AFFINITY
+    const t = String(text || '')
+      .trim()
+      .slice(0, 200)
+    if (t)
+      s.profiles[id] = {
+        ...existing,
+        affinity,
+        text: t,
+        name: name || existing.name || '',
+        at: Date.now(),
+      }
     else if (s.profiles[id]) s.profiles[id] = { ...existing, affinity, text: '' }
     if (s.dirtyProfiles) delete s.dirtyProfiles[id]
     s.rev = (s.rev || 0) + 1
@@ -88,7 +113,9 @@ export function createPeople(deps: Record<string, any>) {
       rawDelta: next.rawDelta,
       from: next.from,
       to: next.to,
-      reason: String(reason || '').trim().slice(0, 120),
+      reason: String(reason || '')
+        .trim()
+        .slice(0, 120),
       ...(chatId ? { chatId: String(chatId) } : {}),
     }
     const events = [...current.events, event].slice(-AFFINITY_HISTORY_LIMIT)
@@ -121,9 +148,13 @@ export function createPeople(deps: Record<string, any>) {
       rawDelta: delta,
       from: current.score,
       to,
-      reason: String(reason || '手动调整').trim().slice(0, 120) || '手动调整',
+      reason:
+        String(reason || '手动调整')
+          .trim()
+          .slice(0, 120) || '手动调整',
     }
-    const events = delta !== 0 ? [...current.events, event].slice(-AFFINITY_HISTORY_LIMIT) : current.events
+    const events =
+      delta !== 0 ? [...current.events, event].slice(-AFFINITY_HISTORY_LIMIT) : current.events
     s.profiles[id] = {
       ...existing,
       affinity: to,
@@ -133,12 +164,21 @@ export function createPeople(deps: Record<string, any>) {
     s.rev = (s.rev || 0) + 1
     save(s)
     onPersonChanged?.(id)
-    return { ok: true, from: current.score, to, delta, label: affinityLabel(to), message: `好感度已设为 ${to}（${affinityLabel(to)}）` }
+    return {
+      ok: true,
+      from: current.score,
+      to,
+      delta,
+      label: affinityLabel(to),
+      message: `好感度已设为 ${to}（${affinityLabel(to)}）`,
+    }
   }
   function personTags(qq, state = load()) {
     const tags = (state.profiles || {})[String(qq)]?.tags
     const owner = String(qq) === String(ownerId(getConfig()) || '')
-    return Array.isArray(tags) ? tags.filter((tag) => typeof tag === 'string' && !(owner && tag === '讨厌')) : []
+    return Array.isArray(tags)
+      ? tags.filter((tag) => typeof tag === 'string' && !(owner && tag === '讨厌'))
+      : []
   }
   function dislikes(qq) {
     const owner = String(qq) === String(ownerId(getConfig()) || '')
@@ -148,5 +188,18 @@ export function createPeople(deps: Record<string, any>) {
     const prof = (s.profiles || {})[String(qq)]
     return typeof prof?.affinity === 'number' && prof.affinity < 0
   }
-  return { personKey, insightsOf, setInsights, styleOf, setStyle, profileOf, setProfile, affinityOf, nudgeAffinity, setAffinity, personTags, dislikes }
+  return {
+    personKey,
+    insightsOf,
+    setInsights,
+    styleOf,
+    setStyle,
+    profileOf,
+    setProfile,
+    affinityOf,
+    nudgeAffinity,
+    setAffinity,
+    personTags,
+    dislikes,
+  }
 }

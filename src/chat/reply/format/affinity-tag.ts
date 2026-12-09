@@ -19,10 +19,6 @@ function parseAttrs(raw: string): Record<string, string> {
   return attrs
 }
 
-/**
- * 从主模型原始回复中提取所有有效 `<affinity ... />` 内联标记（忽略代码块内的字面量）。
- * 支持示例：`<affinity userId="12345" delta="+3" reason="帮了忙很贴心" />`
- */
 export function parseAffinityTags(raw: string): ParsedAffinityTag[] {
   const text = String(raw || '')
   if (!/<affinity\b/i.test(text)) return []
@@ -38,13 +34,14 @@ export function parseAffinityTags(raw: string): ParsedAffinityTag[] {
     const delta = Math.max(-15, Math.min(15, Math.round(parsedDelta * 10) / 10))
     if (delta === 0) continue
     const userId = String(attrs.userid ?? attrs.uid ?? attrs.qq ?? attrs.user ?? '').trim()
-    const reason = String(attrs.reason ?? attrs.note ?? '').trim().slice(0, 60)
+    const reason = String(attrs.reason ?? attrs.note ?? '')
+      .trim()
+      .slice(0, 60)
     out.push({ userId, delta, reason })
   }
   return out
 }
 
-/** 剥离正文里的 `<affinity ... />` 内部标记，防止泄露给聊天平台（保留代码块内字面量）。 */
 export function stripAffinityTags(raw: string): string {
   const text = String(raw || '')
   if (!/<affinity\b/i.test(text)) return text

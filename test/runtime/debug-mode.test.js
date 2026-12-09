@@ -1,4 +1,3 @@
-// 调试模式：不真发 + 不写任何持久记忆，只在日志里留痕。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
@@ -14,11 +13,16 @@ const { createMemoryStore } = await import('../helpers/memory-engine.js')
 const { createStickerStore } = await import('../../packages/modules/stickers/store.ts')
 
 const logs = []
-const log = { info: (...a) => logs.push(a.join(' ')), warn () {}, debug () {} }
+const log = { info: (...a) => logs.push(a.join(' ')), warn() {}, debug() {} }
 
-function memoryOf (over = {}) {
+function memoryOf(over = {}) {
   const cfg = normalize({ enabled: true, ...over })
-  const store = createMemoryStore({ dsh: null, getConfig: () => cfg, hub: { chatLogDays: () => [], chatLogOf: () => [] }, log })
+  const store = createMemoryStore({
+    dsh: null,
+    getConfig: () => cfg,
+    hub: { chatLogDays: () => [], chatLogOf: () => [] },
+    log,
+  })
   return { store, cfg }
 }
 
@@ -31,7 +35,10 @@ test('调试模式：自己记的、经历都不落盘', () => {
 
   store.addEvent({ text: '在B站看了《米饭大赛》' })
   assert.equal(store.list('').length, 0)
-  assert.ok(logs.some((l) => l.includes('[调试] 不写记忆')), '至少要能在日志里看到')
+  assert.ok(
+    logs.some((l) => l.includes('[调试] 不写记忆')),
+    '至少要能在日志里看到',
+  )
 })
 
 test('试运行（非调试）：照常写记忆 —— 这是和调试的关键区别', () => {
@@ -43,7 +50,10 @@ test('试运行（非调试）：照常写记忆 —— 这是和调试的关键
 })
 
 test('调试模式：不整理记忆（不然流水还是会被提炼进来）', async () => {
-  const { store } = memoryOf({ debug: true, memory: { enabled: true, dailyConsolidate: true, consolidateTimes: ['00:00'] } })
+  const { store } = memoryOf({
+    debug: true,
+    memory: { enabled: true, dailyConsolidate: true, consolidateTimes: ['00:00'] },
+  })
   const r = await store.tick()
   assert.equal(r, undefined, 'tick 直接返回，不做整理')
 })
@@ -63,14 +73,27 @@ test('调试模式：不收表情（不往表情库里添东西）', async () =>
   const store = createStickerStore({
     dsh: null,
     getConfig: () => cfg,
-    onebot: { call: async (a) => { calls.push(a); return {} } },
+    onebot: {
+      call: async (a) => {
+        calls.push(a)
+        return {}
+      },
+    },
     log,
   })
-  const seg = { type: 'image', data: { url: 'https://example.com/x.jpg', sub_type: 1, summary: '[动画表情]' } }
+  const seg = {
+    type: 'image',
+    data: { url: 'https://example.com/x.jpg', sub_type: 1, summary: '[动画表情]' },
+  }
   const r = await store.collect(seg, 'private:1#qq/adapter-onebot')
   assert.equal(r.ok, false)
   assert.match(r.reason, /调试/)
   assert.equal(store.library().items.length, 0)
   assert.equal(calls.length, 0, '不该去下载/收藏')
-  assert.equal(existsSync(join(stickerHome(process.env.AURABOT_DATA_DIR, stickerBot('20000002')), 'index.json')), false)
+  assert.equal(
+    existsSync(
+      join(stickerHome(process.env.AURABOT_DATA_DIR, stickerBot('20000002')), 'index.json'),
+    ),
+    false,
+  )
 })

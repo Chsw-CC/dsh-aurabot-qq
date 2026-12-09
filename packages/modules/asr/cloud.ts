@@ -17,7 +17,6 @@ export const ASR_PRESETS = {
 
 const str = (v) => String(v ?? '').trim()
 
-/** 面板 / 聊天用的有效配置；没选服务或地址模型不全时返回 null。 */
 export function asrSettings(voice) {
   const c = voice?.asrApi
   if (!c || typeof c !== 'object') return null
@@ -25,15 +24,20 @@ export function asrSettings(voice) {
   if (!provider) return null
   if (provider === 'modelscope' || provider === 'huggingface') {
     return {
-      provider, baseUrl: communityHosts[provider], model: 'SenseVoiceSmall',
+      provider,
+      baseUrl: communityHosts[provider],
+      model: 'SenseVoiceSmall',
       apiKey: provider === 'modelscope' ? str(c.modelscopeToken) : '',
-      language: str(c.language), prefer: c.prefer === 'cloud' ? 'cloud' : 'platform',
+      language: str(c.language),
+      prefer: c.prefer === 'cloud' ? 'cloud' : 'platform',
     }
   }
   const preset = ASR_PRESETS[provider] || null
   if (!preset && provider !== 'custom') return null
-  // 服务地址只填到 /v1；用户把完整 /audio/transcriptions 贴进来时自动去掉，避免拼成双路径 404
-  const baseUrl = str(c.baseUrl || preset?.baseUrl).replace(/\/+$/, '').replace(/\/audio\/(?:speech|transcriptions)\/?$/i, '')
+
+  const baseUrl = str(c.baseUrl || preset?.baseUrl)
+    .replace(/\/+$/, '')
+    .replace(/\/audio\/(?:speech|transcriptions)\/?$/i, '')
   const model = str(c.model || preset?.model)
   if (!baseUrl || !model) return null
   try {
@@ -52,15 +56,20 @@ export function asrSettings(voice) {
   }
 }
 
-/** 现在有没有配置云端识别。 */
 export function asrConfigured(voice) {
   return Boolean(asrSettings(voice))
 }
 
-
-export async function transcribeAudio(buffer: Buffer, voice, log, {
-  fetchImpl = globalThis.fetch, timeoutMs = 60000, signal,
-}: { fetchImpl?: typeof fetch; timeoutMs?: number; signal?: AbortSignal } = {}) {
+export async function transcribeAudio(
+  buffer: Buffer,
+  voice,
+  log,
+  {
+    fetchImpl = globalThis.fetch,
+    timeoutMs = 60000,
+    signal,
+  }: { fetchImpl?: typeof fetch; timeoutMs?: number; signal?: AbortSignal } = {},
+) {
   const c = asrSettings(voice)
   if (!c) throw new Error('没配置云端识别')
   if (!buffer || !buffer.length) throw new Error('没有音频')
@@ -76,7 +85,10 @@ export async function transcribeAudio(buffer: Buffer, voice, log, {
   const headers: Record<string, any> = {}
   if (c.apiKey) headers.Authorization = `Bearer ${c.apiKey}`
   const started = Date.now()
-  const r = await providerFetch({ module: '语音识别', model: c.model, provider: c.provider }, fetchImpl)(`${c.baseUrl}/audio/transcriptions`, {
+  const r = await providerFetch(
+    { module: '语音识别', model: c.model, provider: c.provider },
+    fetchImpl,
+  )(`${c.baseUrl}/audio/transcriptions`, {
     method: 'POST',
     headers,
     body: form,
@@ -86,7 +98,9 @@ export async function transcribeAudio(buffer: Buffer, voice, log, {
   const raw = await r.text().catch(() => '')
   if (!r.ok) throw new Error(`HTTP ${r.status}${raw ? '：' + raw.slice(0, 160) : ''}`)
   let json = null
-  try { json = JSON.parse(raw) } catch (error) {}
+  try {
+    json = JSON.parse(raw)
+  } catch (error) {}
   if (!json) throw new Error('识别服务返回的不是 JSON：' + raw.slice(0, 160))
   const text = str(json.text || json.transcript)
   log?.debug?.(`云端识别（${c.provider}）用时 ${Date.now() - started}ms，得到 ${text.length} 字`)

@@ -28,7 +28,10 @@ function ImageGen({ st, draft, setDraft, toast, reload, go }) {
     const key = id || 'primary'
     const version = snapshot
     setTesting(key)
-    setResults((old) => ({ ...old, [key]: { pending: true, message: '正在测试，生图可能需要几分钟…' } }))
+    setResults((old) => ({
+      ...old,
+      [key]: { pending: true, message: '正在测试，生图可能需要几分钟…' },
+    }))
     try {
       const r = await post('/image/test', { id, imageGen: c })
       const result =
@@ -110,7 +113,9 @@ function ImageGen({ st, draft, setDraft, toast, reload, go }) {
             </Btn>
           </div>
         ) : !supported ? (
-          <p className="ab-note">当前保存的服务类型已停止提供配置，请选择接口格式并核对地址与密钥。</p>
+          <p className="ab-note">
+            当前保存的服务类型已停止提供配置，请选择接口格式并核对地址与密钥。
+          </p>
         ) : (
           <div>
             <Row label="服务地址" hint="一般以 /v1 结尾">
@@ -132,10 +137,19 @@ function ImageGen({ st, draft, setDraft, toast, reload, go }) {
                 placeholder: '没有就留空',
               })}
             </Row>
-            <SchemaRows fields={modelSettings} render={field => (
-              <SchemaField field={field} siblings={c} value={c[field.key]}
-                onChange={value => setDraft(current => setPath(current, 'imageGen.' + field.key, value))} />
-            )} />
+            <SchemaRows
+              fields={modelSettings}
+              render={(field) => (
+                <SchemaField
+                  field={field}
+                  siblings={c}
+                  value={c[field.key]}
+                  onChange={(value) =>
+                    setDraft((current) => setPath(current, 'imageGen.' + field.key, value))
+                  }
+                />
+              )}
+            />
           </div>
         )}
         <div className="ab-muted ab-small">
@@ -179,9 +193,15 @@ function ImageGen({ st, draft, setDraft, toast, reload, go }) {
                   />
                 </Row>
                 <Row label="API Key">
-                  <PasswordInput className="ab-input" aria-label="备用接口 API Key"
-                    source={{ kind: 'image', row: e.id }} saved={e.apiKeySet}
-                    value={e.apiKey} placeholder="API Key" onValue={v => setFallback(i, 'apiKey', v)} />
+                  <PasswordInput
+                    className="ab-input"
+                    aria-label="备用接口 API Key"
+                    source={{ kind: 'image', row: e.id }}
+                    saved={e.apiKeySet}
+                    value={e.apiKey}
+                    placeholder="API Key"
+                    onValue={(v) => setFallback(i, 'apiKey', v)}
+                  />
                 </Row>
               </Fragment>
             )}
@@ -228,7 +248,9 @@ function ImageGen({ st, draft, setDraft, toast, reload, go }) {
           <Row
             label="图片尺寸"
             hint={
-              isCustom ? '接口地址 / 参数里可以用 {size} 或 {width}/{height}' : '未指定构图时沿用这个尺寸'
+              isCustom
+                ? '接口地址 / 参数里可以用 {size} 或 {width}/{height}'
+                : '未指定构图时沿用这个尺寸'
             }
           >
             {f.select(
@@ -281,7 +303,5 @@ function ImageGen({ st, draft, setDraft, toast, reload, go }) {
     </div>
   )
 }
-
-/** 云备份（Gitee 私有仓库 / WebDAV）：每天到点自动打包，把最新备份推上去，远端只留最近 N 份。 */
 
 export { SPONSOR_BASE, SPONSOR_SITE, ImageGen }

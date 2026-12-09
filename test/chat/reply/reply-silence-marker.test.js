@@ -1,5 +1,3 @@
-// 回归 #9：模型把「[沉默]」标记当正文发进群里（2026-11 群友截图：回复气泡正文就是「沉默」）。
-// 旧实现只在整条/整行只有沉默标记时拦截，混在正文里的标记会原样发出。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { cleanOutboundText, isSilence, parseReply } from '../../../src/chat/reply/index.ts'
@@ -33,7 +31,11 @@ test('统一出站清洗直接调用也会剥掉标记', () => {
 })
 
 test('语音里的沉默标记不会被念出来', () => {
-  assert.deepEqual(parseReply('<voice>[沉默] 晚安</voice>').items, [{ kind: 'voice', value: '晚安' }])
-  assert.deepEqual(parseReply('[沉默] 晚安', { voice: true }).items, [{ kind: 'voice', value: '晚安' }])
+  assert.deepEqual(parseReply('<voice>[沉默] 晚安</voice>').items, [
+    { kind: 'voice', value: '晚安' },
+  ])
+  assert.deepEqual(parseReply('[沉默] 晚安', { voice: true }).items, [
+    { kind: 'voice', value: '晚安' },
+  ])
   assert.deepEqual(parseReply('<voice>[沉默]</voice>'), { silent: true, items: [] })
 })

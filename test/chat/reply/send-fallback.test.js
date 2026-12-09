@@ -1,4 +1,3 @@
-// 语音和文件的发送回落：只在确定失败时换一种方式，超时不能重复发送。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -14,19 +13,48 @@ function setup(t, failure, { ttsFailure = false, files = { enabled: true } } = {
   const old = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
   const file = join(dir, 'test.txt')
-  writeFileSync(file, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64'))
-  const calls = [], logs = []
-  const cfg = normalize({ enabled: true, workspaceDir: dir, files, voice: { enabled: true }, stickers: { enabled: false } })
-  const hub = createHub({ dsh: {}, getConfig: () => cfg,
-    log: Object.fromEntries(['info', 'warn', 'debug', 'error'].map((k) => [k, (...v) => logs.push(v.join(' '))])),
-    onebot: { imageByPath: files.imageByPath, async call(action, params, opts) { calls.push({ action, params, opts }); if (calls.length === 1 && failure) throw failure; return { message_id: 42 } } },
-    tts: { async speak() { if (ttsFailure) throw new Error('合成失败'); return { file, engine: 'test' } } },
+  writeFileSync(
+    file,
+    Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+      'base64',
+    ),
+  )
+  const calls = [],
+    logs = []
+  const cfg = normalize({
+    enabled: true,
+    workspaceDir: dir,
+    files,
+    voice: { enabled: true },
+    stickers: { enabled: false },
+  })
+  const hub = createHub({
+    dsh: {},
+    getConfig: () => cfg,
+    log: Object.fromEntries(
+      ['info', 'warn', 'debug', 'error'].map((k) => [k, (...v) => logs.push(v.join(' '))]),
+    ),
+    onebot: {
+      imageByPath: files.imageByPath,
+      async call(action, params, opts) {
+        calls.push({ action, params, opts })
+        if (calls.length === 1 && failure) throw failure
+        return { message_id: 42 }
+      },
+    },
+    tts: {
+      async speak() {
+        if (ttsFailure) throw new Error('合成失败')
+        return { file, engine: 'test' }
+      },
+    },
   })
   t.after(() => {
     hub.dispose()
     if (old === undefined) delete process.env.AURABOT_DATA_DIR
     else process.env.AURABOT_DATA_DIR = old
-    // Windows 上 sqlite/媒体句柄释放可能晚于用例结束：重试几次，仍失败就留给系统临时目录清理。
+
     try {
       rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
     } catch (error) {
@@ -37,11 +65,18 @@ function setup(t, failure, { ttsFailure = false, files = { enabled: true } } = {
 }
 
 const timeout = () => new OneBotError('send_private_msg', { message: '超时' }, { uncertain: true })
-const refused = () => new OneBotError('send_private_msg', { status: 'failed', retcode: 100, message: '明确拒绝' })
-const disconnected = () => new OneBotError('send_private_msg', { message: '连接断开' }, { uncertain: true })
-const notConnected = () => new OneBotError('send_private_msg', { message: '没连上' }, { transport: true })
+const refused = () =>
+  new OneBotError('send_private_msg', { status: 'failed', retcode: 100, message: '明确拒绝' })
+const disconnected = () =>
+  new OneBotError('send_private_msg', { message: '连接断开' }, { uncertain: true })
+const notConnected = () =>
+  new OneBotError('send_private_msg', { message: '没连上' }, { transport: true })
 
-for (const [name, make] of [['超时', timeout], ['发送后断线', disconnected], ['未知错误', () => new Error('未知')]]) {
+for (const [name, make] of [
+  ['超时', timeout],
+  ['发送后断线', disconnected],
+  ['未知错误', () => new Error('未知')],
+]) {
   test(`语音${name}：只发一次并向调用方报告失败`, async (t) => {
     const s = setup(t, make())
     const result = await s.hub.deliver('private:1#qq/adapter-onebot', '<voice>你好</voice>')
@@ -60,11 +95,17 @@ for (const [name, make] of [['超时', timeout], ['发送后断线', disconnecte
   })
 }
 
-for (const [name, make] of [['明确拒绝', refused], ['没连上', notConnected]]) {
+for (const [name, make] of [
+  ['明确拒绝', refused],
+  ['没连上', notConnected],
+]) {
   test(`语音${name}：改发文字并报告成功`, async (t) => {
     const s = setup(t, make())
     const result = await s.hub.deliver('private:1#qq/adapter-onebot', '<voice>你好</voice>')
-    assert.deepEqual(s.calls.map((c) => c.params.message[0].type), ['record', 'text'])
+    assert.deepEqual(
+      s.calls.map((c) => c.params.message[0].type),
+      ['record', 'text'],
+    )
     assert.equal(result.failed, 0)
   })
   test(`文件${name}：改用 base64`, async (t) => {
@@ -78,13 +119,25 @@ for (const [name, make] of [['明确拒绝', refused], ['没连上', notConnecte
 
 test('语音合成失败时仍然回落到文字', async (t) => {
   const s = setup(t, null, { ttsFailure: true })
-  // 第一次实际发送就是文字，网关正常接收。
+
   s.hub.dispose()
   const sent = []
   const cfg = normalize({ enabled: true, voice: { enabled: true }, stickers: { enabled: false } })
-  const hub = createHub({ dsh: {}, getConfig: () => cfg, log: { info() {}, warn() {}, debug() {}, error() {} },
-    onebot: { async call(action, params) { sent.push(params); return { message_id: 1 } } },
-    tts: { async speak() { throw new Error('合成失败') } },
+  const hub = createHub({
+    dsh: {},
+    getConfig: () => cfg,
+    log: { info() {}, warn() {}, debug() {}, error() {} },
+    onebot: {
+      async call(action, params) {
+        sent.push(params)
+        return { message_id: 1 }
+      },
+    },
+    tts: {
+      async speak() {
+        throw new Error('合成失败')
+      },
+    },
   })
   t.after(() => hub.dispose())
   const result = await hub.deliver('private:1#qq/adapter-onebot', '<voice>你好</voice>')
@@ -94,7 +147,14 @@ test('语音合成失败时仍然回落到文字', async (t) => {
 })
 
 test('语音传不上去：网关报 highway 失败（带 timeout 字样）也改发文字，语音等够两分钟', async (t) => {
-  const s = setup(t, new OneBotError('send_private_msg', { status: 'failed', retcode: 1200, message: 'highway upload transport failed: highway response read timeout (peer idle)' }))
+  const s = setup(
+    t,
+    new OneBotError('send_private_msg', {
+      status: 'failed',
+      retcode: 1200,
+      message: 'highway upload transport failed: highway response read timeout (peer idle)',
+    }),
+  )
   const result = await s.hub.deliver('private:1#qq/adapter-onebot', '<voice>你好</voice>')
   assert.equal(s.calls[0].params.message[0].type, 'record')
   assert.equal(s.calls[0].opts?.timeoutMs, 120000)
@@ -114,19 +174,24 @@ test('群里回复写本机图片：允许目录外的不发，数据目录里�
   assert.equal(s.calls.length, 1)
 })
 
-test('结构化回复中的嵌套附件也必须位于允许目录内', async t => {
+test('结构化回复中的嵌套附件也必须位于允许目录内', async (t) => {
   const s = setup(t, null)
   const parent = pathToFileURL(s.file).href
   const outside = pathToFileURL(join(tmpdir(), 'aurabot-nested-' + Date.now() + '.png'))
   writeFileSync(outside, 'outside workspace')
   t.after(() => rmSync(outside, { force: true }))
-  await s.hub.deliver('group:9#qq/adapter-onebot',
-    '<message><file src="' + parent + '"><img src="' + outside.href + '"/></file></message>', { modelReply: true })
-  assert.ok(s.logs.some(line => line.includes('不在允许发送的目录里')))
-  assert.ok(s.calls.some(call => call.params.message.some(part => part.type === 'file' && part.data.file === parent)))
+  await s.hub.deliver(
+    'group:9#qq/adapter-onebot',
+    '<message><file src="' + parent + '"><img src="' + outside.href + '"/></file></message>',
+    { modelReply: true },
+  )
+  assert.ok(s.logs.some((line) => line.includes('不在允许发送的目录里')))
+  assert.ok(
+    s.calls.some((call) =>
+      call.params.message.some((part) => part.type === 'file' && part.data.file === parent),
+    ),
+  )
 })
-
-// —— 发图：本地路径优先直发，只有网关明确拒绝才转 base64（#169）——
 
 test('本地图片先按路径直发，网关认了就不读盘转 base64', async (t) => {
   const s = setup(t, null)
@@ -151,7 +216,11 @@ test('路径直发被明确拒绝：改用 base64 再发一次', async (t) => {
   assert.match(s.calls[1].params.message[0].data.file, /^base64:\/\//)
 })
 
-for (const [name, make] of [['超时', timeout], ['发送后断线', disconnected], ['未知错误', () => new Error('未知')]]) {
+for (const [name, make] of [
+  ['超时', timeout],
+  ['发送后断线', disconnected],
+  ['未知错误', () => new Error('未知')],
+]) {
   test(`图片路径直发${name}：不改成 base64 重发`, async (t) => {
     const s = setup(t, make())
     const r = await s.hub.sendImage('private:1#qq/adapter-onebot', s.file)
@@ -163,7 +232,10 @@ for (const [name, make] of [['超时', timeout], ['发送后断线', disconnecte
 
 test('调用方要求 strict 时，不确定的失败会抛错（上层才好停下，别发第二份）', async (t) => {
   const s = setup(t, timeout())
-  await assert.rejects(s.hub.sendImage('private:1#qq/adapter-onebot', s.file, undefined, undefined, { strict: true }), /可能已经发出去了/)
+  await assert.rejects(
+    s.hub.sendImage('private:1#qq/adapter-onebot', s.file, undefined, undefined, { strict: true }),
+    /可能已经发出去了/,
+  )
   assert.equal(s.calls.length, 1)
 })
 
@@ -180,4 +252,3 @@ test('群里回 [沉默]：退出话题，不发东西，日志记下她不想�
   assert.equal(s.calls.length, 0)
   assert.ok(s.logs.some((line) => line.includes('她选择不说话')))
 })
-

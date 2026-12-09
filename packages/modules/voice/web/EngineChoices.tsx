@@ -6,10 +6,10 @@ export function VoiceEngineChoices({ options, value, active, onChange, toast }) 
   const [pinned, setPinned] = usePersisted('voice.pinnedEngines', [])
   const [more, setMore] = useState(false)
   const raw = Array.isArray(pinned) ? pinned : []
-  // 自动置顶看「已保存」的接口，不跟当前草稿选择走。
+
   const current = String(active || '')
   const validRaw = raw.filter((id) => options.some((o) => o.value === id))
-  // 保存后，正在使用的接口永远排第一；它也算一个置顶。超过 4 个时从末尾淘汰。
+
   const activePins = (
     current && options.some((o) => o.value === current)
       ? [current, ...validRaw.filter((id) => id !== current)]
@@ -21,12 +21,10 @@ export function VoiceEngineChoices({ options, value, active, onChange, toast }) 
     if (activeKey !== rawKey) setPinned(activePins)
   }, [activeKey, rawKey])
   const ordered = [
-    ...activePins
-      .map((id) => options.find((o) => o.value === id))
-      .filter(Boolean),
+    ...activePins.map((id) => options.find((o) => o.value === id)).filter(Boolean),
     ...options.filter((o) => !activePins.includes(o.value)),
   ]
-  // 当前接口已经由 activePins 保证在第一张；折叠时固定显示前 4 张 + 更多卡片。
+
   const visible = more ? ordered : ordered.slice(0, 4)
   const togglePin = (id) => {
     if (id === current) {
@@ -37,11 +35,9 @@ export function VoiceEngineChoices({ options, value, active, onChange, toast }) 
       setPinned(activePins.filter((x) => x !== id))
       return
     }
-    // 新置顶插到当前接口之后；超过 4 个就淘汰原来的末尾。
+
     const next = (
-      current
-        ? [current, id, ...activePins.filter((x) => x !== current)]
-        : [id, ...activePins]
+      current ? [current, id, ...activePins.filter((x) => x !== current)] : [id, ...activePins]
     ).slice(0, 4)
     setPinned(next)
   }
@@ -98,18 +94,14 @@ export function VoiceEngineChoices({ options, value, active, onChange, toast }) 
         ]}
       </div>
       <div className="ab-provider-footer">
-        <span className="ab-muted ab-small">
-          常用的声音来源可以置顶，最多四个。
-        </span>
+        <span className="ab-muted ab-small">常用的声音来源可以置顶，最多四个。</span>
         <button
           type="button"
           className="ab-btn sm"
           aria-expanded={more}
           onClick={() => setMore(!more)}
         >
-          {more
-            ? '收起'
-            : '更多接口（' + (options.length - visible.length) + '）'}
+          {more ? '收起' : '更多接口（' + (options.length - visible.length) + '）'}
         </button>
       </div>
     </div>

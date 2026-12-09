@@ -1,7 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
 
-// Configuration recovery runs before plugins load. Keep the same process lock
-// across upgrades, even when a different application database driver is selected.
 export function acquireConfigLock(path: string): DatabaseSync {
   const lock = new DatabaseSync(path)
   try {

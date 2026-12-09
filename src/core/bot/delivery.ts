@@ -12,5 +12,11 @@ export class DeliveryError extends Error {
 }
 
 export function isDefiniteFailure(error: unknown): boolean {
-  return error instanceof Error && 'code' in error && error.code === 'AURABOT_DELIVERY' && 'outcome' in error && error.outcome === 'rejected'
+  return (
+    error instanceof Error &&
+    'code' in error &&
+    error.code === 'AURABOT_DELIVERY' &&
+    'outcome' in error &&
+    error.outcome === 'rejected'
+  )
 }

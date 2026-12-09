@@ -1,5 +1,5 @@
 import { tempV2Dir } from '../helpers/v2-data.js'
-// 「她的画作」图库：存图、扫描目录、排序/限量、删单张、开文件夹、路径安全
+
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync, readdirSync } from 'node:fs'
@@ -12,17 +12,31 @@ process.env.AURABOT_DATA_DIR = dataDir
 const paintDir = join(dataDir, 'imagegen')
 mkdirSync(paintDir, { recursive: true })
 
-const { listPaintings, paintingPath, removePainting, safeName, metaOf, openPaintFolder, savePainting } = await import('../../packages/modules/imagegen/paintings.ts')
+const {
+  listPaintings,
+  paintingPath,
+  removePainting,
+  safeName,
+  metaOf,
+  openPaintFolder,
+  savePainting,
+} = await import('../../packages/modules/imagegen/paintings.ts')
 
-// 最小 PNG 头（只要扩展名/媒体类型判断用得上）
-const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32)])
+const PNG = Buffer.concat([
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  Buffer.alloc(32),
+])
 const mk = (name) => writeFileSync(join(paintDir, name), PNG)
 
 test('存一份：文件名带时间和提示词，扩展名按图片类型', () => {
   const file = savePainting(PNG, '一只橘猫', { now: new Date(2026, 9, 27, 1, 45, 1) })
-  assert.equal(paintingPath.safeName, undefined) // 只是提醒：下面的断言看内容
+  assert.equal(paintingPath.safeName, undefined)
   assert.match(file, /20261027-014501-一只橘猫\.png$/)
-  const jpg = savePainting(Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(16)]), '猫/狗 混排', { now: new Date(2026, 9, 27, 2, 0, 0) })
+  const jpg = savePainting(
+    Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(16)]),
+    '猫/狗 混排',
+    { now: new Date(2026, 9, 27, 2, 0, 0) },
+  )
   assert.match(jpg, /20261027-020000-猫-狗-混排\.jpg$/, '提示词里的斜杠/空格会被换成横线')
   assert.equal(listPaintings({ limit: 50 }).total >= 2, true)
 })
@@ -48,7 +62,7 @@ test('文件名里的时间和提示词能解析出来', () => {
   const m = metaOf('20261028-014501-一只橘猫.png')
   assert.equal(m.prompt, '一只橘猫')
   assert.equal(new Date(m.at).getFullYear(), 2026)
-  assert.equal(new Date(m.at).getMonth(), 9) // 10 月
+  assert.equal(new Date(m.at).getMonth(), 9)
   assert.equal(new Date(m.at).getDate(), 28)
 })
 
@@ -73,7 +87,11 @@ test('删单张：只删目录里那张，并且能从列表里消失', () => {
 
 test('打开文件夹：Windows 用 explorer，路径是存图目录', () => {
   const calls = []
-  const run = (bin, args) => ({ unref () { calls.push({ bin, args }) } })
+  const run = (bin, args) => ({
+    unref() {
+      calls.push({ bin, args })
+    },
+  })
   const r = openPaintFolder({ run, platform: 'win32' })
   assert.equal(r.ok, true)
   assert.equal(calls[0].bin, 'explorer.exe')
@@ -96,7 +114,9 @@ test('目录不存在时返回空列表而不是报错，也不顺手建目录',
 })
 
 test('画作引用：记住后能按编号 / 别名 / 文件名解析；不认识的编号不行', async () => {
-  const { rememberPainting, resolvePainting, recentPaintings } = await import('../../packages/modules/imagegen/paintings.ts')
+  const { rememberPainting, resolvePainting, recentPaintings } = await import(
+    '../../packages/modules/imagegen/paintings.ts'
+  )
   const { basename } = await import('node:path')
   const root = tempV2Dir(join(tmpdir(), 'aurabot-paint-ref-'))
   process.env.AURABOT_DATA_DIR = root
@@ -112,9 +132,16 @@ test('画作引用：记住后能按编号 / 别名 / 文件名解析；不认�
     assert.equal(resolvePainting('private:1#qq/adapter-onebot', '#2').file, basename(a))
     assert.equal(resolvePainting('private:1#qq/adapter-onebot', basename(a)).file, basename(a))
     assert.equal(resolvePainting('private:1#qq/adapter-onebot', '#999'), null, '不认识的编号不给')
-    assert.equal(resolvePainting('private:2#qq/adapter-onebot', '#1'), null, '别的聊天里没有这个编号')
+    assert.equal(
+      resolvePainting('private:2#qq/adapter-onebot', '#1'),
+      null,
+      '别的聊天里没有这个编号',
+    )
     assert.equal(resolvePainting('private:1#qq/adapter-onebot', '../x.png'), null, '非法文件名不给')
-    assert.deepEqual(recentPaintings('private:1#qq/adapter-onebot', 2).map((x) => x.prompt), ['第二张', '第一张'])
+    assert.deepEqual(
+      recentPaintings('private:1#qq/adapter-onebot', 2).map((x) => x.prompt),
+      ['第二张', '第一张'],
+    )
   } finally {
     process.env.AURABOT_DATA_DIR = dataDir
   }
@@ -123,8 +150,16 @@ test('画作引用：记住后能按编号 / 别名 / 文件名解析；不认�
 test('面板：图库要拿到 toast，删完才会自动刷新', async () => {
   const { readFileSync } = await import('node:fs')
   const src = readClientSource()
-  assert.match(src, /function PaintGallery\(\{ draft, setDraft, toast \}\)/, 'PaintGallery 要接收 toast')
-  assert.match(src, /<PaintGallery draft=\{draft\} setDraft=\{setDraft\} toast=\{toast\}/, '渲染时要传 toast')
-  // 删完要重新拉列表
+  assert.match(
+    src,
+    /function PaintGallery\(\{ draft, setDraft, toast \}\)/,
+    'PaintGallery 要接收 toast',
+  )
+  assert.match(
+    src,
+    /<PaintGallery draft=\{draft\} setDraft=\{setDraft\} toast=\{toast\}/,
+    '渲染时要传 toast',
+  )
+
   assert.match(src, /const del = async \(file\) => \{[\s\S]{0,400}?load\(\)/, '删除后要调用 load()')
 })

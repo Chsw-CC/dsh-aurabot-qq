@@ -90,7 +90,13 @@ function makeIncomingHarness(getConfig) {
   return { onMessage, enqueued, groups }
 }
 
-function makeGroupSession({ botId = 'bot-a', selfId = '10001', groupId = '9001', userId = '20002', text }) {
+function makeGroupSession({
+  botId = 'bot-a',
+  selfId = '10001',
+  groupId = '9001',
+  userId = '20002',
+  text,
+}) {
   const bot = { platform: 'qq', id: botId, selfId }
   const target = targetOfBot(bot, 'group', groupId)
   return {
@@ -109,10 +115,11 @@ function makeGroupSession({ botId = 'bot-a', selfId = '10001', groupId = '9001',
 }
 
 test('共享 front matter 解析与序列化支持 wakeWords 且不混入正文', () => {
-  assert.deepEqual(
-    normalizePersonaList('  大肥鱼 , 肥鱼， 大肥鱼 , , "鱼鱼" , \'肥鱼\'  '),
-    ['大肥鱼', '肥鱼', '鱼鱼'],
-  )
+  assert.deepEqual(normalizePersonaList('  大肥鱼 , 肥鱼， 大肥鱼 , , "鱼鱼" , \'肥鱼\'  '), [
+    '大肥鱼',
+    '肥鱼',
+    '鱼鱼',
+  ])
 
   const inlineRaw = [
     '---',
@@ -180,13 +187,16 @@ test('savePersona/readPersona/listPersonas 与面板接口保存并读取 wakeWo
   const listed = listPersonas().find((item) => item.id === 'star')
   assert.deepEqual(listed.wakeWords, ['星绘', '小星', '阿星'])
 
-  // 未传 wakeWords 时保留原值；显式传空数组时清空
   const preserved = savePersona('star', { name: '星绘', tags: ['测试'], body: '你是星绘 v2。' })
   assert.deepEqual(preserved.wakeWords, ['星绘', '小星', '阿星'])
-  const cleared = savePersona('star', { name: '星绘', tags: ['测试'], wakeWords: [], body: '你是星绘 v3。' })
+  const cleared = savePersona('star', {
+    name: '星绘',
+    tags: ['测试'],
+    wakeWords: [],
+    body: '你是星绘 v3。',
+  })
   assert.deepEqual(cleared.wakeWords, [])
 
-  // 验证面板路由 /personas、/persona/get、/persona/save 返回 wakeWords
   const routes = new Map()
   const cfg = normalize({ persona: { current: 'star' } })
   registerPersonaRoutes({
@@ -246,8 +256,8 @@ test('内置人格卡补齐默认唤醒词，且未修改旧卡可升级、已�
   assert.deepEqual(xiaohui.wakeWords, ['小绘', '小绘精灵', '星绘', '绘绘', '星绘喵'])
   assert.deepEqual(alice.wakeWords, ['爱丽丝', '天童爱丽丝', '勇者爱丽丝', 'Aris', 'Alice'])
 
-  // 用户改过的旧卡不会被 seedPersonas 覆盖
-  const customRaw = '---\nname: 大肥鱼\ntags: [自定义]\nwakeWords: [专属鱼]\n---\n\n我的自定义正文。\n'
+  const customRaw =
+    '---\nname: 大肥鱼\ntags: [自定义]\nwakeWords: [专属鱼]\n---\n\n我的自定义正文。\n'
   const dafeiyuPath = join(dataDir('personas'), 'dafeiyu', 'dafeiyu.md')
   writeFileSync(dafeiyuPath, customRaw, 'utf8')
   seedPersonas(true)
@@ -279,7 +289,6 @@ test('切换默认人格只识别当前人格唤醒词，无 wakeWords 的人格
   })
   const { onMessage, enqueued } = makeIncomingHarness(() => cfg)
 
-  // 当前默认人格是 alpha：只认阿法，不认贝塔，也不认全局旧唤醒词
   assert.deepEqual(personaWakeWords(cfg), ['阿法', '阿尔法'])
   await onMessage(makeGroupSession({ text: '贝塔 在吗' }))
   await onMessage(makeGroupSession({ text: '老唤醒词 在吗' }))
@@ -287,19 +296,16 @@ test('切换默认人格只识别当前人格唤醒词，无 wakeWords 的人格
   await onMessage(makeGroupSession({ text: '阿法 在吗' }))
   assert.equal(enqueued.length, 1)
 
-  // 切换默认人格为 beta：只认贝塔，不认阿法
   cfg = { ...cfg, persona: { ...cfg.persona, current: 'beta' } }
   await onMessage(makeGroupSession({ text: '阿法 在吗' }))
   assert.equal(enqueued.length, 1)
   await onMessage(makeGroupSession({ text: '贝塔 在吗' }))
   assert.equal(enqueued.length, 2)
 
-  // 关闭 name 触发时，前置判断与 decideGroupReply 都不触发
   cfg = { ...cfg, chat: { ...cfg.chat, triggers: { ...cfg.chat.triggers, name: false } } }
   await onMessage(makeGroupSession({ text: '贝塔 在吗' }))
   assert.equal(enqueued.length, 2)
 
-  // 切换为没有 wakeWords 字段的人格卡：返回空数组，不再回退全局唤醒词
   cfg = {
     ...cfg,
     persona: { ...cfg.persona, current: 'legacy' },
@@ -348,19 +354,25 @@ test('群聊按实际绑定人格解析唤醒词，两个 bot 绑定同一人格
 
   const { onMessage, enqueued, groups } = makeIncomingHarness(() => cfg)
 
-  // 默认人格是 alpha，但两个 bot 都绑定了 beta，所以都不响应阿法，都响应贝塔
-  await onMessage(makeGroupSession({ botId: 'bot-a', selfId: '10001', groupId: '9001', text: '阿法 你好' }))
-  await onMessage(makeGroupSession({ botId: 'bot-b', selfId: '10002', groupId: '9001', text: '阿法 你好' }))
+  await onMessage(
+    makeGroupSession({ botId: 'bot-a', selfId: '10001', groupId: '9001', text: '阿法 你好' }),
+  )
+  await onMessage(
+    makeGroupSession({ botId: 'bot-b', selfId: '10002', groupId: '9001', text: '阿法 你好' }),
+  )
   assert.equal(enqueued.length, 0)
 
-  await onMessage(makeGroupSession({ botId: 'bot-a', selfId: '10001', groupId: '9001', text: '贝塔 A 在吗' }))
-  await onMessage(makeGroupSession({ botId: 'bot-b', selfId: '10002', groupId: '9001', text: '贝塔 B 在吗' }))
+  await onMessage(
+    makeGroupSession({ botId: 'bot-a', selfId: '10001', groupId: '9001', text: '贝塔 A 在吗' }),
+  )
+  await onMessage(
+    makeGroupSession({ botId: 'bot-b', selfId: '10002', groupId: '9001', text: '贝塔 B 在吗' }),
+  )
   assert.equal(enqueued.length, 2)
   assert.notEqual(enqueued[0].chatId, enqueued[1].chatId)
   assert.ok(enqueued[0].chatId.includes('bot-a'))
   assert.ok(enqueued[1].chatId.includes('bot-b'))
 
-  // 两个 bot 的群聊缓冲状态各自独立
   const bufA = groups.groupBuf.get(enqueued[0].chatId) || []
   const bufB = groups.groupBuf.get(enqueued[1].chatId) || []
   assert.ok(bufA.some((entry) => entry.text.includes('贝塔 A')))

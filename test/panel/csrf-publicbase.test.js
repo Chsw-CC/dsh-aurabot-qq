@@ -1,11 +1,3 @@
-// CSRF 闸与 public-base SSRF 收口的回归（2026-11-03 复审 P1-1 / P1-4）
-//
-// 背景（复审实测）：恶意网页可以从攻击者页面 fetch('http://127.0.0.1:<port>/save', {method:'POST'})——
-// 请求 socket 是本机回环（面板闸放行）、跨站。没有 CSRF 校验时 /save、public-base、rotate
-// 全都能被恶意页面打穿，无需暴露端口。
-//
-// 口径：写方法必须带同源 Origin 或合法 Sec-Fetch-Site；两者都没有 = 非浏览器客户端，放行
-//（它们的防线是本机闸与各自的令牌）。/open/* 有 Bearer 密钥，被面板闸与 CSRF 同时豁免。
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
@@ -24,15 +16,18 @@ before(async () => {
   process.env.AURABOT_DATA_DIR = dataDir
   process.env.AURABOT_WORKSPACE = join(dataDir, 'ws')
   mkdirSync(join(dataDir, 'ws'), { recursive: true })
-  writeFileSync(join(dataDir, 'config.json'), JSON.stringify({
-    enabled: true,
-    setupDone: true,
-    owners: [{ platform: 'qq', userId: String(OWNER) }],
-    allow: { private: [OWNER], groups: [] },
-    onebot: {},
-    voice: { engine: 'windows', autoChance: 0 },
-    stickers: { autoChance: 0 },
-  }))
+  writeFileSync(
+    join(dataDir, 'config.json'),
+    JSON.stringify({
+      enabled: true,
+      setupDone: true,
+      owners: [{ platform: 'qq', userId: String(OWNER) }],
+      allow: { private: [OWNER], groups: [] },
+      onebot: {},
+      voice: { engine: 'windows', autoChance: 0 },
+      stickers: { autoChance: 0 },
+    }),
+  )
   fake = createFakeDsh({ brain: async () => '嗯' })
   fake.ctx.webServer.port = 5099
   const host = await import('../../packages/app/index.ts')
@@ -41,74 +36,90 @@ before(async () => {
 })
 
 after(async () => {
-  try { fake.dispose() } catch (e) {}
-  try { await api?.dispose?.() } catch (e) {}
+  try {
+    fake.dispose()
+  } catch (e) {}
+  try {
+    await api?.dispose?.()
+  } catch (e) {}
 })
 
 test('CSRF：恶意 Origin 的写请求必须 403（复审 P1-1 回归）', async () => {
-  // 复审实测：本机回环 socket + 恶意网页 Origin → POST /save 曾 200 且改掉了配置
-  const r = await fake.call('/save', { ownerName: '攻击者' }, {
-    host: '127.0.0.1:5099',
-    origin: 'https://evil.example',
-    'content-type': 'application/json',
-  }, '127.0.0.1')
+  const r = await fake.call(
+    '/save',
+    { ownerName: '攻击者' },
+    {
+      host: '127.0.0.1:5099',
+      origin: 'https://evil.example',
+      'content-type': 'application/json',
+    },
+    '127.0.0.1',
+  )
   assert.equal(r.status, 403, '恶意 Origin 的 /save 必须被 CSRF 闸拦下')
   assert.match(String(r.raw() || ''), /跨站/, '拒绝理由要写明是跨站')
 })
 
 test('CSRF：Sec-Fetch-Site: cross-site 也必须 403（不带 Origin 的变体）', async () => {
-  const r = await fake.call('/save', { ownerName: '攻击者' }, {
-    host: '127.0.0.1:5099',
-    'sec-fetch-site': 'cross-site',
-    'content-type': 'application/json',
-  }, '127.0.0.1')
+  const r = await fake.call(
+    '/save',
+    { ownerName: '攻击者' },
+    {
+      host: '127.0.0.1:5099',
+      'sec-fetch-site': 'cross-site',
+      'content-type': 'application/json',
+    },
+    '127.0.0.1',
+  )
   assert.equal(r.status, 403, 'cross-site 的 Sec-Fetch-Site 必须拦')
 })
 
 test('CSRF：同源请求照常放行（本机面板不被误伤）', async () => {
-  // 本机面板的 fetch 会带回环 Origin + same-origin
-  const r = await fake.call('/save', { ownerName: '主人' }, {
-    host: '127.0.0.1:5099',
-    origin: 'http://127.0.0.1:5099',
-    'sec-fetch-site': 'same-origin',
-    'content-type': 'application/json',
-  }, '127.0.0.1')
+  const r = await fake.call(
+    '/save',
+    { ownerName: '主人' },
+    {
+      host: '127.0.0.1:5099',
+      origin: 'http://127.0.0.1:5099',
+      'sec-fetch-site': 'same-origin',
+      'content-type': 'application/json',
+    },
+    '127.0.0.1',
+  )
   assert.equal(r.status, 200, '同源写请求放行')
 })
 
 test('CSRF：无 Origin/Sec-Fetch-Site 的客户端（curl 等）不受 CSRF 闸影响', async () => {
-  // 非浏览器客户端不带这些头——它们的防线是本机闸与各自令牌，CSRF 只管浏览器跨站
-  const r = await fake.call('/save', { ownerName: '脚本' }, { host: '127.0.0.1:5099', 'content-type': 'application/json' }, '127.0.0.1')
+  const r = await fake.call(
+    '/save',
+    { ownerName: '脚本' },
+    { host: '127.0.0.1:5099', 'content-type': 'application/json' },
+    '127.0.0.1',
+  )
   assert.equal(r.status, 200, '无浏览器头的写请求不被 CSRF 误拦')
 })
 
 test('CSRF：/open/* 带正确密钥跨机放行（复审 P1-2 回归：上轮被面板闸误拦）', async () => {
-  // 打开联动 + 拿密钥
   api.setConfig({ ...api.getConfig(), bridge: { ...api.getConfig().bridge, http: true } })
   const t = await fake.call('/bridge/token', null, { host: '127.0.0.1:5099' })
   const token = t.json().token
   assert.ok(token, '联动密钥拿到了')
-  // 外网直连 + 正确 Bearer → 必须放行（上轮它被「默认拒绝」面板闸拦成 403）。
-  // 注意 /open/* 的鉴权失败是 body 层 ok:false（HTTP 恒 200），断言要看 body。
+
   const r = await fake.call('/open/info', null, { authorization: 'Bearer ' + token }, '203.0.113.7')
   assert.equal(r.status, 200, '面板闸不再拦 /open/*（豁免生效）')
   assert.equal(r.json().ok, true, '正确密钥：业务放行')
-  // 错误密钥：HTTP 仍是 200，但 body.ok = false（bridge 自己的 401 语义）
+
   const bad = await fake.call('/open/info', null, { authorization: 'Bearer wrong' }, '203.0.113.7')
   assert.equal(bad.json().ok, false, '错误密钥业务层拒绝')
   api.setConfig({ ...api.getConfig(), bridge: { ...api.getConfig().bridge, http: false } })
 })
 
 test('Host 允许名单：rebind 域名的 GET 请求必须 403（复审 2·P1-1 回归）', async () => {
-  // DNS rebinding：恶意页面把 evil.example rebind 到 127.0.0.1，
-  // `GET http://evil.example:port/state` —— socket 回环（面板闸放行）、GET（不过 CSRF）。
-  // 旧实现 /state、/logs、/bridge/token 全 200 可读；现在 Host 不在白名单直接 403。
   const paths = ['/state', '/logs', '/commands']
   for (const p of paths) {
     const r = await fake.call(p, null, { host: 'evil.example' }, '127.0.0.1')
     assert.equal(r.status, 403, `${p} 的异常 Host 必须拒绝`)
   }
-  // 白名单内的 Host 照常
+
   const ok1 = await fake.call('/state', null, { host: '127.0.0.1:5099' }, '127.0.0.1')
   assert.equal(ok1.status, 200, '回环 Host 正常')
   const ok2 = await fake.call('/state', null, { host: 'localhost:5099' }, '127.0.0.1')
@@ -118,24 +129,23 @@ test('Host 允许名单：rebind 域名的 GET 请求必须 403（复审 2·P1-1
 })
 
 test('Host 允许名单：IPv6 回环带端口的 Host 必须放行（复审 3·小建议回归）', async () => {
-  // 旧实现先剥 `[` 再剥 `]`：`[::1]:5099` 剥完端口剩 `::1]`，回环 Host 被误 403。
-  // 正确顺序是先剥端口再剥方括号。
   const r = await fake.call('/state', null, { host: '[::1]:5099' }, '127.0.0.1')
   assert.equal(r.status, 200, 'IPv6 回环 `[::1]:5099` 是本机面板，必须放行')
-  // 方括号之外的经典 rebinding Host 照旧拒绝
+
   const evil = await fake.call('/state', null, { host: 'evil.example' }, '127.0.0.1')
   assert.equal(evil.status, 403, '异常 Host 依旧拒绝')
 })
 
 test('模块 prefix 路由也过 CSRF（复审 2·P1-2 回归）', async () => {
-  // 旧实现 mods.handle 完全绕过 CSRF：本机 socket + 恶意 Origin 能跨站打
-  // POST /aurabot/api/<模块>/run 这类无 token 的模块路由（真实触发逛/ADB）。
-  // 现在走 prefix handler 的 csrfBlocked。用一个不存在的模块路由断言「CSRF 先于 404」即可：
-  // 若 CSRF 生效 → 403（跨站拒绝）；若绕过 → 404（no route）。
-  const r = await fake.call('/nonexistent-module/run', {}, {
-    origin: 'https://evil.example',
-    'content-type': 'application/json',
-  }, '127.0.0.1')
+  const r = await fake.call(
+    '/nonexistent-module/run',
+    {},
+    {
+      origin: 'https://evil.example',
+      'content-type': 'application/json',
+    },
+    '127.0.0.1',
+  )
   assert.equal(r.status, 403, '模块 prefix 路由的跨站 POST 必须被 CSRF 拦下（先于路由匹配）')
   assert.match(String(r.raw() || ''), /跨站/, '拒绝理由是 CSRF')
 })

@@ -1,4 +1,3 @@
-// 1.2.0 修复回归：聊天流水权限、常驻记忆、表情、生图和模型空回复。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -16,22 +15,57 @@ const log = { info() {}, warn() {}, debug() {} }
 
 function searchBuilder() {
   const logs = new Map([
-    ['2032-03-01', [
-      { chatId: 'group:fictional-a#qq/adapter-onebot', who: '虚构群友', text: '共同暗号：本群的旧记录', t: Date.parse('2032-03-01T10:00:00Z') },
-      { chatId: 'private:fictional-b#qq/adapter-onebot', who: '虚构朋友', text: '共同暗号：仅私聊的记录', t: Date.parse('2032-03-01T11:00:00Z') },
-    ]],
-    ['2032-03-02', [
-      { chatId: 'group:fictional-a#qq/adapter-onebot', who: '虚构群友', text: '共同暗号：本群的新记录', t: Date.parse('2032-03-02T10:00:00Z') },
-      { chatId: 'group:fictional-b#qq/adapter-onebot', who: '虚构群友', text: '共同暗号：其他群的记录', t: Date.parse('2032-03-02T11:00:00Z') },
-    ]],
+    [
+      '2032-03-01',
+      [
+        {
+          chatId: 'group:fictional-a#qq/adapter-onebot',
+          who: '虚构群友',
+          text: '共同暗号：本群的旧记录',
+          t: Date.parse('2032-03-01T10:00:00Z'),
+        },
+        {
+          chatId: 'private:fictional-b#qq/adapter-onebot',
+          who: '虚构朋友',
+          text: '共同暗号：仅私聊的记录',
+          t: Date.parse('2032-03-01T11:00:00Z'),
+        },
+      ],
+    ],
+    [
+      '2032-03-02',
+      [
+        {
+          chatId: 'group:fictional-a#qq/adapter-onebot',
+          who: '虚构群友',
+          text: '共同暗号：本群的新记录',
+          t: Date.parse('2032-03-02T10:00:00Z'),
+        },
+        {
+          chatId: 'group:fictional-b#qq/adapter-onebot',
+          who: '虚构群友',
+          text: '共同暗号：其他群的记录',
+          t: Date.parse('2032-03-02T11:00:00Z'),
+        },
+      ],
+    ],
   ])
-  for (const rows of logs.values()) for (const row of rows) Object.assign(row, { selfId: '20000002', personaId: 'persona' })
-  const hub = { personaOf: () => 'persona', chatLogDays: () => [...logs.keys()], chatLogOf: (day) => logs.get(day) || [] }
+  for (const rows of logs.values())
+    for (const row of rows) Object.assign(row, { selfId: '20000002', personaId: 'persona' })
+  const hub = {
+    personaOf: () => 'persona',
+    chatLogDays: () => [...logs.keys()],
+    chatLogOf: (day) => logs.get(day) || [],
+  }
   const account = { platform: 'qq', botId: 'adapter-onebot' }
   const config = {
     owners: [{ ...account, userId: 'fictional-owner' }],
     memory: { sharing: 'owner' },
-    inboundAccess: { blockedUsers: [], privateUsers: [], groups: ['fictional-a', 'fictional-b'].map(id => ({ ...account, id })) },
+    inboundAccess: {
+      blockedUsers: [],
+      privateUsers: [],
+      groups: ['fictional-a', 'fictional-b'].map((id) => ({ ...account, id })),
+    },
     files: { enabled: false },
   }
   return (chat, level) => chatToolsFor({ config, hub, where: { chat, level } })
@@ -45,9 +79,21 @@ function searchTool(builder, chat, level) {
 
 test('聊天流水：full 可以指定私聊、其他群，也可以搜索全部聊天', async () => {
   const builder = searchBuilder()
-  const tool = searchTool(builder, { kind: 'private', userId: 'fictional-owner', chatId: 'private:fictional-owner#qq/adapter-onebot' }, 'full')
+  const tool = searchTool(
+    builder,
+    {
+      kind: 'private',
+      userId: 'fictional-owner',
+      chatId: 'private:fictional-owner#qq/adapter-onebot',
+    },
+    'full',
+  )
 
-  const privateResult = await tool.execute({ query: '共同暗号', days: 0, chat: 'private:fictional-b' })
+  const privateResult = await tool.execute({
+    query: '共同暗号',
+    days: 0,
+    chat: 'private:fictional-b',
+  })
   assert.equal(privateResult.ok, true)
   assert.match(privateResult.message, /没找到/)
   assert.doesNotMatch(privateResult.message, /仅私聊的记录/)
@@ -67,7 +113,11 @@ test('聊天流水：full 可以指定私聊、其他群，也可以搜索全部
 
 test('聊天流水：群聊传入其他聊天也只能搜索当前群，不能读到私聊', async () => {
   const builder = searchBuilder()
-  const tool = searchTool(builder, { kind: 'group', groupId: 'fictional-a', chatId: 'group:fictional-a#qq/adapter-onebot' }, 'social')
+  const tool = searchTool(
+    builder,
+    { kind: 'group', groupId: 'fictional-a', chatId: 'group:fictional-a#qq/adapter-onebot' },
+    'social',
+  )
 
   const current = await tool.execute({ query: '共同暗号', days: 0 })
   assert.equal(current.ok, true)
@@ -76,19 +126,35 @@ test('聊天流水：群聊传入其他聊天也只能搜索当前群，不能�
   assert.match(current.message, /本群的新记录/)
   assert.doesNotMatch(current.message, /private:fictional-b|仅私聊的记录|其他群的记录/)
 
-  const privateOnly = await tool.execute({ query: '仅私聊的记录', days: 0, chat: 'private:fictional-b' })
+  const privateOnly = await tool.execute({
+    query: '仅私聊的记录',
+    days: 0,
+    chat: 'private:fictional-b',
+  })
   assert.equal(privateOnly.ok, true)
   assert.match(privateOnly.message, /没找到/)
   assert.doesNotMatch(privateOnly.message, /private:fictional-b/)
 
-  const otherGroup = await tool.execute({ query: '其他群的记录', days: 0, chat: 'group:fictional-b' })
+  const otherGroup = await tool.execute({
+    query: '其他群的记录',
+    days: 0,
+    chat: 'group:fictional-b',
+  })
   assert.equal(otherGroup.ok, true)
   assert.match(otherGroup.message, /没找到/)
 })
 
 test('聊天流水：date 定点只搜那一天，格式不对会拒绝，没有那天会说明', async () => {
   const builder = searchBuilder()
-  const tool = searchTool(builder, { kind: 'private', userId: 'fictional-owner', chatId: 'private:fictional-owner#qq/adapter-onebot' }, 'full')
+  const tool = searchTool(
+    builder,
+    {
+      kind: 'private',
+      userId: 'fictional-owner',
+      chatId: 'private:fictional-owner#qq/adapter-onebot',
+    },
+    'full',
+  )
 
   const oneDay = await tool.execute({ query: '共同暗号', days: 0, date: '2032-03-01' })
   assert.equal(oneDay.ok, true)
@@ -115,23 +181,39 @@ test('常驻记忆：超过 900 字截断并加省略号，恰好 900 字保留�
     cleanupDir(dir)
   })
 
-  const mem = createMemoryStore({ dsh: {}, getConfig: () => ({ memory: { enabled: true, residentMaxChars: 900, profileOnlyAcquainted: false } }), hub: {}, log })
-  const chat = { kind: 'private', userId: 'fictional-person', chatId: 'private:fictional-person#qq/adapter-onebot' }
+  const mem = createMemoryStore({
+    dsh: {},
+    getConfig: () => ({
+      memory: { enabled: true, residentMaxChars: 900, profileOnlyAcquainted: false },
+    }),
+    hub: {},
+    log,
+  })
+  const chat = {
+    kind: 'private',
+    userId: 'fictional-person',
+    chatId: 'private:fictional-person#qq/adapter-onebot',
+  }
   const key = chat.chatId
   mem.setProfile(chat.userId, '档'.repeat(190))
-  mem.setInsights(key, Array.from({ length: 8 }, (_, i) => `经验${i}${'甲'.repeat(60)}`))
+  mem.setInsights(
+    key,
+    Array.from({ length: 8 }, (_, i) => `经验${i}${'甲'.repeat(60)}`),
+  )
   const beforeStyle = mem.contextFor(chat, 'fictional-session')
   assert.ok(beforeStyle.length < 900)
   assert.doesNotMatch(beforeStyle, /…$/)
 
-  mem.setStyle(key, Array.from({ length: 5 }, (_, i) => `风格${i}${'乙'.repeat(37)}`))
+  mem.setStyle(
+    key,
+    Array.from({ length: 5 }, (_, i) => `风格${i}${'乙'.repeat(37)}`),
+  )
   const long = mem.contextFor(chat, 'fictional-session')
   assert.equal(long.length, 901, '900 字正文加一个省略号')
   assert.ok(long.startsWith(beforeStyle + '\n'))
   assert.match(long, /说话方式/)
   assert.equal(long.at(-1), '…')
 
-  // 利用公开的 setInsights 微调长度，检查恰好 900 字和多一个字的边界。
   mem.setStyle(key, [])
   mem.setInsights(key, ['丙'])
   const oneChar = mem.contextFor(chat, 'fictional-session')
@@ -172,20 +254,39 @@ test('自动配表情：全部标记不随机时返回 null，手动匹配仍可
   assert.equal(matchSticker(items, '特别的二号'), items[1])
 })
 
-const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7XWZ8AAAAASUVORK5CYII=', 'base64')
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7XWZ8AAAAASUVORK5CYII=',
+  'base64',
+)
 const imageConfig = {
-  enabled: true, provider: 'openai', baseUrl: 'https://images.example.invalid/v1',
-  apiKey: 'fictional-api-key', model: 'fictional-image-model', size: '1024x1024', stylePrompt: '',
+  enabled: true,
+  provider: 'openai',
+  baseUrl: 'https://images.example.invalid/v1',
+  apiKey: 'fictional-api-key',
+  model: 'fictional-image-model',
+  size: '1024x1024',
+  stylePrompt: '',
 }
-const imageGen = () => createImageGen({ getConfig: () => ({ imageGen: imageConfig }), log, local: null })
+const imageGen = () =>
+  createImageGen({ getConfig: () => ({ imageGen: imageConfig }), log, local: null })
 
 test('OpenAI 生图：response_format 被拒后去掉该参数重试并收到图片', async () => {
   const calls = []
   const originalFetch = globalThis.fetch
   globalThis.fetch = async (url, options) => {
     calls.push({ url, method: options.method, body: JSON.parse(options.body) })
-    if (calls.length === 1) return { ok: false, status: 400, json: async () => ({ error: { message: "Unknown parameter: 'response_format'" } }) }
-    if (calls.length === 2) return { ok: true, status: 200, json: async () => ({ data: [{ b64_json: PNG.toString('base64') }] }) }
+    if (calls.length === 1)
+      return {
+        ok: false,
+        status: 400,
+        json: async () => ({ error: { message: "Unknown parameter: 'response_format'" } }),
+      }
+    if (calls.length === 2)
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ data: [{ b64_json: PNG.toString('base64') }] }),
+      }
     throw new Error('不应再重试')
   }
   const gen = imageGen()
@@ -210,7 +311,11 @@ test('OpenAI 生图：普通 400 原样报错，不重试', async () => {
   globalThis.fetch = async (url, options) => {
     calls.push({ url, body: JSON.parse(options.body) })
     if (calls.length > 1) throw new Error('不应重试')
-    return { ok: false, status: 400, json: async () => ({ error: { message: '虚构的 API key 无效' } }) }
+    return {
+      ok: false,
+      status: 400,
+      json: async () => ({ error: { message: '虚构的 API key 无效' } }),
+    }
   }
   const gen = imageGen()
   try {
@@ -244,22 +349,41 @@ function fakeModel({ alwaysEmpty = false } = {}) {
   return { dsh, calls }
 }
 
-for (const [first, second] of [[700, 2100], [1500, 4000]]) {
+for (const [first, second] of [
+  [700, 2100],
+  [1500, 4000],
+]) {
   test(`模型空回复：${first} token 重试时扩大到 ${second}`, async () => {
     const { dsh, calls } = fakeModel()
-    const text = await askModel(dsh, { cfg: modelConfig, text: '虚构的问题', maxTokens: first, reasoningEffort: '' })
+    const text = await askModel(dsh, {
+      cfg: modelConfig,
+      text: '虚构的问题',
+      maxTokens: first,
+      reasoningEffort: '',
+    })
     assert.equal(text, '虚构的回答')
     assert.equal(calls.length, 2)
-    assert.deepEqual(calls.map((c) => c.maxTokens), [first, second])
+    assert.deepEqual(
+      calls.map((c) => c.maxTokens),
+      [first, second],
+    )
   })
 }
 
 test('模型一直没有正文：只调用两次并返回空字符串', async () => {
   const { dsh, calls } = fakeModel({ alwaysEmpty: true })
-  const text = await askModel(dsh, { cfg: modelConfig, text: '虚构的问题', maxTokens: 600, reasoningEffort: '' })
+  const text = await askModel(dsh, {
+    cfg: modelConfig,
+    text: '虚构的问题',
+    maxTokens: 600,
+    reasoningEffort: '',
+  })
   assert.equal(text, '')
   assert.equal(calls.length, 2)
-  assert.deepEqual(calls.map((c) => c.maxTokens), [600, 1800])
+  assert.deepEqual(
+    calls.map((c) => c.maxTokens),
+    [600, 1800],
+  )
 })
 
 test('桌宠行为回执只留 3 天，别的记忆不受影响（#138）', async () => {
@@ -281,8 +405,16 @@ test('聊天流水保留和新开关的配置规范化（#140 #141 #142 #143）'
   const { normalize } = await import('../../src/core/config/index.ts')
   const d = normalize({})
   assert.equal(d.memory.keepChatlogDays, 7)
-  assert.equal(normalize({ memory: { keepChatlogDays: 0 } }).memory.keepChatlogDays, 7, '老配置的默认值')
-  assert.equal(normalize({ memory: { keepChatlogDays: 0, keepChatlogSet: true } }).memory.keepChatlogDays, 0, '面板里选的 0 要算数')
+  assert.equal(
+    normalize({ memory: { keepChatlogDays: 0 } }).memory.keepChatlogDays,
+    7,
+    '老配置的默认值',
+  )
+  assert.equal(
+    normalize({ memory: { keepChatlogDays: 0, keepChatlogSet: true } }).memory.keepChatlogDays,
+    0,
+    '面板里选的 0 要算数',
+  )
   assert.equal(d.memory.mergeGroups, false)
   assert.equal(d.chat.seedHistory, true)
   assert.equal(d.group.ignoreAtOthers, false)
@@ -292,8 +424,21 @@ test('聊天流水保留和新开关的配置规范化（#140 #141 #142 #143）'
 
 test('@ 了别人时不算叫她，但只在开关打开时生效（#143）', async () => {
   const { decideGroupReply } = await import('../../src/chat/policy/rules/group.ts')
-  const { parseMessageEvent } = await import('../../packages/adapters/qq/onebot-v11/src/message/parse.ts')
-  const m = parseMessageEvent({ message_type: 'group', group_id: 1, user_id: 2, message: [{ type: 'at', data: { qq: '3' } }, { type: 'text', data: { text: ' 问问大肥鱼' } }] }, '9')
+  const { parseMessageEvent } = await import(
+    '../../packages/adapters/qq/onebot-v11/src/message/parse.ts'
+  )
+  const m = parseMessageEvent(
+    {
+      message_type: 'group',
+      group_id: 1,
+      user_id: 2,
+      message: [
+        { type: 'at', data: { qq: '3' } },
+        { type: 'text', data: { text: ' 问问大肥鱼' } },
+      ],
+    },
+    '9',
+  )
   assert.equal(m.atOthers, true)
   const base = { policy: { wakeWords: ['大肥鱼'] }, text: m.text, relevance: 0, now: 0 }
   const off = decideGroupReply(base)
@@ -307,15 +452,51 @@ const currentGroup = { kind: 'group', groupId: '100', chatId: 'group:100#qq/adap
 
 function historyTool({ mode = 'groups', chat = currentGroup, rows = [] } = {}) {
   const scope = { platform: 'qq', botId: 'adapter-onebot' }
-  const config = { files: { enabled: false }, memory: { sharing: mode }, owners: [{ ...scope, userId: '7' }],
-    inboundAccess: { blockedUsers: [], privateUsers: [], groups: ['100', '200', '300'].map(id => ({ ...scope, id })) } }
-  const record = (id, mid) => ({ chatId: `group:${id}#qq/adapter-onebot`, mid, text: `群 ${id} 的记录`, who: '群友', t: Date.now(), selfId: '1', personaId: 'demo' })
-  const records = [record('200', '12'), record('300', '13'), ...rows.map(row => ({ ...record('200', '14'), ...row }))]
-  const hub = { personaOf: () => 'demo', chatLogDays: () => ['today'], chatLogOf: () => records, filterHistory: (_room, messages) => messages }
+  const config = {
+    files: { enabled: false },
+    memory: { sharing: mode },
+    owners: [{ ...scope, userId: '7' }],
+    inboundAccess: {
+      blockedUsers: [],
+      privateUsers: [],
+      groups: ['100', '200', '300'].map((id) => ({ ...scope, id })),
+    },
+  }
+  const record = (id, mid) => ({
+    chatId: `group:${id}#qq/adapter-onebot`,
+    mid,
+    text: `群 ${id} 的记录`,
+    who: '群友',
+    t: Date.now(),
+    selfId: '1',
+    personaId: 'demo',
+  })
+  const records = [
+    record('200', '12'),
+    record('300', '13'),
+    ...rows.map((row) => ({ ...record('200', '14'), ...row })),
+  ]
+  const hub = {
+    personaOf: () => 'demo',
+    chatLogDays: () => ['today'],
+    chatLogOf: () => records,
+    filterHistory: (_room, messages) => messages,
+  }
   const calls = []
-  const bot = { selfId: '1', getGuildList: () => [{ id: '200', name: '游戏群' }, { id: '300', name: '游戏二群' }],
-    getMessageList: async (id, options) => { calls.push([id, options]); return [{ id: '11', userName: '群友', content: '当前会话' }] } }
-  const tool = chatToolsFor({ config, hub, bot, where: { chat } }).find(t => t.name === 'aura-tool-chat_history')
+  const bot = {
+    selfId: '1',
+    getGuildList: () => [
+      { id: '200', name: '游戏群' },
+      { id: '300', name: '游戏二群' },
+    ],
+    getMessageList: async (id, options) => {
+      calls.push([id, options])
+      return [{ id: '11', userName: '群友', content: '当前会话' }]
+    },
+  }
+  const tool = chatToolsFor({ config, hub, bot, where: { chat } }).find(
+    (t) => t.name === 'aura-tool-chat_history',
+  )
   return { tool, calls }
 }
 
@@ -331,8 +512,13 @@ test('主人共享模式拒绝从群会话跨群读取', async () => {
 })
 
 test('主人私聊可读同人格同账号最近一天内的群流水', async () => {
-  const rows = [{ selfId: '2' }, { personaId: 'other' }, { kind: 'seen' }, { t: Date.now() - 90000000 }, { forgottenAt: 1 }]
-    .map(row => ({ ...row, text: '不可共享' }))
+  const rows = [
+    { selfId: '2' },
+    { personaId: 'other' },
+    { kind: 'seen' },
+    { t: Date.now() - 90000000 },
+    { forgottenAt: 1 },
+  ].map((row) => ({ ...row, text: '不可共享' }))
   const { tool, calls } = historyTool({ mode: 'owner', chat: privateChat, rows })
   const out = await tool.execute({ group: '200' })
   assert.equal(out.ok, true)

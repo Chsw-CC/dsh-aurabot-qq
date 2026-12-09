@@ -2,12 +2,19 @@ import styles from './panel.css'
 import React, { useState, useEffect, Fragment } from '../../../../client/core/ui/react.ts'
 import { get, post } from '../../../../client/core/api/api.ts'
 import { getPath, setPath, timeAgo } from '../../../../client/core/ui/format.ts'
-import { BoundField, Btn, Card, Empty, FieldSaved, Row, Select, Switch, cx, useField } from '../../../../client/core/ui/ui.ts'
+import {
+  BoundField,
+  Btn,
+  Card,
+  Empty,
+  FieldSaved,
+  Row,
+  Select,
+  Switch,
+  cx,
+  useField,
+} from '../../../../client/core/ui/ui.ts'
 
-// 「自主计划」独立页（少爷定的：不属于主动搭话，单独一页）。
-// P0 只有地基（审计哈希链 + 状态），引擎闭环（立项/做事/做梦）在 P1 之后逐期点亮；
-// 数据走 /autotelic/status，参数就是 ext.autotelic.*（模块 defaults 里全有）。
-// 自主计划的出厂默认（跟 packages/autotelic 的 defaults 对齐；滑块控件在草稿没值时兜底显示用）。
 const AUTOTELIC_DEFAULTS = {
   enabled: true,
   presetIdOverride: false,
@@ -85,9 +92,15 @@ function Autotelic({ st, draft, setDraft, toast }) {
   }
   const tasks = (s && s.tasks) || []
   const sm = (s && s.summary) || {}
-  const TASK_BADGE = { active: '在办', done: '办成', failed: '失败', blocked: '卡住', abandoned: '放弃' }
-  // 点任务行 → 打开「这一天的记录」弹窗（当天审计流水 + 任务 + 复盘刊物）
-  const [dayM, setDayM] = useState(null) // { date, data }
+  const TASK_BADGE = {
+    active: '在办',
+    done: '办成',
+    failed: '失败',
+    blocked: '卡住',
+    abandoned: '放弃',
+  }
+
+  const [dayM, setDayM] = useState(null)
   const dkey = (ts) => {
     const d = new Date(ts)
     const p = (n) => String(n).padStart(2, '0')
@@ -113,12 +126,16 @@ function Autotelic({ st, draft, setDraft, toast }) {
     const t = String(v || '')
     return t.length > n ? t.slice(0, n) + '…' : t
   }
-  // 审计行用纯文本堆叠（不玩 flex 固定宽），样式全部沿用页面既有类
+
   const auditLine = (a, i) => (
     <div
       key={i}
       className="ab-small"
-      style={{ padding: '3px 0', borderBottom: '1px dashed var(--ab-line, #dbe5ea)', wordBreak: 'break-all' }}
+      style={{
+        padding: '3px 0',
+        borderBottom: '1px dashed var(--ab-line, #dbe5ea)',
+        wordBreak: 'break-all',
+      }}
     >
       {a.kind === 'tool/denied' ? (
         <span style={{ color: '#c62828' }}>
@@ -140,7 +157,10 @@ function Autotelic({ st, draft, setDraft, toast }) {
             (a.kind || '') +
             (a.tool ? ' · ' + a.tool : '') +
             '　' +
-            clipText(a.outcome || (typeof a.args === 'string' ? a.args : JSON.stringify(a.args) || ''), 160),
+            clipText(
+              a.outcome || (typeof a.args === 'string' ? a.args : JSON.stringify(a.args) || ''),
+              160,
+            ),
           260,
         )
       )}
@@ -163,14 +183,20 @@ function Autotelic({ st, draft, setDraft, toast }) {
         {!dayM.data ? (
           <Empty icon="⏳" text="读账本中…" />
         ) : (
-          <TaskDayBody data={dayM.data} clipText={clipText} TASK_BADGE={TASK_BADGE} auditLine={auditLine} />
+          <TaskDayBody
+            data={dayM.data}
+            clipText={clipText}
+            TASK_BADGE={TASK_BADGE}
+            auditLine={auditLine}
+          />
         )}
       </div>
     </div>
   ) : null
   const chain = s && s.audit && s.audit.chain
-  const lastBeat = s && s.heartbeats && s.heartbeats.length ? s.heartbeats[s.heartbeats.length - 1] : null
-  // 状态 pill：一眼看清「她在不在动 + 账本干不干净」
+  const lastBeat =
+    s && s.heartbeats && s.heartbeats.length ? s.heartbeats[s.heartbeats.length - 1] : null
+
   const pill = (cls, text) => (
     <span className="ab-pill">
       <i className={cx('ab-dot', cls)} />
@@ -187,12 +213,19 @@ function Autotelic({ st, draft, setDraft, toast }) {
         ),
         pill(
           chain ? (chain.ok ? 'ok' : 'err') : '',
-          chain ? (chain.ok ? '账本完整 · 今日 ' + (s.audit.today || 0) + ' 条' : '⚠ 账本断了') : '账本…',
+          chain
+            ? chain.ok
+              ? '账本完整 · 今日 ' + (s.audit.today || 0) + ' 条'
+              : '⚠ 账本断了'
+            : '账本…',
         ),
-        pill(s.audit && s.audit.wired ? 'ok' : '', s.audit && s.audit.wired ? '审计已接线' : '审计未接线'),
+        pill(
+          s.audit && s.audit.wired ? 'ok' : '',
+          s.audit && s.audit.wired ? '审计已接线' : '审计未接线',
+        ),
         s.enabled ? pill('', lastBeat ? '上次心跳 ' + timeAgo(lastBeat.at) : '还没心跳') : null,
       ].filter(Boolean)
-  // 「她在想的事」分页 + 状态筛选（点行还是打开这条任务的流水账）
+
   const [tFilter, setTFilter] = useState('all')
   const [tPage, setTPage] = useState(0)
   const PER_PAGE = 6
@@ -227,7 +260,7 @@ function Autotelic({ st, draft, setDraft, toast }) {
       </div>
     </div>
   )
-  // 复盘刊物：默认只露标题，点开才看全文（页面不都被长文淹没）
+
   const jLine = (kind, d) => {
     const open = openDay === kind + d.day
     const head = (
@@ -252,11 +285,14 @@ function Autotelic({ st, draft, setDraft, toast }) {
     )
   }
   const jAll = jr
-    ? [...(jr.daily || []).map((d) => jLine('daily', d)), ...(jr.dreams || []).map((d) => jLine('dream', d))]
+    ? [
+        ...(jr.daily || []).map((d) => jLine('daily', d)),
+        ...(jr.dreams || []).map((d) => jLine('dream', d)),
+      ]
     : null
-  // ---------- 控件：数值 = 滑块 + 文本框；时间 = 原生 time 控件 + 一键清空 ----------
+
   const A = 'ext.autotelic'
-  // 兼容旧版本面板 bug：设置被写进 ext.autotelic[""]，读取时把空键里的值并回父级。
+
   const mergeLegacy = (v) => {
     if (!v || typeof v !== 'object' || !v[''] || typeof v[''] !== 'object') return v || {}
     const rest = { ...v }
@@ -279,48 +315,51 @@ function Autotelic({ st, draft, setDraft, toast }) {
     const v = aut[k]
     return v == null ? AUTOTELIC_DEFAULTS[k] : v
   }
-  // 数值双联：滑杆拖个大概，框里填精确值
+
   const NumRow = ({ label, hint, k, min, max, step = 1, suffix = '' }) => (
     <Row label={label} hint={hint} dirty={Number(dv(k)) !== Number(savedDv(k))}>
       <BoundField path={A + '.' + k} draft={draft} setDraft={setDraft}>
-      <div className="ab-flex" style={{ alignItems: 'center', gap: 8 }}>
-        <input
-          type="range"
-          min={min}
-          max={max}
-          step={step}
-          style={{ flex: 1, minWidth: 110, accentColor: 'var(--ab-sea, #2a86c6)' }}
-          value={Number(dv(k))}
-          onChange={(e) => ap({ [k]: Number(e.target.value) })}
-        />
-        <input
-          className="ab-input"
-          type="number"
-          min={min}
-          max={max}
-          step={step}
-          style={{ width: '84px' }}
-          value={Number(dv(k))}
-          onChange={(e) => {
-            const v = Number(e.target.value)
-            if (Number.isFinite(v)) ap({ [k]: v })
-          }}
-        />
-        {suffix ? (
-          <span className="ab-muted ab-small" style={{ whiteSpace: 'nowrap' }}>
-            {suffix}
-          </span>
-        ) : null}
-      </div>
+        <div className="ab-flex" style={{ alignItems: 'center', gap: 8 }}>
+          <input
+            type="range"
+            min={min}
+            max={max}
+            step={step}
+            style={{ flex: 1, minWidth: 110, accentColor: 'var(--ab-sea, #2a86c6)' }}
+            value={Number(dv(k))}
+            onChange={(e) => ap({ [k]: Number(e.target.value) })}
+          />
+          <input
+            className="ab-input"
+            type="number"
+            min={min}
+            max={max}
+            step={step}
+            style={{ width: '84px' }}
+            value={Number(dv(k))}
+            onChange={(e) => {
+              const v = Number(e.target.value)
+              if (Number.isFinite(v)) ap({ [k]: v })
+            }}
+          />
+          {suffix ? (
+            <span className="ab-muted ab-small" style={{ whiteSpace: 'nowrap' }}>
+              {suffix}
+            </span>
+          ) : null}
+        </div>
       </BoundField>
     </Row>
   )
-  // 时间对（起~止）：原生 time 控件；两格都空 = 该功能关闭
+
   const TimeRow = ({ label, hint, kf, kt, clearHint }) => (
     <Row
       label={label}
       hint={hint}
-      dirty={String(aut[kf] ?? '') !== String(savedAut[kf] ?? '') || String(aut[kt] ?? '') !== String(savedAut[kt] ?? '')}
+      dirty={
+        String(aut[kf] ?? '') !== String(savedAut[kf] ?? '') ||
+        String(aut[kt] ?? '') !== String(savedAut[kt] ?? '')
+      }
     >
       <div className="ab-flex" style={{ alignItems: 'center', gap: 8 }}>
         <input
@@ -349,7 +388,7 @@ function Autotelic({ st, draft, setDraft, toast }) {
       </div>
     </Row>
   )
-  // 节奏预设：一键铺一整套作息；「恢复默认」回到出厂值
+
   const PRESETS = {
     default: {
       name: '恢复默认（出厂作息）',
@@ -446,12 +485,19 @@ function Autotelic({ st, draft, setDraft, toast }) {
               chain.brokenAt.reason}
           </div>
         ) : null}
-        <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px dashed var(--ab-line, #dbe5ea)' }}>
+        <div
+          style={{ marginTop: 10, paddingTop: 10, borderTop: '1px dashed var(--ab-line, #dbe5ea)' }}
+        >
           <div className="ab-small ab-muted" style={{ marginBottom: 6 }}>
             手动推一把（开着总开关才有反应）：
           </div>
           <div className="ab-flex">
-            <Btn small kind="primary" onClick={() => act('run', '/autotelic/run')} disabled={busy === 'run'}>
+            <Btn
+              small
+              kind="primary"
+              onClick={() => act('run', '/autotelic/run')}
+              disabled={busy === 'run'}
+            >
               {busy === 'run' ? (
                 <Fragment>
                   <i className="ab-spin" />
@@ -498,7 +544,13 @@ function Autotelic({ st, draft, setDraft, toast }) {
                 </div>
               ))}
               {s && s.screenVetoes && s.screenVetoes.length ? (
-                <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px dashed var(--ab-line, #dbe5ea)' }}>
+                <div
+                  style={{
+                    marginTop: 8,
+                    paddingTop: 8,
+                    borderTop: '1px dashed var(--ab-line, #dbe5ea)',
+                  }}
+                >
                   <div className="ab-small ab-muted">立项前预审拦下的（6 小时内不再送审）：</div>
                   {s.screenVetoes
                     .slice(-5)
@@ -591,7 +643,13 @@ function Autotelic({ st, draft, setDraft, toast }) {
           max: 1,
           step: 0.05,
         })}
-        {NumRow({ label: '一轮最多立项', hint: '同样的方向不重复开坑', k: 'maxCandidates', min: 1, max: 5 })}
+        {NumRow({
+          label: '一轮最多立项',
+          hint: '同样的方向不重复开坑',
+          k: 'maxCandidates',
+          min: 1,
+          max: 5,
+        })}
         {NumRow({
           label: '同时进行的任务',
           hint: '达到上限后，先完成进行中的任务。',
@@ -646,7 +704,9 @@ function Autotelic({ st, draft, setDraft, toast }) {
       </Card>
       <Card title="她的手" desc="框架代码（src/）对她锁死；Python 和用户模块是她攒本事的两条路。">
         <Row label="Python" hint="解释器路径和版本由「服务 → Python」统一管理。">
-          <span className="ab-small">{s?.env ? 'Python ' + s.env.version + ' · ' + s.env.pythonBin : '未检测到可用解释器'}</span>
+          <span className="ab-small">
+            {s?.env ? 'Python ' + s.env.version + ' · ' + s.env.pythonBin : '未检测到可用解释器'}
+          </span>
         </Row>
         <Row label="允许跑 Python">{f.sw('ext.autotelic.allowPython')}</Row>
         {NumRow({
@@ -706,8 +766,6 @@ function Autotelic({ st, draft, setDraft, toast }) {
   )
 }
 
-// 「这条任务的流水账」弹窗正文：单任务详情 + 它生命周期内的审计流水。
-// 拆成独立组件，避免在 Autotelic 里写深嵌套的三元 + IIFE（括号数容易错，少爷真机抓过两次）。
 function TaskDayBody({ data, clipText, TASK_BADGE, auditLine }) {
   const t = data.task
   if (!t) return <Empty icon="🕳️" text={data.message || '账本里没有这条任务了（可能被修剪掉）'} />

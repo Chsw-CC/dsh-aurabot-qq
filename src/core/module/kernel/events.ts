@@ -5,7 +5,12 @@ type Note = (owner: string, event: string, error: unknown) => void
 export function createModuleEvents(note: Note) {
   let closed = false
   const subscriptions = new Map<string, Subscription[]>()
-  function subscribe(owner: string, event: string, listener: Listener, options?: boolean | { prepend?: boolean }) {
+  function subscribe(
+    owner: string,
+    event: string,
+    listener: Listener,
+    options?: boolean | { prepend?: boolean },
+  ) {
     if (closed) return () => {}
     const subscription = { owner, listener }
     const previous = subscriptions.get(event) ?? []
@@ -34,33 +39,41 @@ export function createModuleEvents(note: Note) {
     if (event === 'before-parse') {
       for (const item of listeners) await invoke(item, event, args)
     } else {
-      await Promise.all(listeners.map(item => invoke(item, event, args)))
+      await Promise.all(listeners.map((item) => invoke(item, event, args)))
     }
   }
-  function dispatch(mode: 'emit' | 'parallel' | 'serial' | 'bail' | 'waterfall' | 'chain', caller: unknown, event: string, args: unknown[]) {
+  function dispatch(
+    mode: 'emit' | 'parallel' | 'serial' | 'bail' | 'waterfall' | 'chain',
+    caller: unknown,
+    event: string,
+    args: unknown[],
+  ) {
     if (event === 'chat/delivery') return
     const listeners = subscriptions.get(event) ?? []
     const call = (item: Subscription) => item.listener.apply(caller, args)
     const bailed = (value: unknown) => value !== false && value != null
-    if (mode === 'waterfall') return (async () => {
-      for (const item of listeners) args[0] = await call(item)
-      return args[0]
-    })()
+    if (mode === 'waterfall')
+      return (async () => {
+        for (const item of listeners) args[0] = await call(item)
+        return args[0]
+      })()
     if (mode === 'chain') {
       for (const item of listeners) args[0] = call(item)
       return args[0]
     }
-    if (mode === 'serial') return (async () => {
-      for (const item of listeners) {
-        const result = await call(item)
-        if (bailed(result)) return result
-      }
-    })()
+    if (mode === 'serial')
+      return (async () => {
+        for (const item of listeners) {
+          const result = await call(item)
+          if (bailed(result)) return result
+        }
+      })()
     if (mode === 'parallel') return Promise.all(listeners.map(call)).then(() => {})
     for (const item of listeners) {
       const result = call(item)
       if (mode === 'bail' && bailed(result)) return result
-      if (mode === 'emit') void Promise.resolve(result).catch(error => note(item.owner, event, error))
+      if (mode === 'emit')
+        void Promise.resolve(result).catch((error) => note(item.owner, event, error))
     }
   }
   async function claim(event: string, ...args: unknown[]) {
@@ -93,7 +106,8 @@ export function createModuleEvents(note: Note) {
     return value
   }
   return {
-    subscribe, dispatch,
+    subscribe,
+    dispatch,
     has: (event: string) => Boolean(subscriptions.get(event)?.length),
     emit,
     emitAsync,

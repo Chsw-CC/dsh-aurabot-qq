@@ -13,12 +13,18 @@ import {
   rescueFromThinking,
 } from './steps.ts'
 import { replyMessageFrames } from '../../../../src/chat/reply/format/messages.ts'
-import { markerApplies, extractMarkedReply } from '../../../../src/chat/reply/context/reply-marker.ts'
+import {
+  markerApplies,
+  extractMarkedReply,
+} from '../../../../src/chat/reply/context/reply-marker.ts'
 import { randomUUID } from 'node:crypto'
 import { redact } from '../../../../src/core/support/log/redact.ts'
 
 function replyAuthor(state): string | undefined {
-  return state.directRequester?.uid || (state.senders?.size === 1 ? state.senders.values().next().value : undefined)
+  return (
+    state.directRequester?.uid ||
+    (state.senders?.size === 1 ? state.senders.values().next().value : undefined)
+  )
 }
 
 export function createTurnEvents({
@@ -73,7 +79,7 @@ export function createTurnEvents({
     if (event.type === 'user/message') {
       const message = event.data?.message ?? event.data
       const source = event.data?.source ?? message?.source
-      // 平台入站时已记录原文和发言人，宿主回传的内容可能包含注入的上下文。
+
       if (source?.kind === SOURCE_KIND) return
       if (source?.kind === 'user') {
         st.directOwner = true
@@ -98,22 +104,48 @@ export function createTurnEvents({
       const internal = st.system || st.suppressDelivery || chatId.startsWith('system:')
       const requireMarker = !internal && markerApplies(getConfig(), chatId)
       const body = textOf(d.message)
-      const raw = internal ? (hasToolCall ? '' : body) : assistantReplyText(d.message, requireMarker)
+      const raw = internal
+        ? hasToolCall
+          ? ''
+          : body
+        : assistantReplyText(d.message, requireMarker)
       if (!internal && !hasToolCall && body) st.rawReplyText = body
-      if (requireMarker && body && !hasToolCall) st.missingReplyMarker = !extractMarkedReply(body).found
+      if (requireMarker && body && !hasToolCall)
+        st.missingReplyMarker = !extractMarkedReply(body).found
       st.toolText = !internal && hasToolCall ? raw : ''
 
       if (hasToolCall) st.sawToolCall = true
 
       const framedToolReply = hasToolCall && raw.startsWith('<message>')
       if (framedToolReply && !internal) {
-        const calls = d.message.content.filter(block => block.type === 'tool-call' || block.type === 'tool_use')
-        const stepKey = JSON.stringify([d.turn, d.step, calls.map(call => call.id), raw])
+        const calls = d.message.content.filter(
+          (block) => block.type === 'tool-call' || block.type === 'tool_use',
+        )
+        const stepKey = JSON.stringify([d.turn, d.step, calls.map((call) => call.id), raw])
         if (st.toolPreface?.key === stepKey) return
         const text = mergeStepText(st.lastTurn === d.turn ? st.text : '', raw)
-        const options = { sourceUserId: replyAuthor(st), own: true, modelReply: true, interim: true, onDelivered: st.onDelivered, incomingReply: Boolean(st.turnToken), replyToken: st.turnToken, quoteIds: st.quoteIds, autoReply: st.autoReply }
-        const delivery = chainSend(chatId, () => deliver(chatId, text, options), '工具前回复发送出错：')
-        st.toolPreface = { key: stepKey, turn: d.turn, delivery, text: mergeStepText(st.toolPreface?.turn === d.turn ? st.toolPreface.text : '', text) }
+        const options = {
+          sourceUserId: replyAuthor(st),
+          own: true,
+          modelReply: true,
+          interim: true,
+          onDelivered: st.onDelivered,
+          incomingReply: Boolean(st.turnToken),
+          replyToken: st.turnToken,
+          quoteIds: st.quoteIds,
+          autoReply: st.autoReply,
+        }
+        const delivery = chainSend(
+          chatId,
+          () => deliver(chatId, text, options),
+          '工具前回复发送出错：',
+        )
+        st.toolPreface = {
+          key: stepKey,
+          turn: d.turn,
+          delivery,
+          text: mergeStepText(st.toolPreface?.turn === d.turn ? st.toolPreface.text : '', text),
+        }
         st.lastTurn = d.turn
         st.text = st.mergedText = st.interimText = st.toolText = ''
         return
@@ -148,7 +180,18 @@ export function createTurnEvents({
           const { quoteIds, autoReply } = st
           chainSend(
             chatId,
-            () => deliver(chatId, prev, { own: true, modelReply: true, interim: true, onDelivered, replyToken, incomingReply, sourceUserId, quoteIds, autoReply }),
+            () =>
+              deliver(chatId, prev, {
+                own: true,
+                modelReply: true,
+                interim: true,
+                onDelivered,
+                replyToken,
+                incomingReply,
+                sourceUserId,
+                quoteIds,
+                autoReply,
+              }),
             '分条发送出错：',
           )
         }
@@ -167,22 +210,27 @@ export function createTurnEvents({
       const d = event.data || {}
       const completed = d.reason && d.reason.kind === 'completed'
       let text = !turnToken?.superseded && st.lastTurn === d.turn ? st.text : ''
-      st.mergedText = '' // 本轮攒下的段落已交给 text，清掉免得带进下一轮
+      st.mergedText = ''
       const preface = st.toolPreface?.turn === d.turn ? st.toolPreface : null
       st.toolPreface = null
       let fromThinking = false
 
       if (
-        !turnToken?.superseded && !text && !preface &&
+        !turnToken?.superseded &&
+        !text &&
+        !preface &&
         completed &&
         getConfig().chat?.rescueFromThinking &&
         st.thinking &&
         st.thinking.turn === d.turn
       ) {
         const draft = rescueFromThinking(st.thinking.text)
-        const rescued = st.system || st.suppressDelivery ? draft : replyMessageFrames(
-          markerApplies(getConfig(), chatId) ? extractMarkedReply(draft).text : draft,
-        )
+        const rescued =
+          st.system || st.suppressDelivery
+            ? draft
+            : replyMessageFrames(
+                markerApplies(getConfig(), chatId) ? extractMarkedReply(draft).text : draft,
+              )
         if (rescued) {
           text = rescued
           fromThinking = true
@@ -190,7 +238,13 @@ export function createTurnEvents({
         }
       }
 
-      if (!turnToken?.superseded && !text && completed && st.missingReplyMarker && markerApplies(getConfig(), chatId)) {
+      if (
+        !turnToken?.superseded &&
+        !text &&
+        completed &&
+        st.missingReplyMarker &&
+        markerApplies(getConfig(), chatId)
+      ) {
         st.missingReplyMarker = false
         if (!st.markerRetried) {
           st.markerRetried = true
@@ -242,16 +296,26 @@ export function createTurnEvents({
       const contextAt = st.archiveContextAt
       const suppressArchive = st.suppressDelivery
       const archiveReply = () => {
-        if (!completed || turnToken?.superseded || !(text || preface) || !archiveNamespace ||
-          suppressArchive || chatId.startsWith('system:') || getConfig().conversationContext?.enabled !== true) return
+        if (
+          !completed ||
+          turnToken?.superseded ||
+          !(text || preface) ||
+          !archiveNamespace ||
+          suppressArchive ||
+          chatId.startsWith('system:') ||
+          getConfig().conversationContext?.enabled !== true
+        )
+          return
         try {
-          conversationArchive(archiveNamespace).append(chatId, {
-            role: 'assistant',
-            text: mergeStepText(preface?.text, text),
-            id: key + ':turn:' + d.turn,
-            contextAt,
-            speakerId: selfId() || '',
-          }).catch(error => log.warn('对话记忆保存失败：', error.message))
+          conversationArchive(archiveNamespace)
+            .append(chatId, {
+              role: 'assistant',
+              text: mergeStepText(preface?.text, text),
+              id: key + ':turn:' + d.turn,
+              contextAt,
+              speakerId: selfId() || '',
+            })
+            .catch((error) => log.warn('对话记忆保存失败：', error.message))
         } catch (error) {
           log.warn('对话记忆保存失败：', error.message)
         }
@@ -312,12 +376,20 @@ export function createTurnEvents({
         release(chatId, turnToken)
         return
       }
-      if (chatId.startsWith('system:')) return // 已超时的后台轮次不能误发到 QQ
+      if (chatId.startsWith('system:')) return
       if (!text && preface) {
-        return preface.delivery.then(result => {
-          if (turnToken?.replySenders && result?.sent) archiveReply()
-          onTurnEnd?.({ ok: Boolean(result?.sent && !result.failed), silent: !result?.sent, result, error: result?.errors?.[0] || '' })
-        }).catch(error => log.warn('工具前回复回执出错：', error.message)).finally(() => release(chatId, turnToken))
+        return preface.delivery
+          .then((result) => {
+            if (turnToken?.replySenders && result?.sent) archiveReply()
+            onTurnEnd?.({
+              ok: Boolean(result?.sent && !result.failed),
+              silent: !result?.sent,
+              result,
+              error: result?.errors?.[0] || '',
+            })
+          })
+          .catch((error) => log.warn('工具前回复回执出错：', error.message))
+          .finally(() => release(chatId, turnToken))
       }
       if (!text) {
         try {
@@ -343,15 +415,20 @@ export function createTurnEvents({
         deliver(chatId, text, {
           rawReply,
           wantVoice,
-          autoReply, quoteIds, sourceUserId,
+          autoReply,
+          quoteIds,
+          sourceUserId,
           userText: st.lastText || '',
-          own: true, modelReply: true,
+          own: true,
+          modelReply: true,
           onDelivered,
           fromThinking,
-          incomingReply: Boolean(turnToken), replyToken: turnToken,
+          incomingReply: Boolean(turnToken),
+          replyToken: turnToken,
         })
           .then((result) => {
-            if (turnToken?.replySenders && (result?.sent || result?.sentTypes?.length)) archiveReply()
+            if (turnToken?.replySenders && (result?.sent || result?.sentTypes?.length))
+              archiveReply()
             try {
               onTurnEnd?.({
                 ok: Boolean(result?.silent || (result && !result.failed && result.sent)),

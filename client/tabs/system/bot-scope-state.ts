@@ -52,7 +52,12 @@ function parseOverrideKey(key: string): { platform: string; botId: string } | nu
   if (typeof key !== 'string' || !key.startsWith('[')) return null
   try {
     const parsed = JSON.parse(key)
-    if (Array.isArray(parsed) && parsed.length === 2 && typeof parsed[0] === 'string' && typeof parsed[1] === 'string') {
+    if (
+      Array.isArray(parsed) &&
+      parsed.length === 2 &&
+      typeof parsed[0] === 'string' &&
+      typeof parsed[1] === 'string'
+    ) {
       return { platform: parsed[0], botId: parsed[1] }
     }
   } catch {}
@@ -119,10 +124,18 @@ export function collectBotScopeOptions(
     const pLabel = platform ? formatPlatform(platform) : instanceId || '适配器'
     const name = formatAccountName(row, botId || instanceId || '未命名')
     const shortLabel = `${pLabel} · ${name}`
-    const isDisabled = row?.stage === 'disabled' || row?.enabled === false || row?.reason === '已停用'
+    const isDisabled =
+      row?.stage === 'disabled' || row?.enabled === false || row?.reason === '已停用'
     const isOnline = row?.status === 'online' && !isDisabled
-    const isConnecting = !isDisabled && (row?.status === 'connecting' || row?.stage === 'connecting')
-    const suffix = isDisabled ? '（已停用）' : isOnline ? '' : isConnecting ? '（连接中）' : '（离线）'
+    const isConnecting =
+      !isDisabled && (row?.status === 'connecting' || row?.stage === 'connecting')
+    const suffix = isDisabled
+      ? '（已停用）'
+      : isOnline
+        ? ''
+        : isConnecting
+          ? '（连接中）'
+          : '（离线）'
     add({
       key,
       platform: platform || entry?.platform || '',
@@ -189,7 +202,8 @@ function diffPlain(base: any, next: any, prevOverride?: any): Record<string, any
       const secretKey = key.slice(0, -3)
       if (next[secretKey] !== null) {
         out[key] = true
-        if (out[secretKey] === undefined && next[secretKey] !== undefined) out[secretKey] = next[secretKey]
+        if (out[secretKey] === undefined && next[secretKey] !== undefined)
+          out[secretKey] = next[secretKey]
         continue
       }
     }
@@ -208,7 +222,11 @@ function diffPlain(base: any, next: any, prevOverride?: any): Record<string, any
   return out
 }
 
-export function buildScopedDraft(draft: any, pluginId: string, activeBot: BotScopeOption | null): any {
+export function buildScopedDraft(
+  draft: any,
+  pluginId: string,
+  activeBot: BotScopeOption | null,
+): any {
   if (!draft || !activeBot) return draft
   const sections = sectionsByPlugin[pluginId]
   const overrideCfg = draft?.botOverrides?.[pluginId]?.[activeBot.key]?.config || {}
@@ -252,7 +270,11 @@ export function applyScopedDraftUpdate(
       rest[sec] = current[sec]
     }
   } else {
-    nextOverride = diffPlain(current.ext?.[pluginId] || {}, nextScoped.ext?.[pluginId] || {}, prevOverride)
+    nextOverride = diffPlain(
+      current.ext?.[pluginId] || {},
+      nextScoped.ext?.[pluginId] || {},
+      prevOverride,
+    )
     rest = {
       ...nextScoped,
       ext: {

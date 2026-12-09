@@ -14,26 +14,36 @@ import { personaScope } from '../../src/persona/personas.ts'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
 import { startMockOneBot } from '../helpers/mock-onebot.js'
 
-const BOT = '20000002', OWNER = '10000001', CHAT = `private:${OWNER}#qq/adapter-onebot`
-const OTHER_CHAT = 'private:10000003#qq/adapter-onebot', GROUP = 'group:30000004#qq/adapter-onebot'
-const PERSONA = 'dafeiyu', OTHER_PERSONA = 'beta-other'
+const BOT = '20000002',
+  OWNER = '10000001',
+  CHAT = `private:${OWNER}#qq/adapter-onebot`
+const OTHER_CHAT = 'private:10000003#qq/adapter-onebot',
+  GROUP = 'group:30000004#qq/adapter-onebot'
+const PERSONA = 'dafeiyu',
+  OTHER_PERSONA = 'beta-other'
 
 function moduleFixture(dir, id) {
   const path = join(dir, 'modules', id)
   mkdirSync(path, { recursive: true })
-  writeFileSync(join(path, 'package.json'), JSON.stringify({ name: id, type: 'module', main: 'index.mjs', aurabot: { api: 3 } }))
-  writeFileSync(join(path, 'index.mjs'), `export const name = '${id}'
+  writeFileSync(
+    join(path, 'package.json'),
+    JSON.stringify({ name: id, type: 'module', main: 'index.mjs', aurabot: { api: 3 } }),
+  )
+  writeFileSync(
+    join(path, 'index.mjs'),
+    `export const name = '${id}'
   export function apply(ctx) {
     const events = []
     ctx.on('chat/delivery', event => events.push(event))
     return { ctx, events }
-  }`)
+  }`,
+  )
 }
 
 async function setup(t, { connect = false, safeMode = false } = {}) {
   const root = tempV2Dir(join(tmpdir(), 'aurabot-persona-memory-'))
   const env = { AURABOT_DATA_DIR: root, AURABOT_WORKSPACE: join(root, 'workspace') }
-  const before = Object.keys(env).map(key => [key, process.env[key]])
+  const before = Object.keys(env).map((key) => [key, process.env[key]])
   Object.assign(process.env, env)
   const fake = createFakeDsh({ brain: async () => '' })
   const mock = connect ? await startMockOneBot({ selfId: BOT }) : null
@@ -47,12 +57,34 @@ async function setup(t, { connect = false, safeMode = false } = {}) {
     cleanupDir(root)
   })
   for (const id of ['persona-memory', 'observer-one', 'observer-two']) moduleFixture(root, id)
-  writeFileSync(join(root, 'config.json'), JSON.stringify({
-    enabled: connect, setupDone: true, safeMode, owners: [{ platform: 'qq', botId: 'adapter-onebot', userId: String(OWNER) }],
-    persona: { current: PERSONA, dataOwner: PERSONA },
-    ext: { 'adapter-onebot': { selfId: BOT, httpEnabled: true, httpUrl: mock?.httpUrl, wsUrl: mock?.wsUrl, httpToken: mock?.token, wsToken: mock?.token } },
-    modules: { ...Object.fromEntries(['persona-memory', 'observer-one', 'observer-two'].map(id => [id, { enabled: true }])), 'adapter-onebot': { enabled: true, instanceBotIds: ['adapter-onebot'] }, bili: { enabled: false } }, memory: { enabled: true, auto: false },
-  }))
+  writeFileSync(
+    join(root, 'config.json'),
+    JSON.stringify({
+      enabled: connect,
+      setupDone: true,
+      safeMode,
+      owners: [{ platform: 'qq', botId: 'adapter-onebot', userId: String(OWNER) }],
+      persona: { current: PERSONA, dataOwner: PERSONA },
+      ext: {
+        'adapter-onebot': {
+          selfId: BOT,
+          httpEnabled: true,
+          httpUrl: mock?.httpUrl,
+          wsUrl: mock?.wsUrl,
+          httpToken: mock?.token,
+          wsToken: mock?.token,
+        },
+      },
+      modules: {
+        ...Object.fromEntries(
+          ['persona-memory', 'observer-one', 'observer-two'].map((id) => [id, { enabled: true }]),
+        ),
+        'adapter-onebot': { enabled: true, instanceBotIds: ['adapter-onebot'] },
+        bili: { enabled: false },
+      },
+      memory: { enabled: true, auto: false },
+    }),
+  )
   const app = apply(fake.ctx)
   await app.ready
   const reconnect = async () => {
@@ -65,12 +97,16 @@ async function setup(t, { connect = false, safeMode = false } = {}) {
 
 test('the host loader offers a read-only page to persona-memory and keeps native memory active', async (t) => {
   const { app } = await setup(t)
-  assert.ok(app.modules.use('persona-memory'), JSON.stringify(app.modules.status().find(row => row.id === 'persona-memory')))
+  assert.ok(
+    app.modules.use('persona-memory'),
+    JSON.stringify(app.modules.status().find((row) => row.id === 'persona-memory')),
+  )
   const core = app.modules.use('persona-memory').ctx
   const bridge = core.personaMemoryBridge
   assert.equal(bridge.state, 'preview')
   assert.deepEqual(bridge.capabilities, ['native-memory-view', 'confirmed-delivery'])
-  for (const name of ['root', 'bind', 'activate', 'clearSessions']) assert.ok(!(name in bridge), name)
+  for (const name of ['root', 'bind', 'activate', 'clearSessions'])
+    assert.ok(!(name in bridge), name)
   assert.equal('core' in core, false)
   assert.equal(core.chat.subagentFor, undefined)
   for (const id of ['observer-one', 'observer-two']) {
@@ -95,12 +131,17 @@ test('the host loader offers a read-only page to persona-memory and keeps native
   }
   const page = await bridge.readNativeMemory(CHAT, { limit: 1 })
   const tail = await bridge.readNativeMemory(CHAT, { offset: page.nextOffset })
-  assert.deepEqual(new Set([...page.items, ...tail.items].map(item => item.id)), new Set([first.id, second.id]))
+  assert.deepEqual(
+    new Set([...page.items, ...tail.items].map((item) => item.id)),
+    new Set([first.id, second.id]),
+  )
   assert.deepEqual(Object.keys(page.items[0]), ['id', 'text', 'at'])
   assert.equal(tail.nextOffset, null)
-  assert.throws(() => { page.items[0].text = '修改' }, TypeError)
+  assert.throws(() => {
+    page.items[0].text = '修改'
+  }, TypeError)
   assert.equal(app.memory, native)
-  assert.ok((await native.list('')).some(row => row.id === first.id))
+  assert.ok((await native.list('')).some((row) => row.id === first.id))
   assert.equal(native[NATIVE_MEMORY_VIEW], undefined)
   assert.equal(NATIVE_MEMORY_VIEW in native, false)
   app.modules.stop('memory')
@@ -121,83 +162,128 @@ test('safe mode hides the bridge and keeps the builtin memory provider', async (
   assert.equal(typeof app.memory.add, 'function')
 })
 
-test('confirmed OneBot sends and successful outbox flushes notify only the active exact-chat instance', { timeout: 20_000 }, async (t) => {
-  const { app, mock, reconnect } = await setup(t, { connect: true })
-  const target = app.modules.use('persona-memory')
-  const bridge = target.ctx.personaMemoryBridge
-  const receipts = []
-  for (const id of [OTHER_CHAT, GROUP]) assert.throws(() => bridge.onDelivery(id, () => {}), /不在记忆预览范围/)
-  bridge.onDelivery(CHAT, (receipt) => receipts.push(receipt))
-  assert.throws(() => bridge.onDelivery(CHAT, () => {}), /已订阅/)
+test(
+  'confirmed OneBot sends and successful outbox flushes notify only the active exact-chat instance',
+  { timeout: 20_000 },
+  async (t) => {
+    const { app, mock, reconnect } = await setup(t, { connect: true })
+    const target = app.modules.use('persona-memory')
+    const bridge = target.ctx.personaMemoryBridge
+    const receipts = []
+    for (const id of [OTHER_CHAT, GROUP])
+      assert.throws(() => bridge.onDelivery(id, () => {}), /不在记忆预览范围/)
+    bridge.onDelivery(CHAT, (receipt) => receipts.push(receipt))
+    assert.throws(() => bridge.onDelivery(CHAT, () => {}), /已订阅/)
 
-  // Exercise the real hub and queue. Only inject the failure and the result's message ID.
-  let failNext = false
-  const send = (chatId, text, options) => {
-    if (failNext) {
-      const bot = app.bots.get('adapter-onebot', 'qq')
-      const original = bot.call
-      bot.call = function (action, params, opts) {
-        if (action !== 'send_private_msg') return original.call(this, action, params, opts)
-        bot.call = original
-        throw new OneBotError(action, { message: 'fixture is temporarily disconnected' }, { transport: true })
+    let failNext = false
+    const send = (chatId, text, options) => {
+      if (failNext) {
+        const bot = app.bots.get('adapter-onebot', 'qq')
+        const original = bot.call
+        bot.call = function (action, params, opts) {
+          if (action !== 'send_private_msg') return original.call(this, action, params, opts)
+          bot.call = original
+          throw new OneBotError(
+            action,
+            { message: 'fixture is temporarily disconnected' },
+            { transport: true },
+          )
+        }
+        failNext = false
       }
-      failNext = false
+      return app.hub.sendSegments(
+        chatId,
+        [{ type: 'text', attrs: { content: text } }],
+        text,
+        options,
+      )
     }
-    return app.hub.sendSegments(chatId, [{ type: 'text', attrs: { content: text } }], text, options)
-  }
-  mock.state.sendMessageId = -908
-  await send(CHAT, '私聊回执')
-  await send(CHAT, '重复的网关编号')
-  await send(OTHER_CHAT, '另一位联系人')
-  await send(GROUP, '另一个群')
-  mock.state.sendMessageId = -901
-  await personaScope.run(OTHER_PERSONA, () => send(CHAT, '另一个人格'))
-  mock.state.sendMessageId = -902
-  await send(CHAT, '敏感回执', { sensitive: true })
-  app.modules.emit('chat/delivery', { chatId: CHAT, messageId: 'forged' })
-  assert.deepEqual(receipts.map(r => r.messageId), ['-908'])
-  assert.deepEqual(Object.keys(receipts[0]).sort(), ['at', 'chatId', 'messageId', 'originId', 'platform', 'status'])
-  assert.ok(Object.isFrozen(receipts[0]))
+    mock.state.sendMessageId = -908
+    await send(CHAT, '私聊回执')
+    await send(CHAT, '重复的网关编号')
+    await send(OTHER_CHAT, '另一位联系人')
+    await send(GROUP, '另一个群')
+    mock.state.sendMessageId = -901
+    await personaScope.run(OTHER_PERSONA, () => send(CHAT, '另一个人格'))
+    mock.state.sendMessageId = -902
+    await send(CHAT, '敏感回执', { sensitive: true })
+    app.modules.emit('chat/delivery', { chatId: CHAT, messageId: 'forged' })
+    assert.deepEqual(
+      receipts.map((r) => r.messageId),
+      ['-908'],
+    )
+    assert.deepEqual(Object.keys(receipts[0]).sort(), [
+      'at',
+      'chatId',
+      'messageId',
+      'originId',
+      'platform',
+      'status',
+    ])
+    assert.ok(Object.isFrozen(receipts[0]))
 
-  const queueFile = dataPath('bots', 'qq-adapter-onebot', 'outbox.json')
-  for (const messageId of [-908, -909]) {
-    mock.state.sendMessageId = messageId
+    const queueFile = dataPath('bots', 'qq-adapter-onebot', 'outbox.json')
+    for (const messageId of [-908, -909]) {
+      mock.state.sendMessageId = messageId
+      failNext = true
+      const text = `成功补发 ${messageId}`
+      assert.equal((await send(CHAT, text)).queued, true)
+      const previous = receipts.length
+      assert.equal(JSON.parse(readFileSync(queueFile, 'utf8'))[0].chatId, CHAT)
+      await reconnect()
+      for (let i = 0; i < 80 && JSON.parse(readFileSync(queueFile, 'utf8')).length; i++)
+        await wait(50)
+      assert.equal(JSON.parse(readFileSync(queueFile, 'utf8')).length, 0)
+      assert.equal(
+        mock.calls.filter(
+          ({ action, params }) =>
+            action === 'send_private_msg' && params.message?.[0]?.data?.text === text,
+        ).length,
+        1,
+        text,
+      )
+      assert.equal(receipts.length, previous + Number(messageId === -909))
+    }
+    assert.deepEqual(
+      receipts.map((r) => r.messageId),
+      ['-908', '-909'],
+    )
+    for (const id of ['persona-memory', 'observer-one', 'observer-two']) {
+      assert.deepEqual(app.modules.use(id).events, [])
+    }
+
     failNext = true
-    const text = `成功补发 ${messageId}`
-    assert.equal((await send(CHAT, text)).queued, true)
-    const previous = receipts.length
-    assert.equal(JSON.parse(readFileSync(queueFile, 'utf8'))[0].chatId, CHAT)
+    assert.equal((await send(CHAT, '旧实例还没补发')).queued, true)
+    app.modules.stop('persona-memory')
+    assert.throws(() => bridge.onDelivery(CHAT, () => {}), /实例已停止/)
+    await app.modules.reload('persona-memory')
+    const next = []
+    app.modules
+      .use('persona-memory')
+      .ctx.personaMemoryBridge.onDelivery(CHAT, (receipt) => next.push(receipt))
+    mock.state.sendMessageId = -910
     await reconnect()
-    for (let i = 0; i < 80 && JSON.parse(readFileSync(queueFile, 'utf8')).length; i++) await wait(50)
+    for (let i = 0; i < 80 && JSON.parse(readFileSync(queueFile, 'utf8')).length; i++)
+      await wait(50)
     assert.equal(JSON.parse(readFileSync(queueFile, 'utf8')).length, 0)
-    assert.equal(mock.calls.filter(({ action, params }) => action === 'send_private_msg' &&
-      params.message?.[0]?.data?.text === text).length, 1, text)
-    assert.equal(receipts.length, previous + Number(messageId === -909))
-  }
-  assert.deepEqual(receipts.map(r => r.messageId), ['-908', '-909'])
-  for (const id of ['persona-memory', 'observer-one', 'observer-two']) {
-    assert.deepEqual(app.modules.use(id).events, [])
-  }
-
-  failNext = true
-  assert.equal((await send(CHAT, '旧实例还没补发')).queued, true)
-  app.modules.stop('persona-memory')
-  assert.throws(() => bridge.onDelivery(CHAT, () => {}), /实例已停止/)
-  await app.modules.reload('persona-memory')
-  const next = []
-  app.modules.use('persona-memory').ctx.personaMemoryBridge.onDelivery(CHAT, receipt => next.push(receipt))
-  mock.state.sendMessageId = -910
-  await reconnect()
-  for (let i = 0; i < 80 && JSON.parse(readFileSync(queueFile, 'utf8')).length; i++) await wait(50)
-  assert.equal(JSON.parse(readFileSync(queueFile, 'utf8')).length, 0)
-  assert.deepEqual(next, [])
-  await send(CHAT, '新实例发送')
-  assert.deepEqual(next.map(r => r.messageId), ['-910'])
-  const replacement = app.modules.use('persona-memory').ctx
-  app.setConfig({ ...app.getConfig(), safeMode: true })
-  assert.equal(replacement.personaMemoryBridge, undefined)
-  mock.state.sendMessageId = -911
-  await send(CHAT, '切到安全模式')
-  assert.deepEqual(next.map(r => r.messageId), ['-910'])
-  assert.deepEqual(receipts.map(r => r.messageId), ['-908', '-909'])
-})
+    assert.deepEqual(next, [])
+    await send(CHAT, '新实例发送')
+    assert.deepEqual(
+      next.map((r) => r.messageId),
+      ['-910'],
+    )
+    const replacement = app.modules.use('persona-memory').ctx
+    app.setConfig({ ...app.getConfig(), safeMode: true })
+    assert.equal(replacement.personaMemoryBridge, undefined)
+    mock.state.sendMessageId = -911
+    await send(CHAT, '切到安全模式')
+    assert.deepEqual(
+      next.map((r) => r.messageId),
+      ['-910'],
+    )
+    assert.deepEqual(
+      receipts.map((r) => r.messageId),
+      ['-908', '-909'],
+    )
+  },
+)

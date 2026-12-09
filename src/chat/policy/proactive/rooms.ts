@@ -1,7 +1,12 @@
 import { roomKey, targetOfRoom } from '../../../core/bot/room.ts'
 import { isOwnerRoom } from '../../../core/config/owners.ts'
 import { isOn } from '../../../core/config/state/switch.ts'
-import { createPurposePolicy, type CommitOptions, type ReserveOptions, type ReleaseOptions } from './purpose.ts'
+import {
+  createPurposePolicy,
+  type CommitOptions,
+  type ReserveOptions,
+  type ReleaseOptions,
+} from './purpose.ts'
 
 export function createRoomPolicies({ getConfig, getEngine, dataDir, log }) {
   type Policy = ReturnType<typeof createPurposePolicy>
@@ -15,7 +20,13 @@ export function createRoomPolicies({ getConfig, getEngine, dataDir, log }) {
     const room = roomKey(target)
     let policy = rooms.get(room)
     if (!policy) {
-      policy = createPurposePolicy({ getConfig, room, dataDir, log, state: () => getEngine()?.state?.(target) })
+      policy = createPurposePolicy({
+        getConfig,
+        room,
+        dataDir,
+        log,
+        state: () => getEngine()?.state?.(target),
+      })
       rooms.set(room, policy)
     }
     latest = policy
@@ -30,8 +41,12 @@ export function createRoomPolicies({ getConfig, getEngine, dataDir, log }) {
   }
 
   return {
-    name: 'purpose', state, ready: () => state() === 'ready',
-    get stateReason() { return latest?.stateReason },
+    name: 'purpose',
+    state,
+    ready: () => state() === 'ready',
+    get stateReason() {
+      return latest?.stateReason
+    },
     reserve,
     reserveReview: (ask: ReserveOptions) => reserve(ask, true),
     holds: (id: string) => pending.has(id),

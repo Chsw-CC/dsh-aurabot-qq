@@ -1,4 +1,3 @@
-// 记忆整理：一天两次、增量处理不重复、学说话方式。用假的模型和假的聊天流水。
 import { test, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
@@ -9,7 +8,6 @@ let createMemoryStore
 let normalize
 const asked = []
 
-// 假模型：按系统提示词判断是哪种请求
 const dsh = {
   get: () => null,
   llm: {
@@ -17,7 +15,7 @@ const dsh = {
       const text = messages[0].content[0].text
       asked.push({ system, text })
       let out = '[]'
-      // #346：第一次返回被截断的非空 JSON，用来验证会放宽预算重试一次。
+
       if (system.includes('整理长期记忆') && dsh.__truncateOnce) {
         dsh.__truncateOnce = false
         yield { type: 'text-delta', text: '{"facts":[{"op":"add","text":"被截断的记' }
@@ -26,20 +24,30 @@ const dsh = {
       }
       if (system.includes('整理长期记忆') && text.includes('戒辣')) {
         const id = (text.match(/#(\w+) [^\n]*喜欢吃辣/) || [])[1]
-        out = JSON.stringify([{ op: 'outdated', id, text: '小明戒辣了', about: '小明', importance: 0.6 }])
+        out = JSON.stringify([
+          { op: 'outdated', id, text: '小明戒辣了', about: '小明', importance: 0.6 },
+        ])
       } else if (system.includes('整理自己的记忆')) out = '{"text":"我记得和对方聊过这些事情"}'
       else if (system.includes('人物小档案')) out = '小明是主人，最近戒辣了，爱钓鱼'
-      else if (system.includes('整理长期记忆')) out = text.includes('看海') ? '[{"text":"阿花周末去看海了","about":"阿花","about_qq":"30000003","importance":0.5}]' : text.includes('辣') ? '[{"text":"小明喜欢吃辣","about":"小明","importance":0.6}]' : '[]'
-      else if (system.includes('{"insights"')) out = '{"insights":["他喜欢被吐槽"],"style":["消息很短，常一句话分几条发","爱用 hhh"]}'
+      else if (system.includes('整理长期记忆'))
+        out = text.includes('看海')
+          ? '[{"text":"阿花周末去看海了","about":"阿花","about_qq":"30000003","importance":0.5}]'
+          : text.includes('辣')
+            ? '[{"text":"小明喜欢吃辣","about":"小明","importance":0.6}]'
+            : '[]'
+      else if (system.includes('{"insights"'))
+        out = '{"insights":["他喜欢被吐槽"],"style":["消息很短，常一句话分几条发","爱用 hhh"]}'
       else if (system.includes('自然会被带上')) out = '["偶尔用 hhh"]'
-      else if (system.includes('旧档案')) out = '[{"text":"阿强喜欢钓鱼","about":"阿强","importance":0.7},{"text":"阿花周末去看海了","about":"阿花"}]'
+      else if (system.includes('旧档案'))
+        out =
+          '[{"text":"阿强喜欢钓鱼","about":"阿强","importance":0.7},{"text":"阿花周末去看海了","about":"阿花"}]'
       yield { type: 'text-delta', text: out }
       yield { type: 'finish', reason: { kind: 'completed' } }
     },
   },
 }
 
-const logs = new Map() // day → lines
+const logs = new Map()
 const hubState = { text: '', speakers: [] }
 const hub = {
   chatLogDays: () => [...logs.keys()].sort(),
@@ -51,7 +59,8 @@ const hub = {
   groupNames: new Map([['777', '测试群']]),
 }
 const line = (text, who = '小明') => ({ chatId: 'private:10000001#qq/adapter-onebot', who, text })
-const day = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+const day = (d) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
 let cfg
 let mem
@@ -60,8 +69,22 @@ before(async () => {
   process.env.AURABOT_DATA_DIR = mkdtempSync(join(tmpdir(), 'aurabot-mem-'))
   ;({ createMemoryStore } = await import('../helpers/memory-engine.js'))
   ;({ normalize } = await import('../../src/core/config/index.ts'))
-  cfg = normalize({ model: { provider: 'p', model: 'm' }, owners: [{ platform: 'qq', userId: '10000001' }], ownerName: '主人', inboundAccess: { privateUsers: ['30000003'].map(id => ({ platform: 'qq', botId: 'adapter-onebot', id })) }, memory: { keepChatlogDays: 0, keepChatlogSet: true } })
-  mem = createMemoryStore({ dsh, getConfig: () => cfg, accountSelfId: () => 'self', hub, log: { info() {}, warn() {}, debug() {} } })
+  cfg = normalize({
+    model: { provider: 'p', model: 'm' },
+    owners: [{ platform: 'qq', userId: '10000001' }],
+    ownerName: '主人',
+    inboundAccess: {
+      privateUsers: ['30000003'].map((id) => ({ platform: 'qq', botId: 'adapter-onebot', id })),
+    },
+    memory: { keepChatlogDays: 0, keepChatlogSet: true },
+  })
+  mem = createMemoryStore({
+    dsh,
+    getConfig: () => cfg,
+    accountSelfId: () => 'self',
+    hub,
+    log: { info() {}, warn() {}, debug() {} },
+  })
 })
 
 test('默认一天整理两次', () => {
@@ -75,13 +98,19 @@ test('整理：提炼记忆、相处经验和说话方式；同一天再整理�
   assert.equal(r.ok, true, r.message)
   assert.equal(r.added, 1)
   assert.equal(mem.insights()[0].list[0].text, '他喜欢被吐槽')
-  assert.deepEqual(mem.styles()['private:10000001#qq/adapter-onebot'], ['消息很短，常一句话分几条发', '爱用 hhh'])
+  assert.deepEqual(mem.styles()['private:10000001#qq/adapter-onebot'], [
+    '消息很短，常一句话分几条发',
+    '爱用 hhh',
+  ])
   assert.ok(logs.has(today), '今天的流水留着（写日记要用）')
 
-  // 下午再整理：前面那 4 行不会再交给模型
   const n = asked.filter((a) => a.system.includes('整理长期记忆')).length
   r = await mem.consolidate({ includeToday: true })
-  assert.equal(asked.filter((a) => a.system.includes('整理长期记忆')).length, n, '没有新聊天就不再提炼')
+  assert.equal(
+    asked.filter((a) => a.system.includes('整理长期记忆')).length,
+    n,
+    '没有新聊天就不再提炼',
+  )
 
   logs.get(today).push(line('周末去爬山'), line('你去不去'), line('hhh 来嘛'))
   await mem.consolidate({ includeToday: true })
@@ -90,7 +119,10 @@ test('整理：提炼记忆、相处经验和说话方式；同一天再整理�
 })
 
 test('说话方式会进到聊天上下文里', () => {
-  const ctx = mem.contextFor({ kind: 'private', userId: '10000001', chatId: 'private:10000001#qq/adapter-onebot' }, 's1')
+  const ctx = mem.contextFor(
+    { kind: 'private', userId: '10000001', chatId: 'private:10000001#qq/adapter-onebot' },
+    's1',
+  )
   assert.match(ctx, /说话方式/)
   assert.match(ctx, /hhh/)
   assert.match(ctx, /别刻意模仿/)
@@ -111,22 +143,44 @@ test('检索：同时偏向好几个说话人（群里这一段谁在说）', as
     { id: 'c', text: '天气预报说要下雨', about: '', importance: 0.5, at: Date.now() },
   ])
   const about = ['30000003', '30000004']
-  for (const q of ['养了一只猫', '在学吉他']) assert.ok(search(idx, q, { about })[0].score > search(idx, q)[0].score, q)
+  for (const q of ['养了一只猫', '在学吉他'])
+    assert.ok(search(idx, q, { about })[0].score > search(idx, q)[0].score, q)
 })
 
 test('经历：她做过的事常驻上下文；群里优先想起正在说话的人', () => {
-  mem.addEvent({ chatId: 'private:10000001#qq/adapter-onebot', text: '给主人唱了《小幸运》', about: '10000001', tags: ['唱歌'] })
+  mem.addEvent({
+    chatId: 'private:10000001#qq/adapter-onebot',
+    text: '给主人唱了《小幸运》',
+    about: '10000001',
+    tags: ['唱歌'],
+  })
   assert.equal(mem.recentEvents()[0].text, '给主人唱了《小幸运》')
-  const ctx = mem.contextFor({ kind: 'private', userId: '10000001', chatId: 'private:10000001#qq/adapter-onebot' }, 's1')
+  const ctx = mem.contextFor(
+    { kind: 'private', userId: '10000001', chatId: 'private:10000001#qq/adapter-onebot' },
+    's1',
+  )
   assert.match(ctx, /你最近做过的事：刚才给主人唱了《小幸运》/)
-  mem.add({ text: '阿花最近在减肥', about: '30000003', aboutName: '阿花', importance: 0.6, source: 'tool', chatId: 'group:555#qq/adapter-onebot' })
+  mem.add({
+    text: '阿花最近在减肥',
+    about: '30000003',
+    aboutName: '阿花',
+    importance: 0.6,
+    source: 'tool',
+    chatId: 'group:555#qq/adapter-onebot',
+  })
   hubState.text = '今天吃什么'
   hubState.speakers = ['30000003']
-  const g = mem.contextFor({ kind: 'group', groupId: '555', chatId: 'group:555#qq/adapter-onebot' }, 's2')
-  // #79：随消息变化的相关记忆不再进每轮都会追加的上下文快照，改由 recallHint 跟着当轮用户消息走
+  const g = mem.contextFor(
+    { kind: 'group', groupId: '555', chatId: 'group:555#qq/adapter-onebot' },
+    's2',
+  )
+
   assert.doesNotMatch(g, /阿花最近在减肥/)
   assert.doesNotMatch(g, /你记得这些事/)
-  const hint = mem.recallHint({ kind: 'group', groupId: '555', chatId: 'group:555#qq/adapter-onebot' }, '阿花最近在减肥吗')
+  const hint = mem.recallHint(
+    { kind: 'group', groupId: '555', chatId: 'group:555#qq/adapter-onebot' },
+    '阿花最近在减肥吗',
+  )
   assert.match(hint, /阿花最近在减肥/)
   assert.doesNotMatch(hint, /小幸运/, '最近经历已经列过的不重复')
   assert.ok(hint.length <= 350, '相关记忆提示要短，实际 ' + hint.length)
@@ -136,10 +190,16 @@ test('经历：她做过的事常驻上下文；群里优先想起正在说话�
 
 test('整理：群聊里的事按成员 ID 记到人头上', async () => {
   const today = day(new Date())
-  logs.set(today, [...(logs.get(today) || []), { chatId: 'group:555#qq/adapter-onebot', who: '阿花', uid: '30000003', text: '我周末去看海了' }])
+  logs.set(today, [
+    ...(logs.get(today) || []),
+    { chatId: 'group:555#qq/adapter-onebot', who: '阿花', uid: '30000003', text: '我周末去看海了' },
+  ])
   const n = asked.length
   await mem.consolidate({ includeToday: true })
-  assert.ok(asked.slice(n).some((a) => a.text.includes('阿花(30000003)')), '群流水带着成员 ID 交给模型')
+  assert.ok(
+    asked.slice(n).some((a) => a.text.includes('阿花(30000003)')),
+    '群流水带着成员 ID 交给模型',
+  )
   const hit = mem.list('看海')[0]
   assert.equal(hit.about, '30000003')
 })
@@ -148,7 +208,11 @@ test('遗忘：自动记忆按遗忘曲线淡去，普通经历超过 90 天过�
   const { shouldForget } = await import('../helpers/memory-engine.js')
   const old = Date.now() - 91 * 86400_000
   assert.equal(shouldForget({ source: 'auto', importance: 0.4, at: old }), true)
-  assert.equal(shouldForget({ source: 'auto', importance: 0.4, at: old, lastHit: Date.now() }), false, '最近被想起过')
+  assert.equal(
+    shouldForget({ source: 'auto', importance: 0.4, at: old, lastHit: Date.now() }),
+    false,
+    '最近被想起过',
+  )
   assert.equal(shouldForget({ source: 'auto', importance: 0.8, at: old }), false, '重要的不忘')
   assert.equal(shouldForget({ source: 'tool', importance: 0.3, at: old }), false)
   assert.equal(shouldForget({ source: 'event', importance: 0.3, at: old }), true)
@@ -161,24 +225,41 @@ test('想起来的记忆带时间；最近想起了什么有记录（含想不�
   assert.equal(whenText(now - 86400_000, now), '昨天')
   assert.equal(whenText(now - 3 * 86400_000, now), '3 天前')
   assert.equal(whenText(now - 400 * 86400_000, now).startsWith('去年'), true)
-  // 新契约：非主人私聊只看当前聊天来源的记忆，这里补一条“小七私聊里说过”的可见记忆
-  mem.add({ text: '阿花最近爱晒太阳', about: '30000003', aboutName: '阿花', importance: 0.6, source: 'tool', chatId: 'private:30000003#qq/adapter-onebot' })
+
+  mem.add({
+    text: '阿花最近爱晒太阳',
+    about: '30000003',
+    aboutName: '阿花',
+    importance: 0.6,
+    source: 'tool',
+    chatId: 'private:30000003#qq/adapter-onebot',
+  })
   hubState.text = '阿花最近怎么样'
-  const hint = mem.recallHint({ kind: 'private', userId: '30000003', chatId: 'private:30000003#qq/adapter-onebot' }, '阿花最近怎么样')
-  // 来源现在带私聊 QQ，继续检查日期、来源和人物，避免混淆不同聊天。
+  const hint = mem.recallHint(
+    { kind: 'private', userId: '30000003', chatId: 'private:30000003#qq/adapter-onebot' },
+    '阿花最近怎么样',
+  )
+
   assert.ok(hint.includes('[今天 私聊30000003] [阿花(30000003)] 阿花'), hint)
   const log = mem.recalls()[0]
   assert.equal(log.where, 'private:30000003#qq/adapter-onebot')
   assert.ok(log.hits.length && log.hits[0].why.length)
   hubState.text = '完全无关的量子力学'
-  mem.recallHint({ kind: 'group', groupId: '9', chatId: 'group:9#qq/adapter-onebot' }, '完全无关的量子力学')
+  mem.recallHint(
+    { kind: 'group', groupId: '9', chatId: 'group:9#qq/adapter-onebot' },
+    '完全无关的量子力学',
+  )
   assert.equal(mem.recalls()[0].hits.length, 0)
   hubState.text = ''
 })
 
 test('导入旧档案：挑出候选、去掉已经记过的，勾选后存进去', async () => {
   const c = await mem.importCandidates('一大段旧档案：阿强喜欢钓鱼。阿花周末去看海了。')
-  assert.deepEqual(c.map((x) => x.text), ['阿强喜欢钓鱼'], '阿花看海已经记过，去掉')
+  assert.deepEqual(
+    c.map((x) => x.text),
+    ['阿强喜欢钓鱼'],
+    '阿花看海已经记过，去掉',
+  )
   assert.equal(mem.importCommit(c), 1)
   assert.equal(mem.list('钓鱼')[0].source, 'import')
 })
@@ -192,7 +273,11 @@ test('遗忘曲线：没被想起的两个月左右淡掉；隔几天就被想�
   const often = { ...base, hitDays: 5, lastHit: now - 30 * 86400_000 }
   assert.ok(retention(often, now) > 0.7)
   assert.equal(shouldForget(often, now), false)
-  assert.equal(shouldForget({ ...base, invalidAt: now - 10 * 86400_000 }, now), false, '过时的先留着')
+  assert.equal(
+    shouldForget({ ...base, invalidAt: now - 10 * 86400_000 }, now),
+    false,
+    '过时的先留着',
+  )
   assert.equal(shouldForget({ ...base, invalidAt: now - 200 * 86400_000 }, now), true)
 })
 
@@ -213,7 +298,10 @@ test('整理时比对旧记忆：新事实说明旧的过时了，旧的标过�
   assert.equal(was.supersededText, '小明戒辣了')
   assert.equal(all.at(-1).id, old.id, '过时的排在最后')
   hubState.text = '戒辣'
-  const ctx = mem.recallHint({ kind: 'private', userId: '10000001', chatId: 'private:10000001#qq/adapter-onebot' }, '戒辣')
+  const ctx = mem.recallHint(
+    { kind: 'private', userId: '10000001', chatId: 'private:10000001#qq/adapter-onebot' },
+    '戒辣',
+  )
   assert.ok(ctx.includes('小明戒辣了') && !ctx.includes('小明喜欢吃辣'), ctx)
   assert.equal(mem.stats().outdated, 1)
   assert.equal(mem.restore(old.id).ok, true)
@@ -229,10 +317,16 @@ test('人物小档案：按这个人的记忆写，群里不带主人的档案',
   assert.equal(await mem.buildProfile('10000001'), true)
   assert.equal(mem.profiles()[0].qq, '10000001')
   hubState.text = '在干嘛'
-  const p = mem.contextFor({ kind: 'private', userId: '10000001', chatId: 'private:10000001#qq/adapter-onebot' }, 's6')
+  const p = mem.contextFor(
+    { kind: 'private', userId: '10000001', chatId: 'private:10000001#qq/adapter-onebot' },
+    's6',
+  )
   assert.match(p, /你对对方的印象：小明是主人/)
   hubState.speakers = ['10000001']
-  const g = mem.contextFor({ kind: 'group', groupId: '7', chatId: 'group:7#qq/adapter-onebot' }, 's7')
+  const g = mem.contextFor(
+    { kind: 'group', groupId: '7', chatId: 'group:7#qq/adapter-onebot' },
+    's7',
+  )
   assert.doesNotMatch(g, /小明是主人/)
   assert.equal(await mem.buildProfile('99999999'), false, '记忆太少不写')
   hubState.text = ''
@@ -242,13 +336,21 @@ test('人物小档案：按这个人的记忆写，群里不带主人的档案',
 test('短句（「嗯嗯」）：群里不翻无主记忆，主人私聊仍可连同上一句找', () => {
   hubState.text = '嗯嗯'
   hubState.prev = '你还记得阿强喜欢干啥吗 钓鱼'
-  // 群聊：F4 收紧后，没有 about 的旧档案不再进入社交回忆
-  const group = mem.recallHint({ kind: 'group', groupId: '8', chatId: 'group:8#qq/adapter-onebot' }, '嗯嗯', '你还记得阿强喜欢干啥吗 钓鱼')
+
+  const group = mem.recallHint(
+    { kind: 'group', groupId: '8', chatId: 'group:8#qq/adapter-onebot' },
+    '嗯嗯',
+    '你还记得阿强喜欢干啥吗 钓鱼',
+  )
   assert.doesNotMatch(group, /阿强喜欢钓鱼/)
-  // 主人私聊：仍保留短句回退能力
+
   hubState.text = '嗯嗯'
   hubState.prev = '你还记得阿强喜欢干啥吗 钓鱼'
-  const priv = mem.recallHint({ kind: 'private', userId: '10000001', chatId: 'private:10000001#qq/adapter-onebot' }, '嗯嗯', '你还记得阿强喜欢干啥吗 钓鱼')
+  const priv = mem.recallHint(
+    { kind: 'private', userId: '10000001', chatId: 'private:10000001#qq/adapter-onebot' },
+    '嗯嗯',
+    '你还记得阿强喜欢干啥吗 钓鱼',
+  )
   assert.ok(priv.length > 0, '主人私聊仍应能带出相关记忆提示')
   hubState.text = ''
   hubState.prev = ''
@@ -256,29 +358,49 @@ test('短句（「嗯嗯」）：群里不翻无主记忆，主人私聊仍可�
 })
 
 test('相关记忆提示有长度上限（#79：上下文增长优化）', () => {
-  for (let i = 0; i < 20; i++) mem.add({ text: '测试记忆第' + i + '条，内容是阿花喜欢的东西和周末计划', about: '30000003', aboutName: '阿花', importance: 0.5, source: 'tool', chatId: 'group:555#qq/adapter-onebot' })
+  for (let i = 0; i < 20; i++)
+    mem.add({
+      text: '测试记忆第' + i + '条，内容是阿花喜欢的东西和周末计划',
+      about: '30000003',
+      aboutName: '阿花',
+      importance: 0.5,
+      source: 'tool',
+      chatId: 'group:555#qq/adapter-onebot',
+    })
   hubState.speakers = ['30000003']
-  const hint = mem.recallHint({ kind: 'group', groupId: '555', chatId: 'group:555#qq/adapter-onebot' }, '阿花喜欢什么 周末计划')
-  // 上限是**动态预算**：条数 × 75 字（+40 余量），夹在 280~600 字之间，外加 56 字引导语
-  // 和 50 字余量。默认「直接 6 + 联想 3」时最坏约 600+56+50 字。
-  // 关键意图不变：**必须有上限**，不能因为条数可调就无限制撑爆上下文。
+  const hint = mem.recallHint(
+    { kind: 'group', groupId: '555', chatId: 'group:555#qq/adapter-onebot' },
+    '阿花喜欢什么 周末计划',
+  )
+
   const bodyCap = 600
   assert.ok(hint.length > 0 && hint.length <= bodyCap + 120, 'hint 长度 ' + hint.length)
-  // 真的按条数增长，而不是永远只有 4 条
+
   const body = hint.slice(hint.indexOf('：') + 1, hint.lastIndexOf('）'))
   assert.ok(body.split('；').length >= 2, '至少给出多条')
   hubState.speakers = []
 })
 
-const groupLog = (gid, who, text, t) => ({ selfId: 'self', personaId: cfg.persona.current, chatId: `group:${gid}#qq/adapter-onebot`, who, text, t })
+const groupLog = (gid, who, text, t) => ({
+  selfId: 'self',
+  personaId: cfg.persona.current,
+  chatId: `group:${gid}#qq/adapter-onebot`,
+  who,
+  text,
+  t,
+})
 
 test('主人私聊群聊摘要：默认关，不会把群聊流水补进私聊', () => {
   logs.clear()
   logs.set(day(new Date()), [groupLog('777', '小明', '今晚开黑打本', Date.now() - 60_000)])
   cfg.owners = [{ platform: 'qq', userId: '10000001' }]
   cfg.memory.sharing = 'off'
-  assert.equal(normalize({}).memory.sharing, 'groups', '本地默认开'); assert.equal(normalize({}).memory.sharedLines, 24, '本地默认 24 行')
-  const hint = mem.recallHint({ kind: 'private', userId: '10000001', chatId: 'private:10000001#qq/adapter-onebot' }, '群里今晚在聊什么')
+  assert.equal(normalize({}).memory.sharing, 'groups', '本地默认开')
+  assert.equal(normalize({}).memory.sharedLines, 24, '本地默认 24 行')
+  const hint = mem.recallHint(
+    { kind: 'private', userId: '10000001', chatId: 'private:10000001#qq/adapter-onebot' },
+    '群里今晚在聊什么',
+  )
   assert.doesNotMatch(hint, /群「测试群」/)
 })
 
@@ -300,8 +422,22 @@ test('主人私聊群聊摘要：开启后只在主人问群相关时补最近�
   assert.match(hint, /小明：今晚开黑打本/)
   assert.match(hint, /不是主人发给你的消息/)
   assert.doesNotMatch(mem.recallHint(chat, '今天晚饭吃什么'), /群「测试群」/, '没提群就不补')
-  assert.doesNotMatch(mem.recallHint({ kind: 'group', groupId: '777', chatId: 'group:777#qq/adapter-onebot' }, '群里在聊什么'), /群「测试群」/, '群聊里不补')
-  assert.doesNotMatch(mem.recallHint({ kind: 'private', userId: '30000003', chatId: 'private:30000003#qq/adapter-onebot' }, '群里在聊什么'), /群「测试群」/, '非主人不补')
+  assert.doesNotMatch(
+    mem.recallHint(
+      { kind: 'group', groupId: '777', chatId: 'group:777#qq/adapter-onebot' },
+      '群里在聊什么',
+    ),
+    /群「测试群」/,
+    '群聊里不补',
+  )
+  assert.doesNotMatch(
+    mem.recallHint(
+      { kind: 'private', userId: '30000003', chatId: 'private:30000003#qq/adapter-onebot' },
+      '群里在聊什么',
+    ),
+    /群「测试群」/,
+    '非主人不补',
+  )
 })
 
 test('主人私聊群聊摘要：群白名单与每个群条数限制生效', () => {
@@ -315,10 +451,13 @@ test('主人私聊群聊摘要：群白名单与每个群条数限制生效', ()
   ])
   cfg.owners = [{ platform: 'qq', userId: '10000001' }]
   cfg.memory.sharing = 'owner'
-  cfg.inboundAccess.groups = ['777', '888'].map(id => ({ platform: 'qq', id }))
+  cfg.inboundAccess.groups = ['777', '888'].map((id) => ({ platform: 'qq', id }))
   cfg.memory.sharedLines = 2
   cfg.memory.sharedGroups = ['777']
-  const hint = mem.recallHint({ kind: 'private', userId: '10000001', chatId: 'private:10000001#qq/adapter-onebot' }, '群里在聊什么')
+  const hint = mem.recallHint(
+    { kind: 'private', userId: '10000001', chatId: 'private:10000001#qq/adapter-onebot' },
+    '群里在聊什么',
+  )
   assert.match(hint, /777/)
   assert.doesNotMatch(hint, /777-1/, '每个群只取最后 2 条')
   assert.match(hint, /777-2/)
@@ -331,12 +470,27 @@ test('主人私聊群聊摘要：群白名单与每个群条数限制生效', ()
 test('新的话：流水留着时，会话重置后也能从没提炼的原话里想起来，只看这个聊天', () => {
   const now = Date.now()
   const row = (chatId, text, who = '小明') => ({ t: now, chatId, who, text })
-  const pad = Array.from({ length: 6 }, (_, i) => row('private:10000001#qq/adapter-onebot', '闲聊' + i))
+  const pad = Array.from({ length: 6 }, (_, i) =>
+    row('private:10000001#qq/adapter-onebot', '闲聊' + i),
+  )
   const today = logs.get(day(new Date())) || []
   const done = Array.from({ length: 300 }, () => row('group:8#qq/adapter-onebot', '已经提炼过的'))
-  logs.set(day(new Date()), [...done, row('private:10000001#qq/adapter-onebot', '我下周二要去成都出差'), row('group:7#qq/adapter-onebot', '成都火锅店关门了'), ...pad])
-  const fresh = createMemoryStore({ dsh, getConfig: () => cfg, hub, log: { info() {}, warn() {}, debug() {} } })
-  const hint = fresh.recallHint({ kind: 'private', userId: '10000001', chatId: 'private:10000001#qq/adapter-onebot' }, '成都出差带什么')
+  logs.set(day(new Date()), [
+    ...done,
+    row('private:10000001#qq/adapter-onebot', '我下周二要去成都出差'),
+    row('group:7#qq/adapter-onebot', '成都火锅店关门了'),
+    ...pad,
+  ])
+  const fresh = createMemoryStore({
+    dsh,
+    getConfig: () => cfg,
+    hub,
+    log: { info() {}, warn() {}, debug() {} },
+  })
+  const hint = fresh.recallHint(
+    { kind: 'private', userId: '10000001', chatId: 'private:10000001#qq/adapter-onebot' },
+    '成都出差带什么',
+  )
   logs.set(day(new Date()), today)
   assert.match(hint, /下周二要去成都出差/)
   assert.match(hint, /只是记录/)
@@ -346,7 +500,15 @@ test('新的话：流水留着时，会话重置后也能从没提炼的原话�
 test('提炼：带每句话的时间，说话时间进记忆，去重不改它', async () => {
   const yesterday = new Date(Date.now() - 86400000)
   yesterday.setHours(9, 30, 0, 0)
-  logs.set(day(yesterday), [{ t: yesterday.getTime(), chatId: 'private:10000001#qq/adapter-onebot', who: '主人', uid: '10000001', text: '今天看海去了' }])
+  logs.set(day(yesterday), [
+    {
+      t: yesterday.getTime(),
+      chatId: 'private:10000001#qq/adapter-onebot',
+      who: '主人',
+      uid: '10000001',
+      text: '今天看海去了',
+    },
+  ])
   for (const x of mem.list('')) if (/看海|戒辣/.test(x.text)) mem.remove(x.id)
   await mem.consolidate({ includeToday: false })
   const q = asked.filter((a) => a.system.includes('整理长期记忆')).at(-1)
@@ -365,14 +527,19 @@ test('memory page: limit/offset 不重不漏，total/hasMore 正确', () => {
   assert.equal(p1.total, all.length)
   assert.equal(p1.items.length, 2)
   assert.equal(p1.hasMore, true)
-  assert.deepEqual([...p1.items, ...p2.items].map((x) => x.id), all.slice(0, 4).map((x) => x.id))
+  assert.deepEqual(
+    [...p1.items, ...p2.items].map((x) => x.id),
+    all.slice(0, 4).map((x) => x.id),
+  )
   const last = mem.page('', { limit: 2, offset: all.length - 1 })
   assert.equal(last.items.length, 1)
   assert.equal(last.hasMore, false)
 })
 
 test('persona notes 分页：首屏最多 20，offset 能接着取', () => {
-  const person = mem.personaOverview().find((p) => mem.personaNotes(p.qq, { limit: 1, offset: 0 })?.total > 1)
+  const person = mem
+    .personaOverview()
+    .find((p) => mem.personaNotes(p.qq, { limit: 1, offset: 0 })?.total > 1)
   if (!person) return
   const first = mem.personaPerson(person.qq)
   assert.ok(first.notes.length <= 20)
@@ -381,8 +548,6 @@ test('persona notes 分页：首屏最多 20，offset 能接着取', () => {
   assert.equal(next.list.length, 1)
   assert.equal(next.total, first.notesTotal)
 })
-
-
 
 test('提炼：非空但截断时放宽预算重试一次（#346）', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-mem-346-'))
@@ -399,9 +564,18 @@ test('提炼：非空但截断时放宽预算重试一次（#346）', async () =
   }
   const store = createMemoryStore({
     dsh,
-    getConfig: () => normalize({ model: { provider: 'p', model: 'm' }, owners: [{ platform: 'qq', userId: '10000001' }], ownerName: '主人', inboundAccess: { privateUsers: ['30000003'].map(id => ({ platform: 'qq', botId: 'adapter-onebot', id })) }, memory: { keepChatlogDays: 0, keepChatlogSet: true } }),
+    getConfig: () =>
+      normalize({
+        model: { provider: 'p', model: 'm' },
+        owners: [{ platform: 'qq', userId: '10000001' }],
+        ownerName: '主人',
+        inboundAccess: {
+          privateUsers: ['30000003'].map((id) => ({ platform: 'qq', botId: 'adapter-onebot', id })),
+        },
+        memory: { keepChatlogDays: 0, keepChatlogSet: true },
+      }),
     hub: localHub,
-    log: { info () {}, warn () {}, debug () {} },
+    log: { info() {}, warn() {}, debug() {} },
     directory: dir,
   })
   dsh.__truncateOnce = true

@@ -23,7 +23,10 @@ function PersonaMemory({ toast }) {
   }
   return (
     <div className="ab-pm">
-      <div className="ab-pm-head ab-flex" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+      <div
+        className="ab-pm-head ab-flex"
+        style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}
+      >
         <Seg
           value={page}
           onChange={setPage}
@@ -111,8 +114,6 @@ function MemoryPlatforms() {
   )
 }
 
-/** 展开时才查；推荐没有编辑、删除和命中记账。 */
-
 function RelatedMemories({ m }) {
   const [open, setOpen] = useState(false)
   const [list, setList] = useState(null)
@@ -125,7 +126,12 @@ function RelatedMemories({ m }) {
       }
     setList(null)
     setError('')
-    get('/memory/related?id=' + encodeURIComponent(m.id) + '&kind=' + encodeURIComponent(m.kind || ''))
+    get(
+      '/memory/related?id=' +
+        encodeURIComponent(m.id) +
+        '&kind=' +
+        encodeURIComponent(m.kind || ''),
+    )
       .then((r) => {
         if (!alive) return
         if (!r.ok) setError(r.message || '相关记忆没读出来')
@@ -143,11 +149,18 @@ function RelatedMemories({ m }) {
       {!open && (m.relatedItems || []).length ? (
         <div className="ab-muted">
           {m.relatedItems.map((r) => (
-            <div key={r.id}>{'相关：' + r.text + (r.validityText ? '（' + r.validityText + '）' : '')}</div>
+            <div key={r.id}>
+              {'相关：' + r.text + (r.validityText ? '（' + r.validityText + '）' : '')}
+            </div>
           ))}
         </div>
       ) : null}
-      <button type="button" className="ab-pm-link" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button
+        type="button"
+        className="ab-pm-link"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
         {open ? '收起相关记忆' : '看看相关记忆'}
       </button>
       {open ? (
@@ -163,7 +176,11 @@ function RelatedMemories({ m }) {
               <article key={it.id}>
                 <div className="text">{it.displayText || it.text}</div>
                 <div className="ab-muted">
-                  {[it.reason, memoryDate(it.saidAt || it.at), it.chatId ? gistSource(it.chatId) : '']
+                  {[
+                    it.reason,
+                    memoryDate(it.saidAt || it.at),
+                    it.chatId ? gistSource(it.chatId) : '',
+                  ]
                     .filter(Boolean)
                     .join(' · ')}
                 </div>
@@ -193,7 +210,9 @@ function PersonaWall({ toast }) {
     setError('')
     setList(r.list || [])
     setSelected((cur) =>
-      (r.list || []).some((p) => p.qq === cur) ? cur : (window.innerWidth > 760 && r.list?.[0]?.qq) || '',
+      (r.list || []).some((p) => p.qq === cur)
+        ? cur
+        : (window.innerWidth > 760 && r.list?.[0]?.qq) || '',
     )
   }
   useEffect(() => {
@@ -239,7 +258,10 @@ function PersonaWall({ toast }) {
   return (
     <div className={cx('ab-pm-split', selected && 'open')}>
       <div className="ab-pm-list">
-        <div className="ab-pm-search" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, minWidth: 0 }}>
+        <div
+          className="ab-pm-search"
+          style={{ display: 'flex', flexWrap: 'wrap', gap: 6, minWidth: 0 }}
+        >
           <input
             className="ab-input"
             style={{ flex: '1 1 140px', minWidth: 0 }}
@@ -268,7 +290,10 @@ function PersonaWall({ toast }) {
               ariaLabel={label}
               value={value}
               onChange={set}
-              options={[{ value: '', label }, ...options.map(([v, text]) => ({ value: v, label: text }))]}
+              options={[
+                { value: '', label },
+                ...options.map(([v, text]) => ({ value: v, label: text })),
+              ]}
             />
           ))}
         </div>
@@ -286,7 +311,13 @@ function PersonaWall({ toast }) {
                   <span className="name">
                     <span>{personName(p)}</span>
                     {p.isOwner ? <span className="ab-pm-own">主人</span> : null}
-                    <span className={cx('ab-aff-pill', (p.affinity ?? 60) < 0 && 'neg', (p.affinity ?? 60) >= 75 && 'high')}>
+                    <span
+                      className={cx(
+                        'ab-aff-pill',
+                        (p.affinity ?? 60) < 0 && 'neg',
+                        (p.affinity ?? 60) >= 75 && 'high',
+                      )}
+                    >
                       {`${p.affinity ?? 60} · ${p.affinityLabel || '友善'}`}
                     </span>
                   </span>
@@ -385,7 +416,9 @@ function PersonaDetail({ qq, toast, back, onChanged }) {
         '/persona/person/notes?qq=' + encodeURIComponent(qq) + '&limit=20&offset=' + shown,
       )
       if (!r.ok) return toast(r.message || '加载失败', 'err')
-      setData((prev) => (prev ? { ...prev, notes: [...(prev.notes || []), ...(r.list || [])] } : prev))
+      setData((prev) =>
+        prev ? { ...prev, notes: [...(prev.notes || []), ...(r.list || [])] } : prev,
+      )
     } finally {
       setNotesBusy(false)
     }
@@ -406,13 +439,17 @@ function PersonaDetail({ qq, toast, back, onChanged }) {
     )
   }
   const removeGist = (id) =>
-    setData((prev) => (prev ? { ...prev, gists: (prev.gists || []).filter((g) => g.id !== id) } : prev))
+    setData((prev) =>
+      prev ? { ...prev, gists: (prev.gists || []).filter((g) => g.id !== id) } : prev,
+    )
   const editNote = (id, text) =>
     setData((prev) =>
       prev
         ? {
             ...prev,
-            notes: (prev.notes || []).map((m) => (m.id === id ? { ...m, text, displayText: text } : m)),
+            notes: (prev.notes || []).map((m) =>
+              m.id === id ? { ...m, text, displayText: text } : m,
+            ),
           }
         : prev,
     )
@@ -422,7 +459,9 @@ function PersonaDetail({ qq, toast, back, onChanged }) {
         ? {
             ...prev,
             notes: (prev.notes || []).map((m) =>
-              m.id === id ? { ...m, invalidAt: undefined, validUntil: undefined, validityText: '' } : m,
+              m.id === id
+                ? { ...m, invalidAt: undefined, validUntil: undefined, validityText: '' }
+                : m,
             ),
             notesLive: (prev.notesLive || 0) + 1,
             notesOld: Math.max(0, (prev.notesOld || 0) - 1),
@@ -449,7 +488,11 @@ function PersonaDetail({ qq, toast, back, onChanged }) {
   const changed = tagsChanged || PERSON_FIELDS.some(([key]) => form[key] !== (p[key] || ''))
   const save = async () => {
     const { tags, ...fields } = form
-    const r = await post('/persona/person/save', { qq, ...fields, ...(tagsChanged ? { tags } : {}) })
+    const r = await post('/persona/person/save', {
+      qq,
+      ...fields,
+      ...(tagsChanged ? { tags } : {}),
+    })
     toast(r.message, r.ok ? 'ok' : 'err')
     if (r.ok) {
       setEditing(false)
@@ -493,7 +536,9 @@ function PersonaDetail({ qq, toast, back, onChanged }) {
     )
       return
     if (
-      !(await confirmAction('再次确认：删除后无法恢复，过去的原话也会标为已忘，不会重新提炼。继续删除吗？'))
+      !(await confirmAction(
+        '再次确认：删除后无法恢复，过去的原话也会标为已忘，不会重新提炼。继续删除吗？',
+      ))
     )
       return
     const r = await post('/persona/person/delete', { qq })
@@ -526,8 +571,13 @@ function PersonaDetail({ qq, toast, back, onChanged }) {
   }
   const saveAffinity = async () => {
     const n = Number(affScore)
-    if (!Number.isFinite(n) || n < -100 || n > 100) return toast('好感度需在 -100 到 100 之间', 'err')
-    const r = await post('/persona/person/affinity', { qq, score: n, reason: affReason.trim() || '手动调整' })
+    if (!Number.isFinite(n) || n < -100 || n > 100)
+      return toast('好感度需在 -100 到 100 之间', 'err')
+    const r = await post('/persona/person/affinity', {
+      qq,
+      score: n,
+      reason: affReason.trim() || '手动调整',
+    })
     toast(r.message || (r.ok ? '好感度已保存' : '保存失败'), r.ok ? 'ok' : 'err')
     if (r.ok) {
       setAffReason('')
@@ -559,7 +609,13 @@ function PersonaDetail({ qq, toast, back, onChanged }) {
           <div className="ab-flex">
             <h3>{personName(p)}</h3>
             {p.isOwner ? <span className="ab-pm-own">主人</span> : null}
-            <span className={cx('ab-aff-pill', affinityScore < 0 && 'neg', affinityScore >= 75 && 'high')}>
+            <span
+              className={cx(
+                'ab-aff-pill',
+                affinityScore < 0 && 'neg',
+                affinityScore >= 75 && 'high',
+              )}
+            >
               {`好感度 ${affinityScore} · ${p.affinityLabel || '友善'}`}
             </span>
             <div className="ab-spacer" />
@@ -573,15 +629,21 @@ function PersonaDetail({ qq, toast, back, onChanged }) {
           <div className="meta">
             {qq + ' · ' + (p.lastActive ? memoryDate(p.lastActive) + ' 来过' : '最近没来过')}
           </div>
-          <p className={cx('quote', !p.text && 'empty')}>{p.text || 'ta对这个人还没有整体印象。'}</p>
-          {(p.tags || []).length ? <div className="ab-pm-trait">{'标签：' + p.tags.join(' · ')}</div> : null}
+          <p className={cx('quote', !p.text && 'empty')}>
+            {p.text || 'ta对这个人还没有整体印象。'}
+          </p>
+          {(p.tags || []).length ? (
+            <div className="ab-pm-trait">{'标签：' + p.tags.join(' · ')}</div>
+          ) : null}
         </div>
       </div>
       <Card
         title="好感度"
         desc="范围 -100 ~ 100（默认 60；0 以下为讨厌；-100~-90 与 90~100 呈非均匀逼近，极难抵达）。每条横向记录代表一次变化。"
         right={
-          <span className={cx('ab-aff-pill', affinityScore < 0 && 'neg', affinityScore >= 75 && 'high')}>
+          <span
+            className={cx('ab-aff-pill', affinityScore < 0 && 'neg', affinityScore >= 75 && 'high')}
+          >
             {`${affinityScore} · ${p.affinityLabel || '友善'}`}
           </span>
         }
@@ -591,7 +653,10 @@ function PersonaDetail({ qq, toast, back, onChanged }) {
           <div className="ab-aff-tick" style={{ left: '5%' }} title="-90" />
           <div className="ab-aff-tick mid" style={{ left: '50%' }} title="0" />
           <div className="ab-aff-tick" style={{ left: '95%' }} title="90" />
-          <div className={cx('ab-aff-marker', affinityScore < 0 && 'neg')} style={{ left: `${affinityPct}%` }} />
+          <div
+            className={cx('ab-aff-marker', affinityScore < 0 && 'neg')}
+            style={{ left: `${affinityPct}%` }}
+          />
         </div>
         <div className="ab-aff-scale">
           <span>-100</span>
@@ -621,7 +686,12 @@ function PersonaDetail({ qq, toast, back, onChanged }) {
             disabled={Boolean(p.noMemory && !p.isOwner)}
             onChange={(e) => setAffReason(e.target.value)}
           />
-          <Btn small kind="primary" disabled={Boolean(p.noMemory && !p.isOwner)} onClick={saveAffinity}>
+          <Btn
+            small
+            kind="primary"
+            disabled={Boolean(p.noMemory && !p.isOwner)}
+            onClick={saveAffinity}
+          >
             保存好感度
           </Btn>
         </div>
@@ -632,7 +702,10 @@ function PersonaDetail({ qq, toast, back, onChanged }) {
               const negative = Number(ev.delta) < 0
               const deltaText = positive ? `+${ev.delta}` : String(ev.delta)
               return (
-                <div key={`${ev.at}-${idx}`} className={cx('ab-aff-strip', positive && 'pos', negative && 'neg')}>
+                <div
+                  key={`${ev.at}-${idx}`}
+                  className={cx('ab-aff-strip', positive && 'pos', negative && 'neg')}
+                >
                   <span className="ab-aff-delta">{deltaText}</span>
                   <span className="ab-aff-range">{`${ev.from} → ${ev.to}`}</span>
                   <span className="ab-aff-reason">{ev.reason || '互动变化'}</span>
@@ -719,10 +792,13 @@ function PersonaDetail({ qq, toast, back, onChanged }) {
                     small
                     onClick={() => {
                       const rest = form.tags.filter((x) => x !== '喜欢' && x !== '讨厌')
-                      if (!form.tags.includes(t) && rest.length >= 8) return toast('标签已满', 'err')
+                      if (!form.tags.includes(t) && rest.length >= 8)
+                        return toast('标签已满', 'err')
                       setForm({
                         ...form,
-                        tags: form.tags.includes(t) ? form.tags.filter((x) => x !== t) : [...rest, t],
+                        tags: form.tags.includes(t)
+                          ? form.tags.filter((x) => x !== t)
+                          : [...rest, t],
                       })
                     }}
                   >
@@ -857,7 +933,12 @@ function PersonaDetail({ qq, toast, back, onChanged }) {
       </Card>
       {data.gists.length ? (
         <Card title="留下的感觉">
-          <GistLine list={data.gists} toast={toast} onChanged={() => load(true)} onDeleted={removeGist} />
+          <GistLine
+            list={data.gists}
+            toast={toast}
+            onChanged={() => load(true)}
+            onDeleted={removeGist}
+          />
         </Card>
       ) : null}
       {old.length ? (
@@ -923,7 +1004,8 @@ function PersonaFact({ m, tiers = [], toast, onChanged, onDeleted, onEdited, onR
     m.tierLabel ||
     { 4: '短暂', 1: '琐碎', 5: '小事', 2: '一般', 3: '重要', 0: '永久', core: '永久' }[m.tier] ||
     ''
-  const tier = tierLabel + (m.tierDays !== null && m.tierDays !== undefined ? ` · ${m.tierDays}天` : '')
+  const tier =
+    tierLabel + (m.tierDays !== null && m.tierDays !== undefined ? ` · ${m.tierDays}天` : '')
   const status = { hearsay: '听说', guess: '可能' }[m.status]
   return (
     <div className={cx('ab-pm-fact', memoryEnded(m) && 'old')}>
@@ -936,7 +1018,12 @@ function PersonaFact({ m, tiers = [], toast, onChanged, onDeleted, onEdited, onR
           <div>
             <textarea
               className="ab-textarea"
-              style={{ width: '100%', boxSizing: 'border-box', minHeight: 60, fontFamily: 'inherit' }}
+              style={{
+                width: '100%',
+                boxSizing: 'border-box',
+                minHeight: 60,
+                fontFamily: 'inherit',
+              }}
               value={text}
               onChange={(e) => setText(e.target.value)}
             />
@@ -946,7 +1033,9 @@ function PersonaFact({ m, tiers = [], toast, onChanged, onDeleted, onEdited, onR
                   className="ab-select"
                   aria-label="事实档位"
                   value={tierValue ?? ''}
-                  onChange={(e) => setTierValue(e.target.value === '' ? undefined : Number(e.target.value))}
+                  onChange={(e) =>
+                    setTierValue(e.target.value === '' ? undefined : Number(e.target.value))
+                  }
                 >
                   {m.tier === undefined ? <option value="">沿用原有遗忘方式</option> : null}
                   {tiers.map((t) => (
@@ -980,7 +1069,9 @@ function PersonaFact({ m, tiers = [], toast, onChanged, onDeleted, onEdited, onR
             <span>{m.validityText || memoryDate(m.saidAt || m.at)}</span>
             {tier ? <span className="ab-pm-tag">{tier}</span> : null}
             {status ? <span className="ab-pm-tag warn">{status}</span> : null}
-            {memoryEnded(m) && m.supersededText ? <span>{'现在是：' + m.supersededText}</span> : null}
+            {memoryEnded(m) && m.supersededText ? (
+              <span>{'现在是：' + m.supersededText}</span>
+            ) : null}
           </div>
         ) : null}
         {!editing ? <RelatedMemories m={m} /> : null}
@@ -1005,12 +1096,12 @@ function PersonaFact({ m, tiers = [], toast, onChanged, onDeleted, onEdited, onR
   )
 }
 
-/** 聊天梗概和看过内容共用时间线。 */
-
 function GistLine({ list, toast, onChanged, onDeleted, showFrom = false }) {
   const remove = async (g) => {
     if (!(await confirmAction('删除这条' + gistLevel(g) + '？'))) return
-    const r = await post(g.kind === 'seen' ? '/memory/delete' : '/memory/gists/delete', { id: g.id })
+    const r = await post(g.kind === 'seen' ? '/memory/delete' : '/memory/gists/delete', {
+      id: g.id,
+    })
     toast(r.message, r.ok ? 'ok' : 'err')
     if (r.ok) {
       if (onDeleted) onDeleted(g.id)
@@ -1245,7 +1336,9 @@ function PersonaTimeline({ toast }) {
   }, [chat, level, kind, platform])
   if (error) return <div className="ab-note err">{error}</div>
   if (list === null) return <Empty icon="⏳" text="加载中…" />
-  const chats = facets.chats.length ? facets.chats : [...new Set(list.map((g) => g.chatId).filter(Boolean))]
+  const chats = facets.chats.length
+    ? facets.chats
+    : [...new Set(list.map((g) => g.chatId).filter(Boolean))]
   const platforms = facets.platforms.length
     ? facets.platforms
     : [...new Set(list.flatMap((g) => g.platforms || []))].sort()
@@ -1312,7 +1405,9 @@ function PersonaTimeline({ toast }) {
           showFrom={!chat}
         />
       ) : (
-        <Empty text={total ? '没有符合条件的记录。' : '还没有压缩过的记忆，流水到期后会慢慢出现。'} />
+        <Empty
+          text={total ? '没有符合条件的记录。' : '还没有压缩过的记忆，流水到期后会慢慢出现。'}
+        />
       )}
       {hasMore ? (
         <div className="ab-flex" style={{ marginTop: 8 }}>
@@ -1324,8 +1419,6 @@ function PersonaTimeline({ toast }) {
     </Card>
   )
 }
-
-/** 最近几轮她想起了什么、因为哪些词想起来的。 */
 
 function RecallLog() {
   const [list, setList] = useState(null)
@@ -1394,16 +1487,6 @@ function RecallLog() {
   )
 }
 
-// ═══════════════════════════════════════════════════════════
-// 以下 7 个组件来自 feat/assoc-on-1.3beta（记忆星图 + 联想 + 折叠组）
-// Fold / AssocPreview / smDraw / usePersisted / StarMap / AddStarForm / MemoryPage
-// ═══════════════════════════════════════════════════════════
-/**
- * 可折叠卡片。记忆页有八九组设置，全铺开要滚好几屏才能看到保存条；
- * 折起来只留标题 + 一行摘要，想改哪组点开哪组。
- * right（开关之类）会吃掉点击事件，点开关不会把整张卡折起来。
- */
-
 function AssocPreview({ toast }) {
   const [q, setQ] = useState('')
   const [busy, setBusy] = useState(false)
@@ -1459,7 +1542,9 @@ function AssocPreview({ toast }) {
                   <div className="ab-label" style={{ flex: 1 }}>
                     <b>{it.text}</b>
                     <small>
-                      {hopTag(it.hop) + (it.hop ? `　分数 ${it.score}` : '') + (it.why ? `　${it.why}` : '')}
+                      {hopTag(it.hop) +
+                        (it.hop ? `　分数 ${it.score}` : '') +
+                        (it.why ? `　${it.why}` : '')}
                     </small>
                     {it.via ? (
                       <small className="ab-muted">
@@ -1482,13 +1567,6 @@ function AssocPreview({ toast }) {
   )
 }
 
-/**
- * 画一帧星空。参数全是显式的，便于从 React 里调用。
- * 返回值是这一帧的命中表（星 / 星团 / 子星云）。
- */
-// ═══════════════════════════════════════════════════════════════════════
-// 记忆星图
-//
 export {
   PersonaMemory,
   MemoryPlatforms,

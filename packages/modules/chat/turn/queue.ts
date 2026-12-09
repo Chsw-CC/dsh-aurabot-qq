@@ -30,7 +30,20 @@ export function createTurnQueue({
   } = turnGuard
   const { groupRefs, groupEngagedRun, groupInterjects, groupMusts } = groups
 
-  function enqueue(chat, content, senderId, wantVoice, mode = 'must', extra: { messageId?: string; userText?: string; forwardCaption?: string; groupEntry?: any; turnNotes?: string[] } = {}) {
+  function enqueue(
+    chat,
+    content,
+    senderId,
+    wantVoice,
+    mode = 'must',
+    extra: {
+      messageId?: string
+      userText?: string
+      forwardCaption?: string
+      groupEntry?: any
+      turnNotes?: string[]
+    } = {},
+  ) {
     if (!groupChatAllowed(chat.chatId)) return
     const head = pending.get(chat.chatId)
     const p = (!chat.replyTo && head) || {
@@ -63,7 +76,8 @@ export function createTurnQueue({
     if ((RANK[mode] || 3) > (RANK[p.mode] || 3)) p.mode = mode
     for (const c of content) {
       if (c.type === 'text') p.texts.push(c.text)
-      else if (c.type === 'image' && p.images.length < mediaLimits(getConfig().media).maxImages) p.images.push(c)
+      else if (c.type === 'image' && p.images.length < mediaLimits(getConfig().media).maxImages)
+        p.images.push(c)
     }
     if (senderId) p.senders.add(String(senderId))
     p.wantVoice = p.wantVoice || wantVoice
@@ -71,13 +85,14 @@ export function createTurnQueue({
       head.following ??= []
       head.following.push(p)
       p.waiting = true
-      if (!isBusy(chat.chatId)) void flush(chat.chatId).catch(error => log.error('提交评论失败：', error.message))
+      if (!isBusy(chat.chatId))
+        void flush(chat.chatId).catch((error) => log.error('提交评论失败：', error.message))
       return
     }
     pending.set(chat.chatId, p)
     p.waiting = false
     if (chat.replyTo) {
-      void flush(chat.chatId).catch(error => log.error('提交评论失败：', error.message))
+      void flush(chat.chatId).catch((error) => log.error('提交评论失败：', error.message))
       return
     }
     const received = Date.now()
@@ -86,22 +101,31 @@ export function createTurnQueue({
     const text = [previous?.text, latest].filter(Boolean).join('\n').slice(-240)
     const shortFragment = /^\p{Script=Han}{1,4}$/u.test(latest)
     const shortRun = shortFragment ? (previous?.shortRun || 0) + 1 : 0
-    const explicitEnding = /[。！？!?～~了啦吗呢吧呀嘛哦喔哟哈啊的]$/u.test(latest) || /^(好的?|收到|谢谢|明白|可以|没错|嗯嗯?)$/u.test(latest)
+    const explicitEnding =
+      /[。！？!?～~了啦吗呢吧呀嘛哦喔哟哈啊的]$/u.test(latest) ||
+      /^(好的?|收到|谢谢|明白|可以|没错|嗯嗯?)$/u.test(latest)
     const incomplete = received + 15_000
     const fragmentRun = shortRun >= 3 && !explicitEnding
     const quietUntil = received + 5000
-    // An uncaptioned forward supplies context. Give its sender time to type the request.
+
     const awaitingCaption = extra.forwardCaption !== undefined && !latest
     const state = { text, shortRun, readyAt: latest ? quietUntil : received }
     p.utterances.set(senderId, state)
-    const current = () => !isDisposed() && pending.get(chat.chatId) === p && p.utterances.get(senderId) === state
+    const current = () =>
+      !isDisposed() && pending.get(chat.chatId) === p && p.utterances.get(senderId) === state
     const schedule = () => {
       clearTimeout(p.timer)
-      const readyAt = Math.max(...Array.from(p.utterances.values(), (part: typeof state) => part.readyAt))
+      const readyAt = Math.max(
+        ...Array.from(p.utterances.values(), (part: typeof state) => part.readyAt),
+      )
       const at = Math.min(p.firstAt + getConfig().chat.maxInputWaitSec * 1000, readyAt)
-      p.timer = setTimeout(() => {
-        if (!isDisposed() && pending.get(chat.chatId) === p) void flush(chat.chatId).catch(error => log.error('提交聊天消息失败：', error.message))
-      }, Math.max(0, at - Date.now()))
+      p.timer = setTimeout(
+        () => {
+          if (!isDisposed() && pending.get(chat.chatId) === p)
+            void flush(chat.chatId).catch((error) => log.error('提交聊天消息失败：', error.message))
+        },
+        Math.max(0, at - Date.now()),
+      )
       p.timer.unref?.()
     }
     if (awaitingCaption || fragmentRun || isConversationLeadIn(latest)) {
@@ -115,11 +139,17 @@ export function createTurnQueue({
       try {
         const score = await classify(text, current, getConfig().github)
         if (!current() || score === undefined) return
-        const tail = previous && shortFragment && !explicitEnding && score >= 0.8 ? await classify(latest, current, getConfig().github) : score
+        const tail =
+          previous && shortFragment && !explicitEnding && score >= 0.8
+            ? await classify(latest, current, getConfig().github)
+            : score
         if (!current() || tail === undefined) return
         state.readyAt = Math.min(score, tail) < 0.8 ? incomplete : quietUntil
         log.debug?.(`连发判断 ${chat.chatId}：完整度 ${Math.min(score, tail).toFixed(3)}`)
-        if (state.readyAt <= Date.now() && [...p.utterances.values()].every(part => part.readyAt <= Date.now())) {
+        if (
+          state.readyAt <= Date.now() &&
+          [...p.utterances.values()].every((part) => part.readyAt <= Date.now())
+        ) {
           await flush(chat.chatId)
         } else schedule()
       } catch (error) {
@@ -135,7 +165,7 @@ export function createTurnQueue({
       p.retryQuery = p.query
       p.retrySpeakers = p.speakers
       p.retryRefs = groupRefs.get(p.chat.chatId) || {}
-      p.images = [] // 已在 retryContent 里，下次只追加新来的图片
+      p.images = []
     }
     const next = pending.get(chatId)
     if (next && p.chat.replyTo) {
@@ -173,8 +203,12 @@ export function createTurnQueue({
       return
     }
 
-
-    if (isBusy(chatId) && p.chat.kind === 'private' && running.has(chatId) && !busyTurns.get(chatId)?.superseded) {
+    if (
+      isBusy(chatId) &&
+      p.chat.kind === 'private' &&
+      running.has(chatId) &&
+      !busyTurns.get(chatId)?.superseded
+    ) {
       pending.delete(chatId)
       if (p.count > 1) log.info(`${chatId}：合并了 ${p.count} 条消息一起插给她`)
       const content: ContentBlock[] = [{ type: 'text', text: p.texts.join('\n') }, ...p.images]
@@ -213,14 +247,23 @@ export function createTurnQueue({
     delete p.following
     if (p.count > 1) log.info(`${chatId}：合并了 ${p.count} 条消息一起交给她`)
     let content
-    const turnToken = { signature: turnSignature(chatId), replyTo: p.chat.replyTo, replySenders: p.senders, superseded: false, delivery: new AbortController() }
+    const turnToken = {
+      signature: turnSignature(chatId),
+      replyTo: p.chat.replyTo,
+      replySenders: p.senders,
+      superseded: false,
+      delivery: new AbortController(),
+    }
     busyTurns.set(chatId, turnToken)
     busySessions.delete(chatId)
     clearRunning(chatId)
     busy.set(chatId, Date.now())
     try {
       if (p.chat.kind === 'group') {
-        groupEngagedRun.set(chatId, p.mode === 'engaged' ? (groupEngagedRun.get(chatId) || 0) + 1 : 0)
+        groupEngagedRun.set(
+          chatId,
+          p.mode === 'engaged' ? (groupEngagedRun.get(chatId) || 0) + 1 : 0,
+        )
         if (p.mode === 'interject') {
           const arr = (groupInterjects.get(chatId) || []).filter((t) => Date.now() - t < 3600_000)
           arr.push(Date.now())
@@ -233,16 +276,24 @@ export function createTurnQueue({
           groupMusts.set(chatId, arr)
         }
         const refOffset = Math.max(0, ...Object.keys(p.retryRefs || {}).map(Number))
-        const retainedImages = (p.retryContent || []).filter(block => block.type === 'image').length
-        const imageRoom = Math.max(0, mediaLimits(getConfig().media).maxImages - p.images.length - retainedImages)
+        const retainedImages = (p.retryContent || []).filter(
+          (block) => block.type === 'image',
+        ).length
+        const imageRoom = Math.max(
+          0,
+          mediaLimits(getConfig().media).maxImages - p.images.length - retainedImages,
+        )
         const gp = await groupPrompt(p.chat, p.mode, imageRoom, refOffset, p.groupEntries)
         if (isDisposed() || busyTurns.get(chatId) !== turnToken) return
         if (gp.speakers.length) lastSpeaker.set(chatId, [...p.senders].pop() || gp.speakers.at(-1))
         const freshContent = [{ type: 'text', text: gp.text }, ...p.images, ...(gp.images || [])]
 
-        if (p.retryRefs) groupRefs.set(p.chat.chatId, { ...p.retryRefs, ...groupRefs.get(p.chat.chatId) })
+        if (p.retryRefs)
+          groupRefs.set(p.chat.chatId, { ...p.retryRefs, ...groupRefs.get(p.chat.chatId) })
         const retainedIds = new Set((p.retryArchiveMessages || []).map((message) => message.id))
-        content = p.retryContent ? [...p.retryContent, ...(gp.freshCount ? freshContent : [])] : freshContent
+        content = p.retryContent
+          ? [...p.retryContent, ...(gp.freshCount ? freshContent : [])]
+          : freshContent
         p.query = [p.retryQuery, gp.query].filter(Boolean).join('\n')
         p.speakers = [...new Set([...(p.retrySpeakers || []), ...gp.speakers])]
         p.autoReply = gp.autoReply
@@ -266,9 +317,12 @@ export function createTurnQueue({
         queryText: query,
         speakers: p.speakers,
         autoReply: p.autoReply,
-        quoteIds: p.chat.kind === 'group'
-          ? Object.values<{ mid: string }>(groupRefs.get(p.chat.chatId) || {}).map(row => row.mid)
-          : [...p.messageIds],
+        quoteIds:
+          p.chat.kind === 'group'
+            ? Object.values<{ mid: string }>(groupRefs.get(p.chat.chatId) || {}).map(
+                (row) => row.mid,
+              )
+            : [...p.messageIds],
         turnNotes: p.turnNotes,
         turnToken,
         archiveMessages: p.archiveMessages,

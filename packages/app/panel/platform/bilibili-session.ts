@@ -10,7 +10,6 @@ export function accountSessionFile(instance: string, uid: string) {
   return sessionFile(pluginDataDir(adapterId, instance), uid)
 }
 
-// 所有实例都成功写入缓存后，调用方才提交移除旧凭据的配置。
 export function migrateBilibiliSessions(cfg: AurabotConfig): AurabotConfig {
   const old = cfg.ext?.[adapterId]
   if (!old) return cfg
@@ -25,7 +24,7 @@ export function migrateBilibiliSessions(cfg: AurabotConfig): AurabotConfig {
   }
   let base = migrate(old, '')
   if (Array.isArray(old.instances)) {
-    const rows = old.instances.map(row => {
+    const rows = old.instances.map((row) => {
       if (!row?.config || !Object.hasOwn(row.config, 'cookie')) return row
       const instance = row.id ?? row.name
       if (!instance) throw Error('无法迁移缺少实例名的哔哩哔哩账号')

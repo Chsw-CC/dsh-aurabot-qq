@@ -48,7 +48,9 @@ function CommandList({ st, go }) {
                     {'/' + c.name}
                   </Btn>
                   {c.aliases.length ? (
-                    <div className="ab-muted ab-small">{c.aliases.map((a) => '/' + a).join(' ')}</div>
+                    <div className="ab-muted ab-small">
+                      {c.aliases.map((a) => '/' + a).join(' ')}
+                    </div>
                   ) : null}
                 </td>
                 <td>{c.description}</td>

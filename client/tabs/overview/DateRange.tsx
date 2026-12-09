@@ -38,7 +38,8 @@ export function DateRange({ from, to, min, max, onChange }) {
   }
   const first = monthStart(month, 0)
   const firstCell = shift(first, -((new Date(first + 'T00:00:00Z').getUTCDay() + 6) % 7))
-  const cells = Math.ceil((Date.parse(monthStart(month, 1)) - Date.parse(firstCell)) / (7 * 86400000)) * 7
+  const cells =
+    Math.ceil((Date.parse(monthStart(month, 1)) - Date.parse(firstCell)) / (7 * 86400000)) * 7
   return (
     <div
       className="ab-calendar"
@@ -124,7 +125,11 @@ export function DateRange({ from, to, min, max, onChange }) {
           </div>
           <div className="ab-calendar-foot">
             <small role="status">
-              {(selectEnd ? '选择结束日期' : '选择开始日期') + ' · ' + start.slice(5) + ' 至 ' + end.slice(5)}
+              {(selectEnd ? '选择结束日期' : '选择开始日期') +
+                ' · ' +
+                start.slice(5) +
+                ' 至 ' +
+                end.slice(5)}
             </small>
             <button
               type="button"

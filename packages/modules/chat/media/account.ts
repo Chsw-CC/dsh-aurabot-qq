@@ -3,7 +3,9 @@ import { createRecentMedia } from './recent.ts'
 import type { Element } from '../../../../src/types/core/element.ts'
 import { createStickerStash } from '../format/sticker.ts'
 
-interface Log { warn(message: string, reason: string): void }
+interface Log {
+  warn(message: string, reason: string): void
+}
 
 export interface CachedQuote {
   deleted?: boolean
@@ -17,14 +19,20 @@ export interface CachedQuote {
 }
 
 function openMedia(selfId: string, log: Log, base: string[]) {
-  const path = (name: string) => /^[\w.-]+$/.test(selfId) ? dataDir(...base, selfId, name) : undefined
+  const path = (name: string) =>
+    /^[\w.-]+$/.test(selfId) ? dataDir(...base, selfId, name) : undefined
   const lifetime = new AbortController()
   const images = createRecentMedia({ file: path('recent-media.json'), log })
   const stickers = createStickerStash(path('sticker-stash.json'))
   const files = new Map<string, Record<string, unknown>[]>()
   const quotes = new Map<string, CachedQuote>()
   return {
-    selfId, images, stickers, files, quotes, signal: lifetime.signal,
+    selfId,
+    images,
+    stickers,
+    files,
+    quotes,
+    signal: lifetime.signal,
     clear(chatId: string) {
       images.clear(chatId)
       stickers.clear(chatId)
@@ -55,9 +63,12 @@ export function createMediaScope(account: () => string | null, log: Log, base = 
       const id = active ? account() : null
       if (media && media.selfId !== id) reset()
       if (id === null) return undefined
-      return media ??= openMedia(id, log, base)
+      return (media ??= openMedia(id, log, base))
     },
     reset,
-    dispose() { active = false; reset() },
+    dispose() {
+      active = false
+      reset()
+    },
   }
 }

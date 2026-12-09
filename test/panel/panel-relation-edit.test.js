@@ -1,4 +1,3 @@
-// #101：人物关系的方向允许手动改正，客户端必须有编辑入口和保存路由。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'

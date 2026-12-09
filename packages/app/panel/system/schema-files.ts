@@ -37,7 +37,10 @@ export function registerSchemaFiles(http, mods, getConfig) {
     if (!mod) throw Error('插件不存在')
     const builtinKey = `${mod.id}:${JSON.stringify(JSON.parse(q.field || '[]'))}`
     const field = BUILTIN_PATH_FIELDS[builtinKey] ?? fieldAt(mod.settings || [], q.field)
-    if (q.instance && (!/^[\w-]+$/.test(q.instance) || !mod.instances?.some((i) => i.id === q.instance)))
+    if (
+      q.instance &&
+      (!/^[\w-]+$/.test(q.instance) || !mod.instances?.some((i) => i.id === q.instance))
+    )
       throw Error('实例不存在')
     const home = dataDir('modules-data', mod.id, ...(q.instance ? ['instances', q.instance] : []))
     const root = join(home, 'files')
@@ -53,7 +56,8 @@ export function registerSchemaFiles(http, mods, getConfig) {
       const stat = await lstat(directory)
       if (!stat.isDirectory() || stat.isSymbolicLink()) throw Error('目录无效')
     }
-    if ((await realpath(directory)) !== join(await realpath(home), 'files', folder)) throw Error('目录超出范围')
+    if ((await realpath(directory)) !== join(await realpath(home), 'files', folder))
+      throw Error('目录超出范围')
     const filters = field.path?.filters || []
     const accepts = (name) =>
       !filters.length ||
@@ -61,11 +65,17 @@ export function registerSchemaFiles(http, mods, getConfig) {
       filters.some((ext) => ext.startsWith('.') && name.toLowerCase().endsWith(ext.toLowerCase()))
     if (req.method === 'GET') {
       const entries = (await readdir(directory, { withFileTypes: true })).filter(
-        (e) => validPickerPath('data/files/' + e.name) && (e.isDirectory() || (e.isFile() && accepts(e.name))),
+        (e) =>
+          validPickerPath('data/files/' + e.name) &&
+          (e.isDirectory() || (e.isFile() && accepts(e.name))),
       )
-      return { ok: true, entries: entries.map((e) => ({ name: e.name, directory: e.isDirectory() })) }
+      return {
+        ok: true,
+        entries: entries.map((e) => ({ name: e.name, directory: e.isDirectory() })),
+      }
     }
-    if (req.method !== 'POST' || !field.path?.allowCreate || field.disabled) throw Error('此字段不允许创建文件')
+    if (req.method !== 'POST' || !field.path?.allowCreate || field.disabled)
+      throw Error('此字段不允许创建文件')
     const name = String(q.name || '')
     if (name.includes('/') || !validPickerPath('data/files/' + name)) throw Error('文件名无效')
     if (q.action === 'mkdir') {
@@ -87,7 +97,7 @@ export function registerSchemaFiles(http, mods, getConfig) {
       }
       if (!size) throw Error('文件为空')
       await handle.close()
-      // Publish the complete file in one operation, without replacing an existing selection.
+
       try {
         await link(pending, join(directory, stored))
       } catch (error) {

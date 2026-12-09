@@ -5,11 +5,12 @@ import { API, get, getCached, post } from '../../../../client/core/api/api.ts'
 import { setPath, timeAgo } from '../../../../client/core/ui/format.ts'
 import { Btn, Card, Empty, Row, useField } from '../../../../client/core/ui/ui.ts'
 
-/** 「她的画作」：读存图目录里最近的 N 张，可以单张删除、开文件夹。 */
-
 function PaintGallery({ draft, setDraft, toast }) {
   const f = useField(draft, setDraft)
-  const shown = Math.min(50, Math.max(1, Number(draft.imageGen && draft.imageGen.galleryShown) || 20))
+  const shown = Math.min(
+    50,
+    Math.max(1, Number(draft.imageGen && draft.imageGen.galleryShown) || 20),
+  )
   const [data, setData] = useState(null)
   const load = async () => {
     const r = await getCached('/image/gallery?limit=' + shown).catch(() => null)
@@ -27,7 +28,8 @@ function PaintGallery({ draft, setDraft, toast }) {
   return (
     <Card
       title={
-        'ta的画作' + (data ? '（显示最近 ' + data.items.length + ' 张 / 共 ' + data.total + ' 张）' : '')
+        'ta的画作' +
+        (data ? '（显示最近 ' + data.items.length + ' 张 / 共 ' + data.total + ' 张）' : '')
       }
       desc="ta画过的图都存在本机（不会自动删），这里只是面板里显示多少张。想看全部或者清理，点「打开文件夹」。"
       right={
@@ -140,12 +142,18 @@ function CodexSub({ draft, setDraft, toast }) {
         setWaiting(null)
         refresh()
         toast(
-          path.endsWith('/logout') ? '已退出 ChatGPT' : path.endsWith('/cancel') ? '已取消登录' : '登录成功',
+          path.endsWith('/logout')
+            ? '已退出 ChatGPT'
+            : path.endsWith('/cancel')
+              ? '已取消登录'
+              : '登录成功',
         )
       }
     }
-  // 1455 被系统保留时：没登录（或正在登录）才提示并显示粘贴框；登录完成后收起，只留「重新登录」
-  const callbackUnavailable = Boolean(status && status.callback && status.callback.available === false)
+
+  const callbackUnavailable = Boolean(
+    status && status.callback && status.callback.available === false,
+  )
   const needManualCallback = callbackUnavailable && (!status?.loggedIn || Boolean(waiting))
   return (
     <div>
@@ -193,9 +201,13 @@ function CodexSub({ draft, setDraft, toast }) {
               打开 ChatGPT 授权页
             </a>
           ) : null}
-          <PasswordInput className="ab-input" value={input} aria-label="授权回调地址"
+          <PasswordInput
+            className="ab-input"
+            value={input}
+            aria-label="授权回调地址"
             placeholder={waiting ? '粘贴完整回调地址' : '完成浏览器登录后再粘贴'}
-            onValue={v => setInput(v || '')} />
+            onValue={(v) => setInput(v || '')}
+          />
           <Btn
             small
             onClick={act('/image/codex/complete', { input })}
@@ -224,7 +236,10 @@ function CodexSub({ draft, setDraft, toast }) {
       <Row label="质量" hint="所选模型需支持该选项">
         {f.select(
           'imageGen.codex.quality',
-          ['auto', 'low', 'medium', 'high', 'xhigh', 'max'].map((value) => ({ value, label: value })),
+          ['auto', 'low', 'medium', 'high', 'xhigh', 'max'].map((value) => ({
+            value,
+            label: value,
+          })),
           { width: 180 },
         )}
       </Row>

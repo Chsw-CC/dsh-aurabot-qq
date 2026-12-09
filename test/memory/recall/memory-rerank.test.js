@@ -1,5 +1,5 @@
 import { testDatabase } from '../../helpers/database.js'
-// Reranker：配置收敛、OpenAI 兼容 /rerank 请求、排序、失败回退。全部假 fetch，不联网。
+
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { normalize, publicConfig } from '../../../src/core/config/index.ts'
@@ -14,7 +14,12 @@ const hits = () => [
 ]
 
 test('默认关闭；地址/Key 留空时复用向量服务', () => {
-  const cfg = normalize({ memory: { vector: { baseUrl: 'https://api.siliconflow.cn/v1', apiKey: 'sk-v' }, rerank: { enabled: true } } })
+  const cfg = normalize({
+    memory: {
+      vector: { baseUrl: 'https://api.siliconflow.cn/v1', apiKey: 'sk-v' },
+      rerank: { enabled: true },
+    },
+  })
   assert.equal(cfg.memory.rerank.model, 'BAAI/bge-reranker-v2-m3')
   const r = createReranker({ getConfig: () => cfg, log })
   const s = r.settings()
@@ -22,8 +27,16 @@ test('默认关闭；地址/Key 留空时复用向量服务', () => {
   assert.equal(s.apiKey, 'sk-v')
   assert.equal(s.topN, 20)
   assert.equal(s.timeoutMs, 2000)
-  const full = normalize({ memory: { vector: { baseUrl: 'https://api.siliconflow.cn/v1/embeddings', apiKey: 'sk-v' }, rerank: { enabled: true } } })
-  assert.equal(createReranker({ getConfig: () => full, log }).settings().baseUrl, 'https://api.siliconflow.cn/v1')
+  const full = normalize({
+    memory: {
+      vector: { baseUrl: 'https://api.siliconflow.cn/v1/embeddings', apiKey: 'sk-v' },
+      rerank: { enabled: true },
+    },
+  })
+  assert.equal(
+    createReranker({ getConfig: () => full, log }).settings().baseUrl,
+    'https://api.siliconflow.cn/v1',
+  )
   assert.equal(createReranker({ getConfig: () => normalize({}), log }).configured(), false)
 })
 
@@ -36,15 +49,38 @@ test('重排 Key 在面板不回显', () => {
 })
 
 test('按服务端分数重排，只送 topN 候选；带 Authorization', async () => {
-  const cfg = normalize({ memory: { rerank: { enabled: true, baseUrl: 'https://api.example/v1', model: 'r', apiKey: 'sk-r', topN: 3 } } })
+  const cfg = normalize({
+    memory: {
+      rerank: {
+        enabled: true,
+        baseUrl: 'https://api.example/v1',
+        model: 'r',
+        apiKey: 'sk-r',
+        topN: 3,
+      },
+    },
+  })
   const calls = []
   const fake = async (url, init) => {
     calls.push({ url, init })
-    return { ok: true, text: async () => JSON.stringify({ results: [{ index: 2, relevance_score: 0.9 }, { index: 0, relevance_score: 0.8 }, { index: 1, relevance_score: 0.1 }] }) }
+    return {
+      ok: true,
+      text: async () =>
+        JSON.stringify({
+          results: [
+            { index: 2, relevance_score: 0.9 },
+            { index: 0, relevance_score: 0.8 },
+            { index: 1, relevance_score: 0.1 },
+          ],
+        }),
+    }
   }
   const r = createReranker({ getConfig: () => cfg, log, fetchImpl: fake })
   const out = await r.rank('今天吃什么', hits())
-  assert.deepEqual(out.map((x) => x.it.id), ['c', 'a', 'b'])
+  assert.deepEqual(
+    out.map((x) => x.it.id),
+    ['c', 'a', 'b'],
+  )
   assert.equal(calls[0].url, 'https://api.example/v1/rerank')
   assert.equal(calls[0].init.headers.authorization, 'Bearer sk-r')
   const body = JSON.parse(calls[0].init.body)
@@ -55,43 +91,102 @@ test('按服务端分数重排，只送 topN 候选；带 Authorization', async 
 })
 
 test('HTTP 失败抛错；调用方回退原顺序（这里验证错误信息不泄露 Key）', async () => {
-  const cfg = normalize({ memory: { rerank: { enabled: true, baseUrl: 'https://api.example/v1', model: 'r', apiKey: 'sk-secret' } } })
-  const r = createReranker({ getConfig: () => cfg, log, fetchImpl: async () => ({ ok: false, status: 401, text: async () => 'Token is invalid' }) })
+  const cfg = normalize({
+    memory: {
+      rerank: { enabled: true, baseUrl: 'https://api.example/v1', model: 'r', apiKey: 'sk-secret' },
+    },
+  })
+  const r = createReranker({
+    getConfig: () => cfg,
+    log,
+    fetchImpl: async () => ({ ok: false, status: 401, text: async () => 'Token is invalid' }),
+  })
   await assert.rejects(r.rank('q', hits()), /HTTP 401/)
   await assert.rejects(r.test('q'), (e) => !String(e.message).includes('sk-secret'))
 })
 
 test('候选不足两条不发请求', async () => {
-  const cfg = normalize({ memory: { rerank: { enabled: true, baseUrl: 'https://api.example/v1', model: 'r' } } })
+  const cfg = normalize({
+    memory: { rerank: { enabled: true, baseUrl: 'https://api.example/v1', model: 'r' } },
+  })
   let called = 0
-  const r = createReranker({ getConfig: () => cfg, log, fetchImpl: async () => { called++; throw new Error('no') } })
+  const r = createReranker({
+    getConfig: () => cfg,
+    log,
+    fetchImpl: async () => {
+      called++
+      throw new Error('no')
+    },
+  })
   const one = await r.rank('q', hits().slice(0, 1))
   assert.equal(one.length, 1)
   assert.equal(called, 0)
 })
 
 test('重排接口失败后退避：下一条消息不再等满超时，直接用原顺序', async () => {
-  const cfg = normalize({ memory: { vector: { baseUrl: 'https://api.siliconflow.cn/v1', apiKey: 'sk-v' }, rerank: { enabled: true } } })
+  const cfg = normalize({
+    memory: {
+      vector: { baseUrl: 'https://api.siliconflow.cn/v1', apiKey: 'sk-v' },
+      rerank: { enabled: true },
+    },
+  })
   let calls = 0
-  const fetchImpl = async () => { calls++; throw new Error('timeout') }
+  const fetchImpl = async () => {
+    calls++
+    throw new Error('timeout')
+  }
   const r = createReranker({ getConfig: () => cfg, log, fetchImpl })
   await assert.rejects(r.rank('主人喜欢吃什么', hits()))
   assert.equal(calls, 1)
   const again = await r.rank('主人喜欢吃什么', hits())
   assert.equal(calls, 1, '退避期间不再请求')
-  assert.deepEqual(again.map((h) => h.it.id), ['a', 'b', 'c'])
+  assert.deepEqual(
+    again.map((h) => h.it.id),
+    ['a', 'b', 'c'],
+  )
   assert.equal(r.backoff().failures, 1)
   assert.ok(r.backoff().skipUntil > Date.now())
 })
 
-test('检索排序、手动测试各记一次服务上报的数值', async t => {
-  const {mkdtempSync,rmSync}=await import('node:fs'),{tmpdir}=await import('node:os'),{join}=await import('node:path')
-  const u=await import('../../../src/core/llm/usage/usage.ts'); const dir=mkdtempSync(join(tmpdir(),'rerank-usage-'))
-  const old=process.env.AURABOT_DATA_DIR; process.env.AURABOT_DATA_DIR=dir; const storage = await testDatabase(t); u.initUsage(() => storage)
+test('检索排序、手动测试各记一次服务上报的数值', async (t) => {
+  const { mkdtempSync, rmSync } = await import('node:fs'),
+    { tmpdir } = await import('node:os'),
+    { join } = await import('node:path')
+  const u = await import('../../../src/core/llm/usage/usage.ts')
+  const dir = mkdtempSync(join(tmpdir(), 'rerank-usage-'))
+  const old = process.env.AURABOT_DATA_DIR
+  process.env.AURABOT_DATA_DIR = dir
+  const storage = await testDatabase(t)
+  u.initUsage(() => storage)
   try {
-    const cfg=normalize({memory:{rerank:{enabled:true,baseUrl:'https://example.test/v1',model:'rank'}}})
-    const service=createReranker({getConfig:()=>cfg,log,fetchImpl:async()=>({ok:true,text:async()=>JSON.stringify({usage:{total_tokens:11},results:[{index:0,relevance_score:1},{index:1,relevance_score:0.5}]})})})
-    await service.rank('q',hits()); await service.test('q')
-    const [row]=(await u.usageReport({range:'all'})).current.byMemoryTask; assert.equal(row.key,'记忆检索排序'); assert.equal(row.runs,2); assert.equal(row.totalTokens,22)
-  } finally {u.closeUsage(); if(old===undefined) delete process.env.AURABOT_DATA_DIR; else process.env.AURABOT_DATA_DIR=old; cleanupDir(dir)}
+    const cfg = normalize({
+      memory: { rerank: { enabled: true, baseUrl: 'https://example.test/v1', model: 'rank' } },
+    })
+    const service = createReranker({
+      getConfig: () => cfg,
+      log,
+      fetchImpl: async () => ({
+        ok: true,
+        text: async () =>
+          JSON.stringify({
+            usage: { total_tokens: 11 },
+            results: [
+              { index: 0, relevance_score: 1 },
+              { index: 1, relevance_score: 0.5 },
+            ],
+          }),
+      }),
+    })
+    await service.rank('q', hits())
+    await service.test('q')
+    const [row] = (await u.usageReport({ range: 'all' })).current.byMemoryTask
+    assert.equal(row.key, '记忆检索排序')
+    assert.equal(row.runs, 2)
+    assert.equal(row.totalTokens, 22)
+  } finally {
+    u.closeUsage()
+    if (old === undefined) delete process.env.AURABOT_DATA_DIR
+    else process.env.AURABOT_DATA_DIR = old
+    cleanupDir(dir)
+  }
 })

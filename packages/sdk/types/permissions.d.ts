@@ -2,10 +2,14 @@ import type { Target } from './platform.js'
 import type { CommandInfo } from './commands.js'
 import type { ChatModelChoice } from './services.js'
 
-/** 主人管理插件使用的宿主策略。权限判断与运行时共用当前绑定。 */
 export declare namespace ownerPolicy {
   type Config = Record<string, any>
-  function createMutes(): { muted(room: string, now?: number): boolean; set(room: string, minutes: number): void; clear(room: string): void; until(room: string): number | undefined }
+  function createMutes(): {
+    muted(room: string, now?: number): boolean
+    set(room: string, minutes: number): void
+    clear(room: string): void
+    until(room: string): number | undefined
+  }
   function chatSettingsKey(target: Pick<Target, 'platform' | 'type' | 'id'>): string
   function roomSettings(cfg: Config, key?: string): Config
   function withRoomGroup(cfg: Config, key: string, group: Config): Config
@@ -27,7 +31,13 @@ export declare namespace ownerPolicy {
   function chatEffortFor(cfg: Config, chatId: string, model: ChatModelChoice): string | undefined
   const chatKey: RegExp
   function effortId(value: unknown): boolean
-  function saveEffort(cfg: Config, chatId: string, model: ChatModelChoice, effort: string, setConfig: (cfg: Config) => unknown): void
+  function saveEffort(
+    cfg: Config,
+    chatId: string,
+    model: ChatModelChoice,
+    effort: string,
+    setConfig: (cfg: Config) => unknown,
+  ): void
   function ownerId(cfg: Config): string
   function ownerAuthorizationRevision(cfg: Config): string
 }

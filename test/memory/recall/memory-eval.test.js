@@ -1,7 +1,14 @@
-// 记忆回归集：中文场景下该想起什么、该不该合并、时间对不对。改检索或提炼前先看这里掉没掉。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { buildIndex, conflicting, memoryLine, parseFacts, parseSaidAt, sameFact, search } from '../../../packages/modules/memory/engine/index.ts'
+import {
+  buildIndex,
+  conflicting,
+  memoryLine,
+  parseFacts,
+  parseSaidAt,
+  sameFact,
+  search,
+} from '../../../packages/modules/memory/engine/index.ts'
 
 const NOW = new Date(2026, 10, 1, 12, 0).getTime()
 const DAY = 86400_000
@@ -36,14 +43,18 @@ for (const [q, want] of [
   ['原神新版本好玩吗', 'hua-game'],
   ['周末去钓鱼吗', 'qiang'],
   ['考研复习得如何', 'exam'],
-]) test(`想得起来：${q}`, () => assert.ok(ids(q).includes(want), ids(q).join()))
+])
+  test(`想得起来：${q}`, () => assert.ok(ids(q).includes(want), ids(q).join()))
 
 test('无关的话什么也想不起来，「关于这个人」不能单独入选', () => {
   assert.deepEqual(ids('今天天气不错哦', { about: '1' }), [])
   assert.deepEqual(ids('嗯嗯', { about: '1' }), [])
 })
 test('群聊张冠李戴：只许想起这段说话的人', () => {
-  assert.deepEqual(ids('猫', { onlyAbout: ['1'], requireAbout: true }).filter((id) => id.startsWith('hua')), [])
+  assert.deepEqual(
+    ids('猫', { onlyAbout: ['1'], requireAbout: true }).filter((id) => id.startsWith('hua')),
+    [],
+  )
   assert.ok(ids('猫毛', { onlyAbout: ['2'], requireAbout: true }).includes('hua-cat'))
 })
 test('过时的记忆想不起来', () => {
@@ -51,19 +62,19 @@ test('过时的记忆想不起来', () => {
   assert.deepEqual(search(old, '小明住在哪里', { now: NOW }), [])
 })
 
-// 语义联想（宠物 / 辣 / 医院）见 memory-vector.test.js；这里只保留纯关键词基线。
-
 for (const [a, b] of [
   ['小明喜欢吃辣的东西和火锅', '小明不喜欢吃辣的东西和火锅'],
   ['小明住在北京朝阳区的老小区', '小明住在上海朝阳区的老小区'],
   ['小明每个月工资有 8000 块钱', '小明每个月工资有 12000 块钱'],
   ['小明周六在公司楼下等阿花', '小明周日在公司楼下等阿花'],
-]) test(`不是一回事，不能合并：${b}`, () => assert.equal(sameFact(a, b), false))
+])
+  test(`不是一回事，不能合并：${b}`, () => assert.equal(sameFact(a, b), false))
 
 for (const [a, b] of [
   ['小明喜欢吃辣的东西', '小明喜欢吃辣的东西和火锅'],
   ['小明养了一只橘猫叫年糕', '小明养了一只橘猫叫年糕。'],
-]) test(`补充说法还是同一条：${b}`, () => assert.equal(sameFact(a, b), true))
+])
+  test(`补充说法还是同一条：${b}`, () => assert.equal(sameFact(a, b), true))
 
 test('判冲突：否定和数字', () => {
   assert.equal(conflicting('他吃辣', '他不吃辣'), true)

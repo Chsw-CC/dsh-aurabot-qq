@@ -1,5 +1,3 @@
-// All bot hubs attached to one Harness share this boundary. The reset waits for
-// session creation and restoration to finish before it reads the ownership maps.
 const hosts = new WeakMap<object, { paused: boolean; opening: Set<Promise<unknown>> }>()
 
 function state(host: object) {
@@ -16,7 +14,11 @@ export async function openHarnessSession<T>(host: object, open: () => Promise<T>
   if (sessions.paused) throw Error('AuraBot 正在重置数据，请稍后重试')
   const task = Promise.resolve().then(open)
   sessions.opening.add(task)
-  try { return await task } finally { sessions.opening.delete(task) }
+  try {
+    return await task
+  } finally {
+    sessions.opening.delete(task)
+  }
 }
 
 export async function pauseSessionOpening(host: object) {

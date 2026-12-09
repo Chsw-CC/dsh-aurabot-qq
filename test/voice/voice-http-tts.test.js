@@ -1,5 +1,3 @@
-// 通用 HTTP 语音引擎：GET 带 {text}，或者 POST 自己填请求头/请求体（接火山、阿里、讯飞这类要鉴权的云厂商）。
-// 起一个本地假服务，看它到底发了什么、又把什么当音频收下来。
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
@@ -8,7 +6,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { cleanupDir } from '../helpers/cleanup.js'
 
-// 生成的音频别落到主人真实的语音缓存里
 const dataDir = mkdtempSync(join(tmpdir(), 'aurabot-http-tts-'))
 process.env.AURABOT_DATA_DIR = dataDir
 process.env.AURABOT_PYENV = join(dataDir, 'no-edge-installed')
@@ -28,7 +25,12 @@ const server = createServer((req, res) => {
   const chunks = []
   req.on('data', (c) => chunks.push(c))
   req.on('end', () => {
-    hits.push({ method: req.method, url: req.url, headers: req.headers, body: Buffer.concat(chunks).toString('utf8') })
+    hits.push({
+      method: req.method,
+      url: req.url,
+      headers: req.headers,
+      body: Buffer.concat(chunks).toString('utf8'),
+    })
     respond(res)
   })
 })
@@ -42,7 +44,10 @@ after(() => {
 
 test('GET：地址里的 {text} 换成编码过的文字，返回二进制直接落盘', async () => {
   hits.length = 0
-  respond = (res) => { res.writeHead(200, { 'content-type': 'audio/wav' }); res.end(wav) }
+  respond = (res) => {
+    res.writeHead(200, { 'content-type': 'audio/wav' })
+    res.end(wav)
+  }
 
   const file = await httpSynth('你好 世界', { urlTemplate: `${base}/tts?text={text}` })
 
@@ -59,7 +64,10 @@ test('GET：地址里没有 {text} 就明确报错', async () => {
 
 test('GET 是老配置的默认方式（不写 method 也走 GET）', async () => {
   hits.length = 0
-  respond = (res) => { res.writeHead(200, { 'content-type': 'audio/wav' }); res.end(wav) }
+  respond = (res) => {
+    res.writeHead(200, { 'content-type': 'audio/wav' })
+    res.end(wav)
+  }
   await httpSynth('嗨', { urlTemplate: `${base}/tts?text={text}`, method: '' })
   assert.equal(hits[0].method, 'GET')
 })
@@ -98,24 +106,42 @@ test('POST：请求头一行一个、{text} 在 JSON 里自动转义、{reqid} �
 
 test('POST：不填 content-type 时自己补 json；填了就照用户的来', async () => {
   hits.length = 0
-  respond = (res) => { res.writeHead(200, { 'content-type': 'audio/wav' }); res.end(wav) }
+  respond = (res) => {
+    res.writeHead(200, { 'content-type': 'audio/wav' })
+    res.end(wav)
+  }
 
   await httpSynth('嗨', { urlTemplate: `${base}/tts`, method: 'POST', body: '{"text":"{text}"}' })
   assert.match(hits[0].headers['content-type'], /^application\/json/)
 
-  await httpSynth('嗨', { urlTemplate: `${base}/tts`, method: 'POST', body: 'text={text}', headers: 'Content-Type: application/x-www-form-urlencoded' })
+  await httpSynth('嗨', {
+    urlTemplate: `${base}/tts`,
+    method: 'POST',
+    body: 'text={text}',
+    headers: 'Content-Type: application/x-www-form-urlencoded',
+  })
   assert.equal(hits[1].headers['content-type'], 'application/x-www-form-urlencoded')
 })
 
 test('POST：{text_raw} 不转义，适合表单', async () => {
   hits.length = 0
-  respond = (res) => { res.writeHead(200, { 'content-type': 'audio/wav' }); res.end(wav) }
-  await httpSynth('你好世界', { urlTemplate: `${base}/tts`, method: 'POST', body: 'text={text_raw}' })
+  respond = (res) => {
+    res.writeHead(200, { 'content-type': 'audio/wav' })
+    res.end(wav)
+  }
+  await httpSynth('你好世界', {
+    urlTemplate: `${base}/tts`,
+    method: 'POST',
+    body: 'text={text_raw}',
+  })
   assert.equal(hits[0].body, 'text=你好世界')
 })
 
 test('POST：没填请求体就报错，不会发一个空请求出去', async () => {
-  await assert.rejects(() => httpSynth('嗨', { urlTemplate: `${base}/tts`, method: 'POST' }), /请求体/)
+  await assert.rejects(
+    () => httpSynth('嗨', { urlTemplate: `${base}/tts`, method: 'POST' }),
+    /请求体/,
+  )
 })
 
 test('云厂商把错误写在 JSON 里时，报错要带上 code 和 message', async () => {
@@ -125,18 +151,23 @@ test('云厂商把错误写在 JSON 里时，报错要带上 code 和 message', 
     res.end(JSON.stringify({ code: 3001, message: 'requested grant not found' }))
   }
   await assert.rejects(
-    () => httpSynth('嗨', { urlTemplate: `${base}/tts`, method: 'POST', body: '{"text":"{text}"}' }),
+    () =>
+      httpSynth('嗨', { urlTemplate: `${base}/tts`, method: 'POST', body: '{"text":"{text}"}' }),
     /3001.*requested grant not found/,
   )
 })
 
 test('对方返回 500 时把响应体带进报错，方便排查', async () => {
   hits.length = 0
-  respond = (res) => { res.writeHead(500, { 'content-type': 'text/plain' }); res.end('内部错误了') }
-  await assert.rejects(() => httpSynth('嗨', { urlTemplate: `${base}/tts?text={text}` }), /500.*内部错误了/s)
+  respond = (res) => {
+    res.writeHead(500, { 'content-type': 'text/plain' })
+    res.end('内部错误了')
+  }
+  await assert.rejects(
+    () => httpSynth('嗨', { urlTemplate: `${base}/tts?text={text}` }),
+    /500.*内部错误了/s,
+  )
 })
-
-// ---- 手改 config.json 写脏了，也不能把请求发歪 ----
 
 test('归一化：method 只认 GET / POST，大小写和多余空格都吃掉，其余当 GET', () => {
   const method = (v) => normalize({ voice: { http: { method: v } } }).voice.http.method
@@ -145,29 +176,41 @@ test('归一化：method 只认 GET / POST，大小写和多余空格都吃掉�
   assert.equal(method('get'), 'GET')
   assert.equal(method(''), 'GET')
   assert.equal(method(undefined), 'GET')
-  // 面板只给两个选项；写成别的（尤其 PUT，请求体会被当成 GET 发出去）一律不放过
+
   assert.equal(method('PUT'), 'GET')
   assert.equal(method(1), 'GET')
 })
 
 test('归一化：headers / body 写成对象、数组、数字时转成字符串，不出现 [object Object]', () => {
-  assert.equal(normalize({ voice: { http: { headers: { Authorization: 'Bearer;x' } } } }).voice.http.headers, 'Authorization: Bearer;x')
-  assert.equal(normalize({ voice: { http: { headers: ['A: 1', 'B: 2'] } } }).voice.http.headers, 'A: 1\nB: 2')
+  assert.equal(
+    normalize({ voice: { http: { headers: { Authorization: 'Bearer;x' } } } }).voice.http.headers,
+    'Authorization: Bearer;x',
+  )
+  assert.equal(
+    normalize({ voice: { http: { headers: ['A: 1', 'B: 2'] } } }).voice.http.headers,
+    'A: 1\nB: 2',
+  )
   assert.equal(normalize({ voice: { http: { body: 123 } } }).voice.http.body, '123')
 
-  const body = normalize({ voice: { http: { body: { request: { text: '{text}' } } } } }).voice.http.body
+  const body = normalize({ voice: { http: { body: { request: { text: '{text}' } } } } }).voice.http
+    .body
   assert.equal(JSON.parse(body).request.text, '{text}', '对象要能序列化回去，占位符还得留着')
   assert.ok(!body.includes('[object'), body)
 
-  // 地址两端的空白会让 fetch 报 invalid URL，先去掉
-  assert.equal(normalize({ voice: { http: { urlTemplate: '  https://x/y  ' } } }).voice.http.urlTemplate, 'https://x/y')
-  // 整个 http 被写成字符串（手滑）时回到默认值，不炸
+  assert.equal(
+    normalize({ voice: { http: { urlTemplate: '  https://x/y  ' } } }).voice.http.urlTemplate,
+    'https://x/y',
+  )
+
   assert.equal(normalize({ voice: { http: 'oops' } }).voice.http.method, 'GET')
 })
 
 test('归一化之后再发请求：手写成对象的 headers 和 body 也能真用上', async () => {
   hits.length = 0
-  respond = (res) => { res.writeHead(200, { 'content-type': 'audio/wav' }); res.end(wav) }
+  respond = (res) => {
+    res.writeHead(200, { 'content-type': 'audio/wav' })
+    res.end(wav)
+  }
 
   const conf = normalize({
     voice: {
@@ -186,17 +229,36 @@ test('归一化之后再发请求：手写成对象的 headers 和 body 也能�
   assert.equal(JSON.parse(hits[0].body).request.text, '你好')
 })
 
-// Explicit policies must not fall through to the system voice, even on Windows.
 test('HTTP 失败选择 text：保留原错误，不调用其他语音引擎', async () => {
-  respond = res => { res.writeHead(502); res.end('fixture-upstream-failure') }
-  await assert.rejects(() => textToSpeech('测试', { engine: 'http', http: { urlTemplate: `${base}/?text={text}`, fallback: 'text' } }), /502.*fixture-upstream-failure/s)
+  respond = (res) => {
+    res.writeHead(502)
+    res.end('fixture-upstream-failure')
+  }
+  await assert.rejects(
+    () =>
+      textToSpeech('测试', {
+        engine: 'http',
+        http: { urlTemplate: `${base}/?text={text}`, fallback: 'text' },
+      }),
+    /502.*fixture-upstream-failure/s,
+  )
 })
 
 test('HTTP 失败选择 Edge 但未安装：报缺少组件，不调用 Windows 语音', async () => {
-  respond = res => { res.writeHead(502); res.end('fixture-upstream-failure') }
-  await assert.rejects(() => textToSpeech('测试', { engine: 'http', http: { urlTemplate: `${base}/?text={text}`, fallback: 'edge' } }), error => {
-    assert.match(error.message, /Edge.*未安装/)
-    assert.match(error.cause.message, /502.*fixture-upstream-failure/s)
-    return true
-  })
+  respond = (res) => {
+    res.writeHead(502)
+    res.end('fixture-upstream-failure')
+  }
+  await assert.rejects(
+    () =>
+      textToSpeech('测试', {
+        engine: 'http',
+        http: { urlTemplate: `${base}/?text={text}`, fallback: 'edge' },
+      }),
+    (error) => {
+      assert.match(error.message, /Edge.*未安装/)
+      assert.match(error.cause.message, /502.*fixture-upstream-failure/s)
+      return true
+    },
+  )
 })

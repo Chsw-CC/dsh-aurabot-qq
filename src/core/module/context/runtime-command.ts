@@ -2,8 +2,12 @@ import { h } from '../../message/element/element.ts'
 
 export const Argv = {
   parse(source: string) {
-    const tokens = (source.match(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|“[^”]*”|\S+/g) || [])
-      .map(word => /^(?:"[^]*"|'[^]*'|“[^]*”)$/.test(word) ? word.slice(1, -1).replace(/\\(["'\\])/g, '$1') : word)
+    const tokens = (source.match(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|“[^”]*”|\S+/g) || []).map(
+      (word) =>
+        /^(?:"[^]*"|'[^]*'|“[^]*”)$/.test(word)
+          ? word.slice(1, -1).replace(/\\(["'\\])/g, '$1')
+          : word,
+    )
     return { tokens }
   },
 }
@@ -11,7 +15,13 @@ export const Argv = {
 function convert(value: string, type?: string) {
   if (['integer', 'posint', 'number', 'natural'].includes(type)) {
     const n = Number(value)
-    if (!Number.isFinite(n) || (type !== 'number' && !Number.isInteger(n)) || (type === 'posint' && n <= 0) || (type === 'natural' && n < 0)) throw Error('参数需要有效数字')
+    if (
+      !Number.isFinite(n) ||
+      (type !== 'number' && !Number.isInteger(n)) ||
+      (type === 'posint' && n <= 0) ||
+      (type === 'natural' && n < 0)
+    )
+      throw Error('参数需要有效数字')
     return n
   }
   return value
@@ -32,19 +42,52 @@ export class RuntimeCommand {
     Object.assign(this, { name, declaration, config, ctx })
     this._aliases[name] = {}
   }
-  alias(...names: string[]) { for (const name of names) this._aliases[name] = {}; return this }
-  usage(text: string) { this.config.usage = text; return this }
-  option(name: string, syntax: string, config: any = {}) {
-    const flags = syntax.match(/(?:^|\s)(--?[\w-]+)/g)?.map(s => s.trim()) || []
-    this._options[name] = { ...config, flags: [`--${name}`, ...flags], type: config.type || /[<\[][^:>\]]+(?::([^>\]]+))?[>\]]/.exec(syntax)?.[1] || (/[<\[]/.test(syntax) ? 'string' : 'boolean') }
+  alias(...names: string[]) {
+    for (const name of names) this._aliases[name] = {}
     return this
   }
-  example(text: string) { this._examples.push(text); return this }
-  check(fn: Function, append?: boolean) { this.checks[append ? 'push' : 'unshift'](fn); return this }
-  before(fn: Function, append?: boolean) { return this.check(fn, append) }
-  action(fn: Function, prepend?: boolean) { this.actions[prepend ? 'unshift' : 'push'](fn); return this }
+  usage(text: string) {
+    this.config.usage = text
+    return this
+  }
+  option(name: string, syntax: string, config: any = {}) {
+    const flags = syntax.match(/(?:^|\s)(--?[\w-]+)/g)?.map((s) => s.trim()) || []
+    this._options[name] = {
+      ...config,
+      flags: [`--${name}`, ...flags],
+      type:
+        config.type ||
+        /[<\[][^:>\]]+(?::([^>\]]+))?[>\]]/.exec(syntax)?.[1] ||
+        (/[<\[]/.test(syntax) ? 'string' : 'boolean'),
+    }
+    return this
+  }
+  example(text: string) {
+    this._examples.push(text)
+    return this
+  }
+  check(fn: Function, append?: boolean) {
+    this.checks[append ? 'push' : 'unshift'](fn)
+    return this
+  }
+  before(fn: Function, append?: boolean) {
+    return this.check(fn, append)
+  }
+  action(fn: Function, prepend?: boolean) {
+    this.actions[prepend ? 'unshift' : 'push'](fn)
+    return this
+  }
   shortcut(pattern, options: any = {}) {
-    const matcher = { ...options, pattern, context: this.ctx, response: () => [h('execute', {}, [h.text(this.name + (options.args?.length ? ' ' + options.args.join(' ') : ''))])] }
+    const matcher = {
+      ...options,
+      pattern,
+      context: this.ctx,
+      response: () => [
+        h('execute', {}, [
+          h.text(this.name + (options.args?.length ? ' ' + options.args.join(' ') : '')),
+        ]),
+      ],
+    }
     this.ctx.$processor._matchers.add(matcher)
     this.ctx.collect('shortcut', () => this.ctx.$processor._matchers.delete(matcher))
     return this
@@ -53,9 +96,13 @@ export class RuntimeCommand {
     const positional: string[] = []
     try {
       for (let i = 0; i < argv.tokens.length; i++) {
-        const token = argv.tokens[i], [flag, ...rest] = token.split('=')
+        const token = argv.tokens[i],
+          [flag, ...rest] = token.split('=')
         const pair = Object.entries(this._options).find(([, o]) => o.flags.includes(flag))
-        if (!pair) { positional.push(token); continue }
+        if (!pair) {
+          positional.push(token)
+          continue
+        }
         const [name, opt] = pair
         if (opt.type === 'boolean') argv.options[name] = opt.value ?? true
         else {
@@ -64,14 +111,22 @@ export class RuntimeCommand {
           argv.options[name] = convert(value, opt.type)
         }
       }
-      for (const [name, opt] of Object.entries(this._options)) if (!(name in argv.options) && opt.fallback !== undefined) argv.options[name] = opt.fallback
+      for (const [name, opt] of Object.entries(this._options))
+        if (!(name in argv.options) && opt.fallback !== undefined) argv.options[name] = opt.fallback
       for (const arg of this.declaration.matchAll(/([<\[])([^>\]]+)[>\]]/g)) {
         const [, type] = arg[2].split(':')
-        if (!positional.length) { if (arg[1] === '<') throw Error('缺少参数：' + arg[2]); break }
-        argv.args.push(type === 'text' ? positional.splice(0).join(' ') : convert(positional.shift(), type))
+        if (!positional.length) {
+          if (arg[1] === '<') throw Error('缺少参数：' + arg[2])
+          break
+        }
+        argv.args.push(
+          type === 'text' ? positional.splice(0).join(' ') : convert(positional.shift(), type),
+        )
       }
       argv.args.push(...positional)
-    } catch (e) { argv.error = e.message }
+    } catch (e) {
+      argv.error = e.message
+    }
     return argv
   }
   async execute(argv) {

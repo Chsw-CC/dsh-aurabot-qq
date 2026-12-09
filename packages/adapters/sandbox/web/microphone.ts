@@ -2,15 +2,31 @@ function wav(chunks: Int16Array[], rate: number) {
   const size = chunks.reduce((n, part) => n + part.byteLength, 0)
   const header = new ArrayBuffer(44)
   const view = new DataView(header)
-  const tag = (offset: number, text: string) => new Uint8Array(header, offset, text.length).set(new TextEncoder().encode(text))
-  tag(0, 'RIFF'); view.setUint32(4, size + 36, true); tag(8, 'WAVE'); tag(12, 'fmt ')
-  view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true)
-  view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true)
-  view.setUint16(32, 2, true); view.setUint16(34, 16, true); tag(36, 'data'); view.setUint32(40, size, true)
-  return new File([header, ...chunks.map(part => part.buffer as ArrayBuffer)], '录音.wav', { type: 'audio/wav' })
+  const tag = (offset: number, text: string) =>
+    new Uint8Array(header, offset, text.length).set(new TextEncoder().encode(text))
+  tag(0, 'RIFF')
+  view.setUint32(4, size + 36, true)
+  tag(8, 'WAVE')
+  tag(12, 'fmt ')
+  view.setUint32(16, 16, true)
+  view.setUint16(20, 1, true)
+  view.setUint16(22, 1, true)
+  view.setUint32(24, rate, true)
+  view.setUint32(28, rate * 2, true)
+  view.setUint16(32, 2, true)
+  view.setUint16(34, 16, true)
+  tag(36, 'data')
+  view.setUint32(40, size, true)
+  return new File([header, ...chunks.map((part) => part.buffer as ArrayBuffer)], '录音.wav', {
+    type: 'audio/wav',
+  })
 }
 
-export function microphoneButton(button: HTMLButtonElement, status: HTMLElement, attach: (file: File) => void) {
+export function microphoneButton(
+  button: HTMLButtonElement,
+  status: HTMLElement,
+  attach: (file: File) => void,
+) {
   let session: AbortController | undefined
   let recorder: AudioWorkletNode | undefined
   function show(text: string) {
@@ -31,14 +47,18 @@ export function microphoneButton(button: HTMLButtonElement, status: HTMLElement,
     session = controller
     const streams: MediaStream[] = []
     let ctx: AudioContext | undefined
-    signal.addEventListener('abort', () => {
-      streams.forEach(stream => stream.getTracks().forEach(track => track.stop()))
-      if (ctx && ctx.state !== 'closed') void ctx.close().catch(() => {})
-    }, { once: true })
+    signal.addEventListener(
+      'abort',
+      () => {
+        streams.forEach((stream) => stream.getTracks().forEach((track) => track.stop()))
+        if (ctx && ctx.state !== 'closed') void ctx.close().catch(() => {})
+      },
+      { once: true },
+    )
     async function open(audio: MediaTrackConstraints) {
       const stream = await navigator.mediaDevices.getUserMedia({ audio })
       if (signal.aborted) {
-        stream.getTracks().forEach(track => track.stop())
+        stream.getTracks().forEach((track) => track.stop())
         signal.throwIfAborted()
       }
       streams.push(stream)
@@ -49,7 +69,7 @@ export function microphoneButton(button: HTMLButtonElement, status: HTMLElement,
         throw Error('录音需要 HTTPS 或本机 localhost，并允许浏览器使用麦克风。')
       show('正在打开麦克风，点击可取消')
       button.title = button.ariaLabel = '取消打开麦克风'
-      // Resume within the user's click gesture, before the permissions prompt.
+
       ctx = new AudioContext({ sampleRate: 16000 })
       await ctx.resume()
       signal.throwIfAborted()
@@ -59,21 +79,37 @@ export function microphoneButton(button: HTMLButtonElement, status: HTMLElement,
       signal.throwIfAborted()
       const used = track.getSettings()
       const defaultAlias = !used.deviceId || ['default', 'communications'].includes(used.deviceId)
-      const primaryId = defaultAlias && used.groupId
-        ? devices.find(d => d.kind === 'audioinput' && d.groupId === used.groupId && !['default', 'communications'].includes(d.deviceId))?.deviceId
-        : used.deviceId
-      const others = devices.filter(d => d.kind === 'audioinput' && d.deviceId &&
-        !['default', 'communications', primaryId].includes(d.deviceId))
+      const primaryId =
+        defaultAlias && used.groupId
+          ? devices.find(
+              (d) =>
+                d.kind === 'audioinput' &&
+                d.groupId === used.groupId &&
+                !['default', 'communications'].includes(d.deviceId),
+            )?.deviceId
+          : used.deviceId
+      const others = devices.filter(
+        (d) =>
+          d.kind === 'audioinput' &&
+          d.deviceId &&
+          !['default', 'communications', primaryId].includes(d.deviceId),
+      )
       await ctx.audioWorklet.addModule('/microphone-worklet.mjs')
       signal.throwIfAborted()
       const node = new AudioWorkletNode(ctx, 'sandbox-microphone', {
-        numberOfInputs: others.length + 1, numberOfOutputs: 1, outputChannelCount: [1],
-        channelCount: 1, channelCountMode: 'explicit',
+        numberOfInputs: others.length + 1,
+        numberOfOutputs: 1,
+        outputChannelCount: [1],
+        channelCount: 1,
+        channelCountMode: 'explicit',
       })
       recorder = node
-      // The worklet emits silence on its output, so there is no microphone monitoring or feedback.
+
       node.connect(ctx.destination)
-      const labels = [track.label || '默认麦克风', ...others.map((d,i) => d.label || '麦克风 ' + (i + 2))]
+      const labels = [
+        track.label || '默认麦克风',
+        ...others.map((d, i) => d.label || '麦克风 ' + (i + 2)),
+      ]
       const recording = (i: number) => show('录音中 · ' + labels[i] + ' · 点击停止')
       const chunks: Int16Array[] = []
       node.port.onmessage = ({ data }) => {
@@ -92,15 +128,21 @@ export function microphoneButton(button: HTMLButtonElement, status: HTMLElement,
       recording(0)
       const limit = window.setTimeout(() => node.port.postMessage('stop'), 120000)
       signal.addEventListener('abort', () => window.clearTimeout(limit), { once: true })
-      // Permission was granted for the first stream. A busy secondary device must not interrupt it.
-      await Promise.allSettled(others.map(async (d, i) => {
-        const stream = await open({ deviceId: { exact: d.deviceId }, channelCount: 1 })
-        if (!signal.aborted) ctx.createMediaStreamSource(stream).connect(node, 0, i + 1)
-      }))
+
+      await Promise.allSettled(
+        others.map(async (d, i) => {
+          const stream = await open({ deviceId: { exact: d.deviceId }, channelCount: 1 })
+          if (!signal.aborted) ctx.createMediaStreamSource(stream).connect(node, 0, i + 1)
+        }),
+      )
     } catch (error) {
       if (signal.aborted) return
       cancel()
-      show(error.name === 'NotAllowedError' ? '麦克风权限未开启，请在浏览器中允许录音。' : '无法录音：' + error.message)
+      show(
+        error.name === 'NotAllowedError'
+          ? '麦克风权限未开启，请在浏览器中允许录音。'
+          : '无法录音：' + error.message,
+      )
     }
   }
   button.onclick = () => {
@@ -109,6 +151,8 @@ export function microphoneButton(button: HTMLButtonElement, status: HTMLElement,
     else void start()
   }
   window.addEventListener('pagehide', cancel)
-  document.addEventListener('keydown', event => { if (event.key === 'Escape' && session) cancel() })
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && session) cancel()
+  })
   return cancel
 }

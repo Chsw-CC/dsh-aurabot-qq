@@ -1,5 +1,5 @@
 import { tempV2Dir } from '../helpers/v2-data.js'
-// 聊天流水按批提炼，跨整理、失败和重启都从已完成的位置接着做。
+
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { rmSync, writeFileSync } from 'node:fs'
@@ -10,7 +10,8 @@ import { createMemoryStore } from '../helpers/memory-engine.js'
 import { normalize } from '../../src/core/config/index.ts'
 import { cleanupDir } from '../helpers/cleanup.js'
 
-const dateKey = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+const dateKey = (date) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 const log = { info() {}, warn() {}, debug() {} }
 
 function setup(t, lines, day = dateKey(new Date())) {
@@ -19,30 +20,67 @@ function setup(t, lines, day = dateKey(new Date())) {
   process.env.AURABOT_DATA_DIR = dir
   const logs = new Map([[day, lines]])
   const calls = []
-  let failOnce = '', invalidOnce = ''
-  const dsh = { get: () => null, llm: { async *stream({ system, messages }) {
-    const text = messages[0].content[0].text
-    if (system.includes('整理长期记忆')) {
-      const ids = [...text.matchAll(/消息-(\d+)-结束/g)].map((m) => Number(m[1]))
-      calls.push(ids)
-      if (failOnce && text.includes(failOnce)) { failOnce = ''; throw new Error('模型暂时失败') }
-      if (invalidOnce && text.includes(invalidOnce)) { invalidOnce = ''; yield { type: 'text-delta', text: '没有 JSON' } }
-      else yield { type: 'text-delta', text: '[]' }
-    } else if (system.includes('整理自己的记忆')) yield { type: 'text-delta', text: '{"text":"我记得和对方聊过这些事情"}' }
-    else yield { type: 'text-delta', text: '{"insights":[],"style":[]}' }
-    yield { type: 'finish', reason: { kind: 'completed' } }
-  } } }
-  const hub = { chatLogDays: () => [...logs.keys()], chatLogOf: (d) => logs.get(d) || [], deleteChatLog: (d) => logs.delete(d) }
-  const cfg = normalize({ model: { provider: 'p', model: 'm' }, memory: { keepChatlogDays: 0, keepChatlogSet: true, gistDailyBatches: 12 } })
-  const make = (extra = {}) => createMemoryStore({ dsh, getConfig: () => cfg, hub: { ...hub, ...extra }, log })
+  let failOnce = '',
+    invalidOnce = ''
+  const dsh = {
+    get: () => null,
+    llm: {
+      async *stream({ system, messages }) {
+        const text = messages[0].content[0].text
+        if (system.includes('整理长期记忆')) {
+          const ids = [...text.matchAll(/消息-(\d+)-结束/g)].map((m) => Number(m[1]))
+          calls.push(ids)
+          if (failOnce && text.includes(failOnce)) {
+            failOnce = ''
+            throw new Error('模型暂时失败')
+          }
+          if (invalidOnce && text.includes(invalidOnce)) {
+            invalidOnce = ''
+            yield { type: 'text-delta', text: '没有 JSON' }
+          } else yield { type: 'text-delta', text: '[]' }
+        } else if (system.includes('整理自己的记忆'))
+          yield { type: 'text-delta', text: '{"text":"我记得和对方聊过这些事情"}' }
+        else yield { type: 'text-delta', text: '{"insights":[],"style":[]}' }
+        yield { type: 'finish', reason: { kind: 'completed' } }
+      },
+    },
+  }
+  const hub = {
+    chatLogDays: () => [...logs.keys()],
+    chatLogOf: (d) => logs.get(d) || [],
+    deleteChatLog: (d) => logs.delete(d),
+  }
+  const cfg = normalize({
+    model: { provider: 'p', model: 'm' },
+    memory: { keepChatlogDays: 0, keepChatlogSet: true, gistDailyBatches: 12 },
+  })
+  const make = (extra = {}) =>
+    createMemoryStore({ dsh, getConfig: () => cfg, hub: { ...hub, ...extra }, log })
   t.after(() => {
     if (old === undefined) delete process.env.AURABOT_DATA_DIR
     else process.env.AURABOT_DATA_DIR = old
     cleanupDir(dir)
   })
-  return { make, logs, calls, day, fail: (s) => { failOnce = s }, invalid: (s) => { invalidOnce = s }, progress: () => readMemoryState(dir).processed[day] }
+  return {
+    make,
+    logs,
+    calls,
+    day,
+    fail: (s) => {
+      failOnce = s
+    },
+    invalid: (s) => {
+      invalidOnce = s
+    },
+    progress: () => readMemoryState(dir).processed[day],
+  }
 }
-const linesOf = (n) => Array.from({ length: n }, (_, i) => ({ chatId: `private:${10000001 + i % 3}#qq/adapter-onebot`, who: '朋友', text: `消息-${i}-结束` }))
+const linesOf = (n) =>
+  Array.from({ length: n }, (_, i) => ({
+    chatId: `private:${10000001 + (i % 3)}#qq/adapter-onebot`,
+    who: '朋友',
+    text: `消息-${i}-结束`,
+  }))
 const ids = (calls) => calls.flat().sort((a, b) => a - b)
 
 test('超过三批、多个交错聊天：达到单次上限后留到下次，全部内容恰好提炼一次', async (t) => {
@@ -56,7 +94,10 @@ test('超过三批、多个交错聊天：达到单次上限后留到下次，�
   assert.ok(s.calls.every((batch) => batch.length <= 80))
   mem = s.make()
   assert.equal((await mem.consolidate({ includeToday: true })).ok, true)
-  assert.deepEqual(ids(s.calls), lines.map((_, i) => i))
+  assert.deepEqual(
+    ids(s.calls),
+    lines.map((_, i) => i),
+  )
   const n = s.calls.length
   await mem.consolidate({ includeToday: true })
   assert.equal(s.calls.length, n)
@@ -81,7 +122,10 @@ test('某批失败时保留历史流水和成功批次，下次从失败批次�
   assert.equal((await mem.consolidate()).ok, true)
   assert.equal(s.logs.has(yesterday), false)
   const successful = [completed, ...s.calls.slice(2)]
-  assert.deepEqual(ids(successful), lines.map((_, i) => i))
+  assert.deepEqual(
+    ids(successful),
+    lines.map((_, i) => i),
+  )
   assert.deepEqual(s.calls[2], failed, '只重试失败的批次')
 })
 
@@ -89,8 +133,14 @@ test('一个聊天超出三段时按 80 行顺序提炼，最后一条也不遗�
   const lines = linesOf(301).map((l) => ({ ...l, chatId: 'private:1#qq/adapter-onebot' }))
   const s = setup(t, lines)
   assert.equal((await s.make().consolidate({ includeToday: true })).ok, true)
-  assert.deepEqual(s.calls.map((batch) => batch.length), [80, 80, 80, 61])
-  assert.deepEqual(ids(s.calls), lines.map((_, i) => i))
+  assert.deepEqual(
+    s.calls.map((batch) => batch.length),
+    [80, 80, 80, 61],
+  )
+  assert.deepEqual(
+    ids(s.calls),
+    lines.map((_, i) => i),
+  )
 })
 
 test('旧版数字进度无法证明已完整提炼，升级后从头补提炼并记下新进度', async (t) => {
@@ -100,7 +150,10 @@ test('旧版数字进度无法证明已完整提炼，升级后从头补提炼�
   writeFileSync(file, JSON.stringify({ items: [], processed: { [s.day]: 300 } }))
   const mem = s.make()
   assert.equal((await mem.consolidate({ includeToday: true })).ok, true)
-  assert.deepEqual(ids(s.calls), lines.map((_, i) => i))
+  assert.deepEqual(
+    ids(s.calls),
+    lines.map((_, i) => i),
+  )
   const n = s.calls.length
   await mem.consolidate({ includeToday: true })
   assert.equal(s.calls.length, n)
@@ -121,11 +174,12 @@ test('单条聊天和只含机器人的批次也送去提炼，新增流水不�
   const s = setup(t, [{ chatId: 'private:1#qq/adapter-onebot', who: 'bot', text: '消息-0-结束' }])
   const mem = s.make()
   await mem.consolidate({ includeToday: true })
-  s.logs.get(s.day).push({ chatId: 'private:2#qq/adapter-onebot', who: '朋友', text: '消息-1-结束' })
+  s.logs
+    .get(s.day)
+    .push({ chatId: 'private:2#qq/adapter-onebot', who: '朋友', text: '消息-1-结束' })
   await mem.consolidate({ includeToday: true })
   assert.deepEqual(ids(s.calls), [0, 1])
 })
-
 
 test('她有回合在跑时，后台提炼立刻让路，已完成的批次进度保留（#376）', async (t) => {
   const lines = linesOf(1500)
@@ -151,7 +205,10 @@ test('她有回合在跑时，后台提炼立刻让路，已完成的批次进�
     const r = await mem.consolidate({ background: true })
     assert.equal(r.ok, true)
   }
-  assert.deepEqual(ids(s.calls), lines.map((_, i) => i))
+  assert.deepEqual(
+    ids(s.calls),
+    lines.map((_, i) => i),
+  )
   assert.equal(s.progress().offset, lines.length, '全部流水都已提炼完成')
 })
 
@@ -159,7 +216,7 @@ test('手动整理不因为她在说话而半途让路（后台才让，人点�
   const lines = linesOf(1500)
   const yesterday = dateKey(new Date(Date.now() - 86400_000))
   const s = setup(t, lines, yesterday)
-  // 一开始就有回合在跑：后台整理会整轮跳过，手动整理必须照常提炼并把往日流水清掉。
+
   const mem = s.make({ busy: () => true })
   for (let i = 0; i < 5 && s.logs.has(yesterday); i++) {
     const r = await mem.consolidate({ includeToday: true })

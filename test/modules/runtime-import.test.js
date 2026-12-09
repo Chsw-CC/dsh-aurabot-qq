@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-test('AuraBot startup imports only the Cordis 4 runtime', t => {
+test('AuraBot startup imports only the Cordis 4 runtime', (t) => {
   const home = mkdtempSync(join(tmpdir(), 'aurabot-startup-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))
   const entries = ['./packages/app/index.ts']
@@ -25,9 +25,15 @@ test('AuraBot startup imports only the Cordis 4 runtime', t => {
       } })
       if (typeof (await import(process.argv[1])).apply !== 'function') throw Error('Missing plugin entry')
     `
-    const child = spawnSync(process.execPath, ['--import', './scripts/ts-resolution.mjs', '--input-type=module', '-e', script, entry], {
-      env: { ...process.env, DSH_HOME: home, AURABOT_DATA_DIR: join(home, 'v2') }, encoding: 'utf8', timeout: 30000,
-    })
+    const child = spawnSync(
+      process.execPath,
+      ['--import', './scripts/ts-resolution.mjs', '--input-type=module', '-e', script, entry],
+      {
+        env: { ...process.env, DSH_HOME: home, AURABOT_DATA_DIR: join(home, 'v2') },
+        encoding: 'utf8',
+        timeout: 30000,
+      },
+    )
     assert.equal(child.status, 0, child.stderr || child.error?.message)
   }
 })

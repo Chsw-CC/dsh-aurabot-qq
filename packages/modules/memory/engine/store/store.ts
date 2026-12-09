@@ -3,7 +3,10 @@ import { existsSync, readFileSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Database } from 'minato'
 import type { MemoryState } from '../../../../../src/types/memory.ts'
-import { readLegacyMemory, validateMemory } from '../../../../../src/core/store/migrations/persona-memory.ts'
+import {
+  readLegacyMemory,
+  validateMemory,
+} from '../../../../../src/core/store/migrations/persona-memory.ts'
 
 declare module 'minato' {
   interface Tables {
@@ -26,9 +29,11 @@ async function openScopedMemories(
     for (const entry of entries) {
       if (!entry || typeof entry.scope !== 'string' || !entry.state) continue
       validateMemory(entry.state)
-      await db.withTransaction(async tx => {
+      await db.withTransaction(async (tx) => {
         const [current] = await tx.get(table, { scope: entry.scope })
-        await tx.upsert(table, [{ scope: entry.scope, version: (current?.version || 0) + 1, state: entry.state }])
+        await tx.upsert(table, [
+          { scope: entry.scope, version: (current?.version || 0) + 1, state: entry.state },
+        ])
       })
     }
     unlinkSync(batchRestoreFile)
@@ -37,16 +42,19 @@ async function openScopedMemories(
     const restore = join(dir, 'memory-restore.json')
     const restoring = existsSync(restore)
     if (!restoring && (await db.get(table, { scope }, { fields: ['scope'] })).length) continue
-    const state = restoring ? JSON.parse(readFileSync(restore, 'utf8')) : await readLegacyMemory(dir)
+    const state = restoring
+      ? JSON.parse(readFileSync(restore, 'utf8'))
+      : await readLegacyMemory(dir)
     if (!state) continue
     validateMemory(state)
-    await db.withTransaction(async tx => {
+    await db.withTransaction(async (tx) => {
       const [current] = await tx.get(table, { scope })
-      if (restoring || !current) await tx.upsert(table, [{ scope, version: (current?.version || 0) + 1, state }])
+      if (restoring || !current)
+        await tx.upsert(table, [{ scope, version: (current?.version || 0) + 1, state }])
     })
     if (restoring) unlinkSync(restore)
   }
-  const data = new Map((await db.get(table, {})).map(row => [row.scope, row]))
+  const data = new Map((await db.get(table, {})).map((row) => [row.scope, row]))
   function open(scope: string) {
     type Draft = { state: MemoryState; version: number; changed: boolean }
     const drafts = new AsyncLocalStorage<Draft>()
@@ -55,29 +63,37 @@ async function openScopedMemories(
     async function commit(draft: Draft) {
       validateMemory(draft.state)
       const next = { scope, version: draft.version + 1, state: draft.state }
-      await db.withTransaction(async tx => {
+      await db.withTransaction(async (tx) => {
         const [row] = await tx.get(table, { scope }, { fields: ['version'] })
-        if (closed || (row?.version ?? 0) !== draft.version) throw Error('记忆已被其他操作更新，请重试')
+        if (closed || (row?.version ?? 0) !== draft.version)
+          throw Error('记忆已被其他操作更新，请重试')
         await tx.upsert(table, [next])
       })
       data.set(scope, next)
       draft.version = next.version
       draft.changed = false
     }
-    // Pure reads stay synchronous. A write becomes visible only after commit.
+
     function run<T>(action: () => T): T | Promise<Awaited<T>> {
       if (closed) throw Error('记忆库已关闭')
       if (drafts.getStore()) return action()
       const { state, version } = current()
       const draft = { state, version, changed: false }
       const result = drafts.run(draft, action)
-      if (result instanceof Promise) return result.then(async value => { if (draft.changed) await commit(draft); return value })
+      if (result instanceof Promise)
+        return result.then(async (value) => {
+          if (draft.changed) await commit(draft)
+          return value
+        })
       if (draft.changed) return commit(draft).then(() => result as Awaited<T>)
       return result
     }
     return {
       run,
-      async checkpoint() { const draft = drafts.getStore(); if (draft?.changed) await commit(draft) },
+      async checkpoint() {
+        const draft = drafts.getStore()
+        if (draft?.changed) await commit(draft)
+      },
       load: () => structuredClone(drafts.getStore()?.state ?? current().state),
       snapshot: () => structuredClone(current().state),
       save(state: MemoryState) {
@@ -86,7 +102,9 @@ async function openScopedMemories(
         draft.state = structuredClone(state)
         draft.changed = true
       },
-      close: () => { closed = true },
+      close: () => {
+        closed = true
+      },
     }
   }
   return {
@@ -100,7 +118,11 @@ async function openScopedMemories(
   }
 }
 
-export function openBotMemories(db: Database, roots: { scope: string; dir: string }[] = [], batchRestoreFile?: string) {
+export function openBotMemories(
+  db: Database,
+  roots: { scope: string; dir: string }[] = [],
+  batchRestoreFile?: string,
+) {
   return openScopedMemories(db, 'bot_memory', roots, batchRestoreFile)
 }
 

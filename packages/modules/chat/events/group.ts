@@ -8,7 +8,7 @@ export interface GroupEventDeps {
   getSelfId: () => string
   bot: () => any
   userName(userId: string, guildId?: string): Promise<string>
-  authority?: (session: {type: string; channelId: string; userId: string}) => number
+  authority?: (session: { type: string; channelId: string; userId: string }) => number
   recordNotice: (event: any) => Promise<void>
   hooks: any
   groupResponseMode: (cfg: any, groupId: string, where?: any) => string
@@ -16,28 +16,51 @@ export interface GroupEventDeps {
   log: any
 }
 
-export function createGroupEvents (deps: GroupEventDeps) {
+export function createGroupEvents(deps: GroupEventDeps) {
   const pokeAt = new Map()
   const account = () => {
     const bot = deps.bot()
-    return { platform: bot?.platform || '', id: bot?.id || '', selfId: String(bot?.selfId || deps.getSelfId() || '') }
+    return {
+      platform: bot?.platform || '',
+      id: bot?.id || '',
+      selfId: String(bot?.selfId || deps.getSelfId() || ''),
+    }
   }
   const chatOf = (ev) => {
     const self = account()
-    return { kind: ev.type === 'private' ? 'private' : 'group', chatId: roomKey({ platform: self.platform, botId: self.id, type: ev.type, id: ev.channelId }),
-      groupId: ev.type === 'private' ? '' : String(ev.channelId), userId: String(ev.userId), platform: self.platform, botId: self.id }
+    return {
+      kind: ev.type === 'private' ? 'private' : 'group',
+      chatId: roomKey({ platform: self.platform, botId: self.id, type: ev.type, id: ev.channelId }),
+      groupId: ev.type === 'private' ? '' : String(ev.channelId),
+      userId: String(ev.userId),
+      platform: self.platform,
+      botId: self.id,
+    }
   }
 
   async function onGroupFile(ev) {
     if (deps.isDisposed() || !ev.file?.name || ev.type === 'private') return
     const chat = chatOf(ev)
-    if (!acceptsInbound(deps.getConfig().inboundAccess, account(), { type: chat.kind, channelId: String(ev.channelId), userId: chat.userId })) return
+    if (
+      !acceptsInbound(deps.getConfig().inboundAccess, account(), {
+        type: chat.kind,
+        channelId: String(ev.channelId),
+        userId: chat.userId,
+      })
+    )
+      return
     let nickname = chat.userId
     try {
-      nickname = await deps.userName(chat.userId, chat.groupId) || nickname
+      nickname = (await deps.userName(chat.userId, chat.groupId)) || nickname
     } catch (error) {}
     await deps.onMessage({
-      authority: deps.authority?.(ev) ?? 0, bot: account(), type: ev.type, channelId: chat.groupId, userId: chat.userId, userName: nickname, messageId: '0',
+      authority: deps.authority?.(ev) ?? 0,
+      bot: account(),
+      type: ev.type,
+      channelId: chat.groupId,
+      userId: chat.userId,
+      userName: nickname,
+      messageId: '0',
       elements: [{ type: 'file', attrs: { ...ev.file } }],
     })
   }
@@ -46,28 +69,58 @@ export function createGroupEvents (deps: GroupEventDeps) {
     if (deps.isDisposed()) return
     const self = account().selfId
     const chat = chatOf(ev)
-    if (!acceptsInbound(deps.getConfig().inboundAccess, account(), { type: chat.kind, channelId: String(ev.channelId), userId: chat.userId })) return
+    if (
+      !acceptsInbound(deps.getConfig().inboundAccess, account(), {
+        type: chat.kind,
+        channelId: String(ev.channelId),
+        userId: chat.userId,
+      })
+    )
+      return
     if (String(ev.targetId) !== self || chat.userId === self) return deps.recordNotice(ev)
-    const target = { platform: account().platform, botId:account().id, type: ev.type, id: chat.kind === 'private' ? chat.userId : String(ev.channelId) }
-    if (roomSettings(deps.getConfig(), chatSettingsKey(target)).chat?.triggers?.poke !== true) return deps.recordNotice(ev)
+    const target = {
+      platform: account().platform,
+      botId: account().id,
+      type: ev.type,
+      id: chat.kind === 'private' ? chat.userId : String(ev.channelId),
+    }
+    if (roomSettings(deps.getConfig(), chatSettingsKey(target)).chat?.triggers?.poke !== true)
+      return deps.recordNotice(ev)
     if (deps.hooks?.poke) {
-      try { if (await deps.hooks.poke({ ...ev, chatId: chat.chatId })) return } catch (error) {}
+      try {
+        if (await deps.hooks.poke({ ...ev, chatId: chat.chatId })) return
+      } catch (error) {}
     }
     if (deps.isDisposed()) return
-    if (chat.groupId && deps.groupResponseMode(deps.getConfig(), chat.groupId, chat) !== 'chat') return deps.recordNotice(ev)
+    if (chat.groupId && deps.groupResponseMode(deps.getConfig(), chat.groupId, chat) !== 'chat')
+      return deps.recordNotice(ev)
     const poker = chat.userId
     if (!poker || poker === self) return
     if (Date.now() - (pokeAt.get(chat.chatId) || 0) < 20_000) return deps.recordNotice(ev)
     pokeAt.set(chat.chatId, Date.now())
     let nickname = poker
     try {
-      nickname = await deps.userName(poker, chat.groupId) || poker
+      nickname = (await deps.userName(poker, chat.groupId)) || poker
     } catch (error) {}
     if (deps.isDisposed()) return
     deps.log.info(`${chat.chatId}：${nickname} 戳了戳她`)
     await deps.onMessage({
-      trigger: 'poke', authority:deps.authority?.(ev) ?? 0, target, bot: account(), type: ev.type, channelId: ev.channelId, userId: poker, userName: nickname, messageId: '0',
-      elements: [{ type: 'at', attrs: { id: self } }, { type: 'text', attrs: { content: ev.value ? ' [' + ev.value + '（这是戳一戳的动作）]' : ' [戳了戳你]' } }],
+      trigger: 'poke',
+      authority: deps.authority?.(ev) ?? 0,
+      target,
+      bot: account(),
+      type: ev.type,
+      channelId: ev.channelId,
+      userId: poker,
+      userName: nickname,
+      messageId: '0',
+      elements: [
+        { type: 'at', attrs: { id: self } },
+        {
+          type: 'text',
+          attrs: { content: ev.value ? ' [' + ev.value + '（这是戳一戳的动作）]' : ' [戳了戳你]' },
+        },
+      ],
     })
   }
 

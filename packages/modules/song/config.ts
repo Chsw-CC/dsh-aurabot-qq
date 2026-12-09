@@ -10,7 +10,9 @@ export const config = Schema.object({
   autoPitch: Schema.boolean().default(true).description('根据原唱声线自动变调'),
   selfVoice: Schema.union(['female', 'male']).default('female').description('音色声线'),
   neteaseCookie: Schema.string().role('secret').default('').description('网易云 MUSIC_U'),
-  separatorModel: Schema.string().default('model_bs_roformer_ep_317_sdr_12.9755.ckpt').description('人声分离模型'),
+  separatorModel: Schema.string()
+    .default('model_bs_roformer_ep_317_sdr_12.9755.ckpt')
+    .description('人声分离模型'),
   maxVoiceSec: Schema.natural().min(1).default(120).description('最长时长（秒）'),
   clipStart: Schema.union(['auto', 'head']).default('auto').description('自动选择副歌或从头截取'),
   vocalVolume: Schema.number().min(0).max(10).default(1).description('人声音量'),

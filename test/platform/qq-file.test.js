@@ -1,18 +1,43 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { isStickerSegment, parseMessageEvent } from '../../packages/adapters/qq/onebot-v11/src/message/parse.ts'
+import {
+  isStickerSegment,
+  parseMessageEvent,
+} from '../../packages/adapters/qq/onebot-v11/src/message/parse.ts'
 import { gifFrames } from '../../src/core/message/media/inspect.ts'
 import { readChatFile } from '../../packages/modules/chat-tools/file.ts'
 import { OneBotBot } from '../../packages/adapters/qq/onebot-v11/src/bot.ts'
 
-const file = (over = {}) => ({ name: 'a.txt', size: 5, id: 'f1', url: 'https://x/a', hash: '', busid: 0, ...over })
+const file = (over = {}) => ({
+  name: 'a.txt',
+  size: 5,
+  id: 'f1',
+  url: 'https://x/a',
+  hash: '',
+  busid: 0,
+  ...over,
+})
 const download = (text) => async () => Buffer.from(text)
 const chat = { kind: 'private', userId: '1' }
 
 test('文件段解析出下载需要的字段', () => {
-  const m = parseMessageEvent({ message_type: 'private', user_id: 1, message: [{ type: 'file', data: { name: 'a.txt', size: 5, id: 'f1', url: 'https://x/a', file_hash: 'h' } }] }, 2)
+  const m = parseMessageEvent(
+    {
+      message_type: 'private',
+      user_id: 1,
+      message: [
+        {
+          type: 'file',
+          data: { name: 'a.txt', size: 5, id: 'f1', url: 'https://x/a', file_hash: 'h' },
+        },
+      ],
+    },
+    2,
+  )
   assert.equal(m.text, '[文件 a.txt]')
-  assert.deepEqual(m.files, [{ name: 'a.txt', size: 5, id: 'f1', url: 'https://x/a', hash: 'h', busid: 0 }])
+  assert.deepEqual(m.files, [
+    { name: 'a.txt', size: 5, id: 'f1', url: 'https://x/a', hash: 'h', busid: 0 },
+  ])
 })
 
 test('读文本文件：内容标明只是资料', async () => {
@@ -29,33 +54,86 @@ test('GBK 文本能读出来', async () => {
 })
 
 test('非文本、超大、二进制内容都不读', async () => {
-  assert.equal((await readChatFile({ chat, file: file({ name: 'a.exe' }), download: download('x') })).ok, false)
-  assert.equal((await readChatFile({ chat, file: file({ size: 3 * 1024 * 1024 }), maxBytes: 2 * 1024 * 1024, download: download('x') })).ok, false)
-  assert.equal((await readChatFile({ chat, file: file(), download: async () => Buffer.from([1, 0, 2]) })).ok, false)
+  assert.equal(
+    (await readChatFile({ chat, file: file({ name: 'a.exe' }), download: download('x') })).ok,
+    false,
+  )
+  assert.equal(
+    (
+      await readChatFile({
+        chat,
+        file: file({ size: 3 * 1024 * 1024 }),
+        maxBytes: 2 * 1024 * 1024,
+        download: download('x'),
+      })
+    ).ok,
+    false,
+  )
+  assert.equal(
+    (await readChatFile({ chat, file: file(), download: async () => Buffer.from([1, 0, 2]) })).ok,
+    false,
+  )
 })
 
 test('没有直链时交给 bot.getFileUrl，带上房间和取件凭据', async () => {
   const calls = []
-  const bot = { platform: 'telegram', getFileUrl: async (...args) => { calls.push(args); return 'https://x/b' } }
-  await readChatFile({ bot, chat: { kind: 'group', groupId: '9' }, file: file({ url: '', busid: 102 }), download: download('x') })
+  const bot = {
+    platform: 'telegram',
+    getFileUrl: async (...args) => {
+      calls.push(args)
+      return 'https://x/b'
+    },
+  }
+  await readChatFile({
+    bot,
+    chat: { kind: 'group', groupId: '9' },
+    file: file({ url: '', busid: 102 }),
+    download: download('x'),
+  })
   await readChatFile({ bot, chat, file: file({ url: '', hash: 'h' }), download: download('x') })
-  assert.deepEqual(calls.map((c) => [c[0], c[2]]), [['9', 'group'], ['1', 'private']])
+  assert.deepEqual(
+    calls.map((c) => [c[0], c[2]]),
+    [
+      ['9', 'group'],
+      ['1', 'private'],
+    ],
+  )
   assert.deepEqual(calls[0][1], { name: 'a.txt', id: 'f1', extra: { hash: '', busid: 102 } })
 })
 
 test('OneBot getFileUrl：群和私聊接口不同', async () => {
   const calls = []
-  const bot = new OneBotBot({ isConnected: () => true, call: async (action, params) => { calls.push([action, params]); return { url: 'https://x/b' } } })
-  await readChatFile({ bot, chat: { kind: 'group', groupId: '9' }, file: file({ url: '', busid: 102 }), download: download('x') })
+  const bot = new OneBotBot({
+    isConnected: () => true,
+    call: async (action, params) => {
+      calls.push([action, params])
+      return { url: 'https://x/b' }
+    },
+  })
+  await readChatFile({
+    bot,
+    chat: { kind: 'group', groupId: '9' },
+    file: file({ url: '', busid: 102 }),
+    download: download('x'),
+  })
   await readChatFile({ bot, chat, file: file({ url: '', hash: 'h' }), download: download('x') })
-  assert.deepEqual(calls.map((c) => c[0]), ['get_group_file_url', 'get_private_file_url'])
+  assert.deepEqual(
+    calls.map((c) => c[0]),
+    ['get_group_file_url', 'get_private_file_url'],
+  )
   assert.deepEqual(calls[0][1], { group_id: 9, file_id: 'f1', busid: 102 })
   assert.deepEqual(calls[1][1], { user_id: 1, file_id: 'f1', file_hash: 'h' })
 })
 
 test('gifFrames 数出动图帧数', () => {
   const frame = [0x21, 0xf9, 4, 0, 0, 0, 0, 0]
-  const gif = Buffer.from([...Buffer.from('GIF89a'), ...new Array(7).fill(0), ...frame, ...frame, ...frame])
+  const gif = Buffer.from([
+    ...Buffer.from('GIF89a'),
+    ...new Array(7).fill(0),
+    ...frame,
+    ...frame,
+    ...frame,
+  ])
   assert.equal(gifFrames(gif), 3)
   assert.equal(gifFrames(Buffer.from([0xff, 0xd8, 0xff])), 0)
 })
@@ -71,10 +149,23 @@ test('带文字说明的 sub_type 7 算表情，没说明的不算', () => {
 test('图片文件只在确认能看图时下载；大小、地址和文件内容均受限', async () => {
   const image = file({ name: '原图.JPG' })
   let reads = 0
-  const get = async () => { reads++; return Buffer.from('not a JPEG') }
-  for (const over of [{ canPreview: () => false }, { canPreview: () => null },
-    { file: { ...image, size: 50 * 1048576 + 1 } }, { file: { ...image, url: 'file:///some/image.jpg' } }]) {
-    const r = await readChatFile({ chat, file: image, canPreview: () => true, download: get, ...over })
+  const get = async () => {
+    reads++
+    return Buffer.from('not a JPEG')
+  }
+  for (const over of [
+    { canPreview: () => false },
+    { canPreview: () => null },
+    { file: { ...image, size: 50 * 1048576 + 1 } },
+    { file: { ...image, url: 'file:///some/image.jpg' } },
+  ]) {
+    const r = await readChatFile({
+      chat,
+      file: image,
+      canPreview: () => true,
+      download: get,
+      ...over,
+    })
     assert.equal(r.ok, false)
   }
   assert.equal(reads, 0)
@@ -89,19 +180,40 @@ test('群内 JPEG 和 PNG 文件生成有尺寸上限的真实预览，只返回
   const sharp = await findSharp()
   if (!sharp) return t.skip('需要桌面宿主的 sharp 图片解码器')
   for (const format of ['jpeg', 'png']) {
-    const buf = await sharp({ create: { width: 1400, height: 800, channels: 3, background: '#5a4b2c' } })[format]().toBuffer()
+    const buf = await sharp({
+      create: { width: 1400, height: 800, channels: 3, background: '#5a4b2c' },
+    })
+      [format]()
+      .toBuffer()
     const group = { kind: 'group', groupId: '9' }
     const input = file({ name: `群文件.${format}`, size: buf.length, url: '' })
     const bot = { getFileUrl: async () => 'https://cdn.example/image' }
-    const base = { chat: group, bot, file: input, canPreview: () => true,
-      download: async (url, opts) => { assert.equal(url, 'https://cdn.example/image'); assert.deepEqual(opts, { maxBytes: 50 * 1048576, allowLocal: false }); return buf } }
-    const dsh = { attachments: { admitPromptContent: async ([item]) => {
-      const m = await sharp(Buffer.from(item.data, 'base64')).metadata()
-      assert.equal(m.format, 'jpeg'); assert.equal(m.width, 1024); assert.ok(m.height < m.width)
-      return [{ ...item, attachment: { attachmentId: 'preview' } }]
-    } } }
+    const base = {
+      chat: group,
+      bot,
+      file: input,
+      canPreview: () => true,
+      download: async (url, opts) => {
+        assert.equal(url, 'https://cdn.example/image')
+        assert.deepEqual(opts, { maxBytes: 50 * 1048576, allowLocal: false })
+        return buf
+      },
+    }
+    const dsh = {
+      attachments: {
+        admitPromptContent: async ([item]) => {
+          const m = await sharp(Buffer.from(item.data, 'base64')).metadata()
+          assert.equal(m.format, 'jpeg')
+          assert.equal(m.width, 1024)
+          assert.ok(m.height < m.width)
+          return [{ ...item, attachment: { attachmentId: 'preview' } }]
+        },
+      },
+    }
     const result = await readChatFile({ ...base, dsh })
-    assert.equal(result.ok, true); assert.equal(result.image.attachment.attachmentId, 'preview'); assert.equal(result.image.data, undefined)
+    assert.equal(result.ok, true)
+    assert.equal(result.image.attachment.attachmentId, 'preview')
+    assert.equal(result.image.data, undefined)
     assert.equal((await readChatFile({ ...base, dsh: {} })).ok, false)
   }
 })

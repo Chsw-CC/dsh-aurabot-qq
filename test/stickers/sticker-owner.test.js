@@ -7,11 +7,19 @@ import { createIncomingMessages } from '../../packages/modules/chat/events/messa
 const account = { platform: 'testing', id: 'bot-a', selfId: 'tester-bot' }
 const owner = { platform: account.platform, botId: account.id, userId: 'owner' }
 const sender = { kind: 'group', ...owner, userId: 'member' }
-const cfgFor = who => ({
-  enabled: true, owners: [owner], voice: {}, group: {},
+const cfgFor = (who) => ({
+  enabled: true,
+  owners: [owner],
+  voice: {},
+  group: {},
   stickers: { enabled: true, collect: true, collectWho: who, fromGroups: true, fromPrivate: true },
-  inboundAccess: { limitGroups: false, limitPrivate: false, groups: [], blockedUsers: [],
-    privateUsers: [{ platform: account.platform, botId: account.id, id: 'member' }] },
+  inboundAccess: {
+    limitGroups: false,
+    limitPrivate: false,
+    groups: [],
+    blockedUsers: [],
+    privateUsers: [{ platform: account.platform, botId: account.id, id: 'member' }],
+  },
 })
 
 test('新配置默认只收藏主人，自动配图与系统表情关闭', () => {
@@ -50,17 +58,42 @@ test('入站群表情按实际发送人收藏，授权撤回后在途写入取�
   cfg.inboundAccess.groups.push({ platform: account.platform, botId: account.id, id: 'room' })
   const collected = []
   const cached = []
-  const state = { selfId: account.selfId, images: { remember() {} }, stickers: { remember: (room, images) => cached.push(...images) } }
+  const state = {
+    selfId: account.selfId,
+    images: { remember() {} },
+    stickers: { remember: (room, images) => cached.push(...images) },
+  }
   const { onMessage } = createIncomingMessages({
-    getConfig: () => cfg, isDisposed: () => false, log: { debug() {} }, activity: {}, turnGuard: {},
-    store: { pnow: () => 'default', isBeforeMemoryReset: () => false }, groups: { groupBuf: new Map() },
+    getConfig: () => cfg,
+    isDisposed: () => false,
+    log: { debug() {} },
+    activity: {},
+    turnGuard: {},
+    store: { pnow: () => 'default', isBeforeMemoryReset: () => false },
+    groups: { groupBuf: new Map() },
     policy: { isMuted: () => true },
-    media: { currentMedia: () => state, faces: { nameOf() {} }, quotes: {},
-      stickers: { async collect(image, room, eligible) { collected.push(eligible); return { ok: true } } } },
+    media: {
+      currentMedia: () => state,
+      faces: { nameOf() {} },
+      quotes: {},
+      stickers: {
+        async collect(image, room, eligible) {
+          collected.push(eligible)
+          return { ok: true }
+        },
+      },
+    },
     conversation: { stats: { bump() {} }, refreshFriends() {}, logChat() {} },
   })
-  const send = userId => onMessage({ bot: account, userId, channelId: 'room', type: 'group',
-    messageId: '42', elements: [{ type: 'image', attrs: { sticker: true, src: 'sample.png' } }] })
+  const send = (userId) =>
+    onMessage({
+      bot: account,
+      userId,
+      channelId: 'room',
+      type: 'group',
+      messageId: '42',
+      elements: [{ type: 'image', attrs: { sticker: true, src: 'sample.png' } }],
+    })
   await send('outsider')
   await send('member')
   assert.equal(collected.length, 1)

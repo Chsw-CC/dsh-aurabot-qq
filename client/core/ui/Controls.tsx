@@ -21,11 +21,6 @@ function useStyle() {
   }, [CSS])
 }
 
-// ---------------- 基础控件 ----------------
-// 两种写法都认：内置表单用 on，自己写的模块（panel.js）习惯按受控 input 写 checked。
-// 只认 on 的时候，模块面板里的开关会永远显示「关」：on 是 undefined，点了也不变色，
-// 看着就像点了没反应（dsh-image 的「用 DSH 已接入的模型生图」就是踩这个坑）。
-// label 同理：模块面板习惯写 label，这里当 title 兜住，不至于丢失提示。
 function Switch({
   on,
   checked,
@@ -131,7 +126,13 @@ function Card({
 }) {
   const [open, setOpen] = useState(!collapsible || defaultOpen)
   const head = !title ? null : collapsible ? (
-    <FoldHeading title={title} icon={icon} right={right} open={open} toggle={() => setOpen((v) => !v)} />
+    <FoldHeading
+      title={title}
+      icon={icon}
+      right={right}
+      open={open}
+      toggle={() => setOpen((v) => !v)}
+    />
   ) : (
     <div className="ab-flex" style={{ marginBottom: desc ? 0 : 10 }}>
       <h3>
@@ -188,8 +189,6 @@ function Btn({
   )
 }
 
-/** 自定义下拉：替代系统自带的蓝白 select。options: [{value, label, desc?, group?}] */
-
 let nextSelectId = 0
 
 interface Choice<T> {
@@ -233,11 +232,14 @@ function Select<T>({
   const [query, setQuery] = useState('')
   const needle = query.trim().toLocaleLowerCase()
   const matches = (option: Choice<T>, term: string) =>
-    [option.label, option.optionLabel, option.value, option.desc, option.group].some(text =>
-      text != null && String(text).toLocaleLowerCase().includes(term))
-  const choices = needle ? options.filter(o => matches(o, needle)) : options
-  const filtered = customOption && needle && !options.some(o => String(o.value) === query.trim())
-    ? [...choices, customOption(query.trim())] : choices
+    [option.label, option.optionLabel, option.value, option.desc, option.group].some(
+      (text) => text != null && String(text).toLocaleLowerCase().includes(term),
+    )
+  const choices = needle ? options.filter((o) => matches(o, needle)) : options
+  const filtered =
+    customOption && needle && !options.some((o) => String(o.value) === query.trim())
+      ? [...choices, customOption(query.trim())]
+      : choices
   const trigger = useRef(null)
   const search = useRef(null)
   const cur = options.find((o) => o.value === value)
@@ -297,7 +299,7 @@ function Select<T>({
   }
   const openAt = () => {
     setQuery('')
-    setAct(cur && !cur.disabled ? options.indexOf(cur) : options.findIndex(o => !o.disabled))
+    setAct(cur && !cur.disabled ? options.indexOf(cur) : options.findIndex((o) => !o.disabled))
     setOpen(true)
     onOpen?.()
   }
@@ -314,7 +316,10 @@ function Select<T>({
       let index = act < 0 && direction < 0 ? 0 : act
       for (let i = 0; i < filtered.length; i++) {
         index = (index + direction + filtered.length) % filtered.length
-        if (!filtered[index].disabled) { setAct(index); break }
+        if (!filtered[index].disabled) {
+          setAct(index)
+          break
+        }
       }
     } else if (e.key === 'Enter' || (!open && e.key === ' ')) {
       e.preventDefault()
@@ -324,34 +329,35 @@ function Select<T>({
   }
   let lastGroup = null
   const items = []
-  if (open) filtered.forEach((o, i) => {
-    if (o.group && o.group !== lastGroup)
+  if (open)
+    filtered.forEach((o, i) => {
+      if (o.group && o.group !== lastGroup)
+        items.push(
+          <div key={'g' + i} className="ab-sel-group">
+            {o.group}
+          </div>,
+        )
+      lastGroup = o.group || lastGroup
       items.push(
-        <div key={'g' + i} className="ab-sel-group">
-          {o.group}
+        <div
+          key={'o' + i}
+          id={listId.current + '-' + i}
+          role="option"
+          aria-disabled={o.disabled || undefined}
+          aria-selected={o.value === value}
+          className={cx('ab-sel-opt', o.value === value && 'on', i === act && 'act')}
+          onMouseEnter={() => setAct(i)}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => pick(o)}
+        >
+          <span className="ck">{o.value === value ? '✓' : ''}</span>
+          <span className="tx">
+            <span className="ab-sel-label">{o.optionLabel || o.label}</span>
+            {o.desc ? <span className="ds">{o.desc}</span> : null}
+          </span>
         </div>,
       )
-    lastGroup = o.group || lastGroup
-    items.push(
-      <div
-        key={'o' + i}
-        id={listId.current + '-' + i}
-        role="option"
-        aria-disabled={o.disabled || undefined}
-        aria-selected={o.value === value}
-        className={cx('ab-sel-opt', o.value === value && 'on', i === act && 'act')}
-        onMouseEnter={() => setAct(i)}
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => pick(o)}
-      >
-        <span className="ck">{o.value === value ? '✓' : ''}</span>
-        <span className="tx">
-          <span className="ab-sel-label">{o.optionLabel || o.label}</span>
-          {o.desc ? <span className="ds">{o.desc}</span> : null}
-        </span>
-      </div>,
-    )
-  })
+    })
   return (
     <div
       className={cx('ab-sel', open && 'open', compact && 'ab-sel-compact')}
@@ -364,7 +370,7 @@ function Select<T>({
       <button
         type="button"
         ref={trigger}
-        role={open ? undefined : "combobox"}
+        role={open ? undefined : 'combobox'}
         tabIndex={open ? -1 : 0}
         className="ab-sel-btn"
         data-empty={value == null || value === '' ? true : undefined}
@@ -411,12 +417,12 @@ function Select<T>({
           placeholder="输入关键词筛选"
           value={query}
           onKeyDown={onKey}
-          onChange={e => {
+          onChange={(e) => {
             const next = e.target.value
             setQuery(next)
             const term = next.trim().toLocaleLowerCase()
-            const matchesQuery = options.filter(option => !term || matches(option, term))
-            const first = matchesQuery.findIndex(option => !option.disabled)
+            const matchesQuery = options.filter((option) => !term || matches(option, term))
+            const first = matchesQuery.findIndex((option) => !option.disabled)
             setAct(first >= 0 || !customOption || !term ? first : matchesQuery.length)
           }}
         />
@@ -436,8 +442,6 @@ function Select<T>({
     </div>
   )
 }
-
-/** 卡片式单选：选项少、需要解释时用。 */
 
 function Choices({ value, options, onChange }) {
   return (
@@ -533,7 +537,9 @@ function FaceMapCard({ sources = [] }) {
         ) : null
       }
     >
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8, flexWrap: 'wrap' }}>
+      <div
+        style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8, flexWrap: 'wrap' }}
+      >
         <Seg
           value={kind}
           options={[
@@ -599,7 +605,9 @@ function FaceMapCard({ sources = [] }) {
                     }}
                   />
                 ) : null}
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <span
+                  style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                >
                   {x.kind === 'emoji' ? x.label : x.name}
                 </span>
               </span>
@@ -620,8 +628,6 @@ function FaceMapCard({ sources = [] }) {
     </Card>
   )
 }
-
-/** 滑块 + 数值，比纯数字框直观。 */
 
 function Range({
   value,
@@ -693,8 +699,6 @@ function Empty({ icon, text }: { icon?: ReactNode; text: ReactNode }) {
   )
 }
 
-/** 一行一个的列表框：输入时保留原文（含正在敲的空行），只把解析结果交给草稿。 */
-
 function ListArea({ value, onChange, placeholder, numbers }) {
   const parse = (t) =>
     t
@@ -702,7 +706,7 @@ function ListArea({ value, onChange, placeholder, numbers }) {
       .map((s) => s.trim())
       .filter(Boolean)
   const [text, setText] = useState(value.join('\n'))
-  // 外面改了（保存、撤销、重新载入）而且和框里内容对不上时才覆盖
+
   useEffect(() => {
     if (parse(text).join('\n') !== value.join('\n')) setText(value.join('\n'))
   }, [value.join('\n')])
@@ -722,9 +726,6 @@ function ListArea({ value, onChange, placeholder, numbers }) {
   )
 }
 
-// 绑定到草稿配置的控件
-// 字段构造器：每个方法都是「key 必填、其余可选」的松散签名，调用点按需给参数。
-// 显式标 any，别让 TS 把 (path, props) 推成「两个都必须给」。
 export const FieldDefaults = React.createContext({})
 export const FieldSaved = React.createContext({})
 
@@ -740,7 +741,17 @@ const FieldMenuIcon = ({ kind }: { kind: 'more' | 'json' | 'undo' | 'reset' }) =
   }
   if (kind === 'json') {
     return (
-      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <svg
+        viewBox="0 0 24 24"
+        width="15"
+        height="15"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
         <polyline points="8 7 3 12 8 17" />
         <polyline points="16 7 21 12 16 17" />
         <line x1="14" y1="5" x2="10" y2="19" />
@@ -749,14 +760,34 @@ const FieldMenuIcon = ({ kind }: { kind: 'more' | 'json' | 'undo' | 'reset' }) =
   }
   if (kind === 'undo') {
     return (
-      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <svg
+        viewBox="0 0 24 24"
+        width="15"
+        height="15"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
         <path d="M3 10a9 9 0 1 0 3-6.7L3 6" />
         <path d="M3 3v3h3" />
       </svg>
     )
   }
   return (
-    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg
+      viewBox="0 0 24 24"
+      width="15"
+      height="15"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
       <path d="m7 21-4.3-4.3a1 1 0 0 1 0-1.4l9.6-9.6a1 1 0 0 1 1.4 0l5.6 5.6a1 1 0 0 1 0 1.4L13 19" />
       <path d="M22 21H7" />
       <path d="m5 11 9 9" />
@@ -917,7 +948,9 @@ export function BoundField({ path, draft, setDraft, children }) {
       setPath(
         draft,
         path,
-        getPath(draft, path + 'Set') === true && defaultValue === '' ? null : structuredClone(defaultValue),
+        getPath(draft, path + 'Set') === true && defaultValue === ''
+          ? null
+          : structuredClone(defaultValue),
       ),
     )
   const undo = () =>
@@ -937,8 +970,7 @@ export function BoundField({ path, draft, setDraft, children }) {
   const isDirty = hasBaseline && !settingsEqual(effectiveCurrent, effectiveSaved)
   const isModified =
     hasDefault &&
-    (getPath(draft, path + 'Set') === true ||
-      !settingsEqual(effectiveCurrent, defaultValue))
+    (getPath(draft, path + 'Set') === true || !settingsEqual(effectiveCurrent, defaultValue))
   return (
     <ResetValue
       label={path}
@@ -963,22 +995,29 @@ function useField(draft, setDraft): any {
         {...(extra || {})}
       />
     ),
-    text: (path, props) => props?.type === 'password' ? (
-      <PasswordInput id={props.id} className={cx('ab-input', props.size)} source={{ path }}
-        saved={getPath(draft, path + 'Set')} value={getPath(draft, path)}
-        aria-label={props['aria-label'] || path} placeholder={props.placeholder}
-        onValue={v => setDraft(current => setPath(current, path, v))} />
-    ) : (
-      <input
-        id={props?.id}
-        className={cx('ab-input', props && props.size)}
-        value={getPath(draft, path) ?? ''}
-        placeholder={props && props.placeholder}
-        type={(props && props.type) || 'text'}
-        onChange={(e) => setDraft(setPath(draft, path, e.target.value))}
-        data-empty={(getPath(draft, path) ?? '') === '' || undefined}
-      />
-    ),
+    text: (path, props) =>
+      props?.type === 'password' ? (
+        <PasswordInput
+          id={props.id}
+          className={cx('ab-input', props.size)}
+          source={{ path }}
+          saved={getPath(draft, path + 'Set')}
+          value={getPath(draft, path)}
+          aria-label={props['aria-label'] || path}
+          placeholder={props.placeholder}
+          onValue={(v) => setDraft((current) => setPath(current, path, v))}
+        />
+      ) : (
+        <input
+          id={props?.id}
+          className={cx('ab-input', props && props.size)}
+          value={getPath(draft, path) ?? ''}
+          placeholder={props && props.placeholder}
+          type={(props && props.type) || 'text'}
+          onChange={(e) => setDraft(setPath(draft, path, e.target.value))}
+          data-empty={(getPath(draft, path) ?? '') === '' || undefined}
+        />
+      ),
     area: (path, props) => (
       <textarea
         className={cx('ab-input', props && props.size)}
@@ -1004,7 +1043,9 @@ function useField(draft, setDraft): any {
         max={props && props.max}
         step={(props && props.step) || 1}
         value={getPath(draft, path) ?? ''}
-        onChange={(e) => setDraft(setPath(draft, path, e.target.value === '' ? '' : Number(e.target.value)))}
+        onChange={(e) =>
+          setDraft(setPath(draft, path, e.target.value === '' ? '' : Number(e.target.value)))
+        }
         data-empty={(getPath(draft, path) ?? '') === '' || undefined}
       />
     ),
@@ -1080,12 +1121,6 @@ function Fold({ title, summary = null, icon, children, defaultOpen = true, right
   )
 }
 
-/**
- * 联想预览：输一句 → 走真正的 recall 路径 → 看见「直接命中 / 第几跳 / 从谁联想过来 / 分数打了几折」。
- * 面板「翻一翻」用的是 list()，不经过联想扩散，所以那边看不到跳数，才单独做这个小面板。
- * 后端用 shown:false 调用，预览不会把记忆算成「想起过」（不会偷偷加深）。
- */
-
 function usePersisted(key, initial) {
   const full = 'aurabot.pref.' + key
   const [v, setV] = useState(() => {
@@ -1093,7 +1128,7 @@ function usePersisted(key, initial) {
       const raw = localStorage.getItem(full)
       if (raw === null) return initial
       const parsed = JSON.parse(raw)
-      // 类型要和初值一致，否则旧的脏值会让界面崩
+
       return typeof parsed === typeof initial ? parsed : initial
     } catch (e) {
       return initial
@@ -1106,11 +1141,6 @@ function usePersisted(key, initial) {
   }, [v])
   return [v, setV]
 }
-
-/**
- * 记忆星图面板。
- * 渲染走 smDraw（原版算法）；这里只负责状态、交互和侧栏清单。
- */
 
 export {
   cx,

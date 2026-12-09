@@ -1,5 +1,3 @@
-// 陪伴类小功能：心情、主动搭话。
-
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { dataDir, readJson, writeJson } from '../../../src/core/store/index.ts'
@@ -8,17 +6,19 @@ import { parseMoodTag } from '../../../src/chat/reply/format/mood-tag.ts'
 import { inHourWindow } from '../../../src/core/support/time/time-window.ts'
 import { moodReason } from './context.ts'
 import {
-  DEFAULT_EMOTIONS, FALLBACK_EMOTION_ICON, deriveEmotionVector, emotionKeys,
-  normalizeEmotionVector, normalizeEmotions, resolveEmotion, topEmotion,
+  DEFAULT_EMOTIONS,
+  FALLBACK_EMOTION_ICON,
+  deriveEmotionVector,
+  emotionKeys,
+  normalizeEmotionVector,
+  normalizeEmotions,
+  resolveEmotion,
+  topEmotion,
 } from '../../../src/persona/emotions.ts'
 import { personaDataDir, personaNow } from '../../../src/persona/personas.ts'
 
 type FeelOptions = Partial<Record<'weight' | 'now' | 'silent', any>>
 type ImportEmotionsOptions = Partial<Record<'at' | 'now', any>>
-
-// ---------------- 心情 ----------------
-// 一维心情分 0~100（基线 60）+ 五个主情绪态（happy / warm / calm / down / annoyed），随时间按半衰期回到基线。
-// 零额外回合：由主模型在回复末尾附带内联 `<mood delta="+4" mood="happy" reason="简短原因" />` 标签驱动，彻底移除关键词正则。
 
 export function moodLabel(v) {
   if (v >= 85) return '超开心'
@@ -28,7 +28,6 @@ export function moodLabel(v) {
   return '不太开心'
 }
 
-/** 每种心情下具体怎么说话（给她的提示），平平常常时为空。 */
 export const MOOD_STYLE = {
   超开心: '话多一点、语气活泼，爱用语气词和感叹，更愿意发表情包、发语音，会主动接话、开玩笑',
   心情不错: '语气轻快，爱开点小玩笑，回得积极一些',
@@ -37,7 +36,6 @@ export const MOOD_STYLE = {
   不太开心: '有点小脾气、带点委屈，回得简短，可能会怼一句（但别伤人）；被哄、被夸会消气',
 }
 
-/** 心情对行为的影响倍数：表情包 / 语音概率、回复间隔、群里插话。 */
 export function moodEffects(v) {
   if (v >= 85) return { sticker: 1.6, voice: 1.5, delay: 0.85, chatty: 1.5 }
   if (v >= 70) return { sticker: 1.25, voice: 1.2, delay: 0.92, chatty: 1.2 }
@@ -46,7 +44,6 @@ export function moodEffects(v) {
   return { sticker: 0.3, voice: 0.4, delay: 1.5, chatty: 0.4 }
 }
 
-/** 心情基线的兜底值：没有配置时用它（和上游原来的 60 一致）。改基线只改配置项 mood.base。 */
 export const MOOD_BASE = 60
 
 export function decayed(value, at, halfLifeHours, now = Date.now(), base = MOOD_BASE) {
@@ -63,14 +60,22 @@ export function createMood({
   log = undefined,
   active = () => true,
 }: Record<string, any>) {
-  const file = () => (filePath ? filePath() : personaDataDir(getConfig(), personaNow(getConfig()), 'mood.json'))
-  /** 当前配置的基线：衰减、初始值、兜底、判断提示词四处统一读它。 */
+  const file = () =>
+    filePath ? filePath() : personaDataDir(getConfig(), personaNow(getConfig()), 'mood.json')
+
   const base = () => {
     const v = Number(getMoodConfig()?.base)
-    return Number.isFinite(v) ? Math.min(90, Math.max(10, v)) : MOOD_BASE // 面板是 10~90，手写超出时夹到边上，别退回默认
+    return Number.isFinite(v) ? Math.min(90, Math.max(10, v)) : MOOD_BASE
   }
   let migratedPath = ''
-  const defaultState = () => ({ value: base(), at: Date.now(), reason: '', history: [], emotions: {}, emotionsAt: 0 })
+  const defaultState = () => ({
+    value: base(),
+    at: Date.now(),
+    reason: '',
+    history: [],
+    emotions: {},
+    emotionsAt: 0,
+  })
   const load = () => {
     const target = file()
     if (filePath && legacyFilePath && migratedPath !== target) {
@@ -95,12 +100,9 @@ export function createMood({
     const s = load()
     return Math.round(decayed(s.value, s.at, getMoodConfig().halfLifeHours, Date.now(), base()))
   }
-  /** 心情项配置：面板随时可改，读写都按当下配置走，不缓存（改完立刻生效，与标量同口径）。 */
+
   const emotions = () => normalizeEmotions(getMoodConfig()?.emotions)
-  /**
-   * 当前的情绪向量（已衰减、按当下心情项裁剪）。
-   * 只算不写：state() 是纯读，面板轮询不该产生落盘。
-   */
+
   function emotionState(now = Date.now()) {
     const s = load()
     const list = emotions()
@@ -114,12 +116,9 @@ export function createMood({
     const top = topEmotion(vector, list)
     return { vector, at, list, top }
   }
-  /**
-   * 推一下心情（d 可正可负），记下原因和原因所属的聊天。
-   * chatId 用来防止别的私聊/群里的原因串进当前会话的上下文；不传时只做全局记录。
-   */
+
   function nudge(d, reason, chatId = '') {
-    if (getConfig().debug) return // 调试模式不动心情：心情是持久状态，调试不该留下痕迹
+    if (getConfig().debug) return
     if (!active() || !getMoodConfig().enabled || !d) return
     const s = load()
     const before = current()
@@ -129,31 +128,30 @@ export function createMood({
     s.reason = reason
     s.reasonAt = s.at
     s.reasonChat = String(chatId || '')
-    // 保留 200 条：20 条只够两小时，出问题查不到原因（实测需要回溯半天以上）
-    s.history = [{ at: Date.now(), from: before, to: Math.round(s.value), reason, chatId: s.reasonChat }, ...(s.history || [])].slice(0, 200)
+
+    s.history = [
+      { at: Date.now(), from: before, to: Math.round(s.value), reason, chatId: s.reasonChat },
+      ...(s.history || []),
+    ].slice(0, 200)
     save(s)
-    try { log?.debug?.(`心情 ${before} → ${Math.round(s.value)}（${d > 0 ? '+' : ''}${d}）：${reason}`) } catch (error) {}
+    try {
+      log?.debug?.(`心情 ${before} → ${Math.round(s.value)}（${d > 0 ? '+' : ''}${d}）：${reason}`)
+    } catch (error) {}
   }
-  /**
-   * 这一轮让她「有点什么情绪」：情绪向量里对应项抬一手（衰减在每次结算时统一做）。
-   *
-   * 这是目的引擎等模块上报情绪的唯一入口——
-   * 心情模块是唯一真相，别人的情绪一律走这里，不再自己维护一份向量。
-   *
-   * @param {string|string[]|object} emotion 情绪键 / 键数组 / { 键: 权重 }
-   * @param {object} opts { weight 单项权重(默认0.45)、now、silent=true 时不落盘（预演/预览用） }
-   * @returns {object|null} 结算后的向量；模块关着或调试模式返回 null
-   */
-  function feel(emotion, { weight = 0.45, now = Date.now(), silent = false } : FeelOptions = {}) {
+
+  function feel(emotion, { weight = 0.45, now = Date.now(), silent = false }: FeelOptions = {}) {
     const cfg = getConfig()
     const moodCfg = getMoodConfig()
     if (cfg.debug) return null
     if (!moodCfg?.enabled) return null
     const list = emotions()
     const s = load()
-    const boost = typeof emotion === 'object' && emotion !== null && !Array.isArray(emotion)
-      ? emotion
-      : (Array.isArray(emotion) ? { ...Object.fromEntries(emotion.map((key) => [key, weight])) } : { [String(emotion || '')]: weight })
+    const boost =
+      typeof emotion === 'object' && emotion !== null && !Array.isArray(emotion)
+        ? emotion
+        : Array.isArray(emotion)
+          ? { ...Object.fromEntries(emotion.map((key) => [key, weight])) }
+          : { [String(emotion || '')]: weight }
     const { vector, at } = deriveEmotionVector({
       vector: s.emotions,
       at: s.emotionsAt,
@@ -167,16 +165,18 @@ export function createMood({
       s.emotionsAt = at
       save(s)
     }
-    const keys = Object.keys(boost).map((key) => resolveEmotion(list, key)).filter(Boolean)
-    if (keys.length) { try { log?.debug?.(`情绪 ${keys.join('、')} +${weight}`) } catch (error) {} }
+    const keys = Object.keys(boost)
+      .map((key) => resolveEmotion(list, key))
+      .filter(Boolean)
+    if (keys.length) {
+      try {
+        log?.debug?.(`情绪 ${keys.join('、')} +${weight}`)
+      } catch (error) {}
+    }
     return vector
   }
-  /**
-   * 把别处攒起来的旧向量并进来（一次性迁移用）。
-   * 只并「心情项认识且当前更弱」的项——不覆盖她此刻真实更高的情绪，
-   * 迁移只是把历史搬个位置，不该在迁移瞬间改变她的状态。
-   */
-  function importEmotions(raw, { at = 0, now = Date.now() } : ImportEmotionsOptions = {}) {
+
+  function importEmotions(raw, { at = 0, now = Date.now() }: ImportEmotionsOptions = {}) {
     const cfg = getConfig()
     if (!raw || typeof raw !== 'object') return null
     const list = emotions()
@@ -190,7 +190,7 @@ export function createMood({
       if (!(Number(merged[key]) >= value)) merged[key] = value
     }
     s.emotions = merged
-    // 迁移不重置衰减起点：优先沿用旧向量自己的时间戳，没有就按传入值/现在
+
     s.emotionsAt = Number(s.emotionsAt) || Number(at) || now
     if (!cfg.debug) save(s)
     return s.emotions
@@ -205,10 +205,14 @@ export function createMood({
         ...s,
         value: current(),
         label: moodLabel(current()),
-        // 情绪向量摘要：面板画十条进度条 + 一行「此刻最强的那一项」
+
         emotions: es.vector,
         emotionsAt: es.at,
-        emotionsItems: es.list.map((item) => ({ ...item, icon: item.icon || FALLBACK_EMOTION_ICON, value: es.vector[item.key] || 0 })),
+        emotionsItems: es.list.map((item) => ({
+          ...item,
+          icon: item.icon || FALLBACK_EMOTION_ICON,
+          value: es.vector[item.key] || 0,
+        })),
         emotionTop: es.top,
       }
     },
@@ -217,16 +221,13 @@ export function createMood({
     feel,
     importEmotions,
     emotions: () => emotions(),
-    /** 情绪强弱画像（提示词措辞用）；未知键回中性偏弱。 */
+
     emotionProfile: (key) => {
       const list = emotions()
       const item = list.find((x) => x.key === String(key || ''))
       return item ? { valence: item.valence, arousal: item.arousal } : { valence: 0, arousal: 0.4 }
     },
-    /**
-     * 消费主模型在回复末尾附带的内联 `<mood delta="..." mood="..." reason="..." />` 标签。
-     * 零额外模型回合：没写标签就保持现状，写了就同步更新一维心情分与主情绪态。
-     */
+
     applyReplyTag(rawReply, { chatId = '' } = {}) {
       if (getConfig().debug) return null
       if (!active() || !getMoodConfig()?.enabled) return null
@@ -243,10 +244,7 @@ export function createMood({
       }
       return parsed
     },
-    /**
-     * 给每一轮的上下文：心情明显偏离平常时，告诉她现在的状态和该怎么说话。
-     * chat 传了聊天信息时，只有原因也来自这个聊天才带上「因为…」；旧存档没记来源就只报心情，不猜是谁。
-     */
+
     contextLine(chat) {
       if (!getMoodConfig().enabled) return ''
       const s = load()
@@ -265,4 +263,3 @@ export function createMood({
     },
   }
 }
-

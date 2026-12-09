@@ -1,4 +1,3 @@
-// 面板的通知开关只改通知设置：以前只把 { notice } 交给 setConfig，保存时只和默认值合并，整份配置被重置。
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync } from 'node:fs'
@@ -20,13 +19,16 @@ before(async () => {
   process.env.AURABOT_DATA_DIR = dataDir
   process.env.AURABOT_WORKSPACE = join(dataDir, 'ws')
   mkdirSync(join(dataDir, 'ws'), { recursive: true })
-  writeSettings({
-    enabled: true,
-    setupDone: true,
-    owners: [{ platform: 'qq', userId: String(OWNER) }],
-    allow: { private: [OWNER], groups: ['555'] },
-    ext: { 'adapter-onebot': { httpUrl: 'http://127.0.0.1:9', wsUrl: 'ws://127.0.0.1:9' } },
-  }, {})
+  writeSettings(
+    {
+      enabled: true,
+      setupDone: true,
+      owners: [{ platform: 'qq', userId: String(OWNER) }],
+      allow: { private: [OWNER], groups: ['555'] },
+      ext: { 'adapter-onebot': { httpUrl: 'http://127.0.0.1:9', wsUrl: 'ws://127.0.0.1:9' } },
+    },
+    {},
+  )
   fake = createFakeDsh({ brain: async () => '嗯' })
   const host = await import('../../../packages/app/index.ts')
   api = host.apply(fake.ctx)

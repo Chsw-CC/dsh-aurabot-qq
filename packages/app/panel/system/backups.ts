@@ -25,10 +25,19 @@ import {
   snapshotsParentDir,
 } from '../../backup/reset.ts'
 
-export function registerBackups({ database, http, VERSION, getConfig, log, openFolder, isUnloaded, setConfig }) {
+export function registerBackups({
+  database,
+  http,
+  VERSION,
+  getConfig,
+  log,
+  openFolder,
+  isUnloaded,
+  setConfig,
+}) {
   const { route, readRaw, readBody } = http
   let gitProbe: Promise<boolean> | undefined
-  const localGit = () => gitProbe ??= hasLocalGit()
+  const localGit = () => (gitProbe ??= hasLocalGit())
   let backupJob = null,
     zipJob = null,
     pushJob = null,
@@ -38,7 +47,6 @@ export function registerBackups({ database, http, VERSION, getConfig, log, openF
     pushTimer = undefined
   }
 
-  // 备份：文件里有账号凭证，只存在本机文件夹，不提供网页下载（backupJob 声明在文件顶部，云备份的定时器要提前用到）
   const backupAction = (run) => async (req) => {
     if (req.method !== 'POST' || req.headers?.['x-aurabot-backup'] !== '1')
       return { ok: false, message: '请从面板发起操作' }
@@ -103,10 +111,14 @@ export function registerBackups({ database, http, VERSION, getConfig, log, openF
         },
       })
         .then(async (result) => {
-          let revision = '', gitError = ''
+          let revision = '',
+            gitError = ''
           if (await localGit()) {
-            try { revision = await recordLocalBackup(result) }
-            catch (error) { gitError = String(error?.message || error) }
+            try {
+              revision = await recordLocalBackup(result)
+            } catch (error) {
+              gitError = String(error?.message || error)
+            }
           }
           zipJob = { running: false, kind: 'zip', result, revision, gitError }
           log.info(`ZIP 备份完成：${result.name}，${result.files} 个文件`)
@@ -124,7 +136,9 @@ export function registerBackups({ database, http, VERSION, getConfig, log, openF
       const body = await readBody(req).catch(() => ({}))
       if (body?.target === 'zip') {
         const dir = dataDir('backups')
-        try { mkdirSync(dir, { recursive: true }) } catch {}
+        try {
+          mkdirSync(dir, { recursive: true })
+        } catch {}
         return openFolder(dir)
       }
       try {
@@ -173,7 +187,7 @@ export function registerBackups({ database, http, VERSION, getConfig, log, openF
       }
     }),
   )
-  // ---------- 云备份：每天到点自动打包，并把最新备份推到 Gitee 私有仓库（走本机 git）----------
+
   const alive = () => {
     try {
       return !isUnloaded()
@@ -221,12 +235,14 @@ export function registerBackups({ database, http, VERSION, getConfig, log, openF
     '/backup/remote/config',
     backupAction(async (req) => {
       const patch = { ...(await readBody(req)) }
-      if (patch.token === '') delete patch.token // 令牌留空 = 沿用旧值，别把配好的抹掉
-      if (patch.webdav?.password === '') delete patch.webdav.password // WebDAV 密码同理
-      setConfig(mergeFromPanel(getConfig(), { backup: { remote: patch } })) // setConfig 里会重排定时器
+      if (patch.token === '') delete patch.token
+      if (patch.webdav?.password === '') delete patch.webdav.password
+      setConfig(mergeFromPanel(getConfig(), { backup: { remote: patch } }))
       const r = getConfig().backup.remote
       const where = r.provider === 'webdav' ? r.webdav?.url || 'WebDAV' : `${r.owner}/${r.repo}`
-      log.info(`云备份设置已更新｜${r.enabled ? `每天 ${r.time} 推 ${where}，留 ${r.keep} 份` : '关'}`)
+      log.info(
+        `云备份设置已更新｜${r.enabled ? `每天 ${r.time} 推 ${where}，留 ${r.keep} 份` : '关'}`,
+      )
       return { ok: true, message: '存好了', remote: remoteView() }
     }),
   )
@@ -240,13 +256,15 @@ export function registerBackups({ database, http, VERSION, getConfig, log, openF
       let sourceName = ''
       if (pack || configOnly) {
         const result = await createBackup({
-        database:database?.(),
+          database: database?.(),
           version: VERSION,
           workspaceDir: workspaceDirOf(getConfig()),
           configOnly,
         })
         sourceName = result.name
-        log.info(`${configOnly ? '仅配置' : ''}云备份打包完成：${result.name}，${result.files} 个文件`)
+        log.info(
+          `${configOnly ? '仅配置' : ''}云备份打包完成：${result.name}，${result.files} 个文件`,
+        )
       }
       const r = await pushBackup(remote, { version: VERSION, sourceName })
       pushJob = { running: false, ok: true, result: r, at: Date.now() }
@@ -255,7 +273,7 @@ export function registerBackups({ database, http, VERSION, getConfig, log, openF
       pushJob = { running: false, ok: false, error: error.message, at: Date.now() }
       log.error('云备份推送失败：', error.message)
     } finally {
-      scheduleRemoteBackup() // 打包+推送耗时不定，跑完重排到下一天
+      scheduleRemoteBackup()
     }
     return { ok: true, message: '推送流程跑完了，结果看状态' }
   }

@@ -8,8 +8,10 @@ interface DialogOptions {
   input?: string
 }
 
-export function askDialog(options: DialogOptions): Promise<{ action: string; checked: boolean; value: string }> {
-  return new Promise(resolve => {
+export function askDialog(
+  options: DialogOptions,
+): Promise<{ action: string; checked: boolean; value: string }> {
+  return new Promise((resolve) => {
     const dialog = document.createElement('dialog')
     dialog.className = 'ab-dialog'
     dialog.setAttribute('aria-label', options.title)
@@ -37,8 +39,15 @@ export function askDialog(options: DialogOptions): Promise<{ action: string; che
     const actions = add('div', '')
     actions.className = 'ab-dialog-actions'
     const buttons: Array<[string, string | undefined]> = options.discard
-      ? [['discard', options.discard], ['accept', options.accept || '确定'], ['cancel', '留在此页']]
-      : [['cancel', '取消'], ['accept', options.accept || '确定']]
+      ? [
+          ['discard', options.discard],
+          ['accept', options.accept || '确定'],
+          ['cancel', '留在此页'],
+        ]
+      : [
+          ['cancel', '取消'],
+          ['accept', options.accept || '确定'],
+        ]
     const primaryAction = options.discard ? 'cancel' : 'accept'
     let primaryButton: HTMLElement | null = null
     for (const [action, label] of buttons) {
@@ -50,13 +59,22 @@ export function askDialog(options: DialogOptions): Promise<{ action: string; che
     }
     dialog.onclose = () => {
       dialog.remove()
-      resolve({ action: dialog.returnValue || 'cancel', checked: check.checked, value: input.value })
+      resolve({
+        action: dialog.returnValue || 'cancel',
+        checked: check.checked,
+        value: input.value,
+      })
     }
-    const root = document.activeElement?.closest('.ab-root') || document.querySelector('.ab-root') || document.body
+    const root =
+      document.activeElement?.closest('.ab-root') ||
+      document.querySelector('.ab-root') ||
+      document.body
     root.append(dialog)
     dialog.showModal()
-    if (options.input !== undefined) { input.focus(); input.select() }
-    else (primaryButton || actions.querySelector('button'))?.focus()
+    if (options.input !== undefined) {
+      input.focus()
+      input.select()
+    } else (primaryButton || actions.querySelector('button'))?.focus()
   })
 }
 export async function confirmAction(message: string) {
@@ -67,11 +85,19 @@ export async function askText(message: string, input: string) {
   return r.action === 'accept' ? r.value : null
 }
 export async function confirmRemoval(name: string, message: string) {
-  const result = await askDialog({ title: '卸载' + name, message, accept: '确认卸载', check: '同时清除插件数据和设置' })
+  const result = await askDialog({
+    title: '卸载' + name,
+    message,
+    accept: '确认卸载',
+    check: '同时清除插件数据和设置',
+  })
   return result.action === 'accept' ? result.checked : null
 }
 
-export function editJsonDialog(title: string, initialValue: unknown): Promise<{ ok: true; value: unknown } | null> {
+export function editJsonDialog(
+  title: string,
+  initialValue: unknown,
+): Promise<{ ok: true; value: unknown } | null> {
   return new Promise((resolve) => {
     const dialog = document.createElement('dialog')
     dialog.className = 'ab-dialog ab-json-dialog'
@@ -117,7 +143,9 @@ export function editJsonDialog(title: string, initialValue: unknown): Promise<{ 
       try {
         await navigator.clipboard?.writeText(textarea.value)
         copyBtn.textContent = '已复制'
-        setTimeout(() => { copyBtn.textContent = '复制到剪贴板' }, 1400)
+        setTimeout(() => {
+          copyBtn.textContent = '复制到剪贴板'
+        }, 1400)
       } catch {
         err.textContent = '复制失败，请手动选中复制。'
       }
@@ -139,7 +167,9 @@ export function editJsonDialog(title: string, initialValue: unknown): Promise<{ 
       }
     }
 
-    textarea.oninput = () => { err.textContent = '' }
+    textarea.oninput = () => {
+      err.textContent = ''
+    }
     actions.append(copyBtn, saveBtn)
     dialog.append(actions)
 
@@ -148,7 +178,10 @@ export function editJsonDialog(title: string, initialValue: unknown): Promise<{ 
       resolve(committed ? { ok: true, value: parsedResult } : null)
     }
 
-    const root = document.activeElement?.closest('.ab-root') || document.querySelector('.ab-root') || document.body
+    const root =
+      document.activeElement?.closest('.ab-root') ||
+      document.querySelector('.ab-root') ||
+      document.body
     root.append(dialog)
     dialog.showModal()
     textarea.focus()

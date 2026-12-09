@@ -1,4 +1,3 @@
-// #255：系统自带语音兜底按平台选，自检不再写死 Windows 语音，拿到的非 WAV 也能转成识别用的 PCM16 WAV。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -21,10 +20,16 @@ test('明确要系统语音时不再先试 edge（否则 macOS 会被 edge 截�
 })
 
 test('自检：有系统语音就先用系统语音，不再写死 windows', () => {
-  const src = readFileSync(new URL('../../packages/modules/voice/index.ts', import.meta.url), 'utf8')
+  const src = readFileSync(
+    new URL('../../packages/modules/voice/index.ts', import.meta.url),
+    'utf8',
+  )
   assert.doesNotMatch(src, /textToSpeech\(text, \{ engine: 'windows' \}\)/)
   assert.match(src, /const system = systemVoiceEngine\(\)/)
-  assert.match(src, /textToSpeech\(text, system \? \{ engine: system \} : \{\}, ctx\.logger, ctx\.python\)/)
+  assert.match(
+    src,
+    /textToSpeech\(text, system \? \{ engine: system \} : \{\}, ctx\.logger, ctx\.python\)/,
+  )
   assert.match(src, /toMono16k\(asPcmWav\(file, readFileSync\(file\)/)
 })
 
@@ -36,8 +41,14 @@ test('PCM16 WAV 直接放行，不再调 ffmpeg', () => {
 test('非 WAV（比如 edge 的 mp3）没有 ffmpeg 时给人话错误，不抛「不是 WAV」', () => {
   const mp3 = Buffer.from('ID3xxxx', 'ascii')
   const noFfmpeg = { findFfmpegFn: () => '' }
-  assert.throws(() => asPcmWav('x.mp3', mp3, '', { ...noFfmpeg, platform: 'linux' }), /不是 PCM16 WAV.*ffmpeg/)
-  assert.throws(() => asPcmWav('x.mp3', mp3, '', { ...noFfmpeg, platform: 'darwin' }), /不是 PCM16 WAV.*ffmpeg/)
+  assert.throws(
+    () => asPcmWav('x.mp3', mp3, '', { ...noFfmpeg, platform: 'linux' }),
+    /不是 PCM16 WAV.*ffmpeg/,
+  )
+  assert.throws(
+    () => asPcmWav('x.mp3', mp3, '', { ...noFfmpeg, platform: 'darwin' }),
+    /不是 PCM16 WAV.*ffmpeg/,
+  )
 })
 
 test('非 WAV 有 ffmpeg 时真走转换：读回转换结果并清掉临时文件', async () => {
@@ -48,12 +59,20 @@ test('非 WAV 有 ffmpeg 时真走转换：读回转换结果并清掉临时文�
   const input = join(dir, 'in.mp3')
   writeFileSync(input, 'ID3xxxx')
   const wav = buildWav(new Int16Array([0, 1, -1, 2]), 16000)
-  const runFn = (bin, args) => { writeFileSync(args.at(-1), wav); return { status: 0, stderr: '' } }
+  const runFn = (bin, args) => {
+    writeFileSync(args.at(-1), wav)
+    return { status: 0, stderr: '' }
+  }
   try {
-    const out = asPcmWav(input, Buffer.from('ID3xxxx'), '', { findFfmpegFn: () => '/fake/ffmpeg', runFn })
+    const out = asPcmWav(input, Buffer.from('ID3xxxx'), '', {
+      findFfmpegFn: () => '/fake/ffmpeg',
+      runFn,
+    })
     assert.deepEqual(out, wav)
     assert.equal(existsSync(join(dir, 'in.16k.wav')), false, '转换后的临时文件要清掉')
-  } finally { cleanupDir(dir) }
+  } finally {
+    cleanupDir(dir)
+  }
 })
 
 test('转换失败时报清楚原因，不留下临时文件', async () => {
@@ -65,12 +84,21 @@ test('转换失败时报清楚原因，不留下临时文件', async () => {
   writeFileSync(input, 'ID3xxxx')
   const runFn = () => ({ status: 1, stderr: 'Invalid data found when processing input' })
   try {
-    assert.throws(() => asPcmWav(input, Buffer.from('ID3xxxx'), '', { findFfmpegFn: () => '/fake/ffmpeg', runFn }), /音频转 WAV 失败.*Invalid data/)
+    assert.throws(
+      () =>
+        asPcmWav(input, Buffer.from('ID3xxxx'), '', { findFfmpegFn: () => '/fake/ffmpeg', runFn }),
+      /音频转 WAV 失败.*Invalid data/,
+    )
     assert.equal(existsSync(join(dir, 'in.16k.wav')), false)
-  } finally { cleanupDir(dir) }
+  } finally {
+    cleanupDir(dir)
+  }
 })
 
 test('macOS say 调用把文本放在 -- 之后，避免正文被当成选项', () => {
-  const src = readFileSync(new URL('../../packages/modules/voice/tts/index.ts', import.meta.url), 'utf8')
+  const src = readFileSync(
+    new URL('../../packages/modules/voice/tts/index.ts', import.meta.url),
+    'utf8',
+  )
   assert.match(src, /'--data-format=LEI16@16000'[\s\S]{0,80}'--', text\]/)
 })

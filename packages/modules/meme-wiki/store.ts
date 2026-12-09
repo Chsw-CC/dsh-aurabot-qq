@@ -1,7 +1,3 @@
-/**
- * 梗知识库本地持久化存储：支持云端分页同步合并、手工增删、旧 JSON/SQLite 词库导入、
- * 轻量纯 JS 拼音模糊检索与分页预览。
- */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -61,12 +57,15 @@ export const MAX_ENTRIES = 20000
 
 const clean = (value: unknown, size: number) =>
   typeof value === 'string'
-    ? value.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu, ' ').trim().slice(0, size)
+    ? value
+        .replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu, ' ')
+        .trim()
+        .slice(0, size)
     : ''
 
 function cleanList(raw: unknown, maxItems = 12, itemSize = 64): string[] {
   const arr = Array.isArray(raw) ? raw : clean(raw, 1800).split(/[,，、;；]/u)
-  return [...new Set(arr.map(item => clean(item, itemSize)).filter(Boolean))].slice(0, maxItems)
+  return [...new Set(arr.map((item) => clean(item, itemSize)).filter(Boolean))].slice(0, maxItems)
 }
 
 export function normalizeEntries(rows: unknown, defaultSource: MemeSource = 'import'): MemeEntry[] {
@@ -87,9 +86,11 @@ export function normalizeEntries(rows: unknown, defaultSource: MemeSource = 'imp
     const key = compactTerm(title)
     if (!key || seen.has(key)) continue
     seen.add(key)
-    const source = (['builtin', 'cloud', 'manual', 'import', 'moegirl'].includes(String(row.source))
-      ? String(row.source)
-      : defaultSource) as MemeSource
+    const source = (
+      ['builtin', 'cloud', 'manual', 'import', 'moegirl'].includes(String(row.source))
+        ? String(row.source)
+        : defaultSource
+    ) as MemeSource
     out.push({
       title,
       summary,
@@ -113,16 +114,30 @@ function readSqliteRows(bytes: Buffer): Record<string, unknown>[] {
     const db = new DatabaseSync(file, { readOnly: true, allowExtension: false })
     try {
       db.exec('PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; PRAGMA temp_store=MEMORY')
-      const table = db.prepare("SELECT type FROM pragma_table_list WHERE schema='main' AND name='memes'").get() as { type?: string } | undefined
+      const table = db
+        .prepare("SELECT type FROM pragma_table_list WHERE schema='main' AND name='memes'")
+        .get() as { type?: string } | undefined
       if (table?.type !== 'table') throw Error('SQLite 词库缺少普通数据表 memes。')
-      const columns = new Set((db.prepare('PRAGMA main.table_info(memes)').all() as Array<{ name: string }>).map(row => row.name))
-      if (!columns.has('title') || !['summary', 'usage', 'origin'].some(k => columns.has(k))) {
+      const columns = new Set(
+        (db.prepare('PRAGMA main.table_info(memes)').all() as Array<{ name: string }>).map(
+          (row) => row.name,
+        ),
+      )
+      if (!columns.has('title') || !['summary', 'usage', 'origin'].some((k) => columns.has(k))) {
         throw Error('memes 表缺少标题或释义字段。')
       }
-      const fields = Object.entries({ title: 96, aliases: 1800, summary: 1000, usage: 1000, origin: 1000 })
+      const fields = Object.entries({
+        title: 96,
+        aliases: 1800,
+        summary: 1000,
+        usage: 1000,
+        origin: 1000,
+      })
         .filter(([k]) => columns.has(k))
         .map(([k, n]) => `substr(${k},1,${n}) AS ${k}`)
-      return db.prepare(`SELECT ${fields.join(',')} FROM main.memes LIMIT ${MAX_ENTRIES + 1}`).all() as Record<string, unknown>[]
+      return db
+        .prepare(`SELECT ${fields.join(',')} FROM main.memes LIMIT ${MAX_ENTRIES + 1}`)
+        .all() as Record<string, unknown>[]
     } finally {
       db.close()
     }
@@ -140,11 +155,13 @@ interface IndexedEntry {
 }
 
 function buildIndex(list: MemeEntry[]): IndexedEntry[] {
-  return list.map(entry => ({
+  return list.map((entry) => ({
     entry,
     key: compactTerm(entry.title),
     titleKey: indexKey(entry.title),
-    aliasKeys: [...(entry.aliases || []), ...(entry.keywords || [])].map(indexKey).filter(item => item.compact),
+    aliasKeys: [...(entry.aliases || []), ...(entry.keywords || [])]
+      .map(indexKey)
+      .filter((item) => item.compact),
     summaryCompact: compactTerm(entry.summary),
   }))
 }
@@ -169,7 +186,9 @@ export function createMemeStore(file: string) {
         records = buildIndex(normalizeEntries(raw, 'import'))
       } else if (raw && typeof raw === 'object' && Array.isArray(raw.entries)) {
         lastSyncedAt = typeof raw.lastSyncedAt === 'string' ? raw.lastSyncedAt : ''
-        records = buildIndex(raw.entries.length ? normalizeEntries(raw.entries, 'cloud') : BUILTIN_SAMPLES)
+        records = buildIndex(
+          raw.entries.length ? normalizeEntries(raw.entries, 'cloud') : BUILTIN_SAMPLES,
+        )
       } else {
         records = buildIndex(BUILTIN_SAMPLES)
       }
@@ -188,7 +207,7 @@ export function createMemeStore(file: string) {
     const payload: MemeStoreFile = {
       version: 2,
       lastSyncedAt,
-      cloudCount: capped.filter(item => item.source === 'cloud').length,
+      cloudCount: capped.filter((item) => item.source === 'cloud').length,
       entries: capped,
     }
     writeJson(file, payload)
@@ -226,7 +245,7 @@ export function createMemeStore(file: string) {
     return hits
       .sort((a, b) => b.score - a.score || a.entry.title.length - b.entry.title.length)
       .slice(0, maximum)
-      .map(hit => ({ ...hit.entry, score: hit.score }))
+      .map((hit) => ({ ...hit.entry, score: hit.score }))
   }
 
   function listPage({
@@ -242,12 +261,12 @@ export function createMemeStore(file: string) {
     if (query) {
       filtered = search(query, MAX_ENTRIES).map(({ score: _score, ...entry }) => entry)
       if (sourceFilter && sourceFilter !== 'all') {
-        filtered = filtered.filter(item => item.source === sourceFilter)
+        filtered = filtered.filter((item) => item.source === sourceFilter)
       }
     } else {
       filtered = load()
-        .map(item => item.entry)
-        .filter(item => !sourceFilter || sourceFilter === 'all' || item.source === sourceFilter)
+        .map((item) => item.entry)
+        .filter((item) => !sourceFilter || sourceFilter === 'all' || item.source === sourceFilter)
     }
     const total = filtered.length
     const totalPages = Math.max(1, Math.ceil(total / safeSize))
@@ -262,7 +281,12 @@ export function createMemeStore(file: string) {
     }
   }
 
-  function upsertManual(input: { title: string; summary: string; aliases?: string[] | string; tags?: string[] | string }) {
+  function upsertManual(input: {
+    title: string
+    summary: string
+    aliases?: string[] | string
+    tags?: string[] | string
+  }) {
     const title = clean(input.title, 96)
     const summary = clean(input.summary, 1000)
     if (!title || !summary) throw Error('词条标题和释义都不能为空。')
@@ -275,8 +299,8 @@ export function createMemeStore(file: string) {
       source: 'manual',
       updatedAt: new Date().toISOString(),
     }
-    const current = load().map(item => item.entry)
-    const idx = current.findIndex(item => compactTerm(item.title) === key)
+    const current = load().map((item) => item.entry)
+    const idx = current.findIndex((item) => compactTerm(item.title) === key)
     if (idx >= 0) current[idx] = entry
     else current.unshift(entry)
     persist(current)
@@ -286,15 +310,15 @@ export function createMemeStore(file: string) {
   function remove(title: string): boolean {
     const key = compactTerm(title)
     if (!key) return false
-    const current = load().map(item => item.entry)
-    const next = current.filter(item => compactTerm(item.title) !== key)
+    const current = load().map((item) => item.entry)
+    const next = current.filter((item) => compactTerm(item.title) !== key)
     if (next.length === current.length) return false
     persist(next)
     return true
   }
 
   function mergeCloud(incoming: MemeEntry[], { replaceCloud = false } = {}) {
-    const current = load().map(item => item.entry)
+    const current = load().map((item) => item.entry)
     const byKey = new Map<string, MemeEntry>()
     for (const item of current) {
       if (replaceCloud && item.source === 'cloud') continue
@@ -314,7 +338,7 @@ export function createMemeStore(file: string) {
     }
     lastSyncedAt = new Date().toISOString()
     const merged = [...byKey.values()]
-    // 手动词条排最前，其次按更新时间倒序
+
     merged.sort((a, b) => {
       if (a.source === 'manual' && b.source !== 'manual') return -1
       if (b.source === 'manual' && a.source !== 'manual') return 1
@@ -327,8 +351,14 @@ export function createMemeStore(file: string) {
   function replaceFromImport(bytes: Buffer): number {
     if (!bytes.length || bytes.length > MAX_UPLOAD_BYTES) throw Error('词库文件须在 32 MiB 以内。')
     const isSqlite = bytes.subarray(0, 16).equals(Buffer.from('SQLite format 3\0'))
-    const parsed = isSqlite ? readSqliteRows(bytes) : JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/u, ''))
-    const rows = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.entries) ? parsed.entries : parsed
+    const parsed = isSqlite
+      ? readSqliteRows(bytes)
+      : JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/u, ''))
+    const rows = Array.isArray(parsed)
+      ? parsed
+      : Array.isArray(parsed?.entries)
+        ? parsed.entries
+        : parsed
     const next = normalizeEntries(rows, 'import')
     persist(next)
     return next.length

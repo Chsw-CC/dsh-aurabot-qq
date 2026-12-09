@@ -4,10 +4,11 @@ export { FACT_TIERS }
 export const isFactTier = (tier) => FACT_TIERS.some((t) => t.id === tier)
 export const isPermanentTier = (tier) => tier === 0 || tier === 'core'
 export const followUpTier = (tier) => FACT_TIERS.some((t) => t.id === tier && t.followUp)
-export const tierDays = (tier, configured = {}) => isFactTier(tier) && tier !== 0 ? configured[tier] ?? DEFAULT_TIER_DAYS[tier] : null
-export const factTiers = (configured = {}) => FACT_TIERS.map((t) => ({ id: t.id, label: t.label, days: tierDays(t.id, configured) }))
+export const tierDays = (tier, configured = {}) =>
+  isFactTier(tier) && tier !== 0 ? (configured[tier] ?? DEFAULT_TIER_DAYS[tier]) : null
+export const factTiers = (configured = {}) =>
+  FACT_TIERS.map((t) => ({ id: t.id, label: t.label, days: tierDays(t.id, configured) }))
 
-// 新编号不表示重要程度；重复事实只提升保留期，永久不能被自动降级。
 export function strongerTier(previous, next, configured = {}) {
   if (!isFactTier(next)) return previous
   if (isPermanentTier(previous)) return previous
@@ -15,9 +16,14 @@ export function strongerTier(previous, next, configured = {}) {
   return tierDays(next, configured) > tierDays(previous, configured) ? next : previous
 }
 
-// 来源只用于显示、筛选和计数，不决定记忆归属或召回权限。
 export function memoryPlatforms(item) {
   const via = Array.isArray(item.via) ? item.via : item.via ? [item.via] : []
-  const platforms = [...new Set([item.meta?.platform, ...via].filter((v) => typeof v === 'string' && v.trim()).map((v) => v.trim()))]
+  const platforms = [
+    ...new Set(
+      [item.meta?.platform, ...via]
+        .filter((v) => typeof v === 'string' && v.trim())
+        .map((v) => v.trim()),
+    ),
+  ]
   return platforms.length ? platforms : [roomOf(item.chatId)?.platform || 'unknown']
 }

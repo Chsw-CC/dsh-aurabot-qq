@@ -29,7 +29,12 @@ export function apply(ctx, config) {
     const legacyFilePath = () => {
       const cfg = ctx.root.config
       const personaId = target
-        ? boundPersona(cfg, { platform: target.platform, botId: target.botId, type: 'group', id: '' })
+        ? boundPersona(cfg, {
+            platform: target.platform,
+            botId: target.botId,
+            type: 'group',
+            id: '',
+          })
         : personaNow(cfg)
       return personaDataDir(cfg, personaId, 'mood.json')
     }
@@ -52,7 +57,10 @@ export function apply(ctx, config) {
     const key = target ? target.key : '_default'
     let inst = fallbackStore.get(key)
     if (!inst) {
-      const dir = typeof ctx.dataDir === 'function' ? ctx.dataDir('bots', target?.platform || '_default', target?.botId || '_default') : undefined
+      const dir =
+        typeof ctx.dataDir === 'function'
+          ? ctx.dataDir('bots', target?.platform || '_default', target?.botId || '_default')
+          : undefined
       inst = createMood({
         getConfig: () => ctx.root.config,
         getMoodConfig: () => configForBot(ctx.root.config, 'mood', target),
@@ -78,7 +86,10 @@ export function apply(ctx, config) {
       : ctx.services?.get?.('bot-connections')?.list?.() || []
     for (const row of Array.isArray(configured) ? configured : []) {
       if (!row || row.instanceId === sandboxAdapterId || row.instance === sandboxAdapterId) continue
-      const ref = resolveBotRef({ platform: row.platform, botId: row.id || row.botId || row.instanceId })
+      const ref = resolveBotRef({
+        platform: row.platform,
+        botId: row.id || row.botId || row.instanceId,
+      })
       if (!ref) continue
       seen.set(ref.key, {
         key: ref.key,
@@ -118,7 +129,12 @@ export function apply(ctx, config) {
     }
     if (typeof ctx.botScopes === 'function') {
       for (const scope of ctx.botScopes()) {
-        if (scope.platform === '_default' || scope.platform === 'sandbox' || scope.botId === sandboxAdapterId) continue
+        if (
+          scope.platform === '_default' ||
+          scope.platform === 'sandbox' ||
+          scope.botId === sandboxAdapterId
+        )
+          continue
         if (!seen.has(scope.key)) {
           seen.set(scope.key, {
             key: scope.key,
@@ -158,8 +174,6 @@ export function apply(ctx, config) {
     })
   }
 
-  // 心情状态与 <mood .../> 标签指引统一写入系统提醒（reminder），不污染用户消息正文。
-  // 带上当前 chat：只在原因所属的聊天里显示「因为…」，别的私聊/群不继承。
   const registerReminder = ctx.reminder?.add ?? ctx.prompt
   registerReminder?.(({ chat }) => {
     if (!chat || chat.kind === 'system') return ''
@@ -172,13 +186,21 @@ export function apply(ctx, config) {
       m.applyReplyTag(a.rawReply || a.reply, { chatId: a.chatId })
     }
   })
-  // 心情历史单独取：/state 只带摘要，避免面板轮询把最多 200 条历史一起传
-  ctx.server.get('/mood/history', async (req) => ({ ok: true, history: moodFor(botFromReq(req)).state().history || [] }))
-  // 心情项（情绪向量）单独取：面板「此刻的情绪」按需拉，不塞进 /state 轮询。
-  // 与 /mood/history 同一口径：/state 只给摘要（emotionsItems 已随 state 下发，这里是完整版）。
+
+  ctx.server.get('/mood/history', async (req) => ({
+    ok: true,
+    history: moodFor(botFromReq(req)).state().history || [],
+  }))
+
   ctx.server.get('/mood/emotions', async (req) => {
     const s = moodFor(botFromReq(req)).state()
-    return { ok: true, items: s.emotionsItems, vector: s.emotions, at: s.emotionsAt, top: s.emotionTop }
+    return {
+      ok: true,
+      items: s.emotionsItems,
+      vector: s.emotions,
+      at: s.emotionsAt,
+      top: s.emotionTop,
+    }
   })
   ctx.server.get('/mood/bots', async () => ({ ok: true, bots: listBots() }))
 
@@ -189,12 +211,16 @@ export function apply(ctx, config) {
     label: (bot?: BotRef) => moodFor(bot).label(),
     state: (bot?: BotRef) => moodFor(bot).state(),
     effects: (bot?: BotRef) => moodFor(bot).effects(),
-    nudge: (d, reason, chatId = '', bot?: BotRef) => moodFor(bot ?? chatId).nudge(d, reason, chatId),
-    feel: (emotion, opts: Record<string, any> = {}) => moodFor(opts?.bot ?? opts?.chatId).feel(emotion, opts),
-    importEmotions: (raw, opts: Record<string, any> = {}) => moodFor(opts?.bot).importEmotions(raw, opts),
+    nudge: (d, reason, chatId = '', bot?: BotRef) =>
+      moodFor(bot ?? chatId).nudge(d, reason, chatId),
+    feel: (emotion, opts: Record<string, any> = {}) =>
+      moodFor(opts?.bot ?? opts?.chatId).feel(emotion, opts),
+    importEmotions: (raw, opts: Record<string, any> = {}) =>
+      moodFor(opts?.bot).importEmotions(raw, opts),
     emotions: (bot?: BotRef) => moodFor(bot).emotions(),
     emotionProfile: (key, bot?: BotRef) => moodFor(bot).emotionProfile(key),
-    applyReplyTag: (rawReply: string, opts: Record<string, any> = {}) => moodFor(opts?.bot ?? opts?.chatId).applyReplyTag(rawReply, opts),
+    applyReplyTag: (rawReply: string, opts: Record<string, any> = {}) =>
+      moodFor(opts?.bot ?? opts?.chatId).applyReplyTag(rawReply, opts),
     contextLine: (chat) => moodFor(chat).contextLine(chat),
   }
 }

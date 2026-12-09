@@ -13,16 +13,25 @@ import { createOutboundPolicy } from '../../../src/chat/policy/outbound/index.ts
 import { createRoomPolicies } from '../../../src/chat/policy/proactive/index.ts'
 
 export function createOutboundRuntime({ getConfig, logger, hub, use }) {
-  const dir = dataDir('modules-data','outbound-policy')
+  const dir = dataDir('modules-data', 'outbound-policy')
   const roomPolicies = createRoomPolicies({
-    getConfig, getEngine: () => use('purpose'), dataDir: dir, log: logger.child('出站策略'),
+    getConfig,
+    getEngine: () => use('purpose'),
+    dataDir: dir,
+    log: logger.child('出站策略'),
   })
   const enginePolicies = new Map()
   const outbound = createOutboundPolicy({
     getConfig,
     dataDir: dir,
     log: (msg) => logger.child('出站策略').info(msg),
-    send: async (to, text, meta: { item?: { moduleId?: string; itemId?: string; reserveId?: string; managed?: boolean } } = {}) => {
+    send: async (
+      to,
+      text,
+      meta: {
+        item?: { moduleId?: string; itemId?: string; reserveId?: string; managed?: boolean }
+      } = {},
+    ) => {
       const item = (meta && meta.item) || {}
       const moduleId = String(item.moduleId || '')
       const itemId = String(item.itemId || '')
@@ -40,8 +49,13 @@ export function createOutboundRuntime({ getConfig, logger, hub, use }) {
       try {
         const purpose = use('purpose')
         if (purpose && typeof purpose.brokerReview === 'function') {
-          const verdict = await purpose.brokerReview({ to: String(to), text: finalText, moduleId, itemId })
-          if (verdict && verdict.ok && verdict.send === false) return false // 引擎决断：这条不说
+          const verdict = await purpose.brokerReview({
+            to: String(to),
+            text: finalText,
+            moduleId,
+            itemId,
+          })
+          if (verdict && verdict.ok && verdict.send === false) return false
           if (verdict && verdict.ok && verdict.text) finalText = verdict.text
         }
         if ((item.managed !== false) !== isOwnerRoom(getConfig(), to)) return false
@@ -93,7 +107,7 @@ export function createOutboundRuntime({ getConfig, logger, hub, use }) {
       } else {
         outbound.unregisterPolicySource('purpose')
         enginePolicies.delete('purpose')
-        use('purpose')?.setEnginePolicySource?.(null) // 策略源撤了，凭据一并撤
+        use('purpose')?.setEnginePolicySource?.(null)
       }
       outbound.syncOwner()
       const rawActive = (cfg.ext?.outboundPolicy && cfg.ext.outboundPolicy.activePolicy) || 'auto'
@@ -102,17 +116,26 @@ export function createOutboundRuntime({ getConfig, logger, hub, use }) {
       logger.child('出站策略').warn('策略源装配失败：', error && error.message)
     }
   }
-  async function deliverModule(id: string, target: Target, content: ElementSource, transmit: () => Promise<unknown>, options?: ModuleSendOptions) {
+  async function deliverModule(
+    id: string,
+    target: Target,
+    content: ElementSource,
+    transmit: () => Promise<unknown>,
+    options?: ModuleSendOptions,
+  ) {
     const privateChat = target.type === 'private'
     if (!privateChat && !options?.proactive) return transmit()
     const elements = normalize(content)
     const room = journalRoom(target)
-    const text = elements.every(el => el.type === 'text') ? toText(elements) : ''
+    const text = elements.every((el) => el.type === 'text') ? toText(elements) : ''
     const send = async () => {
       const receipt = await transmit()
       if (options?.proactive && acknowledged(receipt)) {
-        const said = toText(elements) || elements.map(el => '[' + el.type + ']').join(' ')
-        if (said) await hub.noteProactive?.(room, [{ type: 'text', data: { text: said } }], { proactiveCause: options.proactiveCause || 'module:' + id })
+        const said = toText(elements) || elements.map((el) => '[' + el.type + ']').join(' ')
+        if (said)
+          await hub.noteProactive?.(room, [{ type: 'text', data: { text: said } }], {
+            proactiveCause: options.proactiveCause || 'module:' + id,
+          })
       }
       return receipt
     }

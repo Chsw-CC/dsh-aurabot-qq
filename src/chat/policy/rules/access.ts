@@ -3,22 +3,28 @@ import { scopeOfRoom } from '../../../core/bot/room.ts'
 import { isOwnerOf, ownerId } from '../../../core/config/owners.ts'
 
 const scopeOf = (where) => {
-  if (where?.platform && where?.botId) return { platform: String(where.platform), botId: String(where.botId) }
+  if (where?.platform && where?.botId)
+    return { platform: String(where.platform), botId: String(where.botId) }
   return where?.chatId ? scopeOfRoom(where.chatId) : null
 }
 export const LEVELS = ['full', 'social', 'chat']
 
-/**
- * @param {object} cfg 插件配置
- * @param {{kind:'private'|'group', userId:string, groupId:string}} msg
- * @returns {{allowed: boolean, reason: string}}
- */
 export function checkAllowed(cfg, msg) {
   const scope = scopeOf(msg) ?? { platform: msg.platform || '', botId: msg.botId || '' }
-  const allowed = acceptsInbound(cfg.inboundAccess, { platform: scope.platform, id: scope.botId }, {
-    type: msg.kind, channelId: String(msg.groupId || msg.channelId || ''), userId: String(msg.userId || ''),
-  })
-  if (msg.kind !== 'private' && cfg.group?.disabledGroups?.includes(String(msg.groupId || msg.channelId))) return { allowed: false, reason: '群响应已关闭' }
+  const allowed = acceptsInbound(
+    cfg.inboundAccess,
+    { platform: scope.platform, id: scope.botId },
+    {
+      type: msg.kind,
+      channelId: String(msg.groupId || msg.channelId || ''),
+      userId: String(msg.userId || ''),
+    },
+  )
+  if (
+    msg.kind !== 'private' &&
+    cfg.group?.disabledGroups?.includes(String(msg.groupId || msg.channelId))
+  )
+    return { allowed: false, reason: '群响应已关闭' }
   return { allowed, reason: allowed ? '允许响应' : '会话限制' }
 }
 
@@ -27,21 +33,26 @@ export function groupResponseMode(cfg, groupId, where?) {
   if (!checkAllowed(cfg, { ...where, kind: 'group', groupId: id }).allowed) return 'off'
   return (cfg.group?.moduleOnlyGroups || []).map(String).includes(id) ? 'modules' : 'chat'
 }
-export const GROUP_RESPONSE_LABELS = { off: '不响应群消息', modules: '仅模块', chat: '允许 AI 聊天' }
-
-export function shouldObserveGroup(cfg, msg) {
-  return cfg.enabled === true && !cfg.debug && cfg.memory?.enabled === true &&
-    msg.kind === 'group' && !checkAllowed(cfg, msg).allowed &&
-    Array.isArray(cfg.memory.passiveGroups) && cfg.memory.passiveGroups.includes(String(msg.groupId))
+export const GROUP_RESPONSE_LABELS = {
+  off: '不响应群消息',
+  modules: '仅模块',
+  chat: '允许 AI 聊天',
 }
 
-/** members allows ordinary participants to work with attachments from this group. */
+export function shouldObserveGroup(cfg, msg) {
+  return (
+    cfg.enabled === true &&
+    !cfg.debug &&
+    cfg.memory?.enabled === true &&
+    msg.kind === 'group' &&
+    !checkAllowed(cfg, msg).allowed &&
+    Array.isArray(cfg.memory.passiveGroups) &&
+    cfg.memory.passiveGroups.includes(String(msg.groupId))
+  )
+}
+
 export const GROUP_OWNER_TOOLS = ['off', 'owner', 'members']
 
-/**
- * 这个群当前该给哪一档。ownerToolsGroups 非空时只在列出的群里生效（留空 = 所有群）。
- * @returns {'off'|'owner'|'members'}
- */
 export function groupOwnerTools(cfg, chat) {
   if (!chat || chat.kind !== 'group') return 'off'
   const mode = cfg?.group?.ownerTools
@@ -55,8 +66,7 @@ export function levelFor(cfg, chat) {
   if (chat.kind === 'private' && isOwner(cfg, chat.userId, chat)) {
     return LEVELS.includes(cfg.ownerLevel) ? cfg.ownerLevel : 'full'
   }
-  // group-full 不叫 full：插件自己的工具还要按 social 语义挂（模块里到处是 level === 'full' 判主人私聊），
-  // 真正的开关由 hub 按这一轮说话的人做（tools.restrict 收走核心工具）。
+
   if (chat.kind === 'group' && groupOwnerTools(cfg, chat) !== 'off') return 'group-full'
   return 'social'
 }
@@ -78,10 +88,19 @@ export function privateCapabilityAllowed(cfg, chat, capability) {
   if (chat?.kind !== 'private') return false
   const userId = String(chat.userId || '')
   const scope = scopeOf(chat)
-  if (!userId || !scope || listMembership(cfg.inboundAccess, { platform: scope.platform, id: scope.botId },
-    { type: 'private', channelId: userId, userId }, false) !== 'whitelisted') return false
+  if (
+    !userId ||
+    !scope ||
+    listMembership(
+      cfg.inboundAccess,
+      { platform: scope.platform, id: scope.botId },
+      { type: 'private', channelId: userId, userId },
+      false,
+    ) !== 'whitelisted'
+  )
+    return false
   return (cfg.capabilityAllow?.[capability] || []).map(String).includes(userId)
 }
 
 export const PERM_LEVELS = ['off', 'owner'] as const
-export const whitelistLevel = (cfg) => cfg?.whitelistLevel === 'off' ? 'off' : 'owner'
+export const whitelistLevel = (cfg) => (cfg?.whitelistLevel === 'off' ? 'off' : 'owner')

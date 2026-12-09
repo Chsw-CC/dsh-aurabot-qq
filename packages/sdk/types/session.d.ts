@@ -29,17 +29,23 @@ export interface Session {
   readonly platform: string
   readonly isDirect: boolean
   readonly isPrivate: boolean
-  /** 发回当前会话；可以多次调用，每次一条独立消息。 */
+
   send(content: unknown, options?: SendOptions): Promise<string[]>
   sendPrivateMessage(userId: string, content: unknown, options?: SendOptions): Promise<unknown>
   sendMessage(channelId: string, content: unknown, options?: SendOptions): Promise<unknown>
-  /**
-   * 以当前会话身份再发一遍：过指令 / 中间件 / 模型三段，该发出去的真发。
-   * 等价于「用户又发了这句话」，不是本地空跑。递归深度限 1。
-   */
-  prompt(timeoutMs: number, options: { elements: true; signal?: AbortSignal; question?: string }): Promise<Session['elements'] | null>
-  prompt(timeoutMs?: number, options?: { signal?: AbortSignal; question?: string }): Promise<string | null>
-  promptMessage(timeoutMs?: number, options?: { signal?: AbortSignal; accept?: (session: Session) => boolean }): Promise<Session | null>
+
+  prompt(
+    timeoutMs: number,
+    options: { elements: true; signal?: AbortSignal; question?: string },
+  ): Promise<Session['elements'] | null>
+  prompt(
+    timeoutMs?: number,
+    options?: { signal?: AbortSignal; question?: string },
+  ): Promise<string | null>
+  promptMessage(
+    timeoutMs?: number,
+    options?: { signal?: AbortSignal; accept?: (session: Session) => boolean },
+  ): Promise<Session | null>
   execute(text: string): Promise<PipelineResult>
 }
 
@@ -66,10 +72,27 @@ export interface SendEvent {
   readonly messageId?: string
 }
 
-export type NoticeName = 'poke' | 'guild-added' | 'guild-updated' | 'guild-removed' | 'guild-request' | 'friend-request' | 'friend-added'
-  | 'guild-member-added' | 'guild-member-updated' | 'guild-member-removed' | 'guild-member-request'
-  | 'guild-role-created' | 'guild-role-updated' | 'guild-role-deleted'
-  | 'message-deleted' | 'message-updated' | 'reaction-added' | 'reaction-removed' | 'interaction/button' | 'interaction/command'
+export type NoticeName =
+  | 'poke'
+  | 'guild-added'
+  | 'guild-updated'
+  | 'guild-removed'
+  | 'guild-request'
+  | 'friend-request'
+  | 'friend-added'
+  | 'guild-member-added'
+  | 'guild-member-updated'
+  | 'guild-member-removed'
+  | 'guild-member-request'
+  | 'guild-role-created'
+  | 'guild-role-updated'
+  | 'guild-role-deleted'
+  | 'message-deleted'
+  | 'message-updated'
+  | 'reaction-added'
+  | 'reaction-removed'
+  | 'interaction/button'
+  | 'interaction/command'
 
 export interface PlatformNotice {
   readonly bot: Bot
@@ -100,10 +123,10 @@ export type Middleware = (session: Session, next: Next) => unknown | Promise<unk
 
 export interface MiddlewareOptions {
   prepend?: boolean
-  /** 名字：插件内唯一，before / after 用它定位。 */
+
   name?: string
-  /** 插到某个中间件之前；或段名 command / middleware / llm。 */
+
   before?: string
-  /** 插到某个中间件之后。 */
+
   after?: string
 }

@@ -13,14 +13,22 @@ interface Scan {
   stop: AbortController
 }
 
-export function qqScanSessions(connect = startQrConnect, failureMessage?: (error: Error) => string | undefined) {
+export function qqScanSessions(
+  connect = startQrConnect,
+  failureMessage?: (error: Error) => string | undefined,
+) {
   const scans = new Map<string, Scan>()
   function cancel(id: string) {
     const scan = scans.get(id)
     scans.delete(id)
     scan?.stop.abort()
   }
-  function start(wizard: string, connectAccount: (ticket: string) => Promise<{ ok: boolean; instance?: string; message?: string }>) {
+  function start(
+    wizard: string,
+    connectAccount: (
+      ticket: string,
+    ) => Promise<{ ok: boolean; instance?: string; message?: string }>,
+  ) {
     if (!/^[0-9a-f]{32}$/.test(wizard)) throw Error('无效的接入请求')
     for (const [id, scan] of scans) if (scan.wizard === wizard) cancel(id)
     const id = randomUUID()
@@ -28,56 +36,92 @@ export function qqScanSessions(connect = startQrConnect, failureMessage?: (error
     scans.set(id, scan)
     const deadline = AbortSignal.timeout(5 * 60_000)
     deadline.addEventListener('abort', () => cancel(id), { once: true, signal: scan.stop.signal })
-    const active = () => scans.get(id) === scan && (scan.phase === 'starting' || scan.phase === 'waiting')
+    const active = () =>
+      scans.get(id) === scan && (scan.phase === 'starting' || scan.phase === 'waiting')
     let version = 0
-    const fail = () => { if (active()) { scan.phase = 'failed'; delete scan.image } }
+    const fail = () => {
+      if (active()) {
+        scan.phase = 'failed'
+        delete scan.image
+      }
+    }
     try {
-      connect({
-        onQrDisplayed(url) {
-          const revision = ++version
-          void QRCode.toDataURL(url, { width: 240, margin: 4 }).then(image => {
-            if (active() && version === revision) { scan.image = image; scan.phase = 'waiting' }
-          }, fail)
+      connect(
+        {
+          onQrDisplayed(url) {
+            const revision = ++version
+            void QRCode.toDataURL(url, { width: 240, margin: 4 }).then((image) => {
+              if (active() && version === revision) {
+                scan.image = image
+                scan.phase = 'waiting'
+              }
+            }, fail)
+          },
+          onQrExpired() {
+            if (active()) {
+              ++version
+              delete scan.image
+              scan.phase = 'starting'
+            }
+          },
+          onFailure(error) {
+            if (!active()) return
+            fail()
+            scan.message = failureMessage?.(error)
+          },
+          onSuccess(credentials) {
+            if (!active()) return
+            const first = credentials[0]
+            if (!first?.appId || !first.appSecret) return fail()
+            scan.appId = first.appId
+            scan.credentials = { appId: first.appId, clientSecret: first.appSecret }
+            scan.phase = 'authorized'
+            delete scan.image
+            void connectAccount(id)
+              .then((result) => {
+                if (scans.get(id) !== scan) return
+                delete scan.credentials
+                if (result.ok) scan.instance = result.instance
+                else {
+                  scan.phase = 'failed'
+                  scan.message = result.message
+                }
+              })
+              .catch(() => {
+                delete scan.credentials
+                scan.phase = 'failed'
+                scan.message = '保存连接参数失败，请重新扫码'
+              })
+          },
         },
-        onQrExpired() { if (active()) { ++version; delete scan.image; scan.phase = 'starting' } },
-        onFailure(error) {
-          if (!active()) return
-          fail()
-          scan.message = failureMessage?.(error)
-        },
-        onSuccess(credentials) {
-          if (!active()) return
-          const first = credentials[0]
-          if (!first?.appId || !first.appSecret) return fail()
-          scan.appId = first.appId
-          scan.credentials = { appId: first.appId, clientSecret: first.appSecret }
-          scan.phase = 'authorized'
-          delete scan.image
-          void connectAccount(id).then(result => {
-            if (scans.get(id) !== scan) return
-            delete scan.credentials
-            if (result.ok) scan.instance = result.instance
-            else { scan.phase = 'failed'; scan.message = result.message }
-          }).catch(() => {
-            delete scan.credentials
-            scan.phase = 'failed'
-            scan.message = '保存连接参数失败，请重新扫码'
-          })
-        },
-      }, { source: 'aurabot', displayQrCodeToConsole: false, signal: scan.stop.signal })
-    } catch { fail() }
+        { source: 'aurabot', displayQrCodeToConsole: false, signal: scan.stop.signal },
+      )
+    } catch {
+      fail()
+    }
     return id
   }
   return {
-    start, cancel,
+    start,
+    cancel,
     status(id: string) {
       const scan = scans.get(id)
-      return scan ? { phase: scan.phase, image: scan.image, appId: scan.appId, instance: scan.instance, message: scan.message } : { phase: 'expired' }
+      return scan
+        ? {
+            phase: scan.phase,
+            image: scan.image,
+            appId: scan.appId,
+            instance: scan.instance,
+            message: scan.message,
+          }
+        : { phase: 'expired' }
     },
     credentials(id: string, wizard: string) {
       const scan = scans.get(id)
       return scan?.wizard === wizard && scan.phase === 'authorized' ? scan.credentials : undefined
     },
-    dispose() { for (const id of scans.keys()) cancel(id) },
+    dispose() {
+      for (const id of scans.keys()) cancel(id)
+    },
   }
 }

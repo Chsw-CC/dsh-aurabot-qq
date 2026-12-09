@@ -1,5 +1,3 @@
-
-
 const inject = ['slots', 'layout']
 
 const PANEL_ID = 'aurabot'

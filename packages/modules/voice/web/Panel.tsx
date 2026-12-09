@@ -10,8 +10,7 @@ import styles from './panel.css'
 function Voice({ st, draft, setDraft, toast, reload, go, extensions = [] }) {
   const f = useField(draft, setDraft)
   const voiceDirty =
-    Boolean(st && st.config) &&
-    JSON.stringify(draft.voice) !== JSON.stringify(st.config.voice)
+    Boolean(st && st.config) && JSON.stringify(draft.voice) !== JSON.stringify(st.config.voice)
   const [txt, setTxt] = useState('晚安啦，今天也辛苦了，明天见～')
   const [src, setSrc] = useState('')
   const [selectedExt, setSelectedExt] = useState('')
@@ -31,9 +30,7 @@ function Voice({ st, draft, setDraft, toast, reload, go, extensions = [] }) {
     {
       value: 'edge',
       label: '微软 TTS',
-      desc: st.voice?.edgeInstalled
-        ? 'edge-tts 在线语音（已装好）'
-        : 'edge-tts 在线语音（待安装）',
+      desc: st.voice?.edgeInstalled ? 'edge-tts 在线语音（已装好）' : 'edge-tts 在线语音（待安装）',
     },
     {
       value: 'cosyvoice',
@@ -77,11 +74,7 @@ function Voice({ st, draft, setDraft, toast, reload, go, extensions = [] }) {
       desc: '前往「自定义服务」接入其他 HTTP 接口或本地脚本',
     },
   ]
-  const fieldServiceId = selectedExt
-    ? ''
-    : currentEngine === 'auto'
-      ? 'edge'
-      : currentEngine
+  const fieldServiceId = selectedExt ? '' : currentEngine === 'auto' ? 'edge' : currentEngine
   const poolId =
     !selectedExt &&
     (['fish-free', 'minimax', 'volcano'].includes(fieldServiceId) ||
@@ -95,9 +88,7 @@ function Voice({ st, draft, setDraft, toast, reload, go, extensions = [] }) {
         right={f.sw('voice.enabled', { title: '允许发送语音' })}
         desc="选择语音供应商并直接调整参数，可随时试听；保存后用于聊天。"
       >
-        {voiceDirty ? (
-          <div className="ab-note">有未保存的改动，聊天仍使用之前的声音。</div>
-        ) : null}
+        {voiceDirty ? <div className="ab-note">有未保存的改动，聊天仍使用之前的声音。</div> : null}
         <Row label="选择供应商" hint="默认已内置 VoxCPM（大肥鱼音色），开箱即用。">
           <BoundField
             path="voice.engine"
@@ -155,12 +146,7 @@ function Voice({ st, draft, setDraft, toast, reload, go, extensions = [] }) {
         ) : null}
         {poolId ? (
           <div style={{ marginTop: 10 }}>
-            <VoiceKeyPool
-              key={'pool:' + poolId}
-              id={poolId}
-              draft={draft}
-              setDraft={setDraft}
-            />
+            <VoiceKeyPool key={'pool:' + poolId} id={poolId} draft={draft} setDraft={setDraft} />
           </div>
         ) : null}
         <Row label="试听" hint="试听当前选择，不用先保存。">
@@ -184,15 +170,7 @@ function Voice({ st, draft, setDraft, toast, reload, go, extensions = [] }) {
           >
             播放试听
           </Btn>
-          {src ? (
-            <audio
-              key={src}
-              src={src}
-              controls
-              autoPlay
-              className="voice-player"
-            />
-          ) : null}
+          {src ? <audio key={src} src={src} controls autoPlay className="voice-player" /> : null}
         </Row>
       </Card>
       <Card title="什么时候发语音" collapsible>
@@ -200,10 +178,7 @@ function Voice({ st, draft, setDraft, toast, reload, go, extensions = [] }) {
         <Row label="多短算短回复">
           {f.range('voice.autoMaxChars', 10, 200, 5, (v) => v + ' 字')}
         </Row>
-        <Row
-          label="表情和语音分开发"
-          hint="开启后，表情会作为文字另发；关闭后跳过表情。"
-        >
+        <Row label="表情和语音分开发" hint="开启后，表情会作为文字另发；关闭后跳过表情。">
           {f.sw('voice.emojiSeparate')}
         </Row>
       </Card>
@@ -218,16 +193,7 @@ function Voice({ st, draft, setDraft, toast, reload, go, extensions = [] }) {
   )
 }
 
-/** 语音页：统一在一个视图内选择供应商、调整参数并试听。 */
-export function VoiceTab({
-  st,
-  draft,
-  setDraft,
-  toast,
-  reload,
-  go,
-  extensions = [],
-}) {
+export function VoiceTab({ st, draft, setDraft, toast, reload, go, extensions = [] }) {
   return (
     <div className="ab-voice-panel">
       <style>{styles}</style>

@@ -39,9 +39,17 @@ function makeHttpMock() {
   const routes = new Map()
   return {
     routes,
-    route(path, fn) { routes.set(path, fn) },
-    get(path, fn) { routes.set(`GET ${path}`, fn); routes.set(path, fn) },
-    post(path, fn) { routes.set(`POST ${path}`, fn); routes.set(path, fn) },
+    route(path, fn) {
+      routes.set(path, fn)
+    },
+    get(path, fn) {
+      routes.set(`GET ${path}`, fn)
+      routes.set(path, fn)
+    },
+    post(path, fn) {
+      routes.set(`POST ${path}`, fn)
+      routes.set(path, fn)
+    },
     readBody: async (req) => req?.body ?? {},
     body: async (req) => req?.body ?? {},
     query: (req) => req?.query ?? {},
@@ -69,7 +77,9 @@ function makeKernelFixture(t, { builtins = [], initialConfig = {}, core = {} } =
     ctx: {},
     core,
     getConfig: () => cfg,
-    setConfig: (next) => { cfg = normalize(next) },
+    setConfig: (next) => {
+      cfg = normalize(next)
+    },
     logger: { child: () => silent },
     version: 'test',
     builtins,
@@ -84,7 +94,9 @@ function makeKernelFixture(t, { builtins = [], initialConfig = {}, core = {} } =
     dir,
     modules,
     getConfig: () => cfg,
-    setConfig: (next) => { cfg = normalize(next) },
+    setConfig: (next) => {
+      cfg = normalize(next)
+    },
   }
 }
 
@@ -144,10 +156,13 @@ test('botOverrides 密钥脱敏、面板回填还原与分文件持久化往返�
 
   const key = botOverrideKey('qq', '20001')
   const schemas = new Map([
-    ['demo-plugin', [
-      { key: 'endpoint', type: 'text' },
-      { key: 'apiKey', type: 'password' },
-    ]],
+    [
+      'demo-plugin',
+      [
+        { key: 'endpoint', type: 'text' },
+        { key: 'apiKey', type: 'password' },
+      ],
+    ],
   ])
   const initial = normalize({
     botOverrides: {
@@ -169,9 +184,7 @@ test('botOverrides 密钥脱敏、面板回填还原与分文件持久化往返�
             keyPools: {
               volcano: {
                 strategy: 'balanced',
-                accounts: [
-                  { id: 'vk-1', name: '主 key', apiKey: 'volcano-secret-456' },
-                ],
+                accounts: [{ id: 'vk-1', name: '主 key', apiKey: 'volcano-secret-456' }],
               },
             },
           },
@@ -210,9 +223,7 @@ test('botOverrides 密钥脱敏、面板回填还原与分文件持久化往返�
               keyPools: {
                 volcano: {
                   strategy: 'balanced',
-                  accounts: [
-                    { id: 'vk-1', name: '主 key 更新', apiKey: '' },
-                  ],
+                  accounts: [{ id: 'vk-1', name: '主 key 更新', apiKey: '' }],
                 },
               },
             },
@@ -225,13 +236,19 @@ test('botOverrides 密钥脱敏、面板回填还原与分文件持久化往返�
   assert.equal(edited.botOverrides['demo-plugin'][key].config.endpoint, 'https://b.example')
   assert.equal(edited.botOverrides['demo-plugin'][key].config.apiKey, 'secret-demo-key')
   assert.equal(edited.botOverrides.voice[key].config.fishApiKey, 'fish-secret-123')
-  assert.equal(edited.botOverrides.voice[key].config.keyPools.volcano.accounts[0].apiKey, 'volcano-secret-456')
+  assert.equal(
+    edited.botOverrides.voice[key].config.keyPools.volcano.accounts[0].apiKey,
+    'volcano-secret-456',
+  )
 
   writeSettings(edited, initial)
   const reloaded = normalize(readSettings())
   assert.equal(reloaded.botOverrides['demo-plugin'][key].config.apiKey, 'secret-demo-key')
   assert.equal(reloaded.botOverrides.voice[key].config.fishApiKey, 'fish-secret-123')
-  assert.equal(reloaded.botOverrides.voice[key].config.keyPools.volcano.accounts[0].apiKey, 'volcano-secret-456')
+  assert.equal(
+    reloaded.botOverrides.voice[key].config.keyPools.volcano.accounts[0].apiKey,
+    'volcano-secret-456',
+  )
 })
 
 test('Cordis botScope 并发运行时隔离：独立队列、状态、目录与作用域释放互不串扰', async (t) => {
@@ -257,8 +274,18 @@ test('Cordis botScope 并发运行时隔离：独立队列、状态、目录与�
       ext: { 'worker-plugin': { prefix: 'shared', delayMs: 5 } },
       botOverrides: {
         'worker-plugin': {
-          [keyA]: { adapterInstance: 'adapter-onebot', platform: 'qq', botId: '30001', config: { prefix: 'botA' } },
-          [keyB]: { adapterInstance: 'adapter-onebot@b', platform: 'qq', botId: '30002', config: { prefix: 'botB' } },
+          [keyA]: {
+            adapterInstance: 'adapter-onebot',
+            platform: 'qq',
+            botId: '30001',
+            config: { prefix: 'botA' },
+          },
+          [keyB]: {
+            adapterInstance: 'adapter-onebot@b',
+            platform: 'qq',
+            botId: '30002',
+            config: { prefix: 'botB' },
+          },
         },
       },
     },
@@ -294,23 +321,32 @@ test('Cordis botScope 并发运行时隔离：独立队列、状态、目录与�
 
   const timeline = []
   await Promise.all([
-    scopeA.enqueue(async () => {
-      timeline.push('A1-start')
-      await delay(35)
-      stateA.hits += 1
-      timeline.push('A1-end')
-    }, { queue: 'work' }),
-    scopeA.enqueue(async () => {
-      timeline.push('A2-start')
-      stateA.hits += 1
-      timeline.push('A2-end')
-    }, { queue: 'work' }),
-    scopeB.enqueue(async () => {
-      timeline.push('B1-start')
-      await delay(5)
-      stateB.hits += 1
-      timeline.push('B1-end')
-    }, { queue: 'work' }),
+    scopeA.enqueue(
+      async () => {
+        timeline.push('A1-start')
+        await delay(35)
+        stateA.hits += 1
+        timeline.push('A1-end')
+      },
+      { queue: 'work' },
+    ),
+    scopeA.enqueue(
+      async () => {
+        timeline.push('A2-start')
+        stateA.hits += 1
+        timeline.push('A2-end')
+      },
+      { queue: 'work' },
+    ),
+    scopeB.enqueue(
+      async () => {
+        timeline.push('B1-start')
+        await delay(5)
+        stateB.hits += 1
+        timeline.push('B1-end')
+      },
+      { queue: 'work' },
+    ),
   ])
 
   assert.equal(stateA.hits, 2)
@@ -333,7 +369,13 @@ test('内置核心模块锁定不可关闭/卸载，适配器拒绝 botOverrides
       { id: 'memory', name: '记忆', apply() {} },
       { id: 'chat-tools', name: '聊天工具', apply() {} },
       { id: 'image-recovery', name: '识图恢复', apply() {} },
-      { id: 'adapter-demo', name: '示例适配器', kind: 'adapter', config: adapterConfig, apply() {} },
+      {
+        id: 'adapter-demo',
+        name: '示例适配器',
+        kind: 'adapter',
+        config: adapterConfig,
+        apply() {},
+      },
     ],
   })
   await f.modules.boot()
@@ -346,7 +388,10 @@ test('内置核心模块锁定不可关闭/卸载，适配器拒绝 botOverrides
     const uninstallRes = await f.modules.setBuiltinInstalled(id, false)
     assert.equal(uninstallRes.ok, false, `${id} 不应允许卸载`)
   }
-  assert.equal(f.modules.builtinInventory().some((item) => ['voice', 'mood', 'memory'].includes(item.id)), false)
+  assert.equal(
+    f.modules.builtinInventory().some((item) => ['voice', 'mood', 'memory'].includes(item.id)),
+    false,
+  )
 
   const http = makeHttpMock()
   registerConfigRoutes({
@@ -374,7 +419,12 @@ test('内置核心模块锁定不可关闭/卸载，适配器拒绝 botOverrides
     body: {
       botOverrides: {
         'adapter-demo': {
-          [key]: { adapterInstance: 'adapter-demo', platform: 'qq', botId: '40001', config: { token: 'abc' } },
+          [key]: {
+            adapterInstance: 'adapter-demo',
+            platform: 'qq',
+            botId: '40001',
+            config: { token: 'abc' },
+          },
         },
       },
     },
@@ -386,13 +436,28 @@ test('内置核心模块锁定不可关闭/卸载，适配器拒绝 botOverrides
     body: {
       botOverrides: {
         voice: {
-          [key]: { adapterInstance: 'adapter-demo', platform: 'qq', botId: '40001', config: { enabled: false, voice: 'zh-CN-YunxiNeural' } },
+          [key]: {
+            adapterInstance: 'adapter-demo',
+            platform: 'qq',
+            botId: '40001',
+            config: { enabled: false, voice: 'zh-CN-YunxiNeural' },
+          },
         },
         mood: {
-          [key]: { adapterInstance: 'adapter-demo', platform: 'qq', botId: '40001', config: { enabled: false } },
+          [key]: {
+            adapterInstance: 'adapter-demo',
+            platform: 'qq',
+            botId: '40001',
+            config: { enabled: false },
+          },
         },
         memory: {
-          [key]: { adapterInstance: 'adapter-demo', platform: 'qq', botId: '40001', config: { enabled: false } },
+          [key]: {
+            adapterInstance: 'adapter-demo',
+            platform: 'qq',
+            botId: '40001',
+            config: { enabled: false },
+          },
         },
       },
     },
@@ -402,8 +467,14 @@ test('内置核心模块锁定不可关闭/卸载，适配器拒绝 botOverrides
   assert.equal(configForBot(f.getConfig(), 'voice', botRef).enabled, false)
   assert.equal(configForBot(f.getConfig(), 'mood', botRef).enabled, false)
   assert.equal(configForBot(f.getConfig(), 'memory', botRef).enabled, false)
-  assert.equal(configForBot(f.getConfig(), 'mood', { platform: 'qq', botId: '40002' }).enabled, true)
-  assert.equal(configForBot(f.getConfig(), 'memory', { platform: 'qq', botId: '40002' }).enabled, true)
+  assert.equal(
+    configForBot(f.getConfig(), 'mood', { platform: 'qq', botId: '40002' }).enabled,
+    true,
+  )
+  assert.equal(
+    configForBot(f.getConfig(), 'memory', { platform: 'qq', botId: '40002' }).enabled,
+    true,
+  )
 })
 
 test('适配器生命周期绑定：停用或机器人掉线保留 botOverrides，仅删除适配器实例时清理并释放作用域', async (t) => {
@@ -442,8 +513,18 @@ test('适配器生命周期绑定：停用或机器人掉线保留 botOverrides�
       },
       botOverrides: {
         'worker-plugin': {
-          [keyA]: { adapterInstance: 'adapter-demo', platform: 'qq', botId: '50001', config: { tag: 'main-tag' } },
-          [keyB]: { adapterInstance: 'adapter-demo@sub', platform: 'qq', botId: '50002', config: { tag: 'sub-tag' } },
+          [keyA]: {
+            adapterInstance: 'adapter-demo',
+            platform: 'qq',
+            botId: '50001',
+            config: { tag: 'main-tag' },
+          },
+          [keyB]: {
+            adapterInstance: 'adapter-demo@sub',
+            platform: 'qq',
+            botId: '50002',
+            config: { tag: 'sub-tag' },
+          },
         },
       },
     },
@@ -451,10 +532,17 @@ test('适配器生命周期绑定：停用或机器人掉线保留 botOverrides�
   await f.modules.boot()
   assert.deepEqual(adapterInstancesSeen.sort(), ['main', 'sub'])
 
-  const scopeA = workerCtx.botScope({ platform: 'qq', botId: '50001', adapterInstance: 'adapter-demo' })
-  const scopeB = workerCtx.botScope({ platform: 'qq', botId: '50002', adapterInstance: 'adapter-demo@sub' })
+  const scopeA = workerCtx.botScope({
+    platform: 'qq',
+    botId: '50001',
+    adapterInstance: 'adapter-demo',
+  })
+  const scopeB = workerCtx.botScope({
+    platform: 'qq',
+    botId: '50002',
+    adapterInstance: 'adapter-demo@sub',
+  })
 
-  // 停用适配器（不删除）：botOverrides 必须保留
   f.setConfig({
     ...f.getConfig(),
     modules: { ...f.getConfig().modules, 'adapter-demo': { enabled: false } },
@@ -463,7 +551,6 @@ test('适配器生命周期绑定：停用或机器人掉线保留 botOverrides�
   assert.equal(f.getConfig().botOverrides['worker-plugin'][keyA].config.tag, 'main-tag')
   assert.equal(f.getConfig().botOverrides['worker-plugin'][keyB].config.tag, 'sub-tag')
 
-  // 重新启用后，仅通过 /panel/connect/remove 删除 adapter-demo@sub
   f.setConfig({
     ...f.getConfig(),
     modules: { ...f.getConfig().modules, 'adapter-demo': { enabled: true } },
@@ -485,14 +572,18 @@ test('适配器生命周期绑定：停用或机器人掉线保留 botOverrides�
     onReloadError: () => {},
   })
 
-  const removeRes = await http.call('/panel/connect/remove', { body: { instance: 'adapter-demo@sub' } })
+  const removeRes = await http.call('/panel/connect/remove', {
+    body: { instance: 'adapter-demo@sub' },
+  })
   assert.equal(removeRes.ok, true)
   assert.equal(f.getConfig().botOverrides['worker-plugin'][keyA]?.config?.tag, 'main-tag')
   assert.equal(f.getConfig().botOverrides['worker-plugin'][keyB], undefined)
   assert.equal(scopeA.signal.aborted, false)
   assert.equal(scopeB.signal.aborted, true)
 
-  const pruned = pruneBotOverridesForAdapter(f.getConfig().botOverrides, { adapterInstance: 'adapter-demo' })
+  const pruned = pruneBotOverridesForAdapter(f.getConfig().botOverrides, {
+    adapterInstance: 'adapter-demo',
+  })
   assert.deepEqual(pruned, {})
 })
 
@@ -515,7 +606,10 @@ test('共享同一人格的两个 bot：Voice 队列/配置、Mood 状态文件�
               localCalls.push(payload)
               const targetDir = ctx.tempDir('fake-tts')
               mkdirSync(targetDir, { recursive: true })
-              const file = join(targetDir, `${payload.bot?.botId || 'default'}-${localCalls.length}.wav`)
+              const file = join(
+                targetDir,
+                `${payload.bot?.botId || 'default'}-${localCalls.length}.wav`,
+              )
               writeFileSync(file, Buffer.from('RIFF0000WAVEfmt '))
               return { file }
             },
@@ -537,14 +631,18 @@ test('共享同一人格的两个 bot：Voice 队列/配置、Mood 状态文件�
       },
       botOverrides: {
         voice: {
-          [keyA]: { adapterInstance: botA.adapterInstance, platform: botA.platform, botId: botA.botId, config: { voice: 'zh-CN-YunxiNeural' } },
+          [keyA]: {
+            adapterInstance: botA.adapterInstance,
+            platform: botA.platform,
+            botId: botA.botId,
+            config: { voice: 'zh-CN-YunxiNeural' },
+          },
         },
       },
     },
   })
   await f.modules.boot()
 
-  // 1) Voice 隔离：并发调用携带不同 bot 引用且各自配置独立解析
   const voiceSvc = f.modules.use('voice')
   const [resA, resB] = await Promise.all([
     voiceSvc.speak('你好A', { bot: botA }),
@@ -557,7 +655,6 @@ test('共享同一人格的两个 bot：Voice 队列/配置、Mood 状态文件�
   assert.equal(configForBot(f.getConfig(), 'voice', botA).voice, 'zh-CN-YunxiNeural')
   assert.equal(configForBot(f.getConfig(), 'voice', botB).voice, 'zh-CN-XiaoyiNeural')
 
-  // 2) Mood 隔离：同一人格的两个 bot 独立读写各自的 mood.json 与实时状态
   const moodSvc = f.modules.use('mood')
   moodSvc.nudge(25, 'botA 收到礼物', '', botA)
   moodSvc.nudge(-30, 'botB 淋雨了', '', botB)
@@ -565,7 +662,6 @@ test('共享同一人格的两个 bot：Voice 队列/配置、Mood 状态文件�
   assert.equal(moodSvc.state(botA).reason, 'botA 收到礼物')
   assert.equal(moodSvc.state(botB).reason, 'botB 淋雨了')
 
-  // 3) Memory 隔离：同一人格的两个 bot 在 bot_memory 中完全隔离
   const db = await testDatabase(t)
   const memCfg = normalize({
     owners: [{ platform: 'qq', botId: '60001', userId: '90001' }],
@@ -590,7 +686,20 @@ test('共享同一人格的两个 bot：Voice 队列/配置、Mood 状态文件�
       setInterval() {},
       prompt() {},
       provide() {},
-      private: () => ({ command: () => ({ alias() { return this }, description() { return this }, action() { return this } }), middleware() {} }),
+      private: () => ({
+        command: () => ({
+          alias() {
+            return this
+          },
+          description() {
+            return this
+          },
+          action() {
+            return this
+          },
+        }),
+        middleware() {},
+      }),
       server: {
         get: (p, fn) => routes.set(`GET ${p}`, fn),
         post: (p, fn) => routes.set(`POST ${p}`, fn),
@@ -605,8 +714,14 @@ test('共享同一人格的两个 bot：Voice 队列/配置、Mood 状态文件�
   const listRoute = routes.get('GET /memories')
   assert.ok(addRoute && listRoute)
 
-  await addRoute({ body: { text: 'botA 记住主人喜欢红茶', about: '90001' }, query: { platform: 'qq', botId: '60001' } })
-  await addRoute({ body: { text: 'botB 记住主人喜欢冰美式', about: '90001' }, query: { platform: 'qq', botId: '60002' } })
+  await addRoute({
+    body: { text: 'botA 记住主人喜欢红茶', about: '90001' },
+    query: { platform: 'qq', botId: '60001' },
+  })
+  await addRoute({
+    body: { text: 'botB 记住主人喜欢冰美式', about: '90001' },
+    query: { platform: 'qq', botId: '60002' },
+  })
 
   const listA = await listRoute({ query: { platform: 'qq', botId: '60001' } })
   const listB = await listRoute({ query: { platform: 'qq', botId: '60002' } })
@@ -619,9 +734,10 @@ test('共享同一人格的两个 bot：Voice 队列/配置、Mood 状态文件�
 })
 
 test('运行时按当前 BOT 自动解析插件配置：bv-parse 读取 settings.template 与 ctx.config 在 QQ/Telegram 自动隔离（含离线适配器实例绑定）', async (t) => {
-  const defaultTpl = '点击播放喵：bilibili.com/blackboard/webplayer/mbplayer.html?bvid={{BV}}&p=1&autoplay=true'
+  const defaultTpl =
+    '点击播放喵：bilibili.com/blackboard/webplayer/mbplayer.html?bvid={{BV}}&p=1&autoplay=true'
   const qqTpl = '点击播放喵：bilibili.com/blackboard/webplayer/mbplayer.html?bvid={{BV}}&p=1'
-  // 模拟离线时为 adapter-onebot 单独添加的配置（当时尚无真实 botId，仅绑定 adapterInstance）
+
   const offlineQqKey = botOverrideKey('qq', 'adapter-onebot')
   const pipeline = new Pipeline({ commandPrefixes: ['/'] })
   const eventSeen = []
@@ -659,12 +775,15 @@ test('运行时按当前 BOT 自动解析插件配置：bv-parse 读取 settings
           ctx.on('demo/ping', (session) => {
             eventSeen.push({ platform: session.platform, tpl: ctx.config.template })
           })
-          ctx.tool(() => ({
-            name: 'bv_inspect_tpl',
-            description: 'inspect active bot template',
-            parameters: { type: 'object', properties: {} },
-            execute: async () => ctx.config.template,
-          }), ['bv_inspect_tpl'])
+          ctx.tool(
+            () => ({
+              name: 'bv_inspect_tpl',
+              description: 'inspect active bot template',
+              parameters: { type: 'object', properties: {} },
+              execute: async () => ctx.config.template,
+            }),
+            ['bv_inspect_tpl'],
+          )
         },
       },
     ],
@@ -697,7 +816,9 @@ test('运行时按当前 BOT 自动解析插件配置：bv-parse 读取 settings
     channelId: 'c1',
     content: '看看 BV1xx411c7mD',
     authority: 1,
-    async send(msg) { sentQq.push(String(msg)) },
+    async send(msg) {
+      sentQq.push(String(msg))
+    },
   }
   const tgSession = {
     platform: 'telegram',
@@ -708,22 +829,33 @@ test('运行时按当前 BOT 自动解析插件配置：bv-parse 读取 settings
     channelId: 'c2',
     content: '看看 BV1xx411c7mD',
     authority: 1,
-    async send(msg) { sentTg.push(String(msg)) },
+    async send(msg) {
+      sentTg.push(String(msg))
+    },
   }
 
-  // 1) 中间件：QQ 命中 adapter-onebot 覆盖（无 autoplay），Telegram 走所有适配器默认（有 autoplay）
   await pipeline.dispatch(qqSession)
   await pipeline.dispatch(tgSession)
-  assert.equal(sentQq[0], '点击播放喵：bilibili.com/blackboard/webplayer/mbplayer.html?bvid=BV1xx411c7mD&p=1')
-  assert.equal(sentTg[0], '点击播放喵：bilibili.com/blackboard/webplayer/mbplayer.html?bvid=BV1xx411c7mD&p=1&autoplay=true')
+  assert.equal(
+    sentQq[0],
+    '点击播放喵：bilibili.com/blackboard/webplayer/mbplayer.html?bvid=BV1xx411c7mD&p=1',
+  )
+  assert.equal(
+    sentTg[0],
+    '点击播放喵：bilibili.com/blackboard/webplayer/mbplayer.html?bvid=BV1xx411c7mD&p=1&autoplay=true',
+  )
 
-  // 2) 指令：同样自动按当前 BOT 命中对应配置
   await pipeline.execute(qqSession, 'bv BV1AB411c7mD')
   await pipeline.execute(tgSession, 'bv BV1AB411c7mD')
-  assert.equal(sentQq[1], '点击播放喵：bilibili.com/blackboard/webplayer/mbplayer.html?bvid=BV1AB411c7mD&p=1')
-  assert.equal(sentTg[1], '点击播放喵：bilibili.com/blackboard/webplayer/mbplayer.html?bvid=BV1AB411c7mD&p=1&autoplay=true')
+  assert.equal(
+    sentQq[1],
+    '点击播放喵：bilibili.com/blackboard/webplayer/mbplayer.html?bvid=BV1AB411c7mD&p=1',
+  )
+  assert.equal(
+    sentTg[1],
+    '点击播放喵：bilibili.com/blackboard/webplayer/mbplayer.html?bvid=BV1AB411c7mD&p=1&autoplay=true',
+  )
 
-  // 3) 事件与工具：ctx.config 同样按当前 BOT 自动解析
   f.modules.emit('demo/ping', qqSession)
   f.modules.emit('demo/ping', tgSession)
   assert.deepEqual(eventSeen, [
@@ -738,18 +870,25 @@ test('运行时按当前 BOT 自动解析插件配置：bv-parse 读取 settings
 })
 
 test('前端适配器作用域入口：移除恢复默认按钮、替换为作用于适配器选择器，且作用域草稿编辑与删除正确落盘', () => {
-  const pluginControlsSource = readFileSync(new URL('../../client/core/ui/PluginControls.tsx', import.meta.url), 'utf8')
+  const pluginControlsSource = readFileSync(
+    new URL('../../client/core/ui/PluginControls.tsx', import.meta.url),
+    'utf8',
+  )
   const panelSource = readFileSync(new URL('../../client/shell/Panel.tsx', import.meta.url), 'utf8')
-  const botScopeSource = readFileSync(new URL('../../client/tabs/system/BotScopeBar.tsx', import.meta.url), 'utf8')
+  const botScopeSource = readFileSync(
+    new URL('../../client/tabs/system/BotScopeBar.tsx', import.meta.url),
+    'utf8',
+  )
 
-  // 右上角已移除「恢复默认配置项」，大标题下方提供醒目的作用域切换条 AdapterScopeStrip
-  assert.ok(!pluginControlsSource.includes('恢复默认配置项'), 'PluginControls 不应保留「恢复默认配置项」按钮')
+  assert.ok(
+    !pluginControlsSource.includes('恢复默认配置项'),
+    'PluginControls 不应保留「恢复默认配置项」按钮',
+  )
   assert.ok(!pluginControlsSource.includes('内置核心'), '内置锁定插件不显示「内置核心」文案')
   assert.ok(panelSource.includes('AdapterScopeStrip'), 'Panel 应在大标题下方渲染 AdapterScopeStrip')
   assert.ok(botScopeSource.includes('全部适配器'), '默认标签应为「全部适配器」')
   assert.ok(botScopeSource.includes('为适配器单独配置'), '应支持为适配器添加单独配置')
 
-  // 支持范围判定
   assert.equal(supportsAdapterScope({ id: 'bv-parse', kind: 'plugin' }), true)
   assert.equal(supportsAdapterScope({ id: 'voice', kind: 'plugin', locked: true }), true)
   assert.equal(supportsAdapterScope({ id: 'persona', kind: 'plugin', botScoped: false }), false)
@@ -757,12 +896,28 @@ test('前端适配器作用域入口：移除恢复默认按钮、替换为作�
   assert.equal(supportsAdapterScope({ id: 'database-sqlite', databaseBackend: true }), false)
   assert.equal(supportsAdapterScope({ id: 'bv-parse', kind: 'plugin' }, 'inst1'), false)
 
-  // 仅收集已配置适配器（含离线/停用），不列出未配置适配器，且与离线保存的覆盖按 adapterInstance 去重关联
   const offlineKey = botOverrideKey('qq', 'adapter-onebot')
   const st = {
     connections: [
-      { instanceId: 'adapter-onebot', platform: 'qq', id: '10001', selfId: '10001', nickname: '主号', status: 'online', enabled: true },
-      { instanceId: 'adapter-telegram', platform: 'telegram', id: 'adapter-telegram', selfId: '', status: 'offline', stage: 'disabled', enabled: false, reason: '已停用' },
+      {
+        instanceId: 'adapter-onebot',
+        platform: 'qq',
+        id: '10001',
+        selfId: '10001',
+        nickname: '主号',
+        status: 'online',
+        enabled: true,
+      },
+      {
+        instanceId: 'adapter-telegram',
+        platform: 'telegram',
+        id: 'adapter-telegram',
+        selfId: '',
+        status: 'offline',
+        stage: 'disabled',
+        enabled: false,
+        reason: '已停用',
+      },
     ],
     modules: [
       { id: 'adapter-onebot', kind: 'adapter' },
@@ -776,7 +931,12 @@ test('前端适配器作用域入口：移除恢复默认按钮、替换为作�
     ext: { 'bv-parse': { template: 'global&autoplay=true' } },
     botOverrides: {
       'bv-parse': {
-        [offlineKey]: { adapterInstance: 'adapter-onebot', platform: 'qq', botId: 'adapter-onebot', config: { template: 'qq-only' } },
+        [offlineKey]: {
+          adapterInstance: 'adapter-onebot',
+          platform: 'qq',
+          botId: 'adapter-onebot',
+          config: { template: 'qq-only' },
+        },
       },
     },
   }
@@ -790,7 +950,6 @@ test('前端适配器作用域入口：移除恢复默认按钮、替换为作�
   assert.equal(tgOpt.hasOverride, false)
   assert.ok(tgOpt.label.includes('已停用'))
 
-  // 内置模块（voice）作用域草稿读写与重置
   const voiceOptions = collectBotScopeOptions(st, draft, 'voice', [tgOpt.key])
   const activeTg = voiceOptions.find((o) => o.key === tgOpt.key)
   assert.equal(activeTg.added, true)
@@ -803,10 +962,18 @@ test('前端适配器作用域入口：移除恢复默认按钮、替换为作�
   )
   assert.equal(updated.voice.voice, 'zh-CN-XiaoyiNeural', '全局默认配置不应被改写')
   assert.equal(updated.botOverrides.voice[activeTg.key].config.voice, 'en-US-JennyNeural')
-  const scopedDefaults = buildScopedFieldDefaults({ voice: { enabled: false, voice: 'schema-default' } }, draft, 'voice', activeTg)
-  assert.equal(scopedDefaults.voice.voice, 'zh-CN-XiaoyiNeural', '作用域内字段默认值应指向全局默认以便单项还原')
+  const scopedDefaults = buildScopedFieldDefaults(
+    { voice: { enabled: false, voice: 'schema-default' } },
+    draft,
+    'voice',
+    activeTg,
+  )
+  assert.equal(
+    scopedDefaults.voice.voice,
+    'zh-CN-XiaoyiNeural',
+    '作用域内字段默认值应指向全局默认以便单项还原',
+  )
 
-  // 单项恢复回全局默认后自动清理空覆盖
   const reverted = applyScopedDraftUpdate(
     updated,
     { ...buildScopedDraft(updated, 'voice', activeTg), voice: { ...updated.voice } },
@@ -815,11 +982,15 @@ test('前端适配器作用域入口：移除恢复默认按钮、替换为作�
   )
   assert.equal(reverted.botOverrides.voice, undefined)
 
-  // 删除最后一个插件覆盖后，提交 null 给 mergeFromPanel 可正确清空持久化
   const savedBefore = normalize({
     botOverrides: {
       'bv-parse': {
-        [offlineKey]: { adapterInstance: 'adapter-onebot', platform: 'qq', botId: 'adapter-onebot', config: { template: 'qq-only' } },
+        [offlineKey]: {
+          adapterInstance: 'adapter-onebot',
+          platform: 'qq',
+          botId: 'adapter-onebot',
+          config: { template: 'qq-only' },
+        },
       },
     },
   })

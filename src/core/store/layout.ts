@@ -74,7 +74,6 @@ function directory(path: string) {
   }
 }
 
-// Move only plugin-owned data. Installation paths and published route IDs are independent.
 function migratePluginData(root: string) {
   const plugins = join(root, 'data/plugins')
   if (!existsSync(plugins)) return
@@ -140,7 +139,6 @@ export function prepareStorage() {
   for (const folder of folders) directory(join(root, folder))
   directory(join(root, 'data/framework'))
 
-  // The lock also serializes startup against configuration backup and recovery.
   const lockFile = join(root, 'config/.lock.sqlite')
   const existingLock = lstatSync(lockFile, { throwIfNoEntry: false })
   if (existingLock && (!existingLock.isFile() || existingLock.nlink !== 1))
@@ -148,11 +146,10 @@ export function prepareStorage() {
   const lock = acquireConfigLock(lockFile)
   try {
     if (!existsSync(marker)) {
-      const entries = readdirSync(root).filter((name) => !folders.includes(name) && name !== '.backup')
-      if (
-        entries.length &&
-        existsSync(join(root, 'config.json'))
-      ) {
+      const entries = readdirSync(root).filter(
+        (name) => !folders.includes(name) && name !== '.backup',
+      )
+      if (entries.length && existsSync(join(root, 'config.json'))) {
         const source = join(root, 'config.json')
         if (!lstatSync(source).isFile()) throw Error('旧配置必须是普通文件')
         const config = JSON.parse(readFileSync(source, 'utf8').replace(/^\uFEFF/, ''))
@@ -179,7 +176,6 @@ export function prepareStorage() {
           existsSync(join(root, file)),
         )
       ) {
-        // Tests and older installs can have a message database before their first config save.
         const recognized =
           /^(?:modules(?:-data)?|module-homes|personas?|persona-data|sessions\.json|chatlog|audit|bots|dev-build\.(?:pid|lock)|(?:identity|memory|usage|database)\.sqlite(?:-wal|-shm)?|quotes\.db(?:-wal|-shm)?)$/
         if (entries.some((name) => !recognized.test(name)))
@@ -193,7 +189,7 @@ export function prepareStorage() {
         directory(dirname(target))
         renameSync(source, target)
       }
-      // Move the configuration last so interrupted migrations retain their proof of ownership.
+
       for (const name of entries.filter((name) => name !== 'config.json'))
         move(join(root, name), join(root, layoutPath(name)))
       const personas = join(root, layoutPath('persona-data'))

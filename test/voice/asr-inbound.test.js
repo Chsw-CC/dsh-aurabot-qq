@@ -13,7 +13,7 @@ import { buildWav } from '../../src/core/message/media/wav.ts'
 import { h, toText } from '../../src/core/message/element/element.ts'
 import { hostCtx } from '../helpers/chat-facade.js'
 
-test('语音归档并转写，拒绝越界文件和过期识别结果', async t => {
+test('语音归档并转写，拒绝越界文件和过期识别结果', async (t) => {
   const root = tempV2Dir(join(tmpdir(), 'aurabot-asr-'))
   const previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = root
@@ -23,27 +23,66 @@ test('语音归档并转写，拒绝越界文件和过期识别结果', async t 
     rmSync(root, { recursive: true, force: true })
   })
   const audio = buildWav(new Int16Array(400), 16000)
-  let entered = 0, cleanup, hook
+  let entered = 0,
+    cleanup,
+    hook
   const bot = { platform: 'mock', id: 'bot', selfId: 'self' }
-  const stt = { resolve: spec => spec, transcribe: async spec => {
-    assert.deepEqual(Buffer.from(spec.audio), audio)
-    entered++
-    return '明天是周五'
-  } }
+  const stt = {
+    resolve: (spec) => spec,
+    transcribe: async (spec) => {
+      assert.deepEqual(Buffer.from(spec.audio), audio)
+      entered++
+      return '明天是周五'
+    },
+  }
   const lifetime = new AbortController()
-  const ctx = { root: { config: { voice: { asr: true }, local: {}, enabled: true } }, config: { enabled: true },
-    ...hostCtx(), scope: createPluginScope(lifetime.signal), bots: { get: () => bot }, harness: { get: () => stt }, logger: { debug() {} },
-    provide() {}, get() {}, on: (name, fn) => { if (name === 'dispose') cleanup = fn; else { assert.equal(name, 'before-parse'); hook = fn } } }
+  const ctx = {
+    root: { config: { voice: { asr: true }, local: {}, enabled: true } },
+    config: { enabled: true },
+    ...hostCtx(),
+    scope: createPluginScope(lifetime.signal),
+    bots: { get: () => bot },
+    harness: { get: () => stt },
+    logger: { debug() {} },
+    provide() {},
+    get() {},
+    on: (name, fn) => {
+      if (name === 'dispose') cleanup = fn
+      else {
+        assert.equal(name, 'before-parse')
+        hook = fn
+      }
+    },
+  }
   let command
   ctx.config.registerCommands = true
-  ctx.command = name => {
+  ctx.command = (name) => {
     assert.equal(name, 'asr')
-    return { alias() { return this }, description() { return this }, action(fn) { command = fn } }
+    return {
+      alias() {
+        return this
+      },
+      description() {
+        return this
+      },
+      action(fn) {
+        command = fn
+      },
+    }
   }
   const cleanupFns = []
-  ctx.effect = fn => { cleanupFns.push(fn); cleanup = () => cleanupFns.forEach(f => f()) }
+  ctx.effect = (fn) => {
+    cleanupFns.push(fn)
+    cleanup = () => cleanupFns.forEach((f) => f())
+  }
   apply(ctx)
-  const draft = url => ({ platform: bot.platform, botId: bot.id, type: 'private', userId: 'listener', elements: [h.voice(url)] })
+  const draft = (url) => ({
+    platform: bot.platform,
+    botId: bot.id,
+    type: 'private',
+    userId: 'listener',
+    elements: [h.voice(url)],
+  })
   const url = 'data:audio/wav;base64,' + audio.toString('base64')
   const first = draft(url)
   await hook(first)
@@ -53,9 +92,12 @@ test('语音归档并转写，拒绝越界文件和过期识别结果', async t 
   assert.deepEqual(readFileSync(fileURLToPath(el.attrs.url)), audio)
   const sent = []
   const pipeline = new Pipeline()
-  bot.sendPrivateMessage = async (_id, text) => { sent.push(text); return { messageId: '1' } }
+  bot.sendPrivateMessage = async (_id, text) => {
+    sent.push(text)
+    return { messageId: '1' }
+  }
   const session = new Session({ ...first, channelId: 'dm', bot, pipeline })
-  pipeline.command('asr', s => command({ session: s }))
+  pipeline.command('asr', (s) => command({ session: s }))
   await pipeline.dispatch(session.withContent('/asr'))
   const other = new Session({ ...first, channelId: 'dm', bot: { ...bot, id: 'other' }, pipeline })
   assert.equal((await pipeline.dispatch(other)).handled, false)
@@ -73,7 +115,11 @@ test('语音归档并转写，拒绝越界文件和过期识别结果', async t 
   await hook(disabled)
   assert.deepEqual(disabled.elements, [h.voice(url)])
   ctx.root.config.voice.asr = true
-  stt.transcribe = async () => { lifetime.abort(); cleanup?.(); return '已卸载的结果' }
+  stt.transcribe = async () => {
+    lifetime.abort()
+    cleanup?.()
+    return '已卸载的结果'
+  }
   await hook(disabled)
   assert.deepEqual(disabled.elements, [h.voice(url)])
 })

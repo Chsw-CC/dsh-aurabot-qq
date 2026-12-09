@@ -3,8 +3,7 @@ import { resolveChatModel } from '../../src/core/config/chat-model.ts'
 import { registerModuleRoutes } from '../../packages/app/panel/system/modules.ts'
 import { registerConnectionRoutes } from '../../packages/app/panel/platform/connect.ts'
 import { qqScanSessions } from '../../packages/adapters/qq/qq-official/src/qr.ts'
-// S8：一份插件多份配置。主实例仍是模块 id，额外实例是 `id@名字`，
-// 配置在 ext.<id>.instances，每个实例各跑一遍 apply、各有自己的设置/路由/数据目录。
+
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
@@ -24,13 +23,20 @@ function fixture(t, ext = {}, builtins = [], core = {}) {
   const dir = tempV2Dir(join(tmpdir(), 'aurabot-instances-'))
   const previousDir = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
-  let cfg = { modules: Object.fromEntries(builtins.map(def => [def.id, { enabled: true }])), ext, safeMode: false, debug: false }
+  let cfg = {
+    modules: Object.fromEntries(builtins.map((def) => [def.id, { enabled: true }])),
+    ext,
+    safeMode: false,
+    debug: false,
+  }
   const warnings = []
   const modules = createModules({
     ctx: {},
     core,
     getConfig: () => cfg,
-    setConfig: (next) => { cfg = next },
+    setConfig: (next) => {
+      cfg = next
+    },
     logger: { child: () => ({ ...silent, warn: (...args) => warnings.push(args.join(' ')) }) },
     version: 'test',
     builtins,
@@ -45,36 +51,72 @@ function fixture(t, ext = {}, builtins = [], core = {}) {
     modules,
     warnings,
     config: () => cfg,
-    setConfig(next) { cfg = next },
-    setExt(next) { cfg = { ...cfg, ext: { ...cfg.ext, ...next } } },
+    setConfig(next) {
+      cfg = next
+    },
+    setExt(next) {
+      cfg = { ...cfg, ext: { ...cfg.ext, ...next } }
+    },
     write(id, code) {
       cfg.modules[id] = { enabled: true }
       const path = join(dir, 'modules', id)
       mkdirSync(path, { recursive: true })
-      writeFileSync(join(path, 'package.json'), JSON.stringify({ name: id, type: 'module', main: 'index.mjs', aurabot: { api: 3 } }))
+      writeFileSync(
+        join(path, 'package.json'),
+        JSON.stringify({ name: id, type: 'module', main: 'index.mjs', aurabot: { api: 3 } }),
+      )
       writeFileSync(join(path, 'index.mjs'), code)
     },
   }
 }
 
-test('冷启动、重载和重复保存不实测；手动开启和测试均实测，业务错误和恢复唤醒面板', async t => {
-  let checks = 0, tests = 0
+test('冷启动、重载和重复保存不实测；手动开启和测试均实测，业务错误和恢复唤醒面板', async (t) => {
+  let checks = 0,
+    tests = 0
   let issue = false
   const f = fixture(t, {}, [
     { ...silk, id: 'silk' },
-    { id: 'broken', kind: 'service', apply() { throw Error('缺少依赖') } },
-    { id: 'svc', kind: 'service', apply(ctx) {
-      ctx.provide('generator', { async generate() { if (issue) throw Error('HTTP 503'); return 'image' } })
-      return { checkService() { checks++; return false }, testService() { tests++; return true } }
-    } },
+    {
+      id: 'broken',
+      kind: 'service',
+      apply() {
+        throw Error('缺少依赖')
+      },
+    },
+    {
+      id: 'svc',
+      kind: 'service',
+      apply(ctx) {
+        ctx.provide('generator', {
+          async generate() {
+            if (issue) throw Error('HTTP 503')
+            return 'image'
+          },
+        })
+        return {
+          checkService() {
+            checks++
+            return false
+          },
+          testService() {
+            tests++
+            return true
+          },
+        }
+      },
+    },
   ])
   await f.modules.boot()
-  const rows = id => [f.modules.status(), f.modules.summarizeModules().modules].map(list => list.find(row => row.id === id))
+  const rows = (id) =>
+    [f.modules.status(), f.modules.summarizeModules().modules].map((list) =>
+      list.find((row) => row.id === id),
+    )
   for (const row of rows('broken')) assert.equal(row.serviceError, '缺少依赖')
   for (const row of rows('svc')) assert.equal(row.serviceState, 'failed')
   await f.modules.reload('svc')
   assert.deepEqual([checks, tests], [1, 0])
-  const on = f.config(), off = { ...on, modules: { ...on.modules, svc: {enabled: false} } }
+  const on = f.config(),
+    off = { ...on, modules: { ...on.modules, svc: { enabled: false } } }
   f.setConfig(off)
   await f.modules.sync()
   f.setConfig(on)
@@ -102,7 +144,6 @@ test('冷启动、重载和重复保存不实测；手动开启和测试均实�
   assert.deepEqual([checks, tests], [1, 2])
 })
 
-/** 模块代码：把每次 apply 的设置、id、数据目录都记到 globalThis 上，供断言读取。 */
 function multiModuleSource(key, { reusable = true } = {}) {
   return `
     const { Schema } = globalThis.aurabot
@@ -132,10 +173,13 @@ function state(t, modules, key) {
   return { value, get: () => globalThis[key] }
 }
 
-test('内置适配器与独立包共用异步启动、实例配置及卸载', async t => {
+test('内置适配器与独立包共用异步启动、实例配置及卸载', async (t) => {
   const stopped = []
   const plugin = {
-    id: 'transport', name: 'Transport', kind: 'adapter', reusable: true,
+    id: 'transport',
+    name: 'Transport',
+    kind: 'adapter',
+    reusable: true,
     settings: [{ key: 'token', type: 'password' }],
     async apply(ctx, config) {
       await Promise.resolve()
@@ -143,7 +187,17 @@ test('内置适配器与独立包共用异步启动、实例配置及卸载', as
       return { tag: config.tag, dispose: () => stopped.push(ctx.instanceId) }
     },
   }
-  const f = fixture(t, { transport: { tag: 'main', token: 'main-fixture', instances: [{ id: 'other', config: { tag: 'other' } }] } }, [plugin])
+  const f = fixture(
+    t,
+    {
+      transport: {
+        tag: 'main',
+        token: 'main-fixture',
+        instances: [{ id: 'other', config: { tag: 'other' } }],
+      },
+    },
+    [plugin],
+  )
   await f.modules.boot()
   assert.equal(f.modules.use('transport').tag, 'main')
   assert.deepEqual(f.modules.instances('transport'), ['other'])
@@ -155,18 +209,24 @@ test('内置适配器与独立包共用异步启动、实例配置及卸载', as
   const routes = new Map()
   let applied
   registerConnectionRoutes({
-    http: { route: (path, fn) => routes.set(path, fn), readBody: req => req.body },
-    mods: f.modules, adapterRegistry: { connections: () => [] }, getConfig: f.config,
-    setConfig: next => {
+    http: { route: (path, fn) => routes.set(path, fn), readBody: (req) => req.body },
+    mods: f.modules,
+    adapterRegistry: { connections: () => [] },
+    getConfig: f.config,
+    setConfig: (next) => {
       const before = cfg.ext
       Object.assign(cfg, next)
       applied = f.modules.reloadOnConfigChange(before, next.ext)
     },
   })
-  const remove = instance => routes.get('/panel/connect/remove')({ method: 'POST', body: { instance } })
+  const remove = (instance) =>
+    routes.get('/panel/connect/remove')({ method: 'POST', body: { instance } })
   assert.equal((await remove('transport')).ok, true)
   await applied
-  assert.deepEqual(cfg.owners.map(row => row.userId), ['two'])
+  assert.deepEqual(
+    cfg.owners.map((row) => row.userId),
+    ['two'],
+  )
   assert.equal(cfg.ext.transport.token, undefined)
   assert.deepEqual(stopped, ['transport'])
   assert.deepEqual(f.modules.instances('transport'), ['other'])
@@ -177,12 +237,19 @@ test('内置适配器与独立包共用异步启动、实例配置及卸载', as
   assert.deepEqual(stopped.sort(), ['transport', 'transport@other'])
 })
 
-test('添加机器人保存账号与人格，私聊验证后再绑定主人，相同请求与删除均按实例隔离', async t => {
+test('添加机器人保存账号与人格，私聊验证后再绑定主人，相同请求与删除均按实例隔离', async (t) => {
   const { listPersonas } = await import('../../src/persona/personas.ts')
   const { normalize } = await import('../../src/core/config/index.ts')
   const { boundPersona } = await import('../../src/persona/bindings.ts')
-  const plugin = { id: 'transport', name: 'transport', kind: 'adapter', reusable: true, platforms: ['sample'],
-    config: Schema.object({ token: Schema.string().role('secret').required() }), apply() {} }
+  const plugin = {
+    id: 'transport',
+    name: 'transport',
+    kind: 'adapter',
+    reusable: true,
+    platforms: ['sample'],
+    config: Schema.object({ token: Schema.string().role('secret').required() }),
+    apply() {},
+  }
   const wildcard = { ...plugin, id: 'multi-protocol', platforms: ['*', 'another'] }
   const f = fixture(t, {}, [plugin, wildcard])
   const cards = listPersonas()
@@ -190,12 +257,38 @@ test('添加机器人保存账号与人格，私聊验证后再绑定主人，�
   let cfg = normalize({ enabled: false })
   let writes = 0
   const routes = new Map()
-  registerConnectionRoutes({ http: { route: (path, fn) => routes.set(path, fn), readBody: req => req.body },
-    mods: f.modules, adapterRegistry: { connections: () => [] }, getConfig: () => cfg, setConfig: next => { cfg = next; writes++ } })
-  const create = opts => routes.get('/panel/connect')({ method: 'POST', body: {
-    newAccount: true, adapterId: 'transport', platform: 'sample',
-    persona: cards[0].id, requestId: '1'.repeat(32), settings: { token: 'first' }, ...opts } })
-  for (const bad of [{ setupModel: { provider: 'broken', model: '' } }, { adapterId: 'multi-protocol', platform: 'undeclared' }, { adapterId: 'multi-protocol', platform: 'sample' }, { platform: 'another' }, { ownerIds: ['unverified'] }, { persona: 'unknown-card' }, { settings: { token: '' } }]) {
+  registerConnectionRoutes({
+    http: { route: (path, fn) => routes.set(path, fn), readBody: (req) => req.body },
+    mods: f.modules,
+    adapterRegistry: { connections: () => [] },
+    getConfig: () => cfg,
+    setConfig: (next) => {
+      cfg = next
+      writes++
+    },
+  })
+  const create = (opts) =>
+    routes.get('/panel/connect')({
+      method: 'POST',
+      body: {
+        newAccount: true,
+        adapterId: 'transport',
+        platform: 'sample',
+        persona: cards[0].id,
+        requestId: '1'.repeat(32),
+        settings: { token: 'first' },
+        ...opts,
+      },
+    })
+  for (const bad of [
+    { setupModel: { provider: 'broken', model: '' } },
+    { adapterId: 'multi-protocol', platform: 'undeclared' },
+    { adapterId: 'multi-protocol', platform: 'sample' },
+    { platform: 'another' },
+    { ownerIds: ['unverified'] },
+    { persona: 'unknown-card' },
+    { settings: { token: '' } },
+  ]) {
     assert.equal((await create(bad)).ok, false)
     assert.equal(writes, 0)
   }
@@ -208,33 +301,50 @@ test('添加机器人保存账号与人格，私聊验证后再绑定主人，�
   assert.deepEqual(cfg.owners, [])
   assert.equal((await create({})).instance, main.instance)
   assert.equal(writes, 1)
-  const second = await create({ requestId: '2'.repeat(32), persona: cards[1].id, settings: { token: 'second' } })
+  const second = await create({
+    requestId: '2'.repeat(32),
+    persona: cards[1].id,
+    settings: { token: 'second' },
+  })
   assert.notEqual(second.instance, main.instance)
   assert.equal(writes, 2)
   assert.equal(cfg.ext.transport.instances[0].config.token, 'second')
-  const role = botId => boundPersona(cfg, { platform: 'sample', botId, type: 'private', id: 'a' })
+  const role = (botId) => boundPersona(cfg, { platform: 'sample', botId, type: 'private', id: 'a' })
   assert.equal(role(main.instance), cards[0].id)
   assert.equal(role(second.instance), cards[1].id)
   assert.deepEqual(cfg.owners, [])
   await routes.get('/panel/connect/remove')({ method: 'POST', body: { instance: main.instance } })
-  assert.deepEqual(cfg.persona.bindings.map(row => row.botId), [second.instance])
+  assert.deepEqual(
+    cfg.persona.bindings.map((row) => row.botId),
+    [second.instance],
+  )
   assert.deepEqual(cfg.owners, [])
   assert.deepEqual(cfg.inboundAccess.privateUsers, [])
   assert.equal((await create({ adapterId: 'multi-protocol', platform: 'another' })).ok, true)
 })
 
-test('B站旧配置迁移到各实例的本地缓存，重启沿用且备份排除登录态', async t => {
+test('B站旧配置迁移到各实例的本地缓存，重启沿用且备份排除登录态', async (t) => {
   const { normalize, loadConfig, commitConfig } = await import('../../src/core/config/index.ts')
   const { prepareStorage } = await import('../../src/core/store/layout.ts')
-  const { migrateBilibiliSessions, accountSessionFile } = await import('../../packages/app/panel/platform/bilibili-session.ts')
+  const { migrateBilibiliSessions, accountSessionFile } = await import(
+    '../../packages/app/panel/platform/bilibili-session.ts'
+  )
   const { readSession } = await import('../../packages/adapters/bilibili/src/session.ts')
   const { skipped } = await import('../../packages/app/backup/backup.ts')
   fixture(t)
   prepareStorage()
   const id = 'adapter-bilibili'
-  const old = commitConfig(normalize({ ext: { [id]: { selfId: '21', cookie: 'base-secret', instances: [
-    { id: 'second', config: { selfId: '42', cookie: 'other-secret' } },
-  ] } } }))
+  const old = commitConfig(
+    normalize({
+      ext: {
+        [id]: {
+          selfId: '21',
+          cookie: 'base-secret',
+          instances: [{ id: 'second', config: { selfId: '42', cookie: 'other-secret' } }],
+        },
+      },
+    }),
+  )
   const next = migrateBilibiliSessions(old)
   commitConfig(next, old)
   const restored = loadConfig()
@@ -243,34 +353,52 @@ test('B站旧配置迁移到各实例的本地缓存，重启沿用且备份排�
   assert.equal(readSession(accountSessionFile('', '21')), 'base-secret')
   assert.equal(readSession(accountSessionFile('second', '42')), 'other-secret')
   assert.equal(readSession(accountSessionFile('second', '21')), undefined)
-  assert.ok(skipped('modules-data/@aurabot-plugin/adapter-bilibili/instances/second/adapter/adapter-bilibili/42.json'))
+  assert.ok(
+    skipped(
+      'modules-data/@aurabot-plugin/adapter-bilibili/instances/second/adapter/adapter-bilibili/42.json',
+    ),
+  )
   assert.ok(!skipped('modules-data/@aurabot-plugin/adapter-bilibili/settings.json'))
 })
 
-test('B站扫码从面板建号，凭据留在服务端并绑定到对应实例', async t => {
+test('B站扫码从面板建号，凭据留在服务端并绑定到对应实例', async (t) => {
   const { normalize } = await import('../../src/core/config/index.ts')
   const { config } = await import('../../packages/adapters/bilibili/src/plugin.ts')
   const id = 'adapter-bilibili'
-  const f = fixture(t, {}, [{ id, config, platforms: ['bilibili'], kind: 'adapter', reusable: true, apply() {} }])
+  const f = fixture(t, {}, [
+    { id, config, platforms: ['bilibili'], kind: 'adapter', reusable: true, apply() {} },
+  ])
   let cfg = normalize({ enabled: true })
   f.setConfig(cfg)
   await f.modules.boot()
   let authorize
-  const biliScans = qqScanSessions(callbacks => { authorize = callbacks.onSuccess })
+  const biliScans = qqScanSessions((callbacks) => {
+    authorize = callbacks.onSuccess
+  })
   t.after(() => biliScans.dispose())
   const routes = new Map()
-  registerConnectionRoutes({ biliScans, mods: f.modules, adapterRegistry: { connections: () => [] },
-    http: { route: (p, fn) => routes.set(p, fn), readBody: req => req.body },
-    getConfig: () => cfg, setConfig: next => { cfg = next; f.setConfig(cfg) } })
+  registerConnectionRoutes({
+    biliScans,
+    mods: f.modules,
+    adapterRegistry: { connections: () => [] },
+    http: { route: (p, fn) => routes.set(p, fn), readBody: (req) => req.body },
+    getConfig: () => cfg,
+    setConfig: (next) => {
+      cfg = next
+      f.setConfig(cfg)
+    },
+  })
   const invoke = (p, body) => routes.get(p)({ method: 'POST', body })
   const requestId = 'a'.repeat(32)
   const scan = (action, ticket) => invoke('/panel/bilibili/scan', { requestId, ticket, action })
   const { ticket } = await scan('start')
   authorize([{ appId: '42', appSecret: 'synthetic-cookie' }])
-  await new Promise(resolve => setImmediate(resolve))
+  await new Promise((resolve) => setImmediate(resolve))
   const status = await scan('status', ticket)
   assert.equal(status.instance, id, status.message)
-  const { accountSessionFile } = await import('../../packages/app/panel/platform/bilibili-session.ts')
+  const { accountSessionFile } = await import(
+    '../../packages/app/panel/platform/bilibili-session.ts'
+  )
   const { readSession } = await import('../../packages/adapters/bilibili/src/session.ts')
   const file = accountSessionFile('', '42')
   assert.equal(readSession(file), 'synthetic-cookie')
@@ -282,15 +410,26 @@ test('B站扫码从面板建号，凭据留在服务端并绑定到对应实例'
   assert.equal(readSession(file), undefined)
 })
 
-test('扫码授权回调直接启动 AppID 实例，人格可并行保存，只有上线后才签发绑定码', async t => {
+test('扫码授权回调直接启动 AppID 实例，人格可并行保存，只有上线后才签发绑定码', async (t) => {
   const { listPersonas } = await import('../../src/persona/personas.ts')
   const { normalize } = await import('../../src/core/config/index.ts')
   const id = 'adapter-qq-official'
   const started = []
   const ready = new Map()
-  const def = { id, kind: 'adapter', platforms: ['qq'], reusable: true,
-    config: Schema.object({ appId: Schema.string().required(), clientSecret: Schema.string().required().role('secret') }),
-    apply(ctx, settings) { started.push([ctx.instanceId, settings.appId]); ready.set(ctx.instanceId, false) } }
+  const def = {
+    id,
+    kind: 'adapter',
+    platforms: ['qq'],
+    reusable: true,
+    config: Schema.object({
+      appId: Schema.string().required(),
+      clientSecret: Schema.string().required().role('secret'),
+    }),
+    apply(ctx, settings) {
+      started.push([ctx.instanceId, settings.appId])
+      ready.set(ctx.instanceId, false)
+    },
+  }
   const f = fixture(t, {}, [def])
   let cfg = normalize({ enabled: true })
   f.setConfig(cfg)
@@ -300,11 +439,28 @@ test('扫码授权回调直接启动 AppID 实例，人格可并行保存，只�
   const qqScans = qqScanSessions((callbacks, options) => sessions.push({ callbacks, options }))
   t.after(() => qqScans.dispose())
   const routes = new Map()
-  registerConnectionRoutes({ qqScans, pairing: { issue: () => ({ code: '123456' }) },
-    http: { route: (path, fn) => routes.set(path, fn), readBody: req => req.body }, mods: f.modules,
-    adapterRegistry: { connections: () => Array.from(ready, ([instance, online]) => ({
-      instance, id: instance, selfId: online ? 'long-openid' : '', platform: 'qq', status: online ? 'online' : 'connecting',
-    })) }, getConfig: () => cfg, setConfig: next => { cfg = next; f.setConfig(cfg); sync = f.modules.sync() } })
+  registerConnectionRoutes({
+    qqScans,
+    pairing: { issue: () => ({ code: '123456' }) },
+    http: { route: (path, fn) => routes.set(path, fn), readBody: (req) => req.body },
+    mods: f.modules,
+    adapterRegistry: {
+      connections: () =>
+        Array.from(ready, ([instance, online]) => ({
+          instance,
+          id: instance,
+          selfId: online ? 'long-openid' : '',
+          platform: 'qq',
+          status: online ? 'online' : 'connecting',
+        })),
+    },
+    getConfig: () => cfg,
+    setConfig: (next) => {
+      cfg = next
+      f.setConfig(cfg)
+      sync = f.modules.sync()
+    },
+  })
   const call = (path, body) => routes.get(path)({ method: 'POST', body })
   const requestId = '1'.repeat(32)
   const scan = (action, ticket) => call('/panel/qq-official/scan', { action, ticket, requestId })
@@ -314,10 +470,17 @@ test('扫码授权回调直接启动 AppID 实例，人格可并行保存，只�
   const credential = [{ appId: '102131053', appSecret: 'test-secret', userOpenid: 'scanner' }]
   sessions[0].callbacks.onSuccess(credential)
   assert.equal((await scan('status', old)).phase, 'expired')
-  const body = { newAccount: true, adapterId: id, platform: 'qq', persona: listPersonas()[0].id, requestId, scanTicket: ticket }
+  const body = {
+    newAccount: true,
+    adapterId: id,
+    platform: 'qq',
+    persona: listPersonas()[0].id,
+    requestId,
+    scanTicket: ticket,
+  }
   assert.equal((await call('/panel/connect', body)).ok, false)
   sessions[1].callbacks.onSuccess(credential)
-  await new Promise(resolve => setImmediate(resolve))
+  await new Promise((resolve) => setImmediate(resolve))
   await sync
   const state = await scan('status', ticket)
   assert.equal(state.phase, 'authorized')
@@ -326,7 +489,10 @@ test('扫码授权回调直接启动 AppID 实例，人格可并行保存，只�
   assert.equal(state.instance, instanceKey)
   assert.equal(state.connection, 'connecting')
   assert.deepEqual(started, [[instanceKey, '102131053']])
-  assert.equal(cfg.persona.bindings.some(b => b.botId === instanceKey), false)
+  assert.equal(
+    cfg.persona.bindings.some((b) => b.botId === instanceKey),
+    false,
+  )
   assert.ok(!JSON.stringify(state).includes('test-secret'))
   assert.equal((await call('/panel/connect', { ...body, requestId: '2'.repeat(32) })).ok, false)
   assert.equal(qqScans.credentials(ticket, requestId), undefined)
@@ -337,7 +503,7 @@ test('扫码授权回调直接启动 AppID 实例，人格可并行保存，只�
   assert.equal((await call('/panel/connect', persona)).instance, instanceKey)
   await sync
   assert.equal((await call('/panel/connect', persona)).instance, instanceKey)
-  assert.equal(cfg.persona.bindings.find(b => b.botId === instanceKey)?.persona, body.persona)
+  assert.equal(cfg.persona.bindings.find((b) => b.botId === instanceKey)?.persona, body.persona)
   assert.equal(started.length, 1)
   const owner = { instance: instanceKey, platform: 'qq', botId: instanceKey, selfId: 'long-openid' }
   assert.equal((await call('/panel/connect/owner', owner)).ok, false)
@@ -345,7 +511,12 @@ test('扫码授权回调直接启动 AppID 实例，人格可并行保存，只�
   assert.equal((await call('/panel/connect/owner', owner)).code, '123456')
   assert.deepEqual(cfg.owners, [])
   assert.equal((await call('/panel/connections', {})).connections[0].appId, '102131053')
-  const duplicate = await call('/panel/connect', { ...body, scanTicket: undefined, requestId: '3'.repeat(32), settings: { appId: '102131053', clientSecret: 'new-secret' } })
+  const duplicate = await call('/panel/connect', {
+    ...body,
+    scanTicket: undefined,
+    requestId: '3'.repeat(32),
+    settings: { appId: '102131053', clientSecret: 'new-secret' },
+  })
   assert.match(duplicate.message, /已有机器人实例/)
   assert.equal(cfg.ext[id].instances.length, 1)
 })
@@ -357,17 +528,23 @@ test('reusable 插件：ext.<id>.instances 里的每个实例各跑一遍 apply'
   const key = '__aurabot_instances_' + randomUUID()
   const s = state(t, f.modules, key)
   f.write('multi', multiModuleSource(key))
-  f.setExt({ multi: { enabled: true, tag: 'base', instances: [{ id: 'second', config: { tag: 'two' } }] } })
+  f.setExt({
+    multi: { enabled: true, tag: 'base', instances: [{ id: 'second', config: { tag: 'two' } }] },
+  })
 
   await f.modules.sync()
 
-  assert.deepEqual(s.get().runs.map((run) => run.tag), ['base', 'two'], '主实例 + 一个额外实例都要启动')
+  assert.deepEqual(
+    s.get().runs.map((run) => run.tag),
+    ['base', 'two'],
+    '主实例 + 一个额外实例都要启动',
+  )
   assert.deepEqual(f.modules.instances('multi'), ['second'])
-  // 同一份代码，id 仍是模块 id
+
   assert.deepEqual([...new Set(s.get().runs.map((run) => run.id))], ['multi'])
-  // 数据目录分开：两个实例不能抢同一个文件夹
+
   assert.notEqual(s.get().runs[0].dir, s.get().runs[1].dir)
-  // 路由各挂各的：主实例 /ext/multi，额外实例 /ext/multi/i/second
+
   assert.equal(f.modules.hasRoute('/aurabot/api/ext/multi/who'), true)
   assert.equal(f.modules.hasRoute('/aurabot/api/ext/multi/i/second/who'), true)
 
@@ -395,11 +572,13 @@ test('改实例配置 → 只重启那个实例；删实例 → 停掉它', asyn
     },
   })
   await f.modules.sync()
-  assert.deepEqual(s.get().runs.map((run) => run.tag), ['base', 'two', 'three'])
+  assert.deepEqual(
+    s.get().runs.map((run) => run.tag),
+    ['base', 'two', 'three'],
+  )
   const disposedBefore = s.get().disposed
   const startedBefore = s.get().runs.length
 
-  // 只改 second 的参数：second 重启，third 不动
   f.setExt({
     multi: {
       ...f.config().ext.multi,
@@ -410,13 +589,23 @@ test('改实例配置 → 只重启那个实例；删实例 → 停掉它', asyn
     },
   })
   await f.modules.sync()
-  // 只多出 two-changed 一条：third 没被无谓重启
-  assert.deepEqual(s.get().runs.slice(startedBefore).map((run) => run.tag), ['two-changed'])
+
+  assert.deepEqual(
+    s
+      .get()
+      .runs.slice(startedBefore)
+      .map((run) => run.tag),
+    ['two-changed'],
+  )
   assert.deepEqual(f.modules.instances('multi').sort(), ['second', 'third'])
   assert.ok(s.get().disposed > disposedBefore, '改配置要真的卸掉旧实例')
 
-  // 删掉 third：只剩 second
-  f.setExt({ multi: { ...f.config().ext.multi, instances: [{ id: 'second', config: { tag: 'two-changed' } }] } })
+  f.setExt({
+    multi: {
+      ...f.config().ext.multi,
+      instances: [{ id: 'second', config: { tag: 'two-changed' } }],
+    },
+  })
   await f.modules.sync()
   assert.deepEqual(f.modules.instances('multi'), ['second'])
   assert.equal(f.modules.hasRoute('/aurabot/api/ext/multi/i/third/who'), false)
@@ -429,11 +618,16 @@ test('没声明 reusable 的插件：配置里写了 instances 也不起额外�
   const key = '__aurabot_instances_' + randomUUID()
   const s = state(t, f.modules, key)
   f.write('multi', multiModuleSource(key, { reusable: false }))
-  f.setExt({ multi: { enabled: true, tag: 'base', instances: [{ id: 'second', config: { tag: 'two' } }] } })
+  f.setExt({
+    multi: { enabled: true, tag: 'base', instances: [{ id: 'second', config: { tag: 'two' } }] },
+  })
 
   await f.modules.sync()
 
-  assert.deepEqual(s.get().runs.map((run) => run.tag), ['base'])
+  assert.deepEqual(
+    s.get().runs.map((run) => run.tag),
+    ['base'],
+  )
   assert.deepEqual(f.modules.instances('multi'), [])
   assert.equal(f.modules.hasRoute('/aurabot/api/ext/multi/i/second/who'), false)
 })
@@ -461,23 +655,37 @@ test('实例名写坏了（重复 / 非法）：忽略脏数据，主实例照�
 
   await f.modules.sync()
 
-  assert.deepEqual(s.get().runs.map((run) => run.tag), ['base', 'ok'])
+  assert.deepEqual(
+    s.get().runs.map((run) => run.tag),
+    ['base', 'ok'],
+  )
   assert.deepEqual(f.modules.instances('multi'), ['ok'])
 })
 
-test('Schema 统一启动、热读、面板与实例更新，保留继承关系', async t => {
+test('Schema 统一启动、热读、面板与实例更新，保留继承关系', async (t) => {
   const sessions = new Map()
   const plugin = {
-    id: 'sample', reusable: true,
+    id: 'sample',
+    reusable: true,
     config: Schema.object({
       options: Schema.object({ limit: Schema.natural().min(1), delay: Schema.natural() }),
       token: Schema.string().role('secret'),
     }),
-    apply(ctx, config) { sessions.set(ctx.instanceId, { ctx, config }) },
+    apply(ctx, config) {
+      sessions.set(ctx.instanceId, { ctx, config })
+    },
   }
-  const f = fixture(t, { sample: {
-    options: { limit: '2', delay: '5' }, token: 'main', instances: [{ id: 'two', config: {} }],
-  } }, [plugin])
+  const f = fixture(
+    t,
+    {
+      sample: {
+        options: { limit: '2', delay: '5' },
+        token: 'main',
+        instances: [{ id: 'two', config: {} }],
+      },
+    },
+    [plugin],
+  )
   await f.modules.boot()
   const { ctx: main, config } = sessions.get('sample')
   const { ctx: two } = sessions.get('sample@two')
@@ -486,7 +694,7 @@ test('Schema 统一启动、热读、面板与实例更新，保留继承关系'
   assert.equal(two.config.token, '')
   config.options.limit = 100
   assert.equal(main.config.options.limit, 2)
-  two.updateConfig(current => ({ options: { delay: String(current.options.delay + 1) } }))
+  two.updateConfig((current) => ({ options: { delay: String(current.options.delay + 1) } }))
   assert.deepEqual(f.config().ext.sample.instances[0].config, { options: { delay: 6 } })
   main.updateConfig({ options: { limit: '8' } })
   assert.deepEqual(two.config.options, { limit: 8, delay: 6 })
@@ -503,18 +711,23 @@ test('Schema 统一启动、热读、面板与实例更新，保留继承关系'
   f.setExt(invalid)
   assert.deepEqual(two.config.options, { limit: 8, delay: 6 })
   assert.deepEqual(two.config.options, { limit: 8, delay: 6 })
-  assert.equal(f.warnings.filter(w => w.includes('delay')).length, 1)
+  assert.equal(f.warnings.filter((w) => w.includes('delay')).length, 1)
   f.setExt(valid)
   assert.equal(two.config.options.delay, 7)
 })
 
-test('必需服务按实例启停，冲突插件等待原提供者退出', async t => {
-  const providers = ['original', 'replacement'].map(id => ({
-    id, apply(ctx) { ctx.provide('translator', { id }); return { id } },
+test('必需服务按实例启停，冲突插件等待原提供者退出', async (t) => {
+  const providers = ['original', 'replacement'].map((id) => ({
+    id,
+    apply(ctx) {
+      ctx.provide('translator', { id })
+      return { id }
+    },
   }))
   const events = []
   const app = {
-    id: 'consumer', inject: ['translator'],
+    id: 'consumer',
+    inject: ['translator'],
     apply(ctx) {
       const { id } = ctx.require('translator')
       events.push('start:' + id)
@@ -525,11 +738,14 @@ test('必需服务按实例启停，冲突插件等待原提供者退出', async
   const f = fixture(t, {}, [app, ...providers])
   await f.modules.boot()
   assert.equal(f.modules.use('consumer').id, 'original')
-  assert.match(f.modules.status().find(m => m.id === 'replacement').error, /original.*replacement/)
+  assert.match(
+    f.modules.status().find((m) => m.id === 'replacement').error,
+    /original.*replacement/,
+  )
   f.config().modules.original = { enabled: false }
   f.modules.stop('original')
   assert.equal(f.modules.has('consumer'), false)
-  assert.match(f.modules.status().find(m => m.id === 'consumer').error, /translator/)
+  assert.match(f.modules.status().find((m) => m.id === 'consumer').error, /translator/)
   await f.modules.sync()
   assert.equal(f.modules.use('consumer').id, 'replacement')
   assert.deepEqual(events, ['start:original', 'stop:original', 'start:replacement'])
@@ -543,17 +759,38 @@ test('复用适配器复制所选账号的参数；新实例停用且不返回�
   const routes = new Map()
   const id = 'adapter-test'
   const source = { endpoint: 'local-second', token: 'fixture-second' }
-  const def = { id, kind: 'adapter', reusable: true, defaults: {},
-    settings: [{ key: 'endpoint', type: 'string' }, { key: 'token', type: 'password' }] }
-  let cfg = { ext: { [id]: { endpoint: 'local-first', token: 'fixture-first', instances: [
-    { id: 'second', enabled: true, config: source },
-  ] } } }
-  registerModuleRoutes({ http: { route: (key, fn) => routes.set(key, fn), readBody: req => req.body },
-    mods: { status: () => [def] }, getConfig: () => cfg, setConfig: value => { cfg = value } })
-  const copy = instance => routes.get('/modules/instance/copy')({ method: 'POST', body: { id, instance } })
+  const def = {
+    id,
+    kind: 'adapter',
+    reusable: true,
+    defaults: {},
+    settings: [
+      { key: 'endpoint', type: 'string' },
+      { key: 'token', type: 'password' },
+    ],
+  }
+  let cfg = {
+    ext: {
+      [id]: {
+        endpoint: 'local-first',
+        token: 'fixture-first',
+        instances: [{ id: 'second', enabled: true, config: source }],
+      },
+    },
+  }
+  registerModuleRoutes({
+    http: { route: (key, fn) => routes.set(key, fn), readBody: (req) => req.body },
+    mods: { status: () => [def] },
+    getConfig: () => cfg,
+    setConfig: (value) => {
+      cfg = value
+    },
+  })
+  const copy = (instance) =>
+    routes.get('/modules/instance/copy')({ method: 'POST', body: { id, instance } })
   const result = await copy('second')
   assert.deepEqual(Object.keys(result).sort(), ['instance', 'ok'])
-  const row = cfg.ext[id].instances.find(item => item.id === result.instance)
+  const row = cfg.ext[id].instances.find((item) => item.id === result.instance)
   assert.equal(row.enabled, false)
   assert.deepEqual(row.config, source)
   row.config.endpoint = 'changed'
@@ -566,11 +803,25 @@ test('复用适配器复制所选账号的参数；新实例停用且不返回�
 
 test('聊天与后台思考按目标机器人选模型，同号会话可通过房间键找到实例', async () => {
   const { createSessionModels } = await import('../../packages/modules/chat/session/models.ts')
-  const selection = model => ({ provider: 'fixture', model })
-  const config = { model: selection('global'), chatModels: { bots: { '["qq","first","bot-a"]': selection('one'), '["qq","second","bot-b"]': selection('two') } } }
-  const { targetModel } = createSessionModels({ dsh: {}, getConfig: () => config,
-    resolveBot: (id, platform) => ({ id, platform, selfId: id === 'first' ? 'bot-a' : 'bot-b' }) })
-  assert.equal(targetModel({ chatId: 'private:42#qq/first', kind: 'private', userId: '42' }).model, 'one')
+  const selection = (model) => ({ provider: 'fixture', model })
+  const config = {
+    model: selection('global'),
+    chatModels: {
+      bots: {
+        '["qq","first","bot-a"]': selection('one'),
+        '["qq","second","bot-b"]': selection('two'),
+      },
+    },
+  }
+  const { targetModel } = createSessionModels({
+    dsh: {},
+    getConfig: () => config,
+    resolveBot: (id, platform) => ({ id, platform, selfId: id === 'first' ? 'bot-a' : 'bot-b' }),
+  })
+  assert.equal(
+    targetModel({ chatId: 'private:42#qq/first', kind: 'private', userId: '42' }).model,
+    'one',
+  )
   const target = { platform: 'qq', botId: 'second', type: 'private', id: '42' }
   const thinking = { kind: 'system', chatId: 'system:job', roomTarget: target }
   assert.equal(targetModel(thinking).model, 'two')
@@ -580,17 +831,21 @@ test('聊天与后台思考按目标机器人选模型，同号会话可通过�
 
 test('适配器切换登录账号后独立选择模型', () => {
   const chat = { kind: 'private', platform: 'qq', botId: 'satori', selfId: '100' }
-  const config = { chatModels: { bots: { '["qq","satori","100"]': { provider: 'p', model: 'a' } } } }
+  const config = {
+    chatModels: { bots: { '["qq","satori","100"]': { provider: 'p', model: 'a' } } },
+  }
   assert.equal(resolveChatModel(config, chat)?.model, 'a')
   assert.equal(resolveChatModel(config, { ...chat, selfId: '101' }), null)
 })
 
-test('重载撤销旧实例的等待并重新注册声明式工具', async t => {
+test('重载撤销旧实例的等待并重新注册声明式工具', async (t) => {
   const { Pipeline } = await import('../../src/core/pipeline/index.ts')
   const { Session } = await import('../../src/core/pipeline/session.ts')
   const pipeline = new Pipeline()
   const f = fixture(t, {}, [], { pipeline })
-  f.write('weather', `
+  f.write(
+    'weather',
+    `
     import { defineTool, Schema } from '@aurabot/plugin-api'
     export const inject = ['tools']
     export function apply(ctx) {
@@ -603,7 +858,8 @@ test('重载撤销旧实例的等待并重新注册声明式工具', async t => 
         const reply = await session.prompt(60000, { question: '请发图', elements: true })
         if (reply) await session.send(reply[0].type)
       })
-    }`)
+    }`,
+  )
   await f.modules.boot()
   const [tool] = f.modules.buildTools({})
   assert.deepEqual(tool.parameters.required, ['city'])
@@ -611,128 +867,202 @@ test('重载撤销旧实例的等待并重新注册声明式工具', async t => 
   assert.equal((await tool.execute({})).ok, false)
 
   const sent = []
-  const bot = { id: 'bot', selfId: 'test', platform: 'sandbox', sendPrivateMessage: async (_, value) => { sent.push(value); return 'ok' } }
-  const message = (content, elements) => new Session({ bot, userId: 'a', channelId: 'a', type: 'private', content, elements, pipeline })
+  const bot = {
+    id: 'bot',
+    selfId: 'test',
+    platform: 'sandbox',
+    sendPrivateMessage: async (_, value) => {
+      sent.push(value)
+      return 'ok'
+    },
+  }
+  const message = (content, elements) =>
+    new Session({ bot, userId: 'a', channelId: 'a', type: 'private', content, elements, pipeline })
   await pipeline.dispatch(message('/picture'))
   assert.deepEqual(sent, ['请发图'])
   await f.modules.reload('weather')
   assert.equal(f.modules.buildTools({}).length, 1)
   await pipeline.dispatch(message('', [{ type: 'image', attrs: { url: 'first' } }]))
-  await new Promise(resolve => setImmediate(resolve))
+  await new Promise((resolve) => setImmediate(resolve))
   assert.deepEqual(sent, ['请发图'])
   await pipeline.dispatch(message('/picture'))
   await pipeline.dispatch(message('', [{ type: 'image', attrs: { url: 'second' } }]))
-  await new Promise(resolve => setImmediate(resolve))
+  await new Promise((resolve) => setImmediate(resolve))
   assert.deepEqual(sent, ['请发图', '请发图', 'image'])
 })
 
-test('停用调用方会取消它的 FFmpeg 任务，保留其他实例的任务', async t => {
+test('停用调用方会取消它的 FFmpeg 任务，保留其他实例的任务', async (t) => {
   const jobs = []
-  const service = { path: () => 'ffmpeg', run: (_, { signal }) => {
-    jobs.push(signal)
-    return new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }))
-  } }
-  const provider = { id: 'media-probe', name: 'media-probe', apply(ctx) { ctx.provide('ffmpeg', service) } }
+  const service = {
+    path: () => 'ffmpeg',
+    run: (_, { signal }) => {
+      jobs.push(signal)
+      return new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }))
+    },
+  }
+  const provider = {
+    id: 'media-probe',
+    name: 'media-probe',
+    apply(ctx) {
+      ctx.provide('ffmpeg', service)
+    },
+  }
   const f = fixture(t, {}, [provider])
   for (const id of ['first-job', 'second-job'])
-    f.write(id, "export const inject = ['ffmpeg']; export function apply(ctx) { void ctx.ffmpeg.run(['-version']).catch(e => { if (e.name !== 'AbortError') throw e }) }")
+    f.write(
+      id,
+      "export const inject = ['ffmpeg']; export function apply(ctx) { void ctx.ffmpeg.run(['-version']).catch(e => { if (e.name !== 'AbortError') throw e }) }",
+    )
   await f.modules.boot()
   assert.equal(jobs.length, 2)
   await f.modules.reload('first-job')
   assert.equal(jobs.length, 3)
-  assert.equal(jobs.filter(signal => signal.aborted).length, 1)
+  assert.equal(jobs.filter((signal) => signal.aborted).length, 1)
   f.modules.dispose()
-  assert.ok(jobs.every(signal => signal.aborted))
+  assert.ok(jobs.every((signal) => signal.aborted))
 })
 
-test('实例重载隔离作用域、清掉延时回调并拒绝旧异步结果', async t => {
+test('实例重载隔离作用域、清掉延时回调并拒绝旧异步结果', async (t) => {
   const instances = []
-  let ticks = 0, cleanups = 0
-  const f = fixture(t, {}, [{ id: 'scope-probe', name: 'scope-probe', apply(ctx) {
-    instances.push(ctx)
-    ctx.setTimeout(() => ticks++, 80)
-    ctx.on('dispose', () => { cleanups++ })
-  } }])
+  let ticks = 0,
+    cleanups = 0
+  const f = fixture(t, {}, [
+    {
+      id: 'scope-probe',
+      name: 'scope-probe',
+      apply(ctx) {
+        instances.push(ctx)
+        ctx.setTimeout(() => ticks++, 80)
+        ctx.on('dispose', () => {
+          cleanups++
+        })
+      },
+    },
+  ])
   await f.modules.boot()
   const [old] = instances
   assert.equal(old.private().scope, old.scope)
   let finish
-  const pending = old.scope.run(() => new Promise(resolve => { finish = resolve }))
+  const pending = old.scope.run(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve
+      }),
+  )
   await f.modules.reload('scope-probe')
   assert.equal(old.scope.isActive, false)
   assert.equal(instances[1].scope.isActive, true)
   assert.equal(cleanups, 1)
   finish('late')
-  await assert.rejects(pending, {name:'AbortError'})
-  await assert.rejects(old.scope.run(() => { throw Error('不应执行') }), {name:'AbortError'})
-  await new Promise(resolve => setTimeout(resolve, 130))
+  await assert.rejects(pending, { name: 'AbortError' })
+  await assert.rejects(
+    old.scope.run(() => {
+      throw Error('不应执行')
+    }),
+    { name: 'AbortError' },
+  )
+  await new Promise((resolve) => setTimeout(resolve, 130))
   assert.equal(ticks, 1)
   f.modules.dispose()
   assert.equal(cleanups, 2)
   assert.equal(instances[1].scope.isActive, false)
 })
 
-test('浏览器启动同时绑定调用插件和单次操作的取消信号', async t => {
+test('浏览器启动同时绑定调用插件和单次操作的取消信号', async (t) => {
   const signals = []
   const instances = []
-  const browser = { launch: async ({signal}) => { signals.push(signal); return {} } }
+  const browser = {
+    launch: async ({ signal }) => {
+      signals.push(signal)
+      return {}
+    },
+  }
   const f = fixture(t, {}, [
-    {id:'browser-probe', name:'浏览器', apply(ctx) { ctx.provide('puppeteer', browser) }},
-    {id:'page-probe', name:'浏览器调用方', inject:['puppeteer'], apply(ctx) { instances.push(ctx) }},
+    {
+      id: 'browser-probe',
+      name: '浏览器',
+      apply(ctx) {
+        ctx.provide('puppeteer', browser)
+      },
+    },
+    {
+      id: 'page-probe',
+      name: '浏览器调用方',
+      inject: ['puppeteer'],
+      apply(ctx) {
+        instances.push(ctx)
+      },
+    },
   ])
   await f.modules.boot()
   const client = instances[0].puppeteer
   const operation = new AbortController()
-  await client.launch({signal:operation.signal})
+  await client.launch({ signal: operation.signal })
   await client.launch()
   operation.abort()
   assert.equal(signals[0].aborted, true)
   assert.equal(signals[1].aborted, false)
   await f.modules.reload('page-probe')
   assert.equal(signals[1].aborted, true)
-  await assert.rejects(client.launch(), {name:'AbortError'})
+  await assert.rejects(client.launch(), { name: 'AbortError' })
   await instances[1].puppeteer.launch()
   assert.equal(signals.length, 3)
   assert.equal(signals[2].aborted, false)
 })
 
-test('24 个前端入口并发注册，公布各自服务的端口，替换、冲突与卸载会释放监听', async t => {
+test('24 个前端入口并发注册，公布各自服务的端口，替换、冲突与卸载会释放监听', async (t) => {
   const contexts = {}
   const ids = Array.from({ length: 24 }, (_, index) => 'pages-' + index)
-  const f = fixture(t, {}, ids.map(id => ({ id, apply(ctx) { contexts[id] = ctx } })))
+  const f = fixture(
+    t,
+    {},
+    ids.map((id) => ({
+      id,
+      apply(ctx) {
+        contexts[id] = ctx
+      },
+    })),
+  )
   f.config().consoleNetwork = { host: '0.0.0.0', portStart: 8777, portEnd: 8797 }
   await f.modules.boot()
   const servers = []
   function options(index) {
-    return { name: '页面 ' + index, path: '/page-' + index, entry: '/app/', localOnly: index % 2 === 0,
+    return {
+      name: '页面 ' + index,
+      path: '/page-' + index,
+      entry: '/app/',
+      localOnly: index % 2 === 0,
       createServer() {
         const server = createServer((req, res) => res.end(index + ' ' + req.url))
         servers.push(server)
         return server
-      } }
+      },
+    }
   }
   const urls = await Promise.all(ids.map((id, index) => contexts[id].page(options(index))))
-  assert.equal(new Set(urls.map(page => new URL(page.url).port)).size, 24)
+  assert.equal(new Set(urls.map((page) => new URL(page.url).port)).size, 24)
   const rows = f.modules.pages()
-  await Promise.all(urls.map(async (page, index) => {
-    const row = rows.find(row => row.path === '/page-' + index)
-    assert.equal(row.url, page.url)
-    assert.equal(row.followConsoleNetwork, false)
-    const request = new URL(page.url)
-    assert.equal(request.hostname, '127.0.0.1')
-    request.hostname = '127.0.0.1'
-    assert.equal(await (await fetch(request)).text(), index + ' /app/')
-  }))
+  await Promise.all(
+    urls.map(async (page, index) => {
+      const row = rows.find((row) => row.path === '/page-' + index)
+      assert.equal(row.url, page.url)
+      assert.equal(row.followConsoleNetwork, false)
+      const request = new URL(page.url)
+      assert.equal(request.hostname, '127.0.0.1')
+      request.hostname = '127.0.0.1'
+      assert.equal(await (await fetch(request)).text(), index + ' /app/')
+    }),
+  )
   const before = servers.length
   await assert.rejects(contexts[ids[1]].page(options(0)), /已经被/)
-  assert.ok(servers.slice(before).every(server => !server.listening))
+  assert.ok(servers.slice(before).every((server) => !server.listening))
   const replacement = await contexts[ids[0]].page(options(0))
   urls[0].dispose()
-  assert.ok(f.modules.pages().some(row => row.url === replacement.url))
+  assert.ok(f.modules.pages().some((row) => row.url === replacement.url))
   replacement.dispose()
   assert.equal(f.modules.pages().length, 23)
   for (const id of ids) f.config().modules[id].enabled = false
   await f.modules.sync()
   assert.equal(f.modules.pages().length, 0)
-  assert.ok(servers.every(server => !server.listening))
+  assert.ok(servers.every((server) => !server.listening))
 })

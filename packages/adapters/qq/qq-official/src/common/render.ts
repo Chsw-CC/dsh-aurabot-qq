@@ -1,11 +1,13 @@
-/** 编码器单独上传富媒体；其余元素按平台能力渲染成文字。 */
-
-import { degrade, normalize, type Element } from '../../../../../../src/core/message/element/element.ts'
+import {
+  degrade,
+  normalize,
+  type Element,
+} from '../../../../../../src/core/message/element/element.ts'
 import type { Capability } from '../../../../../../src/types/adapter/bot.ts'
 
 export interface RenderQQTextOptions {
   supports: (capability: Capability) => boolean
-  /** `@` 的写法：频道是 `<@!id>`，官方机器人不支持 @。 */
+
   at?: (id: string) => string
 }
 
@@ -27,8 +29,14 @@ function join(elements: Element[], options: RenderQQTextOptions): string {
       out += options.at ? options.at(id) : `@${String(element.attrs.name || id)}`
       continue
     }
-    if (element.children) { out += join(element.children, options); continue }
-    if (element.type === 'br') { out += '\n'; continue }
+    if (element.children) {
+      out += join(element.children, options)
+      continue
+    }
+    if (element.type === 'br') {
+      out += '\n'
+      continue
+    }
     if (element.type === 'quote') out += '[quote]'
   }
   return out

@@ -14,7 +14,10 @@ test('user.channelId 记录共同群组、去重、跨平台/跨机器人隔离�
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-user-channels-'))
   const identityPath = join(dir, 'identity.sqlite')
   const backend = { path: join(dir, 'plugin.sqlite') }
-  const directory = createIdentityDirectory(() => identityPath, () => ({}))
+  const directory = createIdentityDirectory(
+    () => identityPath,
+    () => ({}),
+  )
   let engine = await startDatabase(backend, identityPath, directory)
   t.after(async () => {
     await engine.close()
@@ -22,43 +25,84 @@ test('user.channelId 记录共同群组、去重、跨平台/跨机器人隔离�
     cleanupDir(dir)
   })
 
-  // 新用户私聊：channelId 为空数组
-  await directory.observe({ platform: 'qq', botId: 'bot-a' }, { type: 'private', channelId: '123', userId: '123', userName: 'QQ用户' })
-  assert.deepEqual((await engine.service.get('user', { platform: 'qq', botId: 'bot-a', id: '123' }))[0].channelId, [])
+  await directory.observe(
+    { platform: 'qq', botId: 'bot-a' },
+    { type: 'private', channelId: '123', userId: '123', userName: 'QQ用户' },
+  )
+  assert.deepEqual(
+    (await engine.service.get('user', { platform: 'qq', botId: 'bot-a', id: '123' }))[0].channelId,
+    [],
+  )
 
-  // 群组与频道发言：自动去重追加，私聊不覆盖
-  await directory.observe({ platform: 'qq', botId: 'bot-a' }, { type: 'group', channelId: 'g1', userId: '123', userName: 'QQ用户', channelName: '一群' })
-  await directory.observe({ platform: 'qq', botId: 'bot-a' }, { type: 'group', channelId: 'g1', userId: '123', userName: 'QQ用户' })
-  await directory.observe({ platform: 'qq', botId: 'bot-a' }, { type: 'channel', channelId: 'c2', userId: '123', userName: 'QQ用户' })
-  await directory.observe({ platform: 'qq', botId: 'bot-a' }, { type: 'private', channelId: '123', userId: '123', userName: 'QQ用户' })
+  await directory.observe(
+    { platform: 'qq', botId: 'bot-a' },
+    { type: 'group', channelId: 'g1', userId: '123', userName: 'QQ用户', channelName: '一群' },
+  )
+  await directory.observe(
+    { platform: 'qq', botId: 'bot-a' },
+    { type: 'group', channelId: 'g1', userId: '123', userName: 'QQ用户' },
+  )
+  await directory.observe(
+    { platform: 'qq', botId: 'bot-a' },
+    { type: 'channel', channelId: 'c2', userId: '123', userName: 'QQ用户' },
+  )
+  await directory.observe(
+    { platform: 'qq', botId: 'bot-a' },
+    { type: 'private', channelId: '123', userId: '123', userName: 'QQ用户' },
+  )
 
-  // 跨平台同 ID 与同平台不同机器人互不冲突
-  await directory.observe({ platform: 'telegram', botId: 'bot-tg' }, { type: 'group', channelId: 'tg-9', userId: '123', userName: 'TG用户' })
-  await directory.observe({ platform: 'qq', botId: 'bot-b' }, { type: 'group', channelId: 'g9', userId: '123', userName: 'QQ用户' })
+  await directory.observe(
+    { platform: 'telegram', botId: 'bot-tg' },
+    { type: 'group', channelId: 'tg-9', userId: '123', userName: 'TG用户' },
+  )
+  await directory.observe(
+    { platform: 'qq', botId: 'bot-b' },
+    { type: 'group', channelId: 'g9', userId: '123', userName: 'QQ用户' },
+  )
 
-  assert.deepEqual(directory.channelsOf({ platform: 'qq', botId: 'bot-a', id: '123' }), ['g1', 'c2'])
-  assert.deepEqual(directory.channelsOf({ platform: 'telegram', botId: 'bot-tg', id: '123' }), ['tg-9'])
+  assert.deepEqual(directory.channelsOf({ platform: 'qq', botId: 'bot-a', id: '123' }), [
+    'g1',
+    'c2',
+  ])
+  assert.deepEqual(directory.channelsOf({ platform: 'telegram', botId: 'bot-tg', id: '123' }), [
+    'tg-9',
+  ])
   assert.deepEqual(directory.channelsOf({ platform: 'qq', botId: 'bot-b', id: '123' }), ['g9'])
 
-  const rows = await engine.service.get('user', { id: '123' }, { sort: { platform: 'asc', botId: 'asc' } })
+  const rows = await engine.service.get(
+    'user',
+    { id: '123' },
+    { sort: { platform: 'asc', botId: 'asc' } },
+  )
   assert.equal(rows.length, 3)
-  assert.deepEqual(rows.map((r) => [r.platform, r.botId, r.channelId]), [
-    ['qq', 'bot-a', ['g1', 'c2']],
-    ['qq', 'bot-b', ['g9']],
-    ['telegram', 'bot-tg', ['tg-9']],
-  ])
+  assert.deepEqual(
+    rows.map((r) => [r.platform, r.botId, r.channelId]),
+    [
+      ['qq', 'bot-a', ['g1', 'c2']],
+      ['qq', 'bot-b', ['g9']],
+      ['telegram', 'bot-tg', ['tg-9']],
+    ],
+  )
 
-  // channelId 由框架维护，禁止外部直接覆盖
   await assert.rejects(
-    engine.service.set('user', { platform: 'qq', botId: 'bot-a', kind: 'user', id: '123' }, { channelId: ['hacked'] }),
+    engine.service.set(
+      'user',
+      { platform: 'qq', botId: 'bot-a', kind: 'user', id: '123' },
+      { channelId: ['hacked'] },
+    ),
     /所在群组/,
   )
 
-  // 重启后仍保持持久化
   await engine.close()
   engine = await startDatabase(backend, identityPath, directory)
-  assert.deepEqual((await engine.service.get('user', { platform: 'qq', botId: 'bot-a', id: '123' }))[0].channelId, ['g1', 'c2'])
-  assert.deepEqual(directory.channelsOf({ platform: 'qq', botId: 'bot-a', id: '123' }), ['g1', 'c2'])
+  assert.deepEqual(
+    (await engine.service.get('user', { platform: 'qq', botId: 'bot-a', id: '123' }))[0].channelId,
+    ['g1', 'c2'],
+  )
+  assert.deepEqual(directory.channelsOf({ platform: 'qq', botId: 'bot-a', id: '123' }), [
+    'g1',
+    'c2',
+  ])
 })
 
 test('旧版 SQLite 库缺少 channelId 列时自动补列并返回空数组', async (t) => {
@@ -84,7 +128,10 @@ test('旧版 SQLite 库缺少 channelId 列时自动补列并返回空数组', a
   `)
   legacyDb.close()
 
-  const directory = createIdentityDirectory(() => identityPath, () => ({}))
+  const directory = createIdentityDirectory(
+    () => identityPath,
+    () => ({}),
+  )
   const engine = await startDatabase({ path: pluginPath }, identityPath, directory)
   t.after(async () => {
     await engine.close()
@@ -92,12 +139,23 @@ test('旧版 SQLite 库缺少 channelId 列时自动补列并返回空数组', a
     cleanupDir(dir)
   })
 
-  const [legacyUser] = await engine.service.get('user', { platform: 'qq', botId: 'bot-old', id: '777' })
+  const [legacyUser] = await engine.service.get('user', {
+    platform: 'qq',
+    botId: 'bot-old',
+    id: '777',
+  })
   assert.equal(legacyUser.name, '老用户')
   assert.deepEqual(legacyUser.channelId, [])
 
-  await directory.observe({ platform: 'qq', botId: 'bot-old' }, { type: 'group', channelId: 'g-legacy', userId: '777', userName: '老用户' })
-  assert.deepEqual((await engine.service.get('user', { platform: 'qq', botId: 'bot-old', id: '777' }))[0].channelId, ['g-legacy'])
+  await directory.observe(
+    { platform: 'qq', botId: 'bot-old' },
+    { type: 'group', channelId: 'g-legacy', userId: '777', userName: '老用户' },
+  )
+  assert.deepEqual(
+    (await engine.service.get('user', { platform: 'qq', botId: 'bot-old', id: '777' }))[0]
+      .channelId,
+    ['g-legacy'],
+  )
 })
 
 test('personaPerson 与 lookupPerson 附带用户共同群组 channelId 且遵守跨群隐私边界', () => {
@@ -105,7 +163,17 @@ test('personaPerson 与 lookupPerson 附带用户共同群组 channelId 且遵�
   const OWNER = '100001'
   const ALICE = '200002'
   let state = {
-    items: [{ id: 'm1', text: '爱喝乌龙茶', about: ALICE, chatId: 'group:g1#qq/bot-a', at: Date.now(), importance: 0.7, kind: 'fact' }],
+    items: [
+      {
+        id: 'm1',
+        text: '爱喝乌龙茶',
+        about: ALICE,
+        chatId: 'group:g1#qq/bot-a',
+        at: Date.now(),
+        importance: 0.7,
+        kind: 'fact',
+      },
+    ],
     profiles: { [ALICE]: { name: '小爱', alias: '爱酱', persona: '热心' } },
     chats: {},
     insights: {},
@@ -117,28 +185,48 @@ test('personaPerson 与 lookupPerson 附带用户共同群组 channelId 且遵�
   }
   const cfg = normalize({ owners: [{ platform: 'qq', botId: 'bot-a', userId: OWNER, role: 5 }] })
   const memory = createMemoryStore({
-    storage: { load: () => structuredClone(state), save: (next) => { state = structuredClone(next) }, run: (fn) => fn(), close() {} },
+    storage: {
+      load: () => structuredClone(state),
+      save: (next) => {
+        state = structuredClone(next)
+      },
+      run: (fn) => fn(),
+      close() {},
+    },
     dsh: null,
     getConfig: () => cfg,
     hub: null,
     log: { info() {}, warn() {}, debug() {} },
     directory: dir,
-    userChannels: (userId, scope) => (userId === ALICE && (!scope || (scope.platform === 'qq' && scope.botId === 'bot-a')) ? ['g1', 'g2'] : []),
+    userChannels: (userId, scope) =>
+      userId === ALICE && (!scope || (scope.platform === 'qq' && scope.botId === 'bot-a'))
+        ? ['g1', 'g2']
+        : [],
   })
   try {
     const card = memory.personaPerson(ALICE)
     assert.deepEqual(card.channelId, ['g1', 'g2'])
     assert.deepEqual(card.person.channelId, ['g1', 'g2'])
 
-    const ownerRes = memory.lookupPerson({ kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/bot-a` }, ALICE)
+    const ownerRes = memory.lookupPerson(
+      { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/bot-a` },
+      ALICE,
+    )
     assert.deepEqual(ownerRes.channelId, ['g1', 'g2'])
     assert.match(ownerRes.message, /共同群组：g1、g2/)
 
-    const selfRes = memory.lookupPerson({ kind: 'private', userId: ALICE, chatId: `private:${ALICE}#qq/bot-a` }, ALICE)
+    const selfRes = memory.lookupPerson(
+      { kind: 'private', userId: ALICE, chatId: `private:${ALICE}#qq/bot-a` },
+      ALICE,
+    )
     assert.deepEqual(selfRes.channelId, ['g1', 'g2'])
     assert.match(selfRes.message, /共同群组：g1、g2/)
 
-    const groupRes = memory.lookupPerson({ kind: 'group', userId: '999999', chatId: 'group:g1#qq/bot-a' }, ALICE, ['999999'])
+    const groupRes = memory.lookupPerson(
+      { kind: 'group', userId: '999999', chatId: 'group:g1#qq/bot-a' },
+      ALICE,
+      ['999999'],
+    )
     assert.equal(groupRes.channelId, undefined)
     assert.doesNotMatch(groupRes.message, /共同群组/)
   } finally {

@@ -1,4 +1,3 @@
-// 收表情：同一张重复收时不能白跑一次，提示也要说清楚「之前就收过了」。
 import { mockStickerSource } from '../helpers/sticker-source.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -7,27 +6,46 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 process.env.AURABOT_DATA_DIR = mkdtempSync(join(tmpdir(), 'aurabot-addsticker-'))
-// 每条用例换一个数据目录，互不干扰（dataDir() 每次都读这个环境变量）
-const freshDir = () => { process.env.AURABOT_DATA_DIR = mkdtempSync(join(tmpdir(), 'aurabot-addsticker-')) }
+
+const freshDir = () => {
+  process.env.AURABOT_DATA_DIR = mkdtempSync(join(tmpdir(), 'aurabot-addsticker-'))
+}
 
 const { createStickerStore } = await import('../../packages/modules/stickers/store.ts')
 const { normalize } = await import('../../src/core/config/index.ts')
 
-function fakePng (salt = 0) {
+function fakePng(salt = 0) {
   const b = Buffer.alloc(80)
-  b[0] = 0x89; b[1] = 0x50; b[2] = 0x4e; b[3] = 0x47
+  b[0] = 0x89
+  b[1] = 0x50
+  b[2] = 0x4e
+  b[3] = 0x47
   b.writeUInt32BE(240, 16)
   b.writeUInt32BE(240, 20)
   b[40] = salt
   return b
 }
 
-function makeStore () {
+function makeStore() {
   freshDir()
   const calls = []
-  const cfg = normalize({ enabled: true, owners: [{ platform: 'qq', userId: '10000001' }], stickers: { enabled: true, caption: false } })
-  const onebot = { call: async (a, p) => { calls.push({ a, p }); return a === 'add_custom_face' ? { emoji_id: 'e1' } : {} } }
-  const store = createStickerStore({ dsh: null, getConfig: () => cfg, source: mockStickerSource(onebot), log: { info () {}, warn () {}, debug () {} } })
+  const cfg = normalize({
+    enabled: true,
+    owners: [{ platform: 'qq', userId: '10000001' }],
+    stickers: { enabled: true, caption: false },
+  })
+  const onebot = {
+    call: async (a, p) => {
+      calls.push({ a, p })
+      return a === 'add_custom_face' ? { emoji_id: 'e1' } : {}
+    },
+  }
+  const store = createStickerStore({
+    dsh: null,
+    getConfig: () => cfg,
+    source: mockStickerSource(onebot),
+    log: { info() {}, warn() {}, debug() {} },
+  })
   return { store, calls }
 }
 
@@ -54,11 +72,15 @@ test('重复收同一张：existed=true，且不重复入库', async () => {
 test('重复收但这次给了名字/标签：把缺的补上，不算白跑', async () => {
   const { store } = makeStore()
   const buf = fakePng(3)
-  // 模拟「她刚收到图时后台自动收了一张」——没有名字和标签
+
   await store.addFromBuffer(buf, { from: 'private:1#qq/adapter-onebot' })
   assert.equal(store.library().items[0].name, '')
 
-  const r = await store.addFromBuffer(buf, { name: '委屈巴巴', tags: ['委屈', '卖萌'], from: 'tool' })
+  const r = await store.addFromBuffer(buf, {
+    name: '委屈巴巴',
+    tags: ['委屈', '卖萌'],
+    from: 'tool',
+  })
   assert.equal(r.existed, true)
   assert.equal(r.touched, true, '应该标记补过了')
   const it = store.library().items[0]
@@ -81,9 +103,19 @@ test('并发收藏复用同一条记录，卸载后的同步回执不会覆盖�
   freshDir()
   const sync = Promise.withResolvers()
   let adds = 0
-  const source = mockStickerSource({ call: async () => { adds++; return sync.promise } })
+  const source = mockStickerSource({
+    call: async () => {
+      adds++
+      return sync.promise
+    },
+  })
   const config = normalize({ stickers: { caption: false } })
-  const store = createStickerStore({ dsh: null, getConfig: () => config, source, log: { debug() {}, warn() {}, info() {} } })
+  const store = createStickerStore({
+    dsh: null,
+    getConfig: () => config,
+    source,
+    log: { debug() {}, warn() {}, info() {} },
+  })
   const first = store.addFromBuffer(fakePng(7))
   const duplicate = await store.addFromBuffer(fakePng(7), { name: '晚安' })
   assert.equal(duplicate.existed, true)

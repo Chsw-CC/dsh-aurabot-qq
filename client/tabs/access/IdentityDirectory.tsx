@@ -17,7 +17,14 @@ interface Entry {
 }
 const kinds = { user: '用户', group: '群组', channel: '频道', private: '私聊' }
 const pageSize = 25
-const empty = (kind: Kind): Entry => ({ kind, platform: '', botId: '', id: '', alias: '', level: null })
+const empty = (kind: Kind): Entry => ({
+  kind,
+  platform: '',
+  botId: '',
+  id: '',
+  alias: '',
+  level: null,
+})
 
 function Editor({ initial, existing, onClose, onSave }) {
   const [value, setValue] = useState(initial as Entry)
@@ -84,11 +91,13 @@ function Editor({ initial, existing, onClose, onSave }) {
           <option value="">
             {value.owner ? (value.effective === 4 ? '管理员 · 4' : '拥有者 · 5') : '默认'}
           </option>
-          {(value.kind !== 'user' ? [0, 1, 2, 3, 4, 5] : value.botId ? [0, 1, 2, 3] : [0]).map((n) => (
-            <option key={n} value={n}>
-              {String(n)}
-            </option>
-          ))}
+          {(value.kind !== 'user' ? [0, 1, 2, 3, 4, 5] : value.botId ? [0, 1, 2, 3] : [0]).map(
+            (n) => (
+              <option key={n} value={n}>
+                {String(n)}
+              </option>
+            ),
+          )}
         </select>
       </Row>
       {error ? <p role="alert">{error}</p> : null}
@@ -121,7 +130,12 @@ export function IdentityDirectoryPage() {
     let alive = true
     let timer: ReturnType<typeof setTimeout>
     const poll = async () => {
-      const params = new URLSearchParams({ table, q, offset: String(offset), limit: String(pageSize) })
+      const params = new URLSearchParams({
+        table,
+        q,
+        offset: String(offset),
+        limit: String(pageSize),
+      })
       const result = await get('/panel/identities?' + params)
       if (!alive) return
       setError(result.ok ? '' : result.message)
@@ -173,7 +187,9 @@ export function IdentityDirectoryPage() {
           data-empty={(q ?? '') === '' || undefined}
         />
         <Btn
-          onClick={() => setEditor({ existing: false, value: empty(table === 'users' ? 'user' : 'group') })}
+          onClick={() =>
+            setEditor({ existing: false, value: empty(table === 'users' ? 'user' : 'group') })
+          }
         >
           添加
         </Btn>
@@ -185,7 +201,10 @@ export function IdentityDirectoryPage() {
         <p className="ab-muted">没有匹配的记录</p>
       ) : null}
       {(data?.rows ?? []).map((row: Entry) => (
-        <div className="ab-identity-row" key={JSON.stringify([row.platform, row.botId, row.kind, row.id])}>
+        <div
+          className="ab-identity-row"
+          key={JSON.stringify([row.platform, row.botId, row.kind, row.id])}
+        >
           <b>{row.alias || row.name || row.id}</b>
           <small>{row.platform + ' · ' + (row.botId || '所有实例')}</small>
           <small>{kinds[row.kind] + ' · ' + row.id}</small>

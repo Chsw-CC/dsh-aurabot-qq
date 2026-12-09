@@ -26,13 +26,25 @@ function permissionLocation(key, kind) {
   return isDelegatedCommandKey(key) ? ['commandAllow', key] : null
 }
 
-/** 只更新指定对象、指定权限，保留同时来自 QQ 或设置页的其他改动。 */
-export function changePermissions(cfg, { id, kind = 'private', changes } : ChangePermissionsOptions = {}, commands?) {
-  if (!['private', 'group'].includes(kind) || !(kind === 'group' ? isChannelId(id) : isChatId(id))) {
+export function changePermissions(
+  cfg,
+  { id, kind = 'private', changes }: ChangePermissionsOptions = {},
+  commands?,
+) {
+  if (
+    !['private', 'group'].includes(kind) ||
+    !(kind === 'group' ? isChannelId(id) : isChatId(id))
+  ) {
     return { ok: false, message: '请输入用户 ID 或群 ID' }
   }
-  if (kind === 'private' && String(ownerId(cfg)) === id) return { ok: false, message: '主人权限请在主人设置中管理' }
-  if (!changes || typeof changes !== 'object' || Array.isArray(changes) || !Object.keys(changes).length) {
+  if (kind === 'private' && String(ownerId(cfg)) === id)
+    return { ok: false, message: '主人权限请在主人设置中管理' }
+  if (
+    !changes ||
+    typeof changes !== 'object' ||
+    Array.isArray(changes) ||
+    !Object.keys(changes).length
+  ) {
     return { ok: false, message: '请选择要修改的权限' }
   }
   const allowed = new Set(privatePermissionCatalog(commands).map(({ key }) => key))
@@ -40,22 +52,28 @@ export function changePermissions(cfg, { id, kind = 'private', changes } : Chang
   for (const [key, enabled] of Object.entries(changes)) {
     const location = permissionLocation(key, kind)
     if (!location || typeof enabled !== 'boolean' || (enabled && !allowed.has(key))) {
-      return { ok: false, message: `无法${enabled ? '授予' : '修改'}权限 ${key}。请在控制台查看可授权的功能。` }
+      return {
+        ok: false,
+        message: `无法${enabled ? '授予' : '修改'}权限 ${key}。请在控制台查看可授权的功能。`,
+      }
     }
     const [section, listKey] = location
     const list = (next[section]?.[listKey] || []).map(String)
-    next[section] = { ...next[section], [listKey]: enabled ? [...new Set([...list, id])] : list.filter((value) => value !== id) }
+    next[section] = {
+      ...next[section],
+      [listKey]: enabled ? [...new Set([...list, id])] : list.filter((value) => value !== id),
+    }
   }
   return { ok: true, config: next }
 }
 
-/** 批量加入私聊白名单，不改动已有的功能和命令授权。 */
-export function changePrivateWhitelist(cfg, { ids } : ChangePrivateWhitelistOptions = {}) {
+export function changePrivateWhitelist(cfg, { ids }: ChangePrivateWhitelistOptions = {}) {
   if (!Array.isArray(ids) || !ids.length) return { ok: false, message: '请先输入用户 ID' }
   if (ids.length > 500) return { ok: false, message: '一次最多处理 500 个 ID，请分批粘贴' }
 
   const values = ids.map((value) => String(value ?? '').trim())
-  if (!values.every(isChatId)) return { ok: false, message: 'ID 格式不对：只能含字母、数字和 . @ : _ -' }
+  if (!values.every(isChatId))
+    return { ok: false, message: 'ID 格式不对：只能含字母、数字和 . @ : _ -' }
 
   const unique = [...new Set(values)]
   const owner = String(ownerId(cfg) || '')

@@ -1,11 +1,24 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import { isBaseBotMethod, UnsupportedApiError } from '../index.ts'
 import { sentIds } from '../send-events.ts'
-import type { AdapterBot, ConnectedBot, Login, NativeApi, NativeMethod, Page } from '../../../types/adapter/protocol.ts'
+import type {
+  AdapterBot,
+  ConnectedBot,
+  Login,
+  NativeApi,
+  NativeMethod,
+  Page,
+} from '../../../types/adapter/protocol.ts'
 import type { BotStatus, User } from '../../../types/adapter/bot.ts'
 
-const statusCode: Record<BotStatus, Login['status']> = { registered: 0, offline: 0, error: 0, connecting: 2, online: 1 }
-// Plain-object adapters can provide their profile through getSelf() or login events.
+const statusCode: Record<BotStatus, Login['status']> = {
+  registered: 0,
+  offline: 0,
+  error: 0,
+  connecting: 2,
+  online: 1,
+}
+
 const profiles = new WeakMap<AdapterBot, Readonly<User>>()
 
 export function botUser(wrapped: ConnectedBot, adapter: AdapterBot): Readonly<User> {
@@ -26,36 +39,90 @@ export function rememberBotUser(bot: AdapterBot, user: User) {
   if (user.id !== bot.selfId) return
   const { id, name, nick, avatar, isBot } = user
   const previous = profiles.get(bot)
-  profiles.set(bot, Object.freeze({
-    ...(previous?.id === id && previous), id,
-    ...(name !== undefined && { name }), ...(nick !== undefined && { nick }),
-    ...(avatar !== undefined && { avatar }), ...(isBot !== undefined && { isBot }),
-  }))
+  profiles.set(
+    bot,
+    Object.freeze({
+      ...(previous?.id === id && previous),
+      id,
+      ...(name !== undefined && { name }),
+      ...(nick !== undefined && { nick }),
+      ...(avatar !== undefined && { avatar }),
+      ...(isBot !== undefined && { isBot }),
+    }),
+  )
 }
 
-export function loginSnapshot(bot: Pick<AdapterBot, 'selfId' | 'platform' | 'status' | 'user'>): Login {
+export function loginSnapshot(
+  bot: Pick<AdapterBot, 'selfId' | 'platform' | 'status' | 'user'>,
+): Login {
   const { name, nick, avatar, isBot } = bot.user ?? {}
-  return { platform: bot.platform, status: statusCode[bot.status], user: {
-    id: bot.selfId, ...(name !== undefined && { name }), ...(nick !== undefined && { nick }),
-    ...(avatar !== undefined && { avatar }), ...(isBot !== undefined && { isBot }),
-  } }
+  return {
+    platform: bot.platform,
+    status: statusCode[bot.status],
+    user: {
+      id: bot.selfId,
+      ...(name !== undefined && { name }),
+      ...(nick !== undefined && { nick }),
+      ...(avatar !== undefined && { avatar }),
+      ...(isBot !== undefined && { isBot }),
+    },
+  }
 }
 
-const writes = new Set(['editMessage', 'deleteMessage', 'handleFriendRequest', 'handleGuildMemberRequest', 'handleGuildRequest',
-  'kickGuildMember', 'muteGuildMember', 'setGuildMemberRole', 'unsetGuildMemberRole', 'updateGuildRole', 'deleteGuildRole',
-  'updateChannel', 'deleteChannel', 'createReaction', 'deleteReaction', 'clearReaction',
-  'updateMessage', 'createDirectChannel', 'createChannel', 'createGuildRole'])
-const queries = new Set(['getUser', 'getFriendList', 'getGuild', 'getGuildList', 'getUserList', 'getChannel', 'getChannelList',
-  'getMessage', 'getGuildMember', 'getGuildRoleList', 'getReactionList'])
-const iterators = new Map(Object.entries({
-  getFriendIter: 'getFriendPage', getGuildIter: 'getGuildPage',
-  getChannelIter: 'getChannelPage', getGuildMemberIter: 'getGuildMemberList', getGuildRoleIter: 'getGuildRoleList',
-  getReactionIter: 'getReactionList', getMessageIter: 'getMessagePage'
-}))
-const arrays = new Map(Object.entries({
-  getFriendPage: 'getFriendList', getGuildPage: 'getGuildList',
-  getChannelPage: 'getChannelList', getGuildMemberList: 'getUserList'
-}))
+const writes = new Set([
+  'editMessage',
+  'deleteMessage',
+  'handleFriendRequest',
+  'handleGuildMemberRequest',
+  'handleGuildRequest',
+  'kickGuildMember',
+  'muteGuildMember',
+  'setGuildMemberRole',
+  'unsetGuildMemberRole',
+  'updateGuildRole',
+  'deleteGuildRole',
+  'updateChannel',
+  'deleteChannel',
+  'createReaction',
+  'deleteReaction',
+  'clearReaction',
+  'updateMessage',
+  'createDirectChannel',
+  'createChannel',
+  'createGuildRole',
+])
+const queries = new Set([
+  'getUser',
+  'getFriendList',
+  'getGuild',
+  'getGuildList',
+  'getUserList',
+  'getChannel',
+  'getChannelList',
+  'getMessage',
+  'getGuildMember',
+  'getGuildRoleList',
+  'getReactionList',
+])
+const iterators = new Map(
+  Object.entries({
+    getFriendIter: 'getFriendPage',
+    getGuildIter: 'getGuildPage',
+    getChannelIter: 'getChannelPage',
+    getGuildMemberIter: 'getGuildMemberList',
+    getGuildRoleIter: 'getGuildRoleList',
+    getReactionIter: 'getReactionList',
+    getMessageIter: 'getMessagePage',
+  }),
+)
+const arrays = new Map(
+  Object.entries({
+    getFriendPage: 'getFriendList',
+    getGuildPage: 'getGuildList',
+    getChannelPage: 'getChannelList',
+    getGuildMemberList: 'getUserList',
+  }),
+)
 
 async function* iterate(fetch: (cursor?: string) => Promise<Page<unknown>>) {
   const visited = new Set<string>()
@@ -71,8 +138,13 @@ async function* iterate(fetch: (cursor?: string) => Promise<Page<unknown>>) {
 
 function nativeApi(bot: AdapterBot, missing: (method: string) => void): NativeApi {
   const source = bot.internal
-  const invoke = async (action: string, params?: Record<string, unknown>, options?: { timeoutMs?: number }) => {
-    if (typeof source === 'function' && !isBaseBotMethod(source)) return source.call(bot, action, params, options)
+  const invoke = async (
+    action: string,
+    params?: Record<string, unknown>,
+    options?: { timeoutMs?: number },
+  ) => {
+    if (typeof source === 'function' && !isBaseBotMethod(source))
+      return source.call(bot, action, params, options)
     if (source && typeof source === 'object' && !(action in Object.prototype)) {
       const method = source[action]
       if (typeof method === 'function') return method.call(source, params, options)
@@ -89,7 +161,12 @@ function nativeApi(bot: AdapterBot, missing: (method: string) => void): NativeAp
   }) as NativeApi
 }
 
-export async function broadcastMessages(bot: Pick<ConnectedBot, 'sendMessage'>, channels: readonly string[], content: unknown, interval = 0) {
+export async function broadcastMessages(
+  bot: Pick<ConnectedBot, 'sendMessage'>,
+  channels: readonly string[],
+  content: unknown,
+  interval = 0,
+) {
   const ids: string[] = []
   for (const [index, channel] of channels.entries()) {
     if (index && interval > 0) await delay(interval)
@@ -98,29 +175,50 @@ export async function broadcastMessages(bot: Pick<ConnectedBot, 'sendMessage'>, 
   return ids
 }
 
-export function protocolMethods(bot: AdapterBot, current: () => ConnectedBot, allowed: () => boolean, report: (message: string) => void,
-  prepare: (content: unknown) => Promise<unknown>) {
+export function protocolMethods(
+  bot: AdapterBot,
+  current: () => ConnectedBot,
+  allowed: () => boolean,
+  report: (message: string) => void,
+  prepare: (content: unknown) => Promise<unknown>,
+) {
   const raw = (name: string): Function | undefined => {
     const method = Reflect.get(bot, name)
     return typeof method === 'function' && !isBaseBotMethod(method) ? method : undefined
   }
-  const missing = (name: string) => report('机器人实例 ' + bot.platform + '/' + current().id + ' 未实现 ' + name)
+  const missing = (name: string) =>
+    report('机器人实例 ' + bot.platform + '/' + current().id + ' 未实现 ' + name)
   function supports(name: string): boolean {
     if (['getLogin', 'getSelf', 'getSelfId', 'broadcast', 'supportsApi'].includes(name)) return true
     const page = iterators.get(name)
     if (page) return supports(page)
     if (name === 'supportsEvent') return true
     if (name === 'internal') return !!bot.internal && !isBaseBotMethod(bot.internal)
-    if (!api.has(name) && !['sendMessage', 'sendPrivateMessage', 'sendTyping', 'getFileUrl', 'updateMessage'].includes(name)) return false
+    if (
+      !api.has(name) &&
+      !['sendMessage', 'sendPrivateMessage', 'sendTyping', 'getFileUrl', 'updateMessage'].includes(
+        name,
+      )
+    )
+      return false
     if (raw(name)) return bot.supportsApi?.(name) ?? true
-    if (name === 'editMessage') return !!raw('updateMessage') && (bot.supportsApi?.('updateMessage') ?? true)
-    if (name === 'getMessagePage') return !!raw('getMessageList') && (bot.supportsApi?.('getMessageList') ?? true)
-    if (name === 'getMessageList') return !!raw('getMessagePage') && (bot.supportsApi?.('getMessagePage') ?? true)
+    if (name === 'editMessage')
+      return !!raw('updateMessage') && (bot.supportsApi?.('updateMessage') ?? true)
+    if (name === 'getMessagePage')
+      return !!raw('getMessageList') && (bot.supportsApi?.('getMessageList') ?? true)
+    if (name === 'getMessageList')
+      return !!raw('getMessagePage') && (bot.supportsApi?.('getMessagePage') ?? true)
     const list = arrays.get(name)
     return !!list && supports(list)
   }
   const api = new Map<string, Function>()
-  for (const name of [...writes, ...queries, ...arrays.keys(), 'getMessagePage', 'getMessageList']) {
+  for (const name of [
+    ...writes,
+    ...queries,
+    ...arrays.keys(),
+    'getMessagePage',
+    'getMessageList',
+  ]) {
     const invoke = async (...args: any[]) => {
       if (!supports(name)) throw new UnsupportedApiError(current(), name)
       if (writes.has(name) && !allowed()) throw Error('机器人已断开')
@@ -146,21 +244,29 @@ export function protocolMethods(bot: AdapterBot, current: () => ConnectedBot, al
       return { data: args[arity] ? [] : await raw(list)!.apply(bot, args.slice(0, arity)) }
     }
     api.set(name, async (...args: unknown[]) => {
-      try { return await invoke(...args) }
-      catch (error) {
+      try {
+        return await invoke(...args)
+      } catch (error) {
         if ((error as { code?: string } | null)?.code === 'UNSUPPORTED_API') missing(name)
         throw error
       }
     })
   }
   for (const [name, page] of iterators) {
-    api.set(name, (...args: any[]) => iterate(async cursor => {
-      if (name !== 'getMessageIter') return api.get(page)!(...args, cursor)
-      const result = await current().getMessagePage(args[0], { next: cursor, direction: 'before' })
-      return { data: result.data, next: result.prev ?? result.next }
-    }))
+    api.set(name, (...args: any[]) =>
+      iterate(async (cursor) => {
+        if (name !== 'getMessageIter') return api.get(page)!(...args, cursor)
+        const result = await current().getMessagePage(args[0], {
+          next: cursor,
+          direction: 'before',
+        })
+        return { data: result.data, next: result.prev ?? result.next }
+      }),
+    )
   }
-  api.set('broadcast', (channels: readonly string[], content: unknown, interval?: number) => broadcastMessages(current(), channels, content, interval))
+  api.set('broadcast', (channels: readonly string[], content: unknown, interval?: number) =>
+    broadcastMessages(current(), channels, content, interval),
+  )
   api.set('supportsApi', supports)
   let profileRequest = 0
   async function readProfile<T>(read: () => Promise<T>, userOf: (result: T) => User): Promise<T> {
@@ -170,20 +276,34 @@ export function protocolMethods(bot: AdapterBot, current: () => ConnectedBot, al
     const id = bot.selfId
     const status = bot.status
     const result = await read()
-    if (request === profileRequest && profiles.get(wrapped) === previous && bot.status === status && (!id || bot.selfId === id)) {
+    if (
+      request === profileRequest &&
+      profiles.get(wrapped) === previous &&
+      bot.status === status &&
+      (!id || bot.selfId === id)
+    ) {
       rememberBotUser(wrapped, userOf(result))
     }
     return result
   }
   api.set('getLogin', async () => {
-    if (raw('getLogin')) return readProfile(() => bot.getLogin!(), login => login.user)
+    if (raw('getLogin'))
+      return readProfile(
+        () => bot.getLogin!(),
+        (login) => login.user,
+      )
     const login = loginSnapshot(current())
     if (bot.status === 'online') login.user = await current().getSelf()
     return login
   })
-  if (!bot.sendTyping) api.set('sendTyping', async () => { })
+  if (!bot.sendTyping) api.set('sendTyping', async () => {})
   if (!bot.getFileUrl) api.set('getFileUrl', async (_id, file) => file.url ?? '')
-  api.set('getSelf', () => readProfile(() => raw('getSelf') ? bot.getSelf!() : Promise.resolve(current().user), user => user))
+  api.set('getSelf', () =>
+    readProfile(
+      () => (raw('getSelf') ? bot.getSelf!() : Promise.resolve(current().user)),
+      (user) => user,
+    ),
+  )
   api.set('getSelfId', () => bot.selfId)
   api.set('internal', nativeApi(bot, missing))
   return api

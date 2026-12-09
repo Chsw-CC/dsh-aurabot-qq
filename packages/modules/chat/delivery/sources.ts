@@ -22,7 +22,9 @@ export function createDeliverySources(
   function cleaningFor(chatId: string) {
     const scope = outputScope.getStore()
     const sources =
-      scope?.chatId === chatId ? scope.sources : (currentPromptSources() ?? outputSources.get(chatId))
+      scope?.chatId === chatId
+        ? scope.sources
+        : (currentPromptSources() ?? outputSources.get(chatId))
     return {
       warn(message: string) {
         warn(chatId + '：' + message)

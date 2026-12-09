@@ -19,12 +19,15 @@ export function qqBot(onebot = {}, selfId = '') {
     expandForwards: false,
     imageByPath: onebot.imageByPath,
     isConnected: () => onebot.connected !== false,
-    call: (action, params, options) => onebot.call
-      ? onebot.call(action, params, options)
-      : Promise.reject(Object.assign(new Error('网关未连接'), { transport: true })),
+    call: (action, params, options) =>
+      onebot.call
+        ? onebot.call(action, params, options)
+        : Promise.reject(Object.assign(new Error('网关未连接'), { transport: true })),
   })
   bot.markOnline()
-  if (onebot.bot) for (const [key, value] of Object.entries(onebot.bot)) Object.defineProperty(bot, key, { value, configurable: true })
+  if (onebot.bot)
+    for (const [key, value] of Object.entries(onebot.bot))
+      Object.defineProperty(bot, key, { value, configurable: true })
   return bot
 }
 
@@ -36,21 +39,26 @@ export function sessionOf(bot, event) {
   return inboundSession(bot, inboundOf({ post_type: 'message', ...event }), pipeline)
 }
 
-const noticeOf = (event, notice_type, sub_type) => chatNotice({ post_type: 'notice', notice_type, sub_type, ...event })
+const noticeOf = (event, notice_type, sub_type) =>
+  chatNotice({ post_type: 'notice', notice_type, sub_type, ...event })
 
 export function createHub({ onebot, bot, selfId = '20000002', ...options } = {}) {
   let instance
-  const botOf = bot ?? (() => instance ??= qqBot(onebot, selfId))
+  const botOf = bot ?? (() => (instance ??= qqBot(onebot, selfId)))
   const faces = createFaces({ bot: botOf })
-  const services = options.services ?? ((name) => name === faceService('qq', botOf()?.id) ? faces : null)
+  const services =
+    options.services ?? ((name) => (name === faceService('qq', botOf()?.id) ? faces : null))
   const hub = createEngine({ scope: SCOPE, ...options, services, bot: botOf })
   const onMessage = hub.onMessage
   const dispose = hub.dispose
   const release = setOwnerBots(() => [botOf()].filter(Boolean))
   return Object.assign(hub, {
-    dispose: (...args) => { release(); return dispose(...args) },
+    dispose: (...args) => {
+      release()
+      return dispose(...args)
+    },
     onMessage: (event, deleted) => onMessage(sessionOf(botOf(), event), deleted),
-    onPoke: event => hub.onNotice(event?.action ? event : noticeOf(event, 'notify', 'poke')),
-    onGroupFile: event => hub.onNotice(event?.action ? event : noticeOf(event, 'group_upload')),
+    onPoke: (event) => hub.onNotice(event?.action ? event : noticeOf(event, 'notify', 'poke')),
+    onGroupFile: (event) => hub.onNotice(event?.action ? event : noticeOf(event, 'group_upload')),
   })
 }

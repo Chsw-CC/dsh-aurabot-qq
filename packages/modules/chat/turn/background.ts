@@ -66,7 +66,8 @@ export function createBackgroundTurns({
     if (typeof reg?.archiveSession !== 'function') throw new Error('宿主没有归档会话的能力')
     if (!current.archived && !(reg.archivedSessionIds || []).includes(sessionId)) {
       const archived = await reg.archiveSession(sessionId)
-      if (archived === false || archived?.ok === false) throw new Error(archived?.message || '归档会话失败')
+      if (archived === false || archived?.ok === false)
+        throw new Error(archived?.message || '归档会话失败')
       current.archived = true
     }
     assertActive()
@@ -81,7 +82,6 @@ export function createBackgroundTurns({
     slowNoticeSent.delete(key)
     const m = map()
     if (m.chats[chatId]?.sessionId === sessionId) {
-      // Other modes and older presets still belong to this bot.
       rememberSessions(m, chatId, m.chats[chatId])
       delete m.chats[chatId]
       delete m.bindings?.[key]
@@ -105,7 +105,8 @@ export function createBackgroundTurns({
     }
     const before = map().chats[chat.chatId]
     const prevId = before
-      ? (before.sessions && before.sessions.debug) || (before.mode === 'debug' ? before.sessionId : '')
+      ? (before.sessions && before.sessions.debug) ||
+        (before.mode === 'debug' ? before.sessionId : '')
       : ''
     const r = await agentFor(chat)
     const created = r.sessionId !== prevId
@@ -210,7 +211,11 @@ export function createBackgroundTurns({
     assertActive()
 
     const pinned = personaScope.getStore()
-    if (pinned && pinned !== (roomTarget ? boundPersona(getConfig(), roomTarget) : safeId(getConfig().persona?.current)))
+    if (
+      pinned &&
+      pinned !==
+        (roomTarget ? boundPersona(getConfig(), roomTarget) : safeId(getConfig().persona?.current))
+    )
       throw new Error('人格已切换，这次后台任务作废')
     if (systemStarting.has(chat.chatId)) throw new Error('这个后台会话的上一轮还没结束')
     systemStarting.add(chat.chatId)

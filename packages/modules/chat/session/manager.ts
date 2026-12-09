@@ -51,7 +51,7 @@ export function createSessionManager({
     const dir = isTool ? toolWorkspaceDirOf(getConfig()) : workspaceDirOf(getConfig())
     const title = isTool ? TOOL_WORKSPACE_TITLE : WORKSPACE_TITLE
     mkdirSync(dir, { recursive: true })
-    grantOwner(dir, log) // 不等它：模型回话要好几秒，够它先做完，这里多等一拍会让并发建会话的判断错位
+    grantOwner(dir, log)
     const norm = (p) =>
       String(p || '')
         .replace(/[\\/]+$/, '')
@@ -80,12 +80,14 @@ export function createSessionManager({
     const { platform } = accountFor(chat)
     const owner = getConfig().ownerName || '主人'
 
-    const who = personaDataDir(getConfig(), pnow()) === dataDir() ? '' : `${selfName(getConfig())} · `
+    const who =
+      personaDataDir(getConfig(), pnow()) === dataDir() ? '' : `${selfName(getConfig())} · `
     if (chat.kind === 'system') {
       const t = String(chat.title || '后台')
       return `${platform} · ${who}${t.startsWith('QQ · ') ? t.slice(5) : t}`
     }
-    if (chat.kind === 'group') return `${platform} 群 · ${who}${groupNames.get(chat.groupId) || chat.groupId}`
+    if (chat.kind === 'group')
+      return `${platform} 群 · ${who}${groupNames.get(chat.groupId) || chat.groupId}`
     return isOwnerRoom(getConfig(), chat.chatId)
       ? `${platform} · ${who}${owner}私聊`
       : `${platform} 私聊 · ${who}${chat.nickname || chat.userId}`
@@ -150,13 +152,13 @@ export function createSessionManager({
     return failure ? { ...failure, chatId: id, retryAt: failure.until } : null
   }
 
-  // 只清理由本次 create 明确返回、且没有挂到任何工作区的孤儿会话。
   async function cleanOrphan(error, ws, c) {
     const match = String(error?.message || '').match(
       /session ["']([^"']+)["'] was created but could not attach to workspace ["']([^"']+)["']/i,
     )
     const details = error?.data || error?.details
-    const sid = match?.[1] || (error?.code === 'session/workspace-attach-failed' ? details?.sessionId : '')
+    const sid =
+      match?.[1] || (error?.code === 'session/workspace-attach-failed' ? details?.sessionId : '')
     const workspaceId = match?.[2] || details?.workspaceId
     const reg = dsh.workspaceRegistry || dsh.get('workspaceRegistry')
     const attached =
@@ -176,14 +178,16 @@ export function createSessionManager({
     }
 
     recordHarnessSession(sid)
-    const cleanup = typeof c.delete === 'function' ? c.delete : typeof c.close === 'function' ? c.close : null
+    const cleanup =
+      typeof c.delete === 'function' ? c.delete : typeof c.close === 'function' ? c.close : null
     if (!cleanup) {
       log.debug?.(`孤儿会话 ${sid} 无法清理：宿主 sessionController 没有删除或关闭接口`)
       return
     }
     try {
       const result = await cleanup.call(c, { sessionId: sid })
-      if (result === false || result?.ok === false) throw new Error(result?.message || '宿主拒绝清理')
+      if (result === false || result?.ok === false)
+        throw new Error(result?.message || '宿主拒绝清理')
       log.debug?.(`已清理未挂上工作区的孤儿会话 ${sid}`)
     } catch (cleanupError) {
       log.debug?.(`孤儿会话 ${sid} 清理失败：${cleanupError.message}`)
@@ -209,7 +213,8 @@ export function createSessionManager({
     const account = accountFor(chat)
     const wsKind: 'chat' | 'tool' = isToolSession(chat) ? 'tool' : 'chat'
     const ws = await ensureWorkspace(wsKind)
-    const workspacePath = wsKind === 'tool' ? toolWorkspaceDirOf(getConfig()) : workspaceDirOf(getConfig())
+    const workspacePath =
+      wsKind === 'tool' ? toolWorkspaceDirOf(getConfig()) : workspaceDirOf(getConfig())
     checkTurn(chat.chatId, turnToken)
     assertActive()
     const preset = presetForChat(chat, level)
@@ -274,9 +279,10 @@ export function createSessionManager({
     if (!sameLogin(accountFor(chat), account)) throw new Error('机器人账号已切换，请重新发送')
     rememberSessions(m, chat.chatId, m.chats[chat.chatId])
     const previous = m.chats[chat.chatId]
-    const prev = previous?.account && !sameLogin(previous.account, account) ? {} : (previous || {})
+    const prev = previous?.account && !sameLogin(previous.account, account) ? {} : previous || {}
     const mode = debug ? 'debug' : 'live'
-    const sessions = prev.preset === preset && prev.level === level ? { ...(prev.sessions || {}) } : {}
+    const sessions =
+      prev.preset === preset && prev.level === level ? { ...(prev.sessions || {}) } : {}
     if (prev.sessionId && prev.preset === preset && prev.level === level) {
       const prevMode = prev.mode || 'live'
       if (!sessions[prevMode]) sessions[prevMode] = prev.sessionId
@@ -294,7 +300,9 @@ export function createSessionManager({
       title,
     }
     saveMap(m)
-    log.info(`为 ${chat.chatId} 新建了 DSH 会话 ${sid.slice(-8)}（${preset}${debug ? '，调试' : ''}）`)
+    log.info(
+      `为 ${chat.chatId} 新建了 DSH 会话 ${sid.slice(-8)}（${preset}${debug ? '，调试' : ''}）`,
+    )
     return sid
   }
 
@@ -308,7 +316,9 @@ export function createSessionManager({
   }
 
   const agentFor = (chat, turnToken?, assertMemoryCurrent?) =>
-    personaScope.run(pnow(), () => openHarnessSession(dsh, () => agentForPersona(chat, turnToken, assertMemoryCurrent)))
+    personaScope.run(pnow(), () =>
+      openHarnessSession(dsh, () => agentForPersona(chat, turnToken, assertMemoryCurrent)),
+    )
 
   async function agentForPersona(chat, turnToken?, assertMemoryCurrent?) {
     checkTurn(chat.chatId, turnToken)
@@ -317,14 +327,21 @@ export function createSessionManager({
     const cfg = getConfig()
 
     const level =
-      chat.kind === 'system' ? chat.level || (chat.noTools ? 'chat' : 'social') : levelFor(cfg, chat)
+      chat.kind === 'system'
+        ? chat.level || (chat.noTools ? 'chat' : 'social')
+        : levelFor(cfg, chat)
 
     const preset = presetForChat(chat, level)
     const entry = map().chats[chat.chatId]
 
     const mode = cfg.debug ? 'debug' : 'live'
     const account = accountFor(chat)
-    const sameLevel = Boolean(entry && (!entry.account || sameLogin(entry.account, account)) && entry.preset === preset && entry.level === level)
+    const sameLevel = Boolean(
+      entry &&
+        (!entry.account || sameLogin(entry.account, account)) &&
+        entry.preset === preset &&
+        entry.level === level,
+    )
     const prevMode = (entry && entry.mode) || 'live'
     const remembered = sameLevel
       ? (entry.sessions && entry.sessions[mode]) || (prevMode === mode ? entry.sessionId : '')

@@ -1,7 +1,15 @@
-// 共享预算域：按 room 一份，两个策略源竞争同一份额度。
-
 import { join } from 'node:path'
-import { clampInt, clockOf, isPlainObject, localDateKey, readJsonFile, resolveDir, writeJsonFile, MINUTE, VERSION } from './helpers.ts'
+import {
+  clampInt,
+  clockOf,
+  isPlainObject,
+  localDateKey,
+  readJsonFile,
+  resolveDir,
+  writeJsonFile,
+  MINUTE,
+  VERSION,
+} from './helpers.ts'
 
 export interface CreateSharedBudgetOptions {
   room?: string
@@ -12,11 +20,21 @@ export interface CreateSharedBudgetOptions {
   minGapMs?: number
 }
 
-export interface SetLimitsOptions { source?: string; dailyMax?: number; minGapMs?: number; sharedDailyMax?: number }
-export interface TryAcquireOptions { reserveId?: string; source?: string; at?: number }
-export interface SettleOptions { refund?: boolean; at?: number }
-
-// ---------------- 共享预算域（按 room 唯一） ----------------
+export interface SetLimitsOptions {
+  source?: string
+  dailyMax?: number
+  minGapMs?: number
+  sharedDailyMax?: number
+}
+export interface TryAcquireOptions {
+  reserveId?: string
+  source?: string
+  at?: number
+}
+export interface SettleOptions {
+  refund?: boolean
+  at?: number
+}
 
 const BUDGET_REGISTRY = new Map()
 
@@ -28,11 +46,11 @@ function normalizeBudgetState(raw, at, room) {
     day: typeof src.day === 'string' ? src.day : localDateKey(at),
     used: clampInt(src.used, 0, 0, 99999),
     lastSettledAt: Number(src.lastSettledAt) || 0,
-    // 全局共享硬上限（默认不限）；各策略源自己的日额度仍在策略源内判，避免互相削额度
+
     dailyMax: Number(src.dailyMax) > 0 ? Math.round(Number(src.dailyMax)) : 0,
     minGapMs: clampInt(src.minGapMs, 0, 0, 24 * 60 * MINUTE),
     sourceLimits: {},
-    inFlight: [], // 预占中；**不落盘生效**——重启一律视为未结算，见 persist()
+    inFlight: [],
   }
   const limits = isPlainObject(src.sourceLimits) ? src.sourceLimits : {}
   for (const [name, lim] of Object.entries(limits)) {
@@ -45,21 +63,14 @@ function normalizeBudgetState(raw, at, room) {
   return s
 }
 
-/**
- * 共享预算域：两个策略源抢同一份「按 room 的逻辑发言额度」。
- *
- * 语义：
- *   · 占用口径 = `used`（已结算的逻辑发言数）+ `inFlight`（已预占未结算）；
- *   · 硬上限 `dailyMax` 默认不限（0），只由显式配置打开（config.ext.outboundPolicy.sharedDailyMax
- *     或构造参数 dailyMax）；各策略源自己的日额度由策略源自己判——否则一个源设得严就会
- *     把另一个源的额度一起削掉；
- *   · 同一时刻最多一个逻辑发言获授权（inFlight ≤ 1）→ 两个引擎不会同时开口；
- *   · 结算：`settle(id, {refund:false})` 记一次占用；`settle(id, {refund:true})` 只退还预占；
- *   · 重启：`used` 保留（额度不被重复授予），`inFlight` 丢弃（在途结果未知，不额外扣也不补发）。
- *
- * 单例：同进程内 `${dataDir}|${room}` 唯一，两个策略源各建一次拿到的仍是同一份域。
- */
-export function createSharedBudget({ room, dataDir, now, log, dailyMax, minGapMs } : CreateSharedBudgetOptions = {}) {
+export function createSharedBudget({
+  room,
+  dataDir,
+  now,
+  log,
+  dailyMax,
+  minGapMs,
+}: CreateSharedBudgetOptions = {}) {
   const clock = clockOf(now)
   const dir = resolveDir(dataDir, room)
   const scope = String(room ?? '')
@@ -83,7 +94,6 @@ export function createSharedBudget({ room, dataDir, now, log, dailyMax, minGapMs
     }
   }
 
-  /** 硬上限快照：globalDailyMax = 共享域自己的上限；minGapMs = 全局最小间隔。 */
   function limits() {
     return {
       dailyMax: state.dailyMax > 0 ? state.dailyMax : Infinity,
@@ -91,11 +101,12 @@ export function createSharedBudget({ room, dataDir, now, log, dailyMax, minGapMs
     }
   }
 
-  /**
-   * 记录/更新某个策略源的自报额度（只做记账与面板展示，不参与共享硬上限判定）。
-   * sharedDailyMax：显式给共享域设上限（传 0 表示恢复不限）。
-   */
-  function setLimits({ source, dailyMax: srcDailyMax, minGapMs: srcMinGap, sharedDailyMax } : SetLimitsOptions = {}) {
+  function setLimits({
+    source,
+    dailyMax: srcDailyMax,
+    minGapMs: srcMinGap,
+    sharedDailyMax,
+  }: SetLimitsOptions = {}) {
     const name = String(source ?? '').trim() || 'unknown'
     state.sourceLimits[name] = {
       dailyMax: clampInt(srcDailyMax, 0, 0, 999),
@@ -108,21 +119,26 @@ export function createSharedBudget({ room, dataDir, now, log, dailyMax, minGapMs
     return limits()
   }
 
-  /**
-   * 原子预占一份共享逻辑发言额度（同步）。
-   * 判定顺序：日额度 → 冷却 → 并发（最多一个在途）。额度先于并发检查，
-   * 这样「抢最后一个额度」失败的一方拿到的是 budget 而不是笼统的 busy。
-   */
-  function tryAcquire({ reserveId, source, at } : TryAcquireOptions = {}) {
+  function tryAcquire({ reserveId, source, at }: TryAcquireOptions = {}) {
     const t = Number(at) || clock()
     rollDay(t)
     const lim = limits()
     const usedTotal = state.used + state.inFlight.length
     if (usedTotal >= lim.dailyMax) {
-      return { ok: false, reason: 'budget', detail: `shared:${usedTotal}/${lim.dailyMax}`, source: String(source ?? '') }
+      return {
+        ok: false,
+        reason: 'budget',
+        detail: `shared:${usedTotal}/${lim.dailyMax}`,
+        source: String(source ?? ''),
+      }
     }
     if (lim.minGapMs > 0 && state.lastSettledAt > 0 && t - state.lastSettledAt < lim.minGapMs) {
-      return { ok: false, reason: 'cooldown', detail: 'shared:min-gap', source: String(source ?? '') }
+      return {
+        ok: false,
+        reason: 'cooldown',
+        detail: 'shared:min-gap',
+        source: String(source ?? ''),
+      }
     }
     if (state.inFlight.length >= 1) {
       return { ok: false, reason: 'busy', detail: 'shared:in-flight', source: String(source ?? '') }
@@ -132,12 +148,7 @@ export function createSharedBudget({ room, dataDir, now, log, dailyMax, minGapMs
     return { ok: true, day: state.day, used: state.used }
   }
 
-  /**
-   * 结算一份预占。
-   * refund=true  → 退还预占（未发送释放；不计占用）
-   * refund=false → 计入一次逻辑发言占用（sent/queued/uncertain/策略源自定的失败口径）
-   */
-  function settle(reserveId, { refund = false, at } : SettleOptions = {}) {
+  function settle(reserveId, { refund = false, at }: SettleOptions = {}) {
     const t = Number(at) || clock()
     rollDay(t)
     const idx = state.inFlight.findIndex((x) => x.reserveId === String(reserveId ?? ''))
@@ -178,7 +189,6 @@ export function createSharedBudget({ room, dataDir, now, log, dailyMax, minGapMs
   return budget
 }
 
-/** 重启/测试用：清掉进程内共享预算单例（不影响已落盘文件）。 */
 export function resetSharedBudgets() {
   BUDGET_REGISTRY.clear()
 }

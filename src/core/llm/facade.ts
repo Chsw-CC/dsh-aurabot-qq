@@ -1,14 +1,5 @@
-// ctx.llm 的实现：润色 / 改写 / 摘要。
-//
-// 走的是「不进聊天会话」的后台调用（和更新短期状态同一条路），
-// 不占聊天上下文、不计入她的人格记忆——插件拿它当工具用就行。
-//
-// 失败一律退回原文：这类调用处在消息发送路径上，
-// 「润色失败就整条发不出去」比「照原文发出去」糟糕得多。
-
 import type { LlmFacade, LlmSummaryOptions, LlmTextOptions } from '../../types/plugin/ctx.ts'
 
-/** 后台问一次模型的函数（host 用 askModel 包出来）。 */
 export type AskText = (options: {
   text: string
   sessionId?: string
@@ -39,7 +30,6 @@ const SUMMARY_SYSTEM = [
   '按用户给的字数上限压缩，直接输出摘要正文，不要前缀。',
 ].join('\n')
 
-/** 字数按「看得见的字符」算：代理对（emoji）算一个。 */
 function charLength(text: string): number {
   return [...text].length
 }
@@ -50,10 +40,16 @@ function truncate(text: string, maxLength: number): string {
   return chars.slice(0, maxLength).join('')
 }
 
-export function createLlmFacade(deps: LlmFacadeDeps): Omit<LlmFacade, 'generateImage' | 'generateVideo'> {
+export function createLlmFacade(
+  deps: LlmFacadeDeps,
+): Omit<LlmFacade, 'generateImage' | 'generateVideo'> {
   const { ask, log } = deps
 
-  const run = async (system: string, text: string, options: LlmTextOptions & { maxTokens?: number }): Promise<string | null> => {
+  const run = async (
+    system: string,
+    text: string,
+    options: LlmTextOptions & { maxTokens?: number },
+  ): Promise<string | null> => {
     const source = String(text ?? '').trim()
     if (!source) return ''
     const instruction = String(options.instruction ?? '').trim()
@@ -97,7 +93,7 @@ export function createLlmFacade(deps: LlmFacadeDeps): Omit<LlmFacade, 'generateI
         instruction: options.instruction ? `${options.instruction} ${hint}` : hint,
         maxTokens: options.maxTokens ?? Math.min(1200, maxLength * 4),
       })
-      // 模型偶尔会超字数，这里兜一刀，保证契约里的上限是真的
+
       return truncate(output ?? source, maxLength)
     },
   }

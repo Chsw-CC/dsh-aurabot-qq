@@ -1,12 +1,3 @@
-// Satori Client：连 Satori 协议实现（兼容的聊天服务端）。
-//
-// 传输分两块（见 satori 协议文档）：
-//   - 事件：WebSocket `/v1/events`，先发 IDENTIFY(op=3) 带 token，收到 READY(op=4) 才算连上；
-//   - 调用：HTTP `POST /v1/{resource}.{method}`，鉴权走 `Authorization: Bearer`。
-//
-// 断线自动重连，带指数退避；会话恢复用上次收到的 sn（协议原生支持，不会丢断开期间的事件）。
-// 这里只管协议，不管业务：事件原样回调出去，由适配器翻成 InboundMessage。
-
 export interface SatoriLogger {
   debug: (...args: unknown[]) => void
   info: (...args: unknown[]) => void
@@ -24,7 +15,7 @@ export interface SatoriUser {
 
 export interface SatoriChannel {
   id: string
-  /** 0 文本 / 1 私聊 / 2 分类 / 3 语音 */
+
   type?: number
   name?: string
 }
@@ -48,7 +39,7 @@ export interface SatoriEvent {
   guild?: SatoriGuild
   user?: SatoriUser
   message?: SatoriMessage
-  /** 其它资源（member / operator / friend ……）原样保留。 */
+
   [key: string]: unknown
 }
 
@@ -70,23 +61,22 @@ export interface SatoriLogin {
 }
 
 export interface SatoriClientOptions {
-  /** `http://host:5140`、`ws://host:5140`、`http://host:5140/v1` 都认。 */
   endpoint: string
   token?: string
-  /** HTTP 头 `Satori-Platform`；不在配置里写就等 READY 后从 login 拿。 */
+
   platform?: string
-  /** HTTP 头 `Satori-User-ID`。 */
+
   selfId?: string
   log: SatoriLogger
-  /** 心跳间隔，协议要求 10 秒。 */
+
   heartbeatMs?: number
-  /** 重连最大退避。 */
+
   maxBackoffMs?: number
-  /** 测试用：替换全局 WebSocket 实现。 */
+
   webSocketImpl?: typeof WebSocket
   onEvent?: (event: SatoriEvent) => void
   onReady?: (logins: SatoriLogin[]) => void
-  /** 连接彻底断开（不再重连）或每次掉线时回调。 */
+
   onDown?: (reason: string) => void
 }
 
@@ -101,10 +91,10 @@ interface Endpoints {
   ws: string
 }
 
-/** 把用户填的地址拆成 HTTP 根与 WS 事件地址，末尾的 `/v1` 可有可无。 */
 export function satoriEndpoints(endpoint: string): Endpoints {
   const url = new URL(String(endpoint || '').trim())
-  if (!['ws:', 'wss:', 'http:', 'https:'].includes(url.protocol) || url.username || url.password) throw Error('请输入 HTTP 或 WebSocket 服务地址')
+  if (!['ws:', 'wss:', 'http:', 'https:'].includes(url.protocol) || url.username || url.password)
+    throw Error('请输入 HTTP 或 WebSocket 服务地址')
   const secure = url.protocol === 'wss:' || url.protocol === 'https:'
   const path = url.pathname.replace(/\/+$/, '').replace(/\/v1$/, '')
   return {
@@ -135,17 +125,19 @@ export class SatoriClient {
   }
 
   get connected(): boolean {
-    return Boolean(this.socket) && this.socket?.readyState === this.WebSocketImpl.OPEN && this.logins.length > 0
+    return (
+      Boolean(this.socket) &&
+      this.socket?.readyState === this.WebSocketImpl.OPEN &&
+      this.logins.length > 0
+    )
   }
 
-  /** 连上并等到 READY；失败会继续在后台重连，但这一次调用直接抛错。 */
   async connect(): Promise<SatoriLogin[]> {
     if (this.socket) throw new Error('Satori 客户端已经在连接中，先 close() 再重连')
     this.closed = false
     return this.open()
   }
 
-  /** 主动断开，不再重连。 */
   close(): void {
     this.cancelHandshake?.()
     this.closed = true
@@ -156,14 +148,12 @@ export class SatoriClient {
     if (socket) {
       socket.onclose = null
       socket.onopen = null
-      // Closing a connecting Node ws socket emits an asynchronous error.
+
       socket.onerror = () => {}
       socket.onmessage = null
       try {
         socket.close(1000, 'client closed')
-      } catch {
-        // 已经断了就什么都不用做
-      }
+      } catch {}
     }
   }
 
@@ -171,7 +161,6 @@ export class SatoriClient {
     this.login = login
   }
 
-  /** 调一个 Satori API。返回值是协议里的 `data`，出错抛错。 */
   async call<T = unknown>(route: string, params: Record<string, unknown> = {}): Promise<T> {
     const headers: Record<string, string> = { 'content-type': 'application/json' }
     if (this.options.token) headers.authorization = `Bearer ${this.options.token}`
@@ -194,9 +183,12 @@ export class SatoriClient {
     } catch {
       throw new Error(`Satori ${route} 返回的不是 JSON：${text.slice(0, 200)}`)
     }
-    if (body?.error) throw new Error(`Satori ${route} 报错：${body.error.code ?? ''} ${body.error.message ?? ''}`.trim())
+    if (body?.error)
+      throw new Error(
+        `Satori ${route} 报错：${body.error.code ?? ''} ${body.error.message ?? ''}`.trim(),
+      )
     if (route.startsWith('internal/')) return body as T
-    // A standard list returns its own data and cursors. Some gateways wrap the whole page.
+
     if (route.endsWith('.list') && Array.isArray(body?.data)) return body as T
     return (body?.data ?? body) as T
   }
@@ -217,8 +209,11 @@ export class SatoriClient {
 
       socket.onopen = () => {
         this.options.log.debug(`Satori 已连上 ${this.endpoints.ws}，发送 IDENTIFY`)
-        const identify: Record<string, unknown> = { op: OP_IDENTIFY, body: { token: this.options.token } }
-        // 会话恢复：带上一次收到的 sn，SDK 会把断开期间的事件补过来
+        const identify: Record<string, unknown> = {
+          op: OP_IDENTIFY,
+          body: { token: this.options.token },
+        }
+
         if (this.lastSn !== undefined) (identify.body as Record<string, unknown>).sn = this.lastSn
         socket.send(JSON.stringify(identify))
       }
@@ -234,7 +229,9 @@ export class SatoriClient {
           this.logins = Array.isArray(packet.body?.logins) ? packet.body.logins : []
           this.attempt = 0
           this.startHeartbeat()
-          this.options.log.info(`Satori READY：${this.logins.map((login) => login.user?.id ?? '?').join(', ') || '无登录'}`)
+          this.options.log.info(
+            `Satori READY：${this.logins.map((login) => login.user?.id ?? '?').join(', ') || '无登录'}`,
+          )
           this.options.onReady?.(this.logins)
           finish(null, this.logins)
           return
@@ -254,7 +251,6 @@ export class SatoriClient {
       }
 
       socket.onerror = () => {
-        // 具体原因浏览器侧拿不到，close 里统一处理
         finish(new Error('Satori WebSocket 出错（详情见 close 事件）'))
       }
 
@@ -275,25 +271,21 @@ export class SatoriClient {
     this.clearTimers()
     const interval = Math.max(3000, Number(this.options.heartbeatMs) || 10_000)
     this.lastPongAt = Date.now()
-    // lifecycle-safe: 连接关闭和实例停用均调用 clearTimers。
+
     this.pingTimer = setInterval(() => {
       const socket = this.socket
       if (!socket || socket.readyState !== this.WebSocketImpl.OPEN) return
-      // 两个心跳周期都没有 PONG 就认为这条链路死了，主动断掉让重连接管
+
       if (Date.now() - this.lastPongAt > interval * 2.5) {
         this.options.log.warn('Satori 心跳超时，主动断开重连')
         try {
           socket.close(4001, 'heartbeat timeout')
-        } catch {
-          // 已经断了
-        }
+        } catch {}
         return
       }
       try {
         socket.send(JSON.stringify({ op: OP_PING }))
-      } catch {
-        // 发送失败交给 onclose
-      }
+      } catch {}
     }, interval)
     this.pingTimer.unref?.()
   }
@@ -302,7 +294,7 @@ export class SatoriClient {
     if (this.closed || this.reconnectTimer) return
     const max = Math.max(1000, Number(this.options.maxBackoffMs) || 30_000)
     const base = Math.min(max, 1000 * 2 ** Math.min(this.attempt, 5))
-    // 加点抖动，多个实例同时掉线时别一起冲上去
+
     const delay = Math.round(base * (0.8 + Math.random() * 0.4))
     this.attempt++
     this.options.log.warn(`Satori ${Math.round(delay / 1000)} 秒后重连（第 ${this.attempt} 次）`)
@@ -310,9 +302,7 @@ export class SatoriClient {
       this.reconnectTimer = null
       if (this.closed) return
       this.socket = null
-      this.open().catch(() => {
-        // 失败会由 onclose 再次排期；这里不用再动
-      })
+      this.open().catch(() => {})
     }, delay)
     this.reconnectTimer.unref?.()
   }
@@ -325,16 +315,26 @@ export class SatoriClient {
   }
 }
 
-/** 只读取一次 READY，释放临时连接，保留服务端的平台与账号组合。 */
 export async function discoverSatoriLogins(endpoint: string, token?: string) {
   const quiet = () => {}
-  const client = new SatoriClient({ endpoint, token, log: { info: quiet, warn: quiet, error: quiet, debug: quiet } })
-  // lifecycle-safe: 选账号请求结束后清除计时器并关闭 socket。
+  const client = new SatoriClient({
+    endpoint,
+    token,
+    log: { info: quiet, warn: quiet, error: quiet, debug: quiet },
+  })
+
   const timeout = setTimeout(() => client.close(), 6000)
   try {
-    return (await client.connect()).filter(login => login.platform && login.user?.id).map(login => ({
-      platform: login.platform, selfId: String(login.user.id),
-      name: login.user.nick || login.user.name || '', online: login.status == null || login.status === 1,
-    }))
-  } finally { clearTimeout(timeout); client.close() }
+    return (await client.connect())
+      .filter((login) => login.platform && login.user?.id)
+      .map((login) => ({
+        platform: login.platform,
+        selfId: String(login.user.id),
+        name: login.user.nick || login.user.name || '',
+        online: login.status == null || login.status === 1,
+      }))
+  } finally {
+    clearTimeout(timeout)
+    client.close()
+  }
 }

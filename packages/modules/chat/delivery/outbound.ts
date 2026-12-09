@@ -2,7 +2,12 @@ import { isOwnerRoom } from '../../../../src/core/config/owners.ts'
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { basename, isAbsolute, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { cleanOutboundText, cleanOutboundSegments, capOutboundSegments, stripAcpLeak } from '../../../../src/chat/reply/index.ts'
+import {
+  cleanOutboundText,
+  cleanOutboundSegments,
+  capOutboundSegments,
+  stripAcpLeak,
+} from '../../../../src/chat/reply/index.ts'
 import { fencedParts } from '../../../../src/chat/reply/format/code-fences.ts'
 import { stripRetiredFaces } from '../../../../src/chat/reply/format/sanitize.ts'
 import { splitSpeakable } from '../../../../src/chat/reply/format/speech.ts'
@@ -30,10 +35,32 @@ export interface OutboundDeps {
 
 export function createOutbound(deps: OutboundDeps) {
   const {
-    getConfig, log, bot: botOf, outbox, stickers, tts, hooks, isDisposed, bump, pnow, sentIds,
-    outputScope, outputSources, currentPromptSources, groupEngaged, groupEngagedRun, groupInterjects,
-    groupChatAllowed, cleaningFor, membersOf, wantsOutbound, passOutbound, settleOutbound,
-    noteProactive, pause,
+    getConfig,
+    log,
+    bot: botOf,
+    outbox,
+    stickers,
+    tts,
+    hooks,
+    isDisposed,
+    bump,
+    pnow,
+    sentIds,
+    outputScope,
+    outputSources,
+    currentPromptSources,
+    groupEngaged,
+    groupEngagedRun,
+    groupInterjects,
+    groupThreads,
+    groupChatAllowed,
+    cleaningFor,
+    membersOf,
+    wantsOutbound,
+    passOutbound,
+    settleOutbound,
+    noteProactive,
+    pause,
   } = deps
 
   function targetOf(chatId) {
@@ -46,12 +73,21 @@ export function createOutbound(deps: OutboundDeps) {
 
   function transmit(tgt, message, timeoutMs, sourceUserId?: string, replyTo?: string) {
     const bot = botOf()
-    if (!bot) throw Object.assign(new Error('机器人不在线'), { code: 'AURABOT_DELIVERY', outcome: 'rejected' })
+    if (!bot)
+      throw Object.assign(new Error('机器人不在线'), {
+        code: 'AURABOT_DELIVERY',
+        outcome: 'rejected',
+      })
     const turnSignal = outputScope?.getStore()?.replyToken?.delivery?.signal
-    const signal = turnSignal && deps.signal ? AbortSignal.any([turnSignal, deps.signal]) : (turnSignal || deps.signal)
+    const signal =
+      turnSignal && deps.signal
+        ? AbortSignal.any([turnSignal, deps.signal])
+        : turnSignal || deps.signal
     signal?.throwIfAborted()
     const options = { timeoutMs, sourceUserId, ...(replyTo && { replyTo }), signal }
-    return tgt.kind === 'private' ? bot.sendPrivateMessage(tgt.id, message, options) : bot.sendMessage(tgt.id, message, options)
+    return tgt.kind === 'private'
+      ? bot.sendPrivateMessage(tgt.id, message, options)
+      : bot.sendMessage(tgt.id, message, options)
   }
 
   function recordDeliveryTypes(chatId, message, queued = false) {
@@ -70,30 +106,61 @@ export function createOutbound(deps: OutboundDeps) {
     }
   }
 
-  function stripAcpSegments (message) {
+  function stripAcpSegments(message) {
     const out = []
     for (const part of message) {
-      if (part.type !== 'text') { out.push(part); continue }
+      if (part.type !== 'text') {
+        out.push(part)
+        continue
+      }
       const value = stripAcpLeak(partText(part))
       if (value) out.push(text(value))
     }
     return out
   }
 
-  async function sendSegments(chatId, message, note, opts : SendSegmentsOptions = {}) {
-    const { force = false, isCurrent = null, throwOnError = false, timeoutMs, quiet = false, queueKind = 'reply', queueTtlMs, sensitive = false } = opts
+  async function sendSegments(chatId, message, note, opts: SendSegmentsOptions = {}) {
+    const {
+      force = false,
+      isCurrent = null,
+      throwOnError = false,
+      timeoutMs,
+      quiet = false,
+      queueKind = 'reply',
+      queueTtlMs,
+      sensitive = false,
+    } = opts
     if (isDisposed()) return null
     const scope = outputScope.getStore()
-    const replyCurrent = () => scope?.chatId !== chatId || !scope.incomingReply || (!scope.replyToken?.superseded && groupChatAllowed(chatId))
+    const replyCurrent = () =>
+      scope?.chatId !== chatId ||
+      !scope.incomingReply ||
+      (!scope.replyToken?.superseded && groupChatAllowed(chatId))
     if (!replyCurrent()) return null
     let verdict = opts.outboundVerdict || null
     if (wantsOutbound(opts)) {
-      verdict = passOutbound({ chatId, note, sourceModule: opts.sourceModule, enginePolicy: opts.enginePolicy, cause: opts.cause, itemId: opts.itemId, kind: 'segments' })
+      verdict = passOutbound({
+        chatId,
+        note,
+        sourceModule: opts.sourceModule,
+        enginePolicy: opts.enginePolicy,
+        cause: opts.cause,
+        itemId: opts.itemId,
+        kind: 'segments',
+      })
       if (verdict.action === 'deny') {
-        log.info(`出站被策略拦下（${verdict.reason || 'deny'}）→ ${chatId}：${opts.sourceModule || opts.enginePolicy || ''} [${note || ''}]`)
+        log.info(
+          `出站被策略拦下（${verdict.reason || 'deny'}）→ ${chatId}：${opts.sourceModule || opts.enginePolicy || ''} [${note || ''}]`,
+        )
         return null
       }
-      opts = { ...opts, sourceModule: undefined, enginePolicy: undefined, cause: undefined, itemId: undefined }
+      opts = {
+        ...opts,
+        sourceModule: undefined,
+        enginePolicy: undefined,
+        cause: undefined,
+        itemId: undefined,
+      }
     }
     const cfg = getConfig()
     const tgt = targetOf(chatId)
@@ -113,23 +180,23 @@ export function createOutbound(deps: OutboundDeps) {
         log.warn('扩展模块改写发送内容出错：', sensitive ? '敏感命令回执' : error.message)
       }
     }
-    // 钩子可能重新写入工具标记；最终网关出口仍使用同一份清洗。
+
     message = cleanOutboundSegments(message, cleaning)
-    // 第三道保险：ACP 协议标记在真实出口再剥一次（幂等）。
-    // cleanOutboundText 已经剥过一遍，这里存在的意义是——扩展模块的 send 钩子可能往正文里
-    // **重新写回**标记（钩子排在清洗之后），以及补发/重试路径会复用已清洗过的 message。
-    // 剥完为空就当场判失败，绝不发一条只有标记的脏消息。
+
     if (cfg.chat?.acpSanitize?.enabled !== false) {
       message = stripAcpSegments(message)
       if (!message.length) return settleOutboundFailed(verdict)
     }
     const capped = capOutboundSegments(message)
     if (capped.trimmed) {
-      const kept = capped.message.filter((part) => part.type === 'text').reduce((n, part) => n + partText(part).length, 0)
+      const kept = capped.message
+        .filter((part) => part.type === 'text')
+        .reduce((n, part) => n + partText(part).length, 0)
       log.warn(`出站正文超长，已截断 → ${chatId}：${capped.total} 字 → ${kept} 字`)
       message = capped.message
     }
-    if (!message.length || isDisposed() || !replyCurrent() || (isCurrent && !isCurrent())) return settleOutboundFailed(verdict)
+    if (!message.length || isDisposed() || !replyCurrent() || (isCurrent && !isCurrent()))
+      return settleOutboundFailed(verdict)
     const cap = activeCapture()
     if (cap) {
       cap.push({ chatId, note, message })
@@ -142,21 +209,29 @@ export function createOutbound(deps: OutboundDeps) {
       log.info(`总开关关着，没发 → ${chatId}：${note}`)
       return settleOutboundFailed(verdict)
     }
-    const deliveryScope = !sensitive && !cfg.debug
-      ? hooks?.deliveryScope?.(chatId, pnow(), botOf()?.selfId)
-      : null
+    const deliveryScope =
+      !sensitive && !cfg.debug ? hooks?.deliveryScope?.(chatId, pnow(), botOf()?.selfId) : null
     try {
-      const r: any = await transmit(tgt, message, timeoutMs, opts.sourceUserId, scope?.chatId === chatId ? scope.replyToken?.replyTo : undefined)
+      const r: any = await transmit(
+        tgt,
+        message,
+        timeoutMs,
+        opts.sourceUserId,
+        scope?.chatId === chatId ? scope.replyToken?.replyTo : undefined,
+      )
       if (r?.cancelled || r?.ok === false) return settleOutboundFailed(verdict)
-      const sentId = r?.message_id ?? r?.id ?? (Array.isArray(r) ? r.find((x) => x?.message_id ?? x?.id)?.message_id : undefined)
+      const sentId =
+        r?.message_id ??
+        r?.id ??
+        (Array.isArray(r) ? r.find((x) => x?.message_id ?? x?.id)?.message_id : undefined)
       if (sentId !== undefined) {
         sentIds.add(String(sentId))
         if (sentIds.size > 500) sentIds.delete(sentIds.values().next().value)
       }
       bump('sent')
-      if (message.some(part => part.type === 'voice')) bump('voice')
-      if (message.some(part => part.type === 'image')) bump('images')
-      if (message.some(part => part.type === 'video')) bump('videos')
+      if (message.some((part) => part.type === 'voice')) bump('voice')
+      if (message.some((part) => part.type === 'image')) bump('images')
+      if (message.some((part) => part.type === 'video')) bump('videos')
       recordDeliveryTypes(chatId, message)
       if (outputScope.getStore()?.chatId === chatId) outputScope.getStore().sent++
       settleOutbound(verdict, 'sent')
@@ -165,12 +240,26 @@ export function createOutbound(deps: OutboundDeps) {
       return r
     } catch (error) {
       if (!replyCurrent()) return settleOutboundFailed(verdict)
-      if (!scope?.replyToken?.replyTo && opts.queue !== false && !sensitive && outbox && isDefiniteFailure(error)) {
+      if (
+        !scope?.replyToken?.replyTo &&
+        opts.queue !== false &&
+        !sensitive &&
+        outbox &&
+        isDefiniteFailure(error)
+      ) {
         const q = outbox.add({
-          message, chatId, note, kind: queueKind, ttlMs: queueTtlMs, deliveryScope,
+          message,
+          chatId,
+          note,
+          kind: queueKind,
+          ttlMs: queueTtlMs,
+          deliveryScope,
           proactive: opts.proactive ? String(opts.proactiveCause || 'proactive') : '',
           incomingReply: scope?.chatId === chatId && Boolean(scope.incomingReply),
-          replySenders: scope?.chatId === chatId && scope.replyToken?.replySenders ? [...scope.replyToken.replySenders] : undefined,
+          replySenders:
+            scope?.chatId === chatId && scope.replyToken?.replySenders
+              ? [...scope.replyToken.replySenders]
+              : undefined,
         })
         if (q.ok) {
           log.warn(`发到 ${chatId} 时网关还没就绪，已排队补发：${note || error.message}`)
@@ -194,39 +283,73 @@ export function createOutbound(deps: OutboundDeps) {
     return null
   }
 
-  const quote = (chatId, replyId) => (replyId && botOf()?.supports('quote', roomOf(chatId)?.kind) !== false
-    ? [{ type: 'quote', attrs: { id: String(replyId) } }] : [])
+  const quote = (chatId, replyId) =>
+    replyId && botOf()?.supports('quote', roomOf(chatId)?.kind) !== false
+      ? [{ type: 'quote', attrs: { id: String(replyId) } }]
+      : []
 
-  const mention = (userId, parts = []) => (userId && !parts.some((part) => part.type === 'at' && String(part.attrs?.id) === String(userId)) ? [{ type: 'at', attrs: { id: String(userId) } }, text(' ')] : [])
+  const mention = (userId, parts = []) =>
+    userId && !parts.some((part) => part.type === 'at' && String(part.attrs?.id) === String(userId))
+      ? [{ type: 'at', attrs: { id: String(userId) } }, text(' ')]
+      : []
 
-  async function sendText(chatId, body, replyId, missed, userId, opts : SendTextOptions = {}) {
+  async function sendText(chatId, body, replyId, missed, userId, opts: SendTextOptions = {}) {
     let verdict = opts && opts.outboundVerdict ? opts.outboundVerdict : null
     if (wantsOutbound(opts)) {
-      verdict = passOutbound({ chatId, text: body, sourceModule: opts.sourceModule, enginePolicy: opts.enginePolicy, cause: opts.cause, itemId: opts.itemId, kind: 'text' })
+      verdict = passOutbound({
+        chatId,
+        text: body,
+        sourceModule: opts.sourceModule,
+        enginePolicy: opts.enginePolicy,
+        cause: opts.cause,
+        itemId: opts.itemId,
+        kind: 'text',
+      })
       if (verdict.action === 'deny') {
-        log.info(`出站被策略拦下（${verdict.reason || 'deny'}）→ ${chatId}：${opts.sourceModule || opts.enginePolicy || ''}`)
+        log.info(
+          `出站被策略拦下（${verdict.reason || 'deny'}）→ ${chatId}：${opts.sourceModule || opts.enginePolicy || ''}`,
+        )
         return null
       }
-      opts = { ...opts, sourceModule: undefined, enginePolicy: undefined, cause: undefined, itemId: undefined, outboundVerdict: undefined }
+      opts = {
+        ...opts,
+        sourceModule: undefined,
+        enginePolicy: undefined,
+        cause: undefined,
+        itemId: undefined,
+        outboundVerdict: undefined,
+      }
     }
     body = cleanOutboundText(opts.literal ? body : stripRetiredFaces(body), cleaningFor(chatId))
     if (!body.trim()) return settleOutboundFailed(verdict)
     const chunks = opts.literal ? [{ value: body, code: true }] : fencedParts(body)
-    const members = isSharedRoom(chatId) && chunks.some(({ value, code }) => !code && hasMention(value))
-      ? await membersOf(sharedRoomId(chatId)) : null
+    const members =
+      isSharedRoom(chatId) && chunks.some(({ value, code }) => !code && hasMention(value))
+        ? await membersOf(sharedRoomId(chatId))
+        : null
     const parts = chunks.flatMap(({ value, code }) => {
       if (code || !value.trim()) return [text(value)]
       const segments = [text(value)]
       return members && hasMention(value) ? expandMentions(segments, members, missed) : segments
     })
-    if (!parts.length || (parts.length === 1 && parts[0].type === 'text' && !partText(parts[0]).trim())) return settleOutboundFailed(verdict)
-    return sendSegments(chatId, [...quote(chatId, replyId), ...mention(userId, parts), ...parts], (replyId ? '[引用] ' : '') + body.slice(0, 60), verdict ? { ...opts, outboundVerdict: verdict } : opts)
+    if (
+      !parts.length ||
+      (parts.length === 1 && parts[0].type === 'text' && !partText(parts[0]).trim())
+    )
+      return settleOutboundFailed(verdict)
+    return sendSegments(
+      chatId,
+      [...quote(chatId, replyId), ...mention(userId, parts), ...parts],
+      (replyId ? '[引用] ' : '') + body.slice(0, 60),
+      verdict ? { ...opts, outboundVerdict: verdict } : opts,
+    )
   }
 
-  async function sendVoice(chatId, body, replyId, userId, opts : SendVoiceOptions = {}) {
+  async function sendVoice(chatId, body, replyId, userId, opts: SendVoiceOptions = {}) {
     body = cleanOutboundText(body, cleaningFor(chatId))
     if (!body.trim()) return false
-    if (botOf()?.supports('voice', roomOf(chatId)?.kind) === false) return Boolean(await sendText(chatId, body, replyId, undefined, userId))
+    if (botOf()?.supports('voice', roomOf(chatId)?.kind) === false)
+      return Boolean(await sendText(chatId, body, replyId, undefined, userId))
     if (!activeCapture() && typeof hooks?.beforeVoice === 'function') {
       try {
         const reviewed = await hooks.beforeVoice(chatId, body)
@@ -236,7 +359,10 @@ export function createOutbound(deps: OutboundDeps) {
           if (!body.trim()) return false
         }
       } catch (error) {
-        log.warn('语音发送前钩子出错，按原文继续：', error instanceof Error ? error.message : String(error))
+        log.warn(
+          '语音发送前钩子出错，按原文继续：',
+          error instanceof Error ? error.message : String(error),
+        )
       }
     }
     const botRef = roomOf(chatId) ?? botOf()
@@ -256,12 +382,19 @@ export function createOutbound(deps: OutboundDeps) {
     }
     if (replyId || userId) log.debug(`语音条单独发，不带引用和 @：${chatId}`)
     try {
-      const r = await sendSegments(chatId, [voicePart(b64)], `[语音·${engine}] ${body.slice(0, 40)}`, { throwOnError: true, timeoutMs: FILE_TIMEOUT_MS })
+      const r = await sendSegments(
+        chatId,
+        [voicePart(b64)],
+        `[语音·${engine}] ${body.slice(0, 40)}`,
+        { throwOnError: true, timeoutMs: FILE_TIMEOUT_MS },
+      )
       if (r || !getConfig().enabled) {
         if (extras && voiceCfg.emojiSeparate !== false) {
           try {
             if (getConfig().enabled && !opts.simulate) await pause(1200)
-            const sent = await sendText(chatId, extras, undefined, undefined, undefined, { quiet: true })
+            const sent = await sendText(chatId, extras, undefined, undefined, undefined, {
+              quiet: true,
+            })
             log.debug(sent ? `语音后面补发了一条表情：${chatId}` : '表情没补发出去（不影响语音条）')
           } catch (error) {
             log.debug('表情没补发出去：', error.message)
@@ -296,14 +429,26 @@ export function createOutbound(deps: OutboundDeps) {
   const voicePart = (b64) => ({ type: 'voice', attrs: { url: 'base64://' + b64 } })
   const FILE_TIMEOUT_MS = 120_000
   const isExternalFile = (s) => /^(?:https?:\/\/|base64:\/\/|data:[\w.+/-]+;base64,)/i.test(s)
-  const fileLabel = (name, src) => String(name || '').trim() || basename(src.split(/[?#]/)[0]) || '文件'
-  const fileRootsOf = (cfg) => [workspaceDirOf(cfg), ...(Array.isArray(cfg?.files?.dirs) ? cfg.files.dirs : [])]
-    .filter(Boolean)
-    .map((d) => { try { return resolve(String(d)) } catch (error) { return '' } })
-    .filter(Boolean)
+  const fileLabel = (name, src) =>
+    String(name || '').trim() || basename(src.split(/[?#]/)[0]) || '文件'
+  const fileRootsOf = (cfg) =>
+    [workspaceDirOf(cfg), ...(Array.isArray(cfg?.files?.dirs) ? cfg.files.dirs : [])]
+      .filter(Boolean)
+      .map((d) => {
+        try {
+          return resolve(String(d))
+        } catch (error) {
+          return ''
+        }
+      })
+      .filter(Boolean)
   const insideRoots = (file, roots) => {
     let p
-    try { p = resolve(file) } catch (error) { return false }
+    try {
+      p = resolve(file)
+    } catch (error) {
+      return false
+    }
     return roots.some((root) => {
       const rel = relative(root, p)
       return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
@@ -318,7 +463,8 @@ export function createOutbound(deps: OutboundDeps) {
     const maxBytes = Math.max(1, Number(cfg.files.maxMB) || 50) * 1024 * 1024
     let size = 0
     const inline = /^(?:base64:\/\/|data:[\w.+/-]+;base64,)/i.exec(src)
-    if (inline && Buffer.byteLength(src.slice(inline[0].length), 'base64') > maxBytes) throw Error('附件超过文件大小上限')
+    if (inline && Buffer.byteLength(src.slice(inline[0].length), 'base64') > maxBytes)
+      throw Error('附件超过文件大小上限')
     if (!external) {
       if (/^(?:\\\\|\/\/)/.test(src)) throw Error('仅支持本机文件')
       if (!isAbsolute(src)) throw new Error('要发本机文件得给绝对路径')
@@ -327,8 +473,19 @@ export function createOutbound(deps: OutboundDeps) {
       if (!st.isFile()) throw new Error(`这不是文件：${src}`)
       size = st.size
       const roots = fileRootsOf(cfg)
-      if (restrictRoots && roots.length && !insideRoots(realpathSync(src), roots.filter(existsSync).map(root => realpathSync(root)))) throw new Error('这个文件不在允许发送的目录里（面板「聊天」页 → 发文件 可以加目录）')
-      if (size > maxBytes) throw new Error(`文件太大（${(size / 1024 / 1024).toFixed(1)} MB），上限 ${Math.round(maxBytes / 1024 / 1024)} MB`)
+      if (
+        restrictRoots &&
+        roots.length &&
+        !insideRoots(
+          realpathSync(src),
+          roots.filter(existsSync).map((root) => realpathSync(root)),
+        )
+      )
+        throw new Error('这个文件不在允许发送的目录里（面板「聊天」页 → 发文件 可以加目录）')
+      if (size > maxBytes)
+        throw new Error(
+          `文件太大（${(size / 1024 / 1024).toFixed(1)} MB），上限 ${Math.round(maxBytes / 1024 / 1024)} MB`,
+        )
     }
     return { src, external, size, maxBytes }
   }
@@ -336,7 +493,10 @@ export function createOutbound(deps: OutboundDeps) {
   async function mediaSource(cfg, file: ReturnType<typeof checkSendableFile>) {
     if (!file.external) return pathToFileURL(file.src).href
     if (!/^https?:\/\//i.test(file.src)) return file.src
-    if (cfg.security?.ssrfMode === 'loose' && isLanFile(new URL(file.src), cfg.security.lanFileDirectory)) {
+    if (
+      cfg.security?.ssrfMode === 'loose' &&
+      isLanFile(new URL(file.src), cfg.security.lanFileDirectory)
+    ) {
       const bytes = await fetchImage(file.src, { maxBytes: file.maxBytes })
       return 'base64://' + bytes.toString('base64')
     }
@@ -344,8 +504,6 @@ export function createOutbound(deps: OutboundDeps) {
     return file.src
   }
 
-  // Content and element order belong to the adapter. Local reads still obey the
-  // configured roots and size limit, including attachments in nested elements.
   async function sendReplyElements(chatId, elements, replyId, userId, sourceUserId) {
     const cfg = getConfig()
     async function prepare(nodes) {
@@ -353,21 +511,27 @@ export function createOutbound(deps: OutboundDeps) {
       for (const node of nodes) {
         try {
           let current = node
-          const spokenVoice = node.type === 'voice'
-            && !node.attrs?.url
-            && !node.attrs?.file
-            && Boolean(
-              (Array.isArray(node.children) && node.children.length)
-              || String(node.attrs?.content ?? node.attrs?.text ?? '').trim(),
+          const spokenVoice =
+            node.type === 'voice' &&
+            !node.attrs?.url &&
+            !node.attrs?.file &&
+            Boolean(
+              (Array.isArray(node.children) && node.children.length) ||
+                String(node.attrs?.content ?? node.attrs?.text ?? '').trim(),
             )
-          if (['image', 'file', 'video'].includes(node.type) || (node.type === 'voice' && !spokenVoice)) {
+          if (
+            ['image', 'file', 'video'].includes(node.type) ||
+            (node.type === 'voice' && !spokenVoice)
+          ) {
             if (node.type === 'file' && !cfg.files?.enabled) throw Error('发文件没打开')
             const file = checkSendableFile(cfg, node.attrs.url)
             const attrs = { ...node.attrs, url: await mediaSource(cfg, file) }
             if (node.type === 'file' && !attrs.name) attrs.name = fileLabel(attrs.title, file.src)
             current = { ...node, attrs }
           }
-          prepared.push(node.children ? { ...current, children: await prepare(node.children) } : current)
+          prepared.push(
+            node.children ? { ...current, children: await prepare(node.children) } : current,
+          )
         } catch (error) {
           log.warn(`附件未发送（${node.type}）：${error.message}`)
           failStore.getStore()?.push(error.message)
@@ -380,9 +544,8 @@ export function createOutbound(deps: OutboundDeps) {
     const head = [...quote(chatId, replyId), ...mention(userId, nodes)]
     const options = { queue: false, throwOnError: true, sourceUserId }
     try {
-      return await sendSegments(chatId, [...head, ...nodes], '[结构化消息]', options) ? nodes : []
+      return (await sendSegments(chatId, [...head, ...nodes], '[结构化消息]', options)) ? nodes : []
     } catch (error) {
-      // An adapter may have already delivered an earlier part of this message.
       failStore.getStore()?.push(error.message)
       return []
     }
@@ -393,21 +556,39 @@ export function createOutbound(deps: OutboundDeps) {
     const cfg = getConfig()
     const tgt = targetOf(chatId)
     if (!tgt) return null
-    if (!cfg.files?.enabled) throw new Error('发文件没打开（面板「聊天」页 → 发文件），打开后才能发')
+    if (!cfg.files?.enabled)
+      throw new Error('发文件没打开（面板「聊天」页 → 发文件），打开后才能发')
     if (botOf()?.supports('file', tgt.kind) === false) throw new Error('这个平台不支持发文件')
     const checked = checkSendableFile(cfg, file)
     const { src, external, size } = checked
     const label = cleanOutboundText(fileLabel(name, src), cleaningFor(chatId)).trim() || '文件'
     const cap = activeCapture()
     if (cap) {
-      cap.push({ chatId, note: `[文件] ${label}`, message: [{ type: 'file', attrs: { url: src, name: label } }] })
+      cap.push({
+        chatId,
+        note: `[文件] ${label}`,
+        message: [{ type: 'file', attrs: { url: src, name: label } }],
+      })
       return { message_id: 'sim-' + cap.length, simulated: true }
     }
-    if (!cfg.enabled) { log.info(`总开关关着，没发 → ${chatId}：[文件] ${label}`); return null }
-    const srcLabel = external ? (src.startsWith('base64://') ? 'base64' : '外部地址') : size < 1024 ? size + ' B' : Math.round(size / 1024) + ' KB'
+    if (!cfg.enabled) {
+      log.info(`总开关关着，没发 → ${chatId}：[文件] ${label}`)
+      return null
+    }
+    const srcLabel = external
+      ? src.startsWith('base64://')
+        ? 'base64'
+        : '外部地址'
+      : size < 1024
+        ? size + ' B'
+        : Math.round(size / 1024) + ' KB'
     const url = await mediaSource(cfg, checked)
     try {
-      const r = await transmit(tgt, [{ type: 'file', attrs: { url, name: label } }], FILE_TIMEOUT_MS)
+      const r = await transmit(
+        tgt,
+        [{ type: 'file', attrs: { url, name: label } }],
+        FILE_TIMEOUT_MS,
+      )
       if (isDisposed()) return null
       bump('sent')
       log.info(`${chatId}：发文件「${label}」（${srcLabel}）`)
@@ -416,7 +597,10 @@ export function createOutbound(deps: OutboundDeps) {
       if (isDisposed()) return null
       if (outputScope.getStore()?.replyToken?.superseded) return null
       bump('errors')
-      log.warn(`${chatId}：发文件「${label}」失败${isDefiniteFailure(error) ? '' : '，发送结果不确定，不再重发'}：`, error.message)
+      log.warn(
+        `${chatId}：发文件「${label}」失败${isDefiniteFailure(error) ? '' : '，发送结果不确定，不再重发'}：`,
+        error.message,
+      )
       throw new Error(`发文件失败：${error.message}`)
     }
   }
@@ -433,9 +617,15 @@ export function createOutbound(deps: OutboundDeps) {
     }
     const element = stickers.elementFor(item)
     if (!element) return false
-    const sender = botOf(), self = sender?.selfId
+    const sender = botOf(),
+      self = sender?.selfId
     const isCurrent = () => !isDisposed() && sender === botOf() && self === sender?.selfId
-    const receipt = await sendSegments(chatId, [...quote(chatId, replyId), ...mention(userId), element], `[表情] ${item.name || item.md5.slice(0, 8)}`, { isCurrent })
+    const receipt = await sendSegments(
+      chatId,
+      [...quote(chatId, replyId), ...mention(userId), element],
+      `[表情] ${item.name || item.md5.slice(0, 8)}`,
+      { isCurrent },
+    )
     if (!isCurrent() || !reallySent(receipt)) return false
     stickers.markUsed?.(item.md5)
     if (!activeCapture()) bump('stickers')
@@ -451,11 +641,16 @@ export function createOutbound(deps: OutboundDeps) {
       const path = /^file:/i.test(s) ? fileURLToPath(s) : s
       if (/^(?:\\\\|\/\/)/.test(path)) return true
       const file = realpathSync(path)
-      return !insideRoots(file, [...fileRootsOf(cfg), dataDir()].filter(existsSync).map(root => realpathSync(root)))
-    } catch (error) { return true }
+      return !insideRoots(
+        file,
+        [...fileRootsOf(cfg), dataDir()].filter(existsSync).map((root) => realpathSync(root)),
+      )
+    } catch (error) {
+      return true
+    }
   }
 
-  async function sendImage(chatId, src, replyId, userId, opts : SendImageOptions = {}) {
+  async function sendImage(chatId, src, replyId, userId, opts: SendImageOptions = {}) {
     if (isDisposed()) return null
     if (botOf()?.supports('image', roomOf(chatId)?.kind) === false) {
       if (opts.strict) throw new Error('这个平台不支持在当前会话发图片')
@@ -473,7 +668,9 @@ export function createOutbound(deps: OutboundDeps) {
     const head = [...quote(chatId, replyId), ...mention(userId)]
     try {
       return await sendSegments(chatId, [...head, { type: 'image', attrs: { url } }], '[图片]', {
-        ...opts, throwOnError: true, ...(opts.strict && { queue: false }),
+        ...opts,
+        throwOnError: true,
+        ...(opts.strict && { queue: false }),
       })
     } catch (error) {
       if (!isDefiniteFailure(error)) {
@@ -490,6 +687,7 @@ export function createOutbound(deps: OutboundDeps) {
     if (isSharedRoom(chatId)) {
       groupEngaged.delete(chatId)
       groupEngagedRun.delete(chatId)
+      groupThreads?.delete(chatId)
       groupInterjects.set(chatId, [...(groupInterjects.get(chatId) || []), Date.now()].slice(-60))
     }
     return { silent: true }
@@ -497,16 +695,36 @@ export function createOutbound(deps: OutboundDeps) {
 
   async function flushOutbox(maySend, onFlushed) {
     if (!outbox || botOf()?.status !== 'online') return { sent: 0, dropped: 0, left: 0 }
-    return outbox.flush((item) => {
-      const tgt = targetOf(item.chatId)
-      if (!tgt) throw Object.assign(new Error('补发目标无效'), { uncertain: true })
-      return transmit(tgt, item.message, undefined)
-    }, maySend, onFlushed)
+    return outbox.flush(
+      (item) => {
+        const tgt = targetOf(item.chatId)
+        if (!tgt) throw Object.assign(new Error('补发目标无效'), { uncertain: true })
+        return transmit(tgt, item.message, undefined)
+      },
+      maySend,
+      onFlushed,
+    )
   }
 
   return {
-    targetOf, recordDeliveryTypes, reportDelivery, stripAcpSegments, sendSegments, settleOutboundFailed,
-    quote, mention, sendText, sendVoice, sendVoiceFile, sendFile, sendSticker,
-    localImageBlocked, sendImage, sendReplyElements, silenceTurn, checkSendableFile, flushOutbox,
+    targetOf,
+    recordDeliveryTypes,
+    reportDelivery,
+    stripAcpSegments,
+    sendSegments,
+    settleOutboundFailed,
+    quote,
+    mention,
+    sendText,
+    sendVoice,
+    sendVoiceFile,
+    sendFile,
+    sendSticker,
+    localImageBlocked,
+    sendImage,
+    sendReplyElements,
+    silenceTurn,
+    checkSendableFile,
+    flushOutbox,
   }
 }

@@ -1,6 +1,3 @@
-// 「别处说过」桥接只记实际发出的文本（#211 review）：
-//   deliver 返回值带 sent（实际发出的正文），saidElsewhere 只记真发出去的话——
-//   dry-run 没真发、hook 拦下、部分发送失败、hook 改写后，都不能把没说出口/不一样的话算成说过。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -10,17 +7,28 @@ import { createHub } from '../helpers/hub.js'
 import { normalize } from '../../src/core/config/index.ts'
 import { cleanupDir } from '../helpers/cleanup.js'
 
-// 假环境：onebot.call 可脚本化（第 N 次调用可抛错），hooks 可注入 reply/items。
 function setup(t, { enabled = true, onebotCall = null, hooks = null } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-said-bridge-'))
   const old = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
   const calls = []
-  const cfg = normalize({ enabled, workspaceDir: dir, voice: { enabled: false }, stickers: { enabled: false } })
+  const cfg = normalize({
+    enabled,
+    workspaceDir: dir,
+    voice: { enabled: false },
+    stickers: { enabled: false },
+  })
   const hub = createHub({
-    dsh: {}, getConfig: () => cfg,
+    dsh: {},
+    getConfig: () => cfg,
     log: Object.fromEntries(['info', 'warn', 'debug', 'error'].map((k) => [k, () => {}])),
-    onebot: { async call(action, params) { calls.push(params); if (onebotCall) await onebotCall(calls.length); return { message_id: 42 } } },
+    onebot: {
+      async call(action, params) {
+        calls.push(params)
+        if (onebotCall) await onebotCall(calls.length)
+        return { message_id: 42 }
+      },
+    },
     ...(hooks ? { hooks } : {}),
   })
   t.after(() => {
@@ -64,7 +72,11 @@ test('hook 拦下消息段：同样不记桥接', async (t) => {
 })
 
 test('部分发送失败：桥接只记发出去的那条，sent 只含成功正文', async (t) => {
-  const s = setup(t, { onebotCall: async (n) => { if (n === 1) throw new Error('第一条没发出去') } })
+  const s = setup(t, {
+    onebotCall: async (n) => {
+      if (n === 1) throw new Error('第一条没发出去')
+    },
+  })
   const r = await s.hub.deliver('private:1#qq/adapter-onebot', '第一条|||第二条')
   assert.equal(r.failed, 1)
   assert.equal(r.sent, '第二条')

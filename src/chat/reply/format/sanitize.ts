@@ -1,45 +1,73 @@
-// 清洗：Markdown、协议残片、工具调用文本、思考前缀、提示词复读，全在这里剥掉。
-// 出站清洗与截断也在这一层，因为它和区间表共用同一套坐标。
-
 import type { ReplyElements } from '../../../types/adapter/bot.ts'
-import { chatRecordRanges, contextInjectionRanges, currentPromptSources, imageHandleRanges, memoryTranscriptRanges, promptFingerprint, promptTextRanges } from '../../../security/leak-guard.ts'
+import {
+  chatRecordRanges,
+  contextInjectionRanges,
+  currentPromptSources,
+  imageHandleRanges,
+  memoryTranscriptRanges,
+  promptFingerprint,
+  promptTextRanges,
+} from '../../../security/leak-guard.ts'
 import { stripMarkers } from '../context/reply-marker.ts'
 import { fenceRanges } from './code-fences.ts'
 import { discardedElementRanges } from '../../../core/message/element/parse.ts'
-import { codeRanges, insideCode, toolTag, toolTextRanges, withoutToolRanges, mergeRanges } from './tool-ranges.ts'
+import {
+  codeRanges,
+  insideCode,
+  toolTag,
+  toolTextRanges,
+  withoutToolRanges,
+  mergeRanges,
+} from './tool-ranges.ts'
 export { codeRanges, insideCode, hasInvalidVoiceMarkup } from './tool-ranges.ts'
 export type ToolTextRangesOptions = Partial<Record<'ownerPrivate', any>>
-export type CleanOutboundTextOptions = Partial<Record<'warn' | 'promptSources' | 'fingerprint' | 'userText' | 'ownerPrivate' | 'allowPromptEcho' | 'onPromptDecision' | 'onRanges', any>> & { replyElements?: ReplyElements }
+export type CleanOutboundTextOptions = Partial<
+  Record<
+    | 'warn'
+    | 'promptSources'
+    | 'fingerprint'
+    | 'userText'
+    | 'ownerPrivate'
+    | 'allowPromptEcho'
+    | 'onPromptDecision'
+    | 'onRanges',
+    any
+  >
+> & { replyElements?: ReplyElements }
 
 export const SILENCE = '[沉默]'
 
-// 提示词里每条消息前挂的时刻，统一按东八区。
-// 拼进正文是为了让她判断「多久以前」——提示词里只有每轮开头的「当前时间」，
-// 消息体本身原来不带时刻，跨几轮就容易把十几分钟前的事说成「昨天」。
-// 只给 HH:MM 跨天会失真（23:50 与次日 00:10 看起来像同一段时间倒着走），
-// 所以 clockLabel 在跨天时补上日期：当天 `21:34`、前一天 `昨天 21:34`、更早 `11-07 21:34`。
-const CLOCK = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hour12: false })
-// 用完整日期再裁出 MM-DD，比单取月/日稳妥：sv-SE 单独取月日会给出 06/11（日在前）
-const DAY = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' })
+const CLOCK = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Shanghai',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+})
+
+const DAY = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Shanghai',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+})
 
 export function clockAt(at = Date.now()) {
   const t = Number(at)
   return CLOCK.format(new Date(Number.isFinite(t) && t > 0 ? t : Date.now()))
 }
 
-/** 当天只给时刻，跨天补日期：`21:34` / `昨天 21:34` / `11-06 21:34` / `2025-12-31 23:59`。 */
 export function clockLabel(at, now = Date.now()) {
   const t = Number(at)
   const then = new Date(Number.isFinite(t) && t > 0 ? t : now)
   const cur = new Date(now)
   const day = DAY.format(then)
   if (day === DAY.format(cur)) return clockAt(then.getTime())
-  if (day === DAY.format(new Date(cur.getTime() - 86400000))) return `昨天 ${clockAt(then.getTime())}`
+  if (day === DAY.format(new Date(cur.getTime() - 86400000)))
+    return `昨天 ${clockAt(then.getTime())}`
   const sameYear = day.slice(0, 4) === DAY.format(cur).slice(0, 4)
   return `${sameYear ? '' : day.slice(0, 4) + '-'}${day.slice(5)} ${clockAt(then.getTime())}`
 }
 
-/** 去掉 Markdown 痕迹，保留文字本身。 */
 export function stripMarkdown(text) {
   return String(text || '')
     .replace(/```[a-zA-Z0-9_-]*\n?([\s\S]*?)```/g, '$1')
@@ -56,77 +84,94 @@ export function stripMarkdown(text) {
     .trim()
 }
 
-// 假媒体动作：模型声称「图片/照片已经发出」或「刚拍了一张」，但回复里根本没有对应的
-// 图片段/工具调用（这台机器也没有拍照硬件）。这些动作描写原样发到 QQ，主人会以为图在路上，
-// 实际永远收不到，所以要在出站清洗时剥掉。
-//
-// 只认「整个括号内容都是这类短动作短语」的圆括号/方括号：普通括号动作（（笑）、（凑近看了看））、
-// 颜文字（（￣▽￣））、[图片] 这类占位，以及代码示例里的字面量都不动。
 const FAKE_MEDIA_NOUN = '(?:图片|照片|相片|自拍照?|截图|图)'
 const FAKE_MEDIA_TAIL = '[\\s，。！!？?、~～…]*$'
 const FAKE_MEDIA_SEND = [
-  // 图片发出 / 图片已发出 / 图片发出来了 / 图片发送成功 / 照片发你了 / 图片给你发过去了 / 图发你了
   new RegExp(
-    '^(?:我|这边|现在)?(?:已经|已|刚刚|刚才|刚|这就|就|先)?' + FAKE_MEDIA_NOUN + '(?:我)?' +
-    '(?:已经|已|刚刚|刚才|刚)?(?:给你)?' +
-    '(?:发出(?:出去|过去|给|你|给你)?(?:了|啦|哦|喔|呀|哈|呢)?(?:成功|完毕)?' +
-    '|(?:发|传)出来(?:了|啦|哦|喔|呀|哈|呢)?(?:成功|完毕)?' +
-    '|发送(?:出去|过去|给|你|给你)?(?:了|啦|哦|喔|呀|哈|呢|成功|完毕)?' +
-    '|(?:发|传)(?:出去|过去|给你|给|你)(?:了|啦|哦|喔|呀|哈|呢)?(?:成功|完毕)?' +
-    '|(?:发|传)(?:了|啦|哦|喔|呀|哈|呢)(?:出去|过去)?(?:成功|完毕)?' +
-    '|(?:发|传)(?:了|啦|哦|喔|呀|哈|呢)?(?:成功|完毕)?)' + FAKE_MEDIA_TAIL,
+    '^(?:我|这边|现在)?(?:已经|已|刚刚|刚才|刚|这就|就|先)?' +
+      FAKE_MEDIA_NOUN +
+      '(?:我)?' +
+      '(?:已经|已|刚刚|刚才|刚)?(?:给你)?' +
+      '(?:发出(?:出去|过去|给|你|给你)?(?:了|啦|哦|喔|呀|哈|呢)?(?:成功|完毕)?' +
+      '|(?:发|传)出来(?:了|啦|哦|喔|呀|哈|呢)?(?:成功|完毕)?' +
+      '|发送(?:出去|过去|给|你|给你)?(?:了|啦|哦|喔|呀|哈|呢|成功|完毕)?' +
+      '|(?:发|传)(?:出去|过去|给你|给|你)(?:了|啦|哦|喔|呀|哈|呢)?(?:成功|完毕)?' +
+      '|(?:发|传)(?:了|啦|哦|喔|呀|哈|呢)(?:出去|过去)?(?:成功|完毕)?' +
+      '|(?:发|传)(?:了|啦|哦|喔|呀|哈|呢)?(?:成功|完毕)?)' +
+      FAKE_MEDIA_TAIL,
   ),
-  // 发了图 / 发了一张新图 / 发图了 / 传图了
-  new RegExp(
-    '^(?:我)?(?:已经|已|刚刚|刚才|刚|这就|就)?(?:给你)?(?:发送|发出|发|传)(?:出去|过去)?' +
-    '(?:了|过)(?:一?[张个])?(?:新(?:的)?)?' + FAKE_MEDIA_NOUN + FAKE_MEDIA_TAIL,
-  ),
+
   new RegExp(
     '^(?:我)?(?:已经|已|刚刚|刚才|刚|这就|就)?(?:给你)?(?:发送|发出|发|传)(?:出去|过去)?' +
-    '(?:一?[张个])?(?:新(?:的)?)?' + FAKE_MEDIA_NOUN + '(?:了|啦|哦|喔|呀)' + FAKE_MEDIA_TAIL,
+      '(?:了|过)(?:一?[张个])?(?:新(?:的)?)?' +
+      FAKE_MEDIA_NOUN +
+      FAKE_MEDIA_TAIL,
   ),
-  // 我发图给你 / 发照片给你了
+  new RegExp(
+    '^(?:我)?(?:已经|已|刚刚|刚才|刚|这就|就)?(?:给你)?(?:发送|发出|发|传)(?:出去|过去)?' +
+      '(?:一?[张个])?(?:新(?:的)?)?' +
+      FAKE_MEDIA_NOUN +
+      '(?:了|啦|哦|喔|呀)' +
+      FAKE_MEDIA_TAIL,
+  ),
+
   new RegExp(
     '^(?:我)?(?:已经|已|刚刚|刚才|刚|这就|就|先)?(?:给你)?(?:发送|发出|发|传)(?:出去|过去)?' +
-    '(?:了|过)?(?:一?[张个])?(?:新(?:的)?)?' + FAKE_MEDIA_NOUN +
-    '(?:给你|给|你)(?:了|啦|哦|喔|呀|哈|呢)?' + FAKE_MEDIA_TAIL,
+      '(?:了|过)?(?:一?[张个])?(?:新(?:的)?)?' +
+      FAKE_MEDIA_NOUN +
+      '(?:给你|给|你)(?:了|啦|哦|喔|呀|哈|呢)?' +
+      FAKE_MEDIA_TAIL,
   ),
 ]
-// 拍了一张新的 / 拍了张新照片 / 刚拍了一张 / 拍照了 / 拍了张照片给你 / 照了张照片
-// 注意：裸「拍好了」「拍到了」「拍完了」「照了」没有量词/媒体名词，按正常叙述保留。
+
 const FAKE_PHOTO_ACTION = new RegExp(
   '^(?:我)?(?:已经|已|刚刚|刚才|刚|又|才|这就|就|先)?' +
-  '(?:' +
+    '(?:' +
     '(?:拍照|自拍)(?:了|啦|哦|喔|呀|哈|呢)' +
-    '|拍(?:(?:了|过)(?:一?[张个])?(?:新(?:的)?)?(?:的)?' + FAKE_MEDIA_NOUN + '?' +
-      '|(?:一?[张个])(?:新(?:的)?)?(?:的)?' + FAKE_MEDIA_NOUN + '?' +
-      '|(?:新(?:的)?)?(?:的)?' + FAKE_MEDIA_NOUN + ')' +
-    '|照(?:(?:了|好|到|完)(?:一?[张个])?(?:新(?:的)?)?(?:的)?)?' + FAKE_MEDIA_NOUN +
-  ')' +
-  '(?:给你)?(?:了|啦|哦|喔|呀|哈|呢)?' + FAKE_MEDIA_TAIL,
+    '|拍(?:(?:了|过)(?:一?[张个])?(?:新(?:的)?)?(?:的)?' +
+    FAKE_MEDIA_NOUN +
+    '?' +
+    '|(?:一?[张个])(?:新(?:的)?)?(?:的)?' +
+    FAKE_MEDIA_NOUN +
+    '?' +
+    '|(?:新(?:的)?)?(?:的)?' +
+    FAKE_MEDIA_NOUN +
+    ')' +
+    '|照(?:(?:了|好|到|完)(?:一?[张个])?(?:新(?:的)?)?(?:的)?)?' +
+    FAKE_MEDIA_NOUN +
+    ')' +
+    '(?:给你)?(?:了|啦|哦|喔|呀|哈|呢)?' +
+    FAKE_MEDIA_TAIL,
 )
-// 照片拍好了 / 图片已经拍完了
+
 const FAKE_PHOTO_DONE = new RegExp(
-  '^(?:这张|新的)?' + FAKE_MEDIA_NOUN + '(?:已经|已)?拍(?:好|完|到|了)(?:了|啦|哦|呀)?' + FAKE_MEDIA_TAIL,
+  '^(?:这张|新的)?' +
+    FAKE_MEDIA_NOUN +
+    '(?:已经|已)?拍(?:好|完|到|了)(?:了|啦|哦|呀)?' +
+    FAKE_MEDIA_TAIL,
 )
-// 照片拍给你了 / 图片拍给你了
+
 const FAKE_PHOTO_GIVE = new RegExp(
-  '^(?:这张|新的)?' + FAKE_MEDIA_NOUN + '(?:已经|已)?拍(?:给你|给|你)(?:了|啦|哦|喔|呀|哈|呢)?' + FAKE_MEDIA_TAIL,
+  '^(?:这张|新的)?' +
+    FAKE_MEDIA_NOUN +
+    '(?:已经|已)?拍(?:给你|给|你)(?:了|啦|哦|喔|呀|哈|呢)?' +
+    FAKE_MEDIA_TAIL,
 )
-// 圆括号/中文方括号与 ASCII 方括号分开配对：不能把「（图片发出]」这种混括号当动作，
-// 也不能漏掉模型常写的 [图片发出] / [照片发你了]；[图片] 仍是占位，不在动作词表里所以保留。
+
 const FAKE_MEDIA_BRACKETS = [
   /[（(【]\s*([^（）()【】\n]{1,40}?)\s*[）)】]/gu,
   /\[([^\[\]\n]{1,40}?)\]/gu,
 ]
-const isFakeMediaPhrase = (value) => FAKE_MEDIA_SEND.some((re) => re.test(value)) ||
-  FAKE_PHOTO_ACTION.test(value) || FAKE_PHOTO_DONE.test(value) || FAKE_PHOTO_GIVE.test(value)
+const isFakeMediaPhrase = (value) =>
+  FAKE_MEDIA_SEND.some((re) => re.test(value)) ||
+  FAKE_PHOTO_ACTION.test(value) ||
+  FAKE_PHOTO_DONE.test(value) ||
+  FAKE_PHOTO_GIVE.test(value)
 
-/** 假媒体动作在原文里的删除区间；代码块/行内代码中的示例保持原样。 */
 function fakeMediaActionRanges(raw) {
   const text = String(raw || '')
   if (!text) return []
-  // 代码围栏（``` / ~~~）和行内代码里的示例原样保留。
+
   const code = [...codeRanges(text), ...fenceRanges(text)]
   const ranges = []
   for (const pattern of FAKE_MEDIA_BRACKETS) {
@@ -141,17 +186,12 @@ function fakeMediaActionRanges(raw) {
   return ranges
 }
 
-// 模型偶尔把自己那边的内部语法漏进正文，这些都不能发到 QQ，得在解析入口洗掉：
-//   - 工具调用的收尾标记，比如 </｜｜DSML｜｜ invoke></｜｜DSML｜｜ calls>（全角竖线包着关键字）
-//   - 上下文插件给历史消息挂的编号（m00896 / m00896b），提示词里说了不许抄，但它会抄
-// 编号是 5 位起（补零写法 m00xxx）；4 位的 m1005、m1136 是打印机型号，不能误伤。
 const SPECIAL_TOKEN = /<\/?[｜|]{1,2}\s*[A-Za-z_]+\s*[｜|]{1,2}[^<>]*>/g
 const CONTEXT_REF = '(?:m0\\d{3,5}|m[1-9]\\d{4,6})[a-z]{0,2}'
 const REF_AT_HEAD = new RegExp(`^[ \\t]*(?:${CONTEXT_REF})[ \\t]*[，,：:、]?[ \\t]*`)
 const REF_INLINE = new RegExp(`(?<![A-Za-z0-9])(?:${CONTEXT_REF})(?![A-Za-z0-9])`, 'g')
 const REF_IN_BAD_TAG = new RegExp(`<reply\\s*[:：]\\s*(?:${CONTEXT_REF})\\s*>`, 'gi')
 
-/** 洗掉模型漏出来的内部标记与消息编号：行首连标点一起清，行中行尾留个空格；洗完是空的就当「这次不说话」。 */
 export function stripModelArtifacts(text, preserveSpacing = false) {
   const cleaned = String(text || '')
     .replace(SPECIAL_TOKEN, '')
@@ -159,24 +199,29 @@ export function stripModelArtifacts(text, preserveSpacing = false) {
     .split('\n')
     .map((line) => line.replace(REF_AT_HEAD, '').replace(REF_INLINE, ''))
     .join('\n')
-  return preserveSpacing ? cleaned : cleaned.replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim()
+  return preserveSpacing
+    ? cleaned
+    : cleaned
+        .replace(/[ \t]{2,}/g, ' ')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim()
 }
 
 const SILENCE_MARK_SOURCE = '\\[沉默\\]|［沉默］|\\(沉默\\)|（沉默）'
 
-// 模型内部状态标签：<state> / </state>（2026-11-08 群友反馈消息结尾带 <state></state>）。
-// 仓库里的提示词没有要求输出这个标签，属于模型自身内部格式漏进正文；无论来源，出站都不能露出。
-// 只认完整标签名 state（后面必须是空白、/ 或 >），<statement>、<stateful> 这类正常文字不误伤；
-// 代码块/行内代码里的示例保留。
 const STATE_TAG = /<\/?\s*state(?=[\s/>])[^<>]*>/gi
 
-/** 收集 state 标签的删除区间：成对的开闭标签连中间内容一起删，孤立标签只删标签本身。 */
 function stateTagRanges(raw) {
   const code = codeRanges(raw)
   const tokens = []
   for (const m of raw.matchAll(STATE_TAG)) {
     if (insideCode(code, m.index, m.index + m[0].length)) continue
-    tokens.push({ start: m.index, end: m.index + m[0].length, closing: /^<\s*\//.test(m[0]), selfClose: /\/\s*>$/.test(m[0]) })
+    tokens.push({
+      start: m.index,
+      end: m.index + m[0].length,
+      closing: /^<\s*\//.test(m[0]),
+      selfClose: /\/\s*>$/.test(m[0]),
+    })
   }
   const ranges = []
   const stack = []
@@ -194,9 +239,8 @@ function stateTagRanges(raw) {
   return ranges
 }
 
-/** 是不是「这次不说话」：整条只由沉默标记、空白、标点组成才算。 */
 const SILENCE_MARK = new RegExp(SILENCE_MARK_SOURCE, 'g')
-// 标记周边通常还跟着空格：一起带走，免得剥完正文留下「嗯  我在」这种多空格。
+
 const SILENCE_MARK_WITH_SPACE = new RegExp(`[ \\t]*(?:${SILENCE_MARK_SOURCE})[ \\t]*`, 'g')
 export function isSilence(text) {
   const t = String(text || '').trim()
@@ -207,10 +251,6 @@ export function isSilence(text) {
   return t.replace(SILENCE_MARK, '').replace(/[\s\p{P}]/gu, '') === ''
 }
 
-/**
- * 收尾标点后面又跟了逗号（「。，」「！，」）：人格卡要求每句有收尾标点，模型想停顿时会再补一个逗号。
- * 只在紧邻的位置收掉逗号，正常的中文逗号不受影响；语音条和文字气泡共用这一份。
- */
 export function tidyPunctuation(text) {
   const raw = String(text || '')
   const tidy = (chunk) => chunk.replace(/([。！？…]+)[ \t]*[，,]+/g, '$1')
@@ -225,98 +265,56 @@ export function tidyPunctuation(text) {
   return out + tidy(raw.slice(last))
 }
 
-/** 剥掉正文里残留的沉默标记；整条只有标记时会变成空串，由 isSilence 判沉默。 */
 export function stripSilenceMarks(text) {
   return String(text || '').replace(SILENCE_MARK_WITH_SPACE, '')
 }
 
-/** 沉默标记的删除区间：统一出站清洗按原文坐标并进 cuts，消息段映射才不会错位。 */
 function silenceMarkRanges(text) {
   const ranges = []
   const re = new RegExp(SILENCE_MARK_WITH_SPACE.source, 'g')
-  for (const m of String(text || '').matchAll(re)) ranges.push({ start: m.index, end: m.index + m[0].length })
+  for (const m of String(text || '').matchAll(re))
+    ranges.push({ start: m.index, end: m.index + m[0].length })
   return ranges
 }
 
-// 目的引擎内部备忘（【目的】【需求】【情绪】【感受】【类型】【状态】【待续】【持续】）。
-// 目的回合直接在她的聊天会话里跑，提示词模板和带备忘的回答会留在会话历史里；
-// 之后普通回复模型照猫画虎也写备忘，而普通回复不走目的模块的 cleanReply——
-// 所以统一出站清洗必须自己兜底（2026-11-19 实测：对方都看见「状态栏」并问起来了）。
-// 判据要保守：正文里出现 ≥2 个不同备忘头才当备忘块（只出现 1 个可能是真在聊「目的」二字），
-// 命中就从第一个备忘头连到消息末尾整段删（备忘永远在回答末尾）。
 const MEMO_HEADER = /[【\[]\s*(?:目的|需求|情绪|感受|类型|状态|待续|持续)\s*[】\]]/g
 
-/** 收集目的引擎备忘块的删除区间：≥2 个备忘头时，从第一个头删到末尾；不足 2 个不动。 */
 function memoLeakRanges(raw) {
   const text = String(raw || '')
   const hits = []
-  for (const m of text.matchAll(MEMO_HEADER)) hits.push({ start: m.index, end: m.index + m[0].length })
+  for (const m of text.matchAll(MEMO_HEADER))
+    hits.push({ start: m.index, end: m.index + m[0].length })
   if (hits.length < 2) return []
   return [{ start: hits[0].start, end: text.length }]
 }
 
-// ---------- ACP 协议标记（DSH 上下文代理的传输层包装） ----------
-//
-// DSH 的上下文代理会给每条消息套一层 ACP 包装：`<acp tokens="86" type="text" time="…">mNNNNN</acp>`。
-// 模型状态差时会把这层标记当正文**模仿复述**出来，于是带属性串原样漏进 QQ（2026-11-22 实况三形态：
-// 完整空标签 `<acp …></acp>`、属性尾巴 `="text" time="…">>`、截断残片 `6-11-22 17:26:55">`）。
-//
-// 为什么必须单独写一套规则：
-//   · toolTag 的 PROTO_NAMES 是工具协议名白名单，语义是「删标签连中间内容」，与这里不同；
-//   · 整条只剩标记时必须能变成空串，交给 isSilence 判沉默（不能发一条空气泡）。
-//
-// 这里只认 acp 这一个名字，且要求名字后紧跟空白 / `/` / `>`（`(?=[\s/>])`），
-// 所以正文里正常写 `acp`、`acpxxx`、`<acpx>` 都不受影响。
 const ACP_NAME = /acp(?=[\s/>])/i
 
-/**
- * ACP 开标签 + 紧随其后的消息编号 `mNNNNN`（闭合参数可选）。
- * 编号是代理侧的流水号，对读消息的人没有任何意义，所以连编号一起删；
- * 模型常常只复述了开标签、没写闭合标签，闭合段必须是可选的。
- *
- * 末尾的 `[ \t]*\r?\n?` 是为了吃掉「标签独占一行」时留下的空行：
- * 否则 `前\n<acp…>m1</acp>\n后` 剥完会变成 `前\n\n后`（多一个空气泡行）。
- * 只有在序列后紧跟着换行时才吃，行中间的行内标记不受影响。
- */
 const ACP_PAIRED = /<\s*acp\b[^<>]*>\s*m\d{1,8}\s*(?:<\s*\/\s*acp\s*>)?[ \t]*\r?\n?/gi
-/** 落单的 ACP 开/闭标签（含自闭合），只删标签本身。 */
+
 const ACP_TAG = /<\s*\/?\s*acp(?=[\s/>])[^<>]*>/gi
-/**
- * 属性尾巴残片：真标签的头被截掉了，只剩属性串和收尾尖括号。
- * 两种形态都要覆盖：
- *   · `="text" time="2026-11-22 17:26:47">>` —— 属性名 `type` 被截掉，只剩它的值；
- *   · `tokens="86" type="text" time="…">` —— 头被截掉但属性名还在。
- * 只锚 tokens / type / time 这三个 ACP 属性名，且必须以 `">` 或 `">>` 收尾。
- * **不做通用的「任意 xxx="…"」匹配**——那样会误伤正文里正常引用的一段配置/JSON 片段。
- */
-const ACP_ATTR_TAIL = /(?:^|[\s(【\[])(?:=\s*"[^"]*"\s*)?(?:(?:tokens|type|time)\s*=\s*"[^"]*"\s*)+>>?/gi
-/**
- * 只剩日期时间 + 收尾尖括号的极短残片（实况 `6-11-22 17:26:55">`，是 `2026-…` 被截掉的尾巴）。
- * 必须带 `">` 尾锚定：正常聊天里写「我们约 2026-11-22 17:26:55 见」不会被误删（实测通过）。
- */
+
+const ACP_ATTR_TAIL =
+  /(?:^|[\s(【\[])(?:=\s*"[^"]*"\s*)?(?:(?:tokens|type|time)\s*=\s*"[^"]*"\s*)+>>?/gi
+
 const ACP_TIME_TAIL = /(?:^|[\s(【\[])\d{1,4}-\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}:\d{2}\s*">/g
 
-/**
- * 文本里是否还有「标签 / 属性串」形状的东西（给模型兜底的触发条件用，不做删除）。
- * 判据故意宽于 acpLeakRanges：它的用途是「正则剥完还像有残渣吗」，宁可多问一次模型。
- */
 export function hasSuspectTagShape(text) {
   const s = String(text || '').replace(/<quote\s+id=["']-?\d+["']\s*\/>/g, '')
-  return /<\s*\/?\s*[A-Za-z][\w:-]*\s+[\w:-]+\s*=/i.test(s) || /=\s*"[^"]*"\s+[\w:-]+\s*=\s*"/i.test(s)
+  return (
+    /<\s*\/?\s*[A-Za-z][\w:-]*\s+[\w:-]+\s*=/i.test(s) || /=\s*"[^"]*"\s+[\w:-]+\s*=\s*"/i.test(s)
+  )
 }
 
-/**
- * 收集 ACP 协议标记的删除区间（原文坐标）。
- * 代码块 / 行内代码内一律不碰——模型可能在教人写标签，那是正当输出。
- */
 function acpLeakRanges(raw) {
   const text = String(raw || '')
   if (!text) return []
   const code = codeRanges(text)
-  // 完整标签的区间：属性尾巴/时间残片**只处理 `<` 已经被截掉的残片**，
-  // 绝不进到完好的 `<...>` 里面去切属性——否则 `<future-mark tokens="9" …>` 会被切成
-  // `<future-mark </future-mark>` 这种更脏的半截标签（自测踩过）。
-  const tagSpans = [...text.matchAll(/<[^<>]*>/g)].map((m) => ({ start: m.index, end: m.index + m[0].length }))
+
+  const tagSpans = [...text.matchAll(/<[^<>]*>/g)].map((m) => ({
+    start: m.index,
+    end: m.index + m[0].length,
+  }))
   const inTag = (start, end) => tagSpans.some((t) => start >= t.start && end <= t.end)
   const out = []
   const push = (start, end) => {
@@ -324,28 +322,26 @@ function acpLeakRanges(raw) {
     if (insideCode(code, start, end)) return
     out.push({ start, end })
   }
-  // 顺序有讲究：先整段配对的（含编号），再落单标签，最后才是属性尾巴。
+
   for (const m of text.matchAll(ACP_PAIRED)) push(m.index, m.index + m[0].length)
   for (const m of text.matchAll(ACP_TAG)) push(m.index, m.index + m[0].length)
-  // 属性尾巴与时间残片都带了前导空白/括号：只删残片本身，前导字符留着（它是正文里的正常分隔）。
+
   for (const re of [ACP_ATTR_TAIL, ACP_TIME_TAIL]) {
     for (const m of text.matchAll(re)) {
       const lead = /^[\s(【\[]/.exec(m[0])
       const start = m.index + (lead ? lead[0].length : 0)
       const end = m.index + m[0].length
-      if (inTag(start, end)) continue // 完好标签内部：交给上面的 acp 标签规则，别切一半
+      if (inTag(start, end)) continue
       push(start, end)
     }
   }
   return out
 }
 
-/** 这段文本里还有没有 ACP 标记可剥（出口断言与日志用，不做删除）。 */
 export function hasAcpResidue(text) {
   return acpLeakRanges(text).length > 0
 }
 
-/** 剥掉 ACP 标记（幂等）：出口层用，返回剥干净的文本。 */
 export function stripAcpLeak(text) {
   const raw = String(text || '')
   if (!raw) return raw
@@ -355,15 +351,41 @@ export function stripAcpLeak(text) {
 }
 
 const ZERO_WIDTH_CHARS = new Set(['\u200B', '\u200C', '\u200D', '\uFEFF', '\u2060'])
-export const stripZeroWidth = (s) => { let out = ''; for (const ch of String(s || '')) if (!ZERO_WIDTH_CHARS.has(ch)) out += ch; return out }
-export const FULLWIDTH = (s) => String(s || '').replace(/[！-～]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+export const stripZeroWidth = (s) => {
+  let out = ''
+  for (const ch of String(s || '')) if (!ZERO_WIDTH_CHARS.has(ch)) out += ch
+  return out
+}
+export const FULLWIDTH = (s) =>
+  String(s || '').replace(/[！-～]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
 
-// 「解释格式/示例」的上下文：这类回答里的代码块/示例不该被工具删除掏空。
-export const EXPLAIN_CONTEXT = /(?:例如|比如|示例|例子|举例|解释|说明|格式|写法|怎么写|怎样写|如何写|这样写|这么写|写成|教我|模板|代码如下|代码块|演示|demo|example|提示词|标签)/i
-export const PROTO_ATTRS = /^(?:name|arguments?|input|id|callid|type|function|parameters?|parameter|prompt|content|text|json|args|new|old|value|tool|query|q)$/
-export const PROTO_NAMES = ['functioncalls', 'functioncall', 'toolcalls', 'toolcall', 'tooloutputs', 'tooloutput', 'toolsection', 'tooluse', 'parameter', 'parameters', 'invoke', 'calls', 'call', 'prompt', 'outputs', 'output', 'results', 'result', 'observations', 'observation']
+export const EXPLAIN_CONTEXT =
+  /(?:例如|比如|示例|例子|举例|解释|说明|格式|写法|怎么写|怎样写|如何写|这样写|这么写|写成|教我|模板|代码如下|代码块|演示|demo|example|提示词|标签)/i
+export const PROTO_ATTRS =
+  /^(?:name|arguments?|input|id|callid|type|function|parameters?|parameter|prompt|content|text|json|args|new|old|value|tool|query|q)$/
+export const PROTO_NAMES = [
+  'functioncalls',
+  'functioncall',
+  'toolcalls',
+  'toolcall',
+  'tooloutputs',
+  'tooloutput',
+  'toolsection',
+  'tooluse',
+  'parameter',
+  'parameters',
+  'invoke',
+  'calls',
+  'call',
+  'prompt',
+  'outputs',
+  'output',
+  'results',
+  'result',
+  'observations',
+  'observation',
+]
 
-/** 代码围栏 / 行内代码范围：解释语境下里面的工具示例保留。 */
 export function stripToolText(text) {
   const raw = String(text || '')
   return withoutToolRanges(raw, toolTextRanges(raw))
@@ -378,8 +400,41 @@ function visibleContent(text) {
   return isSilence(content) ? '' : content.replace(/^[\s\p{P}]*|[\s\p{P}]*$/gu, '').trim()
 }
 
-const modelElements = new Set(['text', 'at', 'image', 'img', 'voice', 'audio', 'video', 'file', 'sticker', 'quote', 'reply', 'forward', 'message', 'author', 'br',
-  'translatevoice', 'sharp', 'emoji', 'a', 'b', 'strong', 'i', 'em', 'u', 'ins', 's', 'del', 'spl', 'code', 'sup', 'sub', 'p', 'button'])
+const modelElements = new Set([
+  'text',
+  'at',
+  'image',
+  'img',
+  'voice',
+  'audio',
+  'video',
+  'file',
+  'sticker',
+  'quote',
+  'reply',
+  'forward',
+  'message',
+  'author',
+  'br',
+  'translatevoice',
+  'sharp',
+  'emoji',
+  'a',
+  'b',
+  'strong',
+  'i',
+  'em',
+  'u',
+  'ins',
+  's',
+  'del',
+  'spl',
+  'code',
+  'sup',
+  'sub',
+  'p',
+  'button',
+])
 
 export function acceptsReplyElement(type: string, declared?: ReplyElements): boolean {
   return modelElements.has(type) || Boolean(declared && Object.hasOwn(declared, type))
@@ -390,66 +445,106 @@ const retiredFaceTag = /<\/?face(?:[:：\s][^<>]*)?\/?\s*>/gi
 export function stripRetiredFaces(text: string): string {
   if (!/<\/?face/i.test(text)) return text
   const code = codeRanges(text)
-  return text.replace(retiredFaceTag, (tag, start) => insideCode(code, start, start + tag.length) ? tag : '')
+  return text.replace(retiredFaceTag, (tag, start) =>
+    insideCode(code, start, start + tag.length) ? tag : '',
+  )
 }
 
 function outboundMarkupRanges(raw: string, toolRanges, replyElements?: ReplyElements) {
   if (!raw.includes('<')) return []
   const protectedRanges = [...codeRanges(raw), ...toolRanges]
-  // Replies strip retired tags per bubble. The combined spans here can cross code fences.
-  for (const m of raw.matchAll(retiredFaceTag)) protectedRanges.push({ start: m.index, end: m.index + m[0].length })
-  // QQ 对话的旧模型指令由 parseReply 与 mentions 消费；遮蔽只影响语法检查的那份副本。
+
+  for (const m of raw.matchAll(retiredFaceTag))
+    protectedRanges.push({ start: m.index, end: m.index + m[0].length })
+
   const controls = /<(?:at|reply|sticker)[:：][^<>]+>|<\/sticker\s*>/gi
-  for (const m of raw.matchAll(controls)) protectedRanges.push({ start: m.index, end: m.index + m[0].length })
+  for (const m of raw.matchAll(controls))
+    protectedRanges.push({ start: m.index, end: m.index + m[0].length })
   const ranges = mergeRanges(protectedRanges)
-  let cursor = 0, masked = ''
+  let cursor = 0,
+    masked = ''
   for (const range of ranges) {
     masked += raw.slice(cursor, range.start) + ' '.repeat(range.end - range.start)
     cursor = range.end
   }
   const source = masked + raw.slice(cursor)
-  const discarded = discardedElementRanges(source, type => acceptsReplyElement(type, replyElements))
-  for (const m of source.matchAll(/<\s+\/\s*[\w:-]+\s*>/g)) discarded.push({ start: m.index, end: m.index + m[0].length })
+  const discarded = discardedElementRanges(source, (type) =>
+    acceptsReplyElement(type, replyElements),
+  )
+  for (const m of source.matchAll(/<\s+\/\s*[\w:-]+\s*>/g))
+    discarded.push({ start: m.index, end: m.index + m[0].length })
   return discarded
 }
 
-/** 所有投递路径共用这一份清洗，区间也交给消息段出口使用。 */
-export function cleanOutboundText(text, { warn, promptSources, fingerprint, userText, ownerPrivate = false, allowPromptEcho = false, onPromptDecision, onRanges, replyElements } : CleanOutboundTextOptions = {}) {
+export function cleanOutboundText(
+  text,
+  {
+    warn,
+    promptSources,
+    fingerprint,
+    userText,
+    ownerPrivate = false,
+    allowPromptEcho = false,
+    onPromptDecision,
+    onRanges,
+    replyElements,
+  }: CleanOutboundTextOptions = {},
+) {
   const active = currentPromptSources()
-  const sources = promptSources ?? [...(active?.system.values() || []), active?.context || '', ...(active?.memory || [])]
+  const sources = promptSources ?? [
+    ...(active?.system.values() || []),
+    active?.context || '',
+    ...(active?.memory || []),
+  ]
   const raw = String(text || '')
-  // 假媒体动作（「（图片发出）」「（拍了一张新的）」）是纯文字描写，按原文坐标并进同一份区间表。
+
   const mediaCuts = fakeMediaActionRanges(raw)
-  // time-context 注入不是提示词复读，主人私聊的复读豁免不该放过它，这里直接并进必删区间。
+
   const toolRanges = toolTextRanges(raw, { ownerPrivate })
   const contextRanges = contextInjectionRanges(raw)
-  // 沉默标记也按区间删：turn/end 之外（空间说说、模块代发等）同样不能把标记当正文发出去。
+
   const silence = silenceMarkRanges(raw)
   const stateRanges = stateTagRanges(raw)
-  // 模型自己编的格式化聊天记录同样不是提示词复读，按整行删除，避免冒充「对方发言」。
+
   const recordRanges = [...chatRecordRanges(raw), ...memoryTranscriptRanges(raw)]
   const memoRanges = memoLeakRanges(raw)
-  // ACP 协议标记（DSH 上下文代理的传输层包装）被模型复述时漏进正文：
-  // 这是所有出站口的**公共必经点**，放这里一次就覆盖 deliver / sendText / sendSegments / 语音 /
-  // 模块快捷 API 全部出口，不必在每个出口各写一遍。
+
   const acpRanges = acpLeakRanges(raw)
-  // 图片句柄与真实附件路径同样在这一层一次收干净。
+
   const imageRanges = imageHandleRanges(raw)
   const markupCuts = outboundMarkupRanges(raw, toolRanges, replyElements)
-  const noiseCount = toolRanges.length + contextRanges.length + markupCuts.length + acpRanges.length + imageRanges.length
-  const tools = [...toolRanges, ...contextRanges, ...silence, ...stateRanges, ...recordRanges, ...memoRanges, ...acpRanges, ...imageRanges]
-    .sort((a, b) => a.start - b.start || b.end - a.end)
+  const noiseCount =
+    toolRanges.length +
+    contextRanges.length +
+    markupCuts.length +
+    acpRanges.length +
+    imageRanges.length
+  const tools = [
+    ...toolRanges,
+    ...contextRanges,
+    ...silence,
+    ...stateRanges,
+    ...recordRanges,
+    ...memoRanges,
+    ...acpRanges,
+    ...imageRanges,
+  ].sort((a, b) => a.start - b.start || b.end - a.end)
   const baseRanges = mergeRanges([...tools, ...markupCuts, ...mediaCuts])
   const toolClean = withoutToolRanges(raw, baseRanges)
-  const prompts = (allowPromptEcho ? [] : promptTextRanges(toolClean, fingerprint || promptFingerprint(sources, userText ?? active?.userText ?? '')))
-    .sort((a, b) => a.start - b.start || b.end - a.end)
+  const prompts = (
+    allowPromptEcho
+      ? []
+      : promptTextRanges(
+          toolClean,
+          fingerprint || promptFingerprint(sources, userText ?? active?.userText ?? ''),
+        )
+  ).sort((a, b) => a.start - b.start || b.end - a.end)
   const promptClean = withoutToolRanges(toolClean, prompts)
-  // 主人问设定时保留带解释的完整回答，仅整条复读才拦。
+
   const removePrompts = prompts.length && (!ownerPrivate || isSilence(visibleContent(promptClean)))
   onPromptDecision?.(Boolean(ownerPrivate && prompts.length && !removePrompts))
   let ranges = baseRanges
   if (removePrompts) {
-    // 将清洗后的坐标映射回原消息，防止跨文字段或工具与复读混排时错删。
     const offsets = []
     let r = 0
     for (let i = 0; i < raw.length; i++) {
@@ -457,39 +552,52 @@ export function cleanOutboundText(text, { warn, promptSources, fingerprint, user
       if (r < baseRanges.length && baseRanges[r].start <= i) continue
       offsets.push(i)
     }
-    ranges = mergeRanges([...baseRanges, ...prompts.map((p) => ({ start: offsets[p.start], end: offsets[p.end - 1] + 1 }))])
+    ranges = mergeRanges([
+      ...baseRanges,
+      ...prompts.map((p) => ({ start: offsets[p.start], end: offsets[p.end - 1] + 1 })),
+    ])
   }
   let clean = withoutToolRanges(raw, ranges)
-  // 只有沉默标记/state 标签/中文时间注入/伪造聊天记录/假媒体动作时按正常沉默或内部残留处理，不要误报成工具调用或提示词复读。
-  const fakeMediaOnly = mediaCuts.length > 0 && isSilence(visibleContent(withoutToolRanges(raw, mediaCuts)))
+
+  const fakeMediaOnly =
+    mediaCuts.length > 0 && isSilence(visibleContent(withoutToolRanges(raw, mediaCuts)))
   if ((noiseCount > 0 || removePrompts || fakeMediaOnly) && isSilence(visibleContent(clean))) {
-    warn?.(removePrompts ? '模型输出整段都是提示词复读，已拦下并按沉默处理'
-      : fakeMediaOnly ? '模型输出整段都是假媒体动作，已拦下并按沉默处理'
-        : '模型输出整段都是工具调用文字，已拦下并按沉默处理')
+    warn?.(
+      removePrompts
+        ? '模型输出整段都是提示词复读，已拦下并按沉默处理'
+        : fakeMediaOnly
+          ? '模型输出整段都是假媒体动作，已拦下并按沉默处理'
+          : '模型输出整段都是工具调用文字，已拦下并按沉默处理',
+    )
     clean = ''
   }
   onRanges?.(ranges)
-  // 出站统一兜底：正文标记本身不能发出去。turn/end 已经解析过标记，
-  // 但空间说说、B 站评论、命令回复这些不走 turn/end 的出口也要剥一次（没有标记时原样返回）。
+
   return stripMarkers(clean)
 }
 
-/** 出站正文上限：模型失控时（2026-11-13 08:02 一次吐出 48263 字「在吗」）别把整段原样甩给 OneBot。 */
 export const MAX_OUTBOUND_CHARS = 1500
 
 const isElementPart = (part) => Boolean(part?.attrs) && !part.data
-const partText = (part) => String((isElementPart(part) ? part.attrs.content : part.data?.text) ?? '')
-const withPartText = (part, text) => isElementPart(part)
-  ? { ...part, attrs: { ...part.attrs, content: text } }
-  : { ...part, data: { ...part.data, text } }
+const partText = (part) =>
+  String((isElementPart(part) ? part.attrs.content : part.data?.text) ?? '')
+const withPartText = (part, text) =>
+  isElementPart(part)
+    ? { ...part, attrs: { ...part.attrs, content: text } }
+    : { ...part, data: { ...part.data, text } }
 
-export function capOutboundSegments (message, max = MAX_OUTBOUND_CHARS) {
-  const total = message.filter((part) => part.type === 'text').reduce((n, part) => n + partText(part).length, 0)
+export function capOutboundSegments(message, max = MAX_OUTBOUND_CHARS) {
+  const total = message
+    .filter((part) => part.type === 'text')
+    .reduce((n, part) => n + partText(part).length, 0)
   if (total <= max) return { message, trimmed: false, total }
   let left = max
   const out = []
   for (const part of message) {
-    if (part.type !== 'text') { out.push(part); continue }
+    if (part.type !== 'text') {
+      out.push(part)
+      continue
+    }
     if (left <= 0) continue
     const keep = partText(part).slice(0, left)
     left -= keep.length
@@ -505,7 +613,10 @@ export function cleanOutboundSegments(message, options) {
   const spans = []
   let prevText = false
   for (const part of message) {
-    if (part.type !== 'text') { prevText = false; continue }
+    if (part.type !== 'text') {
+      prevText = false
+      continue
+    }
     if (raw && !prevText) raw += '\n'
     const begin = raw.length
     raw += partText(part)
@@ -513,15 +624,27 @@ export function cleanOutboundSegments(message, options) {
     prevText = true
   }
   let ranges
-  const clean = cleanOutboundText(raw, { ...options, onRanges: (value) => { ranges = value } })
+  const clean = cleanOutboundText(raw, {
+    ...options,
+    onRanges: (value) => {
+      ranges = value
+    },
+  })
   if (clean === raw) return message
   const result = []
   let spanIndex = 0
   for (const part of message) {
-    if (part.type !== 'text') { result.push(part); continue }
+    if (part.type !== 'text') {
+      result.push(part)
+      continue
+    }
     const span = spans[spanIndex++]
     const value = clean ? withoutToolRanges(raw, ranges, span.start, span.end) : ''
     if (value) result.push(withPartText(part, value))
   }
-  return result.some((part) => part.type === 'text' ? partText(part).trim() : !['reply', 'quote', 'at'].includes(part.type)) ? result : []
+  return result.some((part) =>
+    part.type === 'text' ? partText(part).trim() : !['reply', 'quote', 'at'].includes(part.type),
+  )
+    ? result
+    : []
 }

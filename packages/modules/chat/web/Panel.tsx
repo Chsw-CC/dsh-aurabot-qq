@@ -22,11 +22,7 @@ function Group({ draft, setDraft, st }) {
   const [editing, setEditing] = useState('')
   const prefix = /^(group|private|channel):(.*)$/.exec(channel.trim())
   const kind =
-    prefix?.[1] === 'private'
-      ? 'private'
-      : prefix?.[1] === 'channel'
-        ? 'channel'
-        : 'group'
+    prefix?.[1] === 'private' ? 'private' : prefix?.[1] === 'channel' ? 'channel' : 'group'
   const channelId = prefix ? prefix[2].trim() : channel.trim()
   const key =
     platform.trim() && channelId
@@ -63,11 +59,7 @@ function Group({ draft, setDraft, st }) {
             恢复共用配置
           </Btn>
         </div>
-        <ChatSettingsForm
-          perRoom
-          draft={roomSettings(draft, editing)}
-          setDraft={update}
-        />
+        <ChatSettingsForm perRoom draft={roomSettings(draft, editing)} setDraft={update} />
       </div>
     )
   return (
@@ -144,7 +136,7 @@ function Group({ draft, setDraft, st }) {
 
 function ChatSettingsForm({ draft, setDraft, perRoom = false }) {
   const f = useField(draft, setDraft)
-  // 「更多设置（N 项）」子折叠卡：只直显少量高频项，其余收进来（复用 Card 的折叠不渲染 children）
+
   const more = (title, items) =>
     items.length ? (
       <Card
@@ -162,19 +154,13 @@ function ChatSettingsForm({ draft, setDraft, perRoom = false }) {
         desc="允许 AI 聊天的群默认按这些规则接话；单个群另有设置的项目优先。"
       >
         <div className="ab-grp-row">
-          <Row
-            label="没人叫时主动插话"
-            hint="没人叫它、也没在聊天时，偶尔加入话题。"
-          >
+          <Row label="没人叫时主动插话" hint="没人叫它、也没在聊天时，偶尔加入话题。">
             {f.sw('group.proactiveEnabled', {
               on: draft.group.proactiveEnabled !== false,
               title: '没人叫时主动插话',
             })}
           </Row>
-          <Row
-            label="聊起来后继续回应"
-            hint="最近 3 分钟聊过，可以继续接相关话题，不必每次 @。"
-          >
+          <Row label="聊起来后继续回应" hint="最近 3 分钟聊过，可以继续接相关话题，不必每次 @。">
             {f.sw('group.engagedEnabled', {
               on:
                 typeof draft.group.engagedEnabled === 'boolean'
@@ -183,10 +169,7 @@ function ChatSettingsForm({ draft, setDraft, perRoom = false }) {
               title: '聊起来后继续回应',
             })}
           </Row>
-          <Row
-            label="主动插话概率"
-            hint="话题越相关，实际概率可能越高；0 表示不主动插话。"
-          >
+          <Row label="主动插话概率" hint="话题越相关，实际概率可能越高；0 表示不主动插话。">
             {f.percent('group.interjectChance')}
           </Row>
           <Row
@@ -198,8 +181,7 @@ function ChatSettingsForm({ draft, setDraft, perRoom = false }) {
         </div>
         {draft.group.interjectChance === 0 ? (
           <div className="ab-note warn">
-            概率为
-            0，不会主动插话；想继续接话，可以单独打开「聊起来后继续回应」。
+            概率为 0，不会主动插话；想继续接话，可以单独打开「聊起来后继续回应」。
           </div>
         ) : null}
       </Card>
@@ -221,24 +203,19 @@ function ChatSettingsForm({ draft, setDraft, perRoom = false }) {
           ].map(([key, label, hint]) => (
             <Row key={key} label={label} hint={hint}>
               {f.sw('chat.triggers.' + key, {
-                on: draft.chat?.triggers?.[key] ?? (key !== 'poke'),
+                on: draft.chat?.triggers?.[key] ?? key !== 'poke',
                 title: label,
               })}
             </Row>
           ))}
-          <Row
-            label="@ 了别人时忽略名字唤醒"
-            hint="同时提到唤醒词并 @ 别人时，按普通群消息处理。"
-          >
+          <Row label="@ 了别人时忽略名字唤醒" hint="同时提到唤醒词并 @ 别人时，按普通群消息处理。">
             {f.sw('group.ignoreAtOthers')}
           </Row>
           <Row
             label="每小时必回上限"
             hint="一个群里一小时内因被 @、引用、叫名字而必回的次数最多这么多，超过就不回（主人说话不受限，也不计入）；小时一过自动恢复。0 = 不限"
           >
-            {f.range('group.mustMaxPerHour', 0, 100, 5, (v) =>
-              v === 0 ? '不限' : v + ' 次',
-            )}
+            {f.range('group.mustMaxPerHour', 0, 100, 5, (v) => (v === 0 ? '不限' : v + ' 次'))}
           </Row>
           <Row label="免打扰" hint="开启时段内，群里只有主人的消息能触发回复。">
             <div className="ab-quiet-period">
@@ -249,11 +226,7 @@ function ChatSettingsForm({ draft, setDraft, perRoom = false }) {
                   aria-label="免打扰开始时间"
                   value={draft.group.guestQuietFrom || ''}
                   data-empty={!draft.group.guestQuietFrom || undefined}
-                  onChange={(e) =>
-                    setDraft(
-                      setPath(draft, 'group.guestQuietFrom', e.target.value),
-                    )
-                  }
+                  onChange={(e) => setDraft(setPath(draft, 'group.guestQuietFrom', e.target.value))}
                 />
                 <span className="ab-muted ab-small">至</span>
                 <input
@@ -262,31 +235,19 @@ function ChatSettingsForm({ draft, setDraft, perRoom = false }) {
                   aria-label="免打扰结束时间"
                   value={draft.group.guestQuietTo || ''}
                   data-empty={!draft.group.guestQuietTo || undefined}
-                  onChange={(e) =>
-                    setDraft(
-                      setPath(draft, 'group.guestQuietTo', e.target.value),
-                    )
-                  }
+                  onChange={(e) => setDraft(setPath(draft, 'group.guestQuietTo', e.target.value))}
                 />
               </div>
               <div className="ab-quiet-status">
                 <span className="ab-muted ab-small">
-                  {draft.group.guestQuietFrom && draft.group.guestQuietTo
-                    ? '已启用'
-                    : '未启用'}
+                  {draft.group.guestQuietFrom && draft.group.guestQuietTo ? '已启用' : '未启用'}
                 </span>
                 <Btn
                   small
-                  disabled={
-                    !draft.group.guestQuietFrom && !draft.group.guestQuietTo
-                  }
+                  disabled={!draft.group.guestQuietFrom && !draft.group.guestQuietTo}
                   onClick={() =>
                     setDraft(
-                      setPath(
-                        setPath(draft, 'group.guestQuietFrom', ''),
-                        'group.guestQuietTo',
-                        '',
-                      ),
+                      setPath(setPath(draft, 'group.guestQuietFrom', ''), 'group.guestQuietTo', ''),
                     )
                   }
                 >
@@ -373,13 +334,7 @@ function ChatSettingsForm({ draft, setDraft, perRoom = false }) {
         <Row key="bm" label="短时间内最多回复">
           {f.range('group.burstMax', 1, 20, 1, (v) => v + ' 次')}
           <span className="ab-muted">/</span>
-          {f.range(
-            'group.burstWindowSec',
-            30,
-            600,
-            30,
-            (v) => Math.round(v / 6) / 10 + ' 分钟',
-          )}
+          {f.range('group.burstWindowSec', 30, 600, 30, (v) => Math.round(v / 6) / 10 + ' 分钟')}
         </Row>,
       ])}
       {more('回复与发送明细', [
@@ -408,11 +363,7 @@ function ChatSettingsForm({ draft, setDraft, perRoom = false }) {
       {more(
         '群管理与本机工具',
         [
-          <Row
-            key="ot"
-            label="群里的本机工具"
-            hint="选择谁可以在本群聊天时使用工具。"
-          >
+          <Row key="ot" label="群里的本机工具" hint="选择谁可以在本群聊天时使用工具。">
             {f.choices('group.ownerTools', [
               { value: 'off', label: '谁都不行' },
               { value: 'owner', label: '管理员及主人（权限 ≥ 4）' },
@@ -423,7 +374,7 @@ function ChatSettingsForm({ draft, setDraft, perRoom = false }) {
               },
             ])}
           </Row>,
-          // 条件显隐：ownerTools 非 off 才出现群列表（保持原有依赖语义）
+
           draft.group.ownerTools && draft.group.ownerTools !== 'off' ? (
             <Row
               key="og2"
@@ -435,26 +386,35 @@ function ChatSettingsForm({ draft, setDraft, perRoom = false }) {
           ) : null,
         ].filter(Boolean),
       )}
-      {more('发文件', [
-        <Row key="fe" label="允许发文件" hint="关了之后ta不能发任何本机文件。">
-          {f.sw('files.enabled')}
-        </Row>,
-        <Row label="单条消息最多接收">
-          {f.num('media.maxImages', { min: 1, max: 16 })}
-          <span className="ab-muted">{' 张图片'}</span>
-        </Row>,
-        !perRoom && <Row key="d" label="单个文件大小上限" hint="发送与接收文件共用此上限，包括图片及插件通过框架下载的文件。">
-          {f.num('files.maxMB', { min: 1, max: 2048 })}
-          <span className="ab-muted">{' MB'}</span>
-        </Row>,
-        <Row
-          key="dir"
-          label="额外允许的目录"
-          hint="一行一个完整路径。聊天工作区里的文件一直允许，不用写；留空 = 只能发工作区里的"
-        >
-          {f.list('files.dirs', { placeholder: 'D:\\Aurabot\\要发的文件' })}
-        </Row>,
-      ].filter(Boolean))}
+      {more(
+        '发文件',
+        [
+          <Row key="fe" label="允许发文件" hint="关了之后ta不能发任何本机文件。">
+            {f.sw('files.enabled')}
+          </Row>,
+          <Row label="单条消息最多接收">
+            {f.num('media.maxImages', { min: 1, max: 16 })}
+            <span className="ab-muted">{' 张图片'}</span>
+          </Row>,
+          !perRoom && (
+            <Row
+              key="d"
+              label="单个文件大小上限"
+              hint="发送与接收文件共用此上限，包括图片及插件通过框架下载的文件。"
+            >
+              {f.num('files.maxMB', { min: 1, max: 2048 })}
+              <span className="ab-muted">{' MB'}</span>
+            </Row>
+          ),
+          <Row
+            key="dir"
+            label="额外允许的目录"
+            hint="一行一个完整路径。聊天工作区里的文件一直允许，不用写；留空 = 只能发工作区里的"
+          >
+            {f.list('files.dirs', { placeholder: 'D:\\Aurabot\\要发的文件' })}
+          </Row>,
+        ].filter(Boolean),
+      )}
     </div>
   )
 }

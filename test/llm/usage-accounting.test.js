@@ -10,7 +10,7 @@ let dir
 let usage
 let askModel
 
-before(async t => {
+before(async (t) => {
   dir = mkdtempSync(join(tmpdir(), 'aurabot-accounting-'))
   process.env.AURABOT_DATA_DIR = dir
   usage = await import('../../src/core/llm/usage/usage.ts')
@@ -22,7 +22,9 @@ before(async t => {
 after(() => {
   usage.closeUsage()
   delete process.env.AURABOT_DATA_DIR
-  try { cleanupDir(dir) } catch (error) {}
+  try {
+    cleanupDir(dir)
+  } catch (error) {}
 })
 
 const snap = async () => {
@@ -31,13 +33,14 @@ const snap = async () => {
 }
 const moduleRuns = (modules, key) => (modules.find((m) => m.key === key) || { runs: 0 }).runs
 
-/** 假宿主：llm.stream 按给定块吐，够 askModel 走完整流程。 */
 function fakeDsh(chunks) {
   const llm = {
     async *stream() {
       for (const c of chunks) yield c
     },
-    async resolveModelInfo() { return { inputModalities: ['text'], reasoningEfforts: null } },
+    async resolveModelInfo() {
+      return { inputModalities: ['text'], reasoningEfforts: null }
+    },
   }
   return { llm, get: (name) => (name === 'llm' ? llm : null) }
 }
@@ -46,16 +49,35 @@ test('一次调用只记一行：适配器分片上报多个 usage 也只按最�
   const before = await snap()
   const dsh = fakeDsh([
     { type: 'text-delta', index: 0, text: '好' },
-    { type: 'usage', usage: { inputTokens: 100, outputTokens: 1, cacheReadTokens: 0 } }, // 中间分片
-    { type: 'usage', usage: { inputTokens: 900, outputTokens: 50, cacheReadTokens: 800 } }, // 最终用量
+    { type: 'usage', usage: { inputTokens: 100, outputTokens: 1, cacheReadTokens: 0 } },
+    { type: 'usage', usage: { inputTokens: 900, outputTokens: 50, cacheReadTokens: 800 } },
     { type: 'finish', reason: { kind: 'stop' } },
   ])
-  await askModel(dsh, { system: 's', text: 't', module: 'memory', usageTask: '更新人物卡', model: { provider: 'local', model: 'deepseek-v4.1-flash' } })
-  assert.equal((await usage.usageReport({range:'today'})).current.byMemoryTask.find(r=>r.key==='更新人物卡').runs,1)
+  await askModel(dsh, {
+    system: 's',
+    text: 't',
+    module: 'memory',
+    usageTask: '更新人物卡',
+    model: { provider: 'local', model: 'deepseek-v4.1-flash' },
+  })
+  assert.equal(
+    (await usage.usageReport({ range: 'today' })).current.byMemoryTask.find(
+      (r) => r.key === '更新人物卡',
+    ).runs,
+    1,
+  )
   const after = await snap()
   assert.equal(after.runs - before.runs, 1, '一次调用只记一行')
-  assert.equal(after.tokens - before.tokens, 900 + 800 + 50, '取最后一次 usage，不把中间分片也算进去')
-  assert.equal(moduleRuns(after.modules, '记忆') - moduleRuns(before.modules, '记忆'), 1, '模块名按调用方 id 记')
+  assert.equal(
+    after.tokens - before.tokens,
+    900 + 800 + 50,
+    '取最后一次 usage，不把中间分片也算进去',
+  )
+  assert.equal(
+    moduleRuns(after.modules, '记忆') - moduleRuns(before.modules, '记忆'),
+    1,
+    '模块名按调用方 id 记',
+  )
 })
 
 test('流报错也记（已经计费了），但仍然只有一行', async () => {
@@ -65,7 +87,13 @@ test('流报错也记（已经计费了），但仍然只有一行', async () =>
     { type: 'finish', reason: { kind: 'error', failure: { message: 'boom' } } },
   ])
   await assert.rejects(
-    () => askModel(dsh, { system: 's', text: 't', module: 'stickers', model: { provider: 'local', model: 'deepseek-v4.1-flash' } }),
+    () =>
+      askModel(dsh, {
+        system: 's',
+        text: 't',
+        module: 'stickers',
+        model: { provider: 'local', model: 'deepseek-v4.1-flash' },
+      }),
     /boom/,
   )
   const after = await snap()
@@ -75,7 +103,13 @@ test('流报错也记（已经计费了），但仍然只有一行', async () =>
 
 test('按会话汇总的调用数与总量一致', async () => {
   const before = await snap()
-  usage.recordUsage({ module: usage.moduleLabel('group:1#qq/adapter-onebot'), chat: 'group:1#qq/adapter-onebot', model: 'deepseek-v4.1-flash', usage: { inputTokens: 2000, outputTokens: 100 }, at: Date.now() })
+  usage.recordUsage({
+    module: usage.moduleLabel('group:1#qq/adapter-onebot'),
+    chat: 'group:1#qq/adapter-onebot',
+    model: 'deepseek-v4.1-flash',
+    usage: { inputTokens: 2000, outputTokens: 100 },
+    at: Date.now(),
+  })
   const after = await snap()
   assert.equal(after.runs - before.runs, 1)
   assert.equal(moduleRuns(after.modules, '聊天') - moduleRuns(before.modules, '聊天'), 1)
@@ -85,17 +119,30 @@ test('按会话汇总的调用数与总量一致', async () => {
 
 test('代理区分并发会话与后台请求，提前退出仍结算最后一次用量', async () => {
   const { sessionStreamProxy, modelProxy } = await import('../../src/core/llm/usage/proxy.ts')
-  const hook = sessionStreamProxy(id => id === 'owned' ? 'private:test' : '', id => id === 'child' ? 'owned' : undefined)
-  const upstream = { async *[Symbol.asyncIterator]() {
-    yield { type: 'usage', usage: { inputTokens: 90, outputTokens: 10 } }
-    yield { type: 'usage', usage: { inputTokens: 100, outputTokens: 20 } }
-  }}
-  const llm = { stream: p => hook(p, () => upstream) }
+  const hook = sessionStreamProxy(
+    (id) => (id === 'owned' ? 'private:test' : ''),
+    (id) => (id === 'child' ? 'owned' : undefined),
+  )
+  const upstream = {
+    async *[Symbol.asyncIterator]() {
+      yield { type: 'usage', usage: { inputTokens: 90, outputTokens: 10 } }
+      yield { type: 'usage', usage: { inputTokens: 100, outputTokens: 20 } }
+    },
+  }
+  const llm = { stream: (p) => hook(p, () => upstream) }
   const before = await snap()
-  const consume = async stream => { for await (const _ of stream) { /* consume */ } }
-  const stop = async stream => { for await (const _ of stream) break }
-  await Promise.all([consume(llm.stream({ sessionId: 'other' })), consume(llm.stream({ sessionId: 'child' })),
-    stop(modelProxy(llm, { module: '记忆' }).stream({ sessionId: 'owned' }))])
+  const consume = async (stream) => {
+    for await (const _ of stream) {
+    }
+  }
+  const stop = async (stream) => {
+    for await (const _ of stream) break
+  }
+  await Promise.all([
+    consume(llm.stream({ sessionId: 'other' })),
+    consume(llm.stream({ sessionId: 'child' })),
+    stop(modelProxy(llm, { module: '记忆' }).stream({ sessionId: 'owned' })),
+  ])
   assert.equal((await snap()).runs - before.runs, 2)
   assert.equal((await snap()).tokens - before.tokens, 220)
 })
@@ -104,11 +151,19 @@ test('媒体服务重复轮询同一任务只入账一次，未返回 token 的�
   const { providerFetch } = await import('../../src/core/llm/usage/proxy.ts')
   const before = await snap()
   const json = { usage: { input_tokens: 7, output_tokens: 3 } }
-  const request = providerFetch({ module: '视频', id: 'poll-test' }, async () => Response.json(json))
+  const request = providerFetch({ module: '视频', id: 'poll-test' }, async () =>
+    Response.json(json),
+  )
   assert.deepEqual(await (await request('https://example.invalid')).json(), json)
   assert.deepEqual(JSON.parse(await (await request('https://example.invalid')).text()), json)
-  const audio = providerFetch({ module: '语音合成' }, async () => new Response(new Uint8Array([1,2])))
-  assert.deepEqual(new Uint8Array(await (await audio('https://example.invalid')).arrayBuffer()), new Uint8Array([1,2]))
+  const audio = providerFetch(
+    { module: '语音合成' },
+    async () => new Response(new Uint8Array([1, 2])),
+  )
+  assert.deepEqual(
+    new Uint8Array(await (await audio('https://example.invalid')).arrayBuffer()),
+    new Uint8Array([1, 2]),
+  )
   assert.equal((await snap()).runs - before.runs, 1)
   assert.equal((await snap()).tokens - before.tokens, 10)
 })

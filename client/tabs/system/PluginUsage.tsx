@@ -24,7 +24,12 @@ const tags = new Set([
 const markdown = new MarkdownIt({ html: false })
 function content(source: string) {
   if (!/^\s*<(?:p|div|ul|ol|li|b|strong|em|i|code|pre|br|h3|h4|a|blockquote)\b/i.test(source))
-    return <div className="ab-plugin-markdown" dangerouslySetInnerHTML={{ __html: markdown.render(source) }} />
+    return (
+      <div
+        className="ab-plugin-markdown"
+        dangerouslySetInnerHTML={{ __html: markdown.render(source) }}
+      />
+    )
 
   const template = document.createElement('template')
   template.innerHTML = source

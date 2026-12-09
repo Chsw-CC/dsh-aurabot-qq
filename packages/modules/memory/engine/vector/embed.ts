@@ -1,7 +1,4 @@
 import { buildTokenizer } from '../../../../../src/core/llm/wordpiece.ts'
-// 本地向量化：bge-small-zh-v1.5（int8 ONNX）的分词 + 推理 + L2 归一化。
-// 从「记忆（向量版）」模块移植过来。onnxruntime-node 是**可选依赖**：
-// 没装就 throw，调用方 catch 后自动降级成关键词检索，不会把整个插件带崩。
 
 import { readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -16,19 +13,15 @@ export function createEmbedder(assetsDir) {
   let dim = 512
   let failed = ''
 
-  /**
-   * 同步探测运行时能不能用（不加载模型，只看 onnxruntime-node 装没装）。
-   * ready() 必须靠它：createEmbedder 是懒加载的，不主动探一下的话
-   * embedder.error 永远是空的，面板就会显示「已就绪」、
-   * 结果真正算向量时才抛「运行时没装好」——用户看到的是「开着但没效果」。
-   */
   function probe() {
     if (failed) return failed
     try {
       require('onnxruntime-node')
       return ''
     } catch (error) {
-      failed = '向量运行时没装好（onnxruntime-node 装不上时联想不可用，记忆仍按关键词检索）：' + error.message
+      failed =
+        '向量运行时没装好（onnxruntime-node 装不上时联想不可用，记忆仍按关键词检索）：' +
+        error.message
       return failed
     }
   }
@@ -71,7 +64,12 @@ export function createEmbedder(assetsDir) {
     const s = await load()
     const ort = s._ort
     const ids = tokenizerOf()(text)
-    const big = (arr) => new ort.Tensor('int64', BigInt64Array.from(arr, (v: any) => BigInt(v)), [1, arr.length])
+    const big = (arr) =>
+      new ort.Tensor(
+        'int64',
+        BigInt64Array.from(arr, (v: any) => BigInt(v)),
+        [1, arr.length],
+      )
     const out = await s.run({
       input_ids: big(ids),
       attention_mask: big(ids.map(() => 1)),
@@ -79,10 +77,10 @@ export function createEmbedder(assetsDir) {
     })
     const first = out[Object.keys(out)[0]]
     const v = Float32Array.from(first.data)
-    // 输出是 [1, 序列长度, 512]；取最后一维，别拿 v.length / ids.length 去推
+
     const dims = Array.isArray(first.dims) ? first.dims : []
     dim = Number(dims[dims.length - 1]) || 512
-    // bge 官方用法：取 [CLS] 那一位，再 L2 归一化
+
     const pooled = new Float32Array(dim)
     let norm = 0
     for (let d = 0; d < dim; d++) {
@@ -96,7 +94,7 @@ export function createEmbedder(assetsDir) {
 
   return {
     embed,
-    // 同步探测运行时（不加载模型）；ready() 用它，避免「显示就绪、一算就失败」
+
     probe,
     get error() {
       return failed

@@ -1,4 +1,3 @@
-// #47：生图配好了却没有 draw_image —— 工具注册只看内置开关会漏掉本地接口/外部生图模块接管。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { apply } from '../../packages/modules/imagegen/index.ts'
@@ -7,30 +6,46 @@ import { hostCtx } from '../helpers/chat-facade.js'
 
 const log = { info() {}, warn() {}, debug() {} }
 
-function buildTool ({ config, localActive = false, external = null, bots } = {}) {
+function buildTool({ config, localActive = false, external = null, bots } = {}) {
   let build = null
   apply({
     root: { read: () => config, config },
     logger: log,
     harness: {},
-    lazy: (id) => id === 'dsh-image' ? external : { addEvent () {} },
-    server: { get() {}, post() {} }, effect() {}, prompt() {}, provide() {},
-    tool: (fn) => { build = fn },
+    lazy: (id) => (id === 'dsh-image' ? external : { addEvent() {} }),
+    server: { get() {}, post() {} },
+    effect() {},
+    prompt() {},
+    provide() {},
+    tool: (fn) => {
+      build = fn
+    },
     ...hostCtx({ bots, hub: {}, local: { active: (slot) => slot === 'image' && localActive } }),
   })
-  return (kind = 'private') => build({ target: { platform: 'qq', botId: 'adapter-onebot', type: kind, id: kind === 'group' ? '1' : '10001' }, chat: { kind, chatId: 'private:10001#qq/adapter-onebot', userId: '10001' }, sessionId: 'visibility-test' })
+  return (kind = 'private') =>
+    build({
+      target: {
+        platform: 'qq',
+        botId: 'adapter-onebot',
+        type: kind,
+        id: kind === 'group' ? '1' : '10001',
+      },
+      chat: { kind, chatId: 'private:10001#qq/adapter-onebot', userId: '10001' },
+      sessionId: 'visibility-test',
+    })
 }
 
-const userConfig = () => normalize({
-  imageGen: {
-    enabled: true,
-    provider: 'openai',
-    baseUrl: 'https://api.siliconflow.cn/v1',
-    apiKey: 'sk-user-key',
-    model: 'Kwai-Kolors/Kolors',
-    size: '1024x1024',
-  },
-})
+const userConfig = () =>
+  normalize({
+    imageGen: {
+      enabled: true,
+      provider: 'openai',
+      baseUrl: 'https://api.siliconflow.cn/v1',
+      apiKey: 'sk-user-key',
+      model: 'Kwai-Kolors/Kolors',
+      size: '1024x1024',
+    },
+  })
 
 test('同一机器人私信能发图、评论只支持文字时，只有私信提供绘图工具', () => {
   const bots = { get: () => ({ supports: (cap, type) => cap === 'image' && type === 'private' }) }
@@ -85,6 +100,6 @@ test('配置归一化：baseUrl / model / apiKey / stylePrompt 去掉首尾空�
   assert.equal(cfg.imageGen.apiKey, 'sk-abc')
   assert.equal(cfg.imageGen.stylePrompt, '日系')
   assert.equal(cfg.imageGen.enabled, true)
-  // 手改配置写成字符串 "true" 不算开：面板显示和工具注册必须一致，避免「看着开了其实没开」。
+
   assert.equal(normalize({ imageGen: { enabled: 'true' } }).imageGen.enabled, false)
 })

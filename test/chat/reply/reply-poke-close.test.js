@@ -1,5 +1,3 @@
-// 回归 #54：戳一戳的闭合标签 </poke> 被当正文发出（群友截图：「嗯？ <poke>」）。
-// 旧实现只识别 <poke> / <poke/> 动作，</poke> 会原样进文字气泡。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { cleanOutboundText, parseReply } from '../../../src/chat/reply/index.ts'
@@ -27,7 +25,10 @@ test('OneBot 声明的两种拼写都作为元素交给编码器，其他适配�
   for (const type of Object.keys(replyElements)) {
     const xml = '<message>前<' + type + '/>后</message>'
     const [item] = parseReply(xml, { modelReply: true, replyElements }).items
-    assert.deepEqual(item.value.map(el => el.type), ['text', type, 'text'])
+    assert.deepEqual(
+      item.value.map((el) => el.type),
+      ['text', type, 'text'],
+    )
     assert.deepEqual(parseReply(xml, { modelReply: true }).items, [{ kind: 'text', value: '前后' }])
   }
 })

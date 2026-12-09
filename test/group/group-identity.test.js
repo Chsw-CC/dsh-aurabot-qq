@@ -1,6 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { pickAutoReply, pickDirectRequester, sameNameNote } from '../../src/chat/policy/rules/group.ts'
+import {
+  pickAutoReply,
+  pickDirectRequester,
+  sameNameNote,
+} from '../../src/chat/policy/rules/group.ts'
 
 const msg = (uid, mid, direct = false, nick = '小明') => ({ uid, mid, direct, nick })
 
@@ -24,7 +28,12 @@ test('唯一直接请求者不受同批普通群聊和自动引用策略影响',
 })
 
 test('多个直接请求者、没有直接请求、无真实消息 ID 均不选请求者', () => {
-  for (const fresh of [[], [msg('1', 'a')], [msg('1', 'a', true), msg('2', 'b', true)], [msg('1', '0', true)]]) {
+  for (const fresh of [
+    [],
+    [msg('1', 'a')],
+    [msg('1', 'a', true), msg('2', 'b', true)],
+    [msg('1', '0', true)],
+  ]) {
     assert.equal(pickDirectRequester(fresh), null)
   }
 })

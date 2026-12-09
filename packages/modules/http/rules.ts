@@ -9,18 +9,28 @@ export interface ProxyRule {
 }
 
 export function effectiveRule(rules: ProxyRule[], moduleId: string, instance: string) {
-  const own = rules.find(row => row.plugin === instance)
+  const own = rules.find((row) => row.plugin === instance)
   if (own && !own.inherit) return own
-  // 旧配置允许用模块 ID 为所有实例指定代理。
-  return rules.find(row => row.plugin === moduleId && !row.instanceOnly && !row.inherit)
+
+  return rules.find((row) => row.plugin === moduleId && !row.instanceOnly && !row.inherit)
 }
 
 export function discoverRule(rules: ProxyRule[], moduleId: string, instance: string, name: string) {
-  const row = rules.find(item => item.plugin === instance)
+  const row = rules.find((item) => item.plugin === instance)
   if (row) {
     if (row.moduleId === moduleId && row.name === name) return rules
-    return rules.map(item => item === row ? { ...row, moduleId, name } : item)
+    return rules.map((item) => (item === row ? { ...row, moduleId, name } : item))
   }
-  return [...rules, { plugin: instance, moduleId, name, proxy: '', enabled: false,
-    instanceOnly: true, inherit: instance !== moduleId }]
+  return [
+    ...rules,
+    {
+      plugin: instance,
+      moduleId,
+      name,
+      proxy: '',
+      enabled: false,
+      instanceOnly: true,
+      inherit: instance !== moduleId,
+    },
+  ]
 }

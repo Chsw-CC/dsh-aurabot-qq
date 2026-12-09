@@ -3,8 +3,11 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createSuperAgent } from '../../packages/modules/memory/super-agent.ts'
 
-test('group replies follow the confirmed bot account and persona under each sharing mode', async t => {
-  const platform = 'qq', botId = 'sandbox-bot', selfId = 'account-1', persona = 'fish'
+test('group replies follow the confirmed bot account and persona under each sharing mode', async (t) => {
+  const platform = 'qq',
+    botId = 'sandbox-bot',
+    selfId = 'account-1',
+    persona = 'fish'
   const cfg = {
     owners: [{ platform, botId, userId: 'admin' }],
     group: { ownerBrief: { enabled: true, groups: [] } },
@@ -12,9 +15,20 @@ test('group replies follow the confirmed bot account and persona under each shar
   }
   let clock = Date.now()
   const storage = await testDatabase(t)
-  const agent = createSuperAgent(() => storage, () => ':memory:', () => cfg, () => clock)
-  const sent = { platform, botId, bot: { selfId }, target: { type: 'group', id: 'A' },
-    elements: [{ type: 'text', attrs: { content: '活动改到下午三点' } }], messageId: 'receipt' }
+  const agent = createSuperAgent(
+    () => storage,
+    () => ':memory:',
+    () => cfg,
+    () => clock,
+  )
+  const sent = {
+    platform,
+    botId,
+    bot: { selfId },
+    target: { type: 'group', id: 'A' },
+    elements: [{ type: 'text', attrs: { content: '活动改到下午三点' } }],
+    messageId: 'receipt',
+  }
   const hint = (room = 'private:admin', account = selfId, actor = persona) =>
     agent.recall(room + '#qq/sandbox-bot', account, actor, '那我几点到')
   try {
@@ -49,5 +63,7 @@ test('group replies follow the confirmed bot account and persona under each shar
     await agent.remember(sent, persona)
     clock += 86400000
     assert.equal(await hint(), '')
-  } finally { agent.close() }
+  } finally {
+    agent.close()
+  }
 })

@@ -1,17 +1,12 @@
-// 运行时快照复读：整块、加粗拆行、引用符号、只剩尾巴，都要整段拦下；正常聊天不能误伤。
-// 背景：DSH 每轮把 runtime context 快照追加进会话（Current runtime context / Current working
-// directory / Current DSH file policy / Approval prompts are enabled / Current DeepSeek Harness …），
-// 模型偶尔把它当成想说的话整段续写出来。块头的正则只认「Current runtime context. This snapshot
-// supersedes」这一种写法，块里换行、加粗、加引用符、或者只剩「Approval prompts are enabled」这类
-// 尾巴时，清洗会漏，整段发到 QQ。
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 const { memoryPromptRanges } = await import('../../src/security/leak-guard.ts')
 
-/** 按 memoryPromptRanges 给出的区间删掉注入内容，剩下的就是会发出去的话。 */
-function strip (text) {
-  const ranges = memoryPromptRanges(text).slice().sort((a, b) => a.start - b.start || b.end - a.end)
+function strip(text) {
+  const ranges = memoryPromptRanges(text)
+    .slice()
+    .sort((a, b) => a.start - b.start || b.end - a.end)
   let out = ''
   let last = 0
   for (const range of ranges) {
@@ -58,7 +53,8 @@ test('块头被加粗、和 This snapshot 拆成两行时也能整块删掉', ()
 })
 
 test('快照被写成 Markdown 引用（> 前缀）时整块删', () => {
-  const text = '> Current runtime context.\n> This snapshot supersedes earlier runtime-context snapshots.\n> Current working directory: C:\\Users\\me\n\n好'
+  const text =
+    '> Current runtime context.\n> This snapshot supersedes earlier runtime-context snapshots.\n> Current working directory: C:\\Users\\me\n\n好'
   assert.equal(strip(text), '好')
 })
 
@@ -70,7 +66,11 @@ test('块头没被抄出来、只剩尾巴时按行拦', () => {
     'This snapshot supersedes earlier runtime-context snapshots.',
   ]) {
     assert.equal(strip(tail), '', '应整行删掉：' + tail)
-    assert.equal(strip('先说这个\n\n' + tail + '\n\n再说这个'), '先说这个\n\n再说这个', '只删尾巴那一行：' + tail)
+    assert.equal(
+      strip('先说这个\n\n' + tail + '\n\n再说这个'),
+      '先说这个\n\n再说这个',
+      '只删尾巴那一行：' + tail,
+    )
   }
 })
 

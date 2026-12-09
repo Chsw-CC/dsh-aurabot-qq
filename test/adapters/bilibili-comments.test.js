@@ -16,7 +16,10 @@ import { createTurnQueue } from '../../packages/modules/chat/turn/queue.ts'
 import { createOutbound } from '../../packages/modules/chat/delivery/outbound.ts'
 import { parseInbound } from '../../packages/modules/chat/events/parse.ts'
 import { createQuoteResolver } from '../../packages/modules/chat/format/quote.ts'
-import { acceptsInbound, defaultInboundAccess } from '../../src/chat/inbound/filter/global-access.ts'
+import {
+  acceptsInbound,
+  defaultInboundAccess,
+} from '../../src/chat/inbound/filter/global-access.ts'
 import { wrapAdapterBot } from '../../src/core/bot/instance/bot.ts'
 import { inboundSession } from '../../src/core/pipeline/session.ts'
 import { h } from '../../src/core/message/element/element.ts'
@@ -212,7 +215,12 @@ test('05 命令延迟、同一人连发、聊天分段和显式引用保留各�
       RANK: {},
       groupChatAllowed: () => true,
     },
-    groups: { groupRefs, groupEngagedRun: new Map(), groupInterjects: new Map(), groupMusts: new Map() },
+    groups: {
+      groupRefs,
+      groupEngagedRun: new Map(),
+      groupInterjects: new Map(),
+      groupMusts: new Map(),
+    },
     stats: { bump() {} },
     lastSpeaker: new Map(),
     groupPrompt: async () => ({ speakers: [], text: '', images: [], archiveMessages: [] }),
@@ -233,9 +241,14 @@ test('05 命令延迟、同一人连发、聊天分段和显式引用保留各�
       for (const text of ['第一段', '第二段'])
         await outbound.sendSegments(chatId, [h.text(text)], text, { throwOnError: true })
       if (!i)
-        await outbound.sendSegments(chatId, [...outbound.quote(chatId, '101'), h.text('显式指定')], '', {
-          throwOnError: true,
-        })
+        await outbound.sendSegments(
+          chatId,
+          [...outbound.quote(chatId, '101'), h.text('显式指定')],
+          '',
+          {
+            throwOnError: true,
+          },
+        )
     })
     queue.release(chatId, token)
   }
@@ -345,7 +358,10 @@ test('06 翻页重试、相同时间戳、合并通知、重启去重与离线�
         const cursor = url.searchParams.get('id')
         cursors.push(cursor)
         if (!cursor)
-          return { items: [p.data.at.items[0]], cursor: { is_end: false, time: 1700000030, id: largeId } }
+          return {
+            items: [p.data.at.items[0]],
+            cursor: { is_end: false, time: 1700000030, id: largeId },
+          }
         assert.equal(url.searchParams.get('at_time'), '1700000030')
         assert.equal(cursor, largeId)
         if (fail || retry) {
@@ -375,7 +391,7 @@ test('06 翻页重试、相同时间戳、合并通知、重启去重与离线�
   assert.deepEqual(cursors.slice(boundary, boundary + 2), [largeId, largeId])
   assert.deepEqual(seen, ['101', largeId])
   const before = cursors.length
-  p.data.at.items[0] = p.data.at.items[2] // 从未投递，但早于本次启动时间。
+  p.data.at.items[0] = p.data.at.items[2]
   stop = run(true)
   await until(() => cursors.length > before)
   await stop()

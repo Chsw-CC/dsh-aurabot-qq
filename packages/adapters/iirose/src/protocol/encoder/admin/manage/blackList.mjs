@@ -1,32 +1,15 @@
-/**
- * 将用户加入黑名单
- * @param username 用户名
- * @param time 持续时间
- * @param intro 原因 (可选)
- * @returns {string}
- */
 export default (username, time, intro) => {
-    return `!h4["4","${username}","${time}","${intro || 'undefined'}"]`;
-};
-/**
- * 查询黑名单列表
- * 发送: !h4["3"]
- * 收到: a2username>$uid>expireAt>intro
- */
+  return `!h4["4","${username}","${time}","${intro || 'undefined'}"]`
+}
+
 export const blackListQuery = () => {
-    return '!h4["3"]';
-};
-/**
- * 移除黑名单
- * 发送: !h4["1","0_uid"]
- */
+  return '!h4["3"]'
+}
+
 export const blackListRemove = (uid) => {
-    return `!h4["1","0_${uid}"]`;
-};
-/**
- * 清空黑名单
- * 发送: !h4["2"]
- */
+  return `!h4["1","0_${uid}"]`
+}
+
 export const blackListClear = () => {
-    return '!h4["2"]';
-};
+  return '!h4["2"]'
+}

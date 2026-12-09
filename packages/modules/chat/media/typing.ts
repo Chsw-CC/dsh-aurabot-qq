@@ -13,10 +13,12 @@ export function createTyping({ isDisposed, getConfig, bot }: TypingDeps) {
     if (chat.kind !== 'private' || !cfg.enabled || typing.has(key)) return
     const account = bot()
     if (typeof account?.sendTyping !== 'function') return
-    const ping = () => { if (!isDisposed()) account.sendTyping(String(chat.userId), 'private').catch(() => {}) }
+    const ping = () => {
+      if (!isDisposed()) account.sendTyping(String(chat.userId), 'private').catch(() => {})
+    }
     ping()
     const started = Date.now()
-    // lifecycle-safe: hub.dispose() 调用 stopAll()
+
     const t = setInterval(() => {
       if (Date.now() - started > 6 * 60_000) return stopTyping(key)
       ping()
@@ -31,7 +33,9 @@ export function createTyping({ isDisposed, getConfig, bot }: TypingDeps) {
     typing.delete(key)
   }
 
-  function stopAll() { for (const key of [...typing.keys()]) stopTyping(key) }
+  function stopAll() {
+    for (const key of [...typing.keys()]) stopTyping(key)
+  }
 
   return { startTyping, stopTyping, stopAll }
 }

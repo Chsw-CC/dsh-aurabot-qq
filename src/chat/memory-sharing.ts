@@ -8,10 +8,21 @@ export type SharingPolicy = {
   group?: { ownerBrief?: { enabled?: boolean; groups?: string[] } }
   debug?: boolean
 }
-export function authorizedGroup(cfg: SharingPolicy, platform: string, botId: string, channelId: string) {
+export function authorizedGroup(
+  cfg: SharingPolicy,
+  platform: string,
+  botId: string,
+  channelId: string,
+) {
   const selected = cfg.memory?.sharedGroups ?? cfg.group?.ownerBrief?.groups
-  return (!selected?.length || selected.includes(channelId)) &&
-    listMembership(cfg.inboundAccess, { platform, id: botId }, { type: 'group', channelId, userId: '' }) === 'whitelisted'
+  return (
+    (!selected?.length || selected.includes(channelId)) &&
+    listMembership(
+      cfg.inboundAccess,
+      { platform, id: botId },
+      { type: 'group', channelId, userId: '' },
+    ) === 'whitelisted'
+  )
 }
 
 export function sharingMode(cfg: SharingPolicy) {

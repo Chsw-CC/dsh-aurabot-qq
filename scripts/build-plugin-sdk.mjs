@@ -5,7 +5,6 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { bundleSdk } from './bundle-sdk.mjs'
 
-// A Git dependency is immutable. Workspace plugins can share the same completed build.
 const root = fileURLToPath(new URL('../', import.meta.url))
 const target = join(root, 'dist', 'sdk')
 if (!existsSync(join(target, 'index.mjs'))) {

@@ -1,8 +1,11 @@
-// `<voice>文字</voice>` 出站：有 TTS 就换成音频，没有就降级成文字。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { h, toText } from '../../src/core/message/element/element.ts'
-import { hasVoiceText, needsVoiceResolve, resolveVoice } from '../../src/core/message/element/voice-element.ts'
+import {
+  hasVoiceText,
+  needsVoiceResolve,
+  resolveVoice,
+} from '../../src/core/message/element/voice-element.ts'
 
 test('<voice>文字</voice> 解析成带正文的 voice 元素', () => {
   const tree = h.parse('<voice>说话语音啦</voice>')
@@ -40,9 +43,13 @@ test('已经有地址的 voice 不再合成', async () => {
 
 test('合成失败降级成文字，并记一条 warn', async () => {
   const warnings = []
-  const out = await resolveVoice('<voice>念不出来</voice>', async () => {
-    throw new Error('语音模块关着')
-  }, { warn: (...args) => warnings.push(args.join(' ')) })
+  const out = await resolveVoice(
+    '<voice>念不出来</voice>',
+    async () => {
+      throw new Error('语音模块关着')
+    },
+    { warn: (...args) => warnings.push(args.join(' ')) },
+  )
 
   assert.deepEqual(out, [{ type: 'text', attrs: { content: '念不出来' } }])
   assert.equal(warnings.length, 1)

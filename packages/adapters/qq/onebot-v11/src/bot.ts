@@ -1,6 +1,3 @@
-// OneBot v11 的 Bot 实现。
-// 只做「平台动作 → OneBot action」的翻译，不碰业务逻辑，也不改消息内容。
-
 import type {
   BotStatus,
   Capability,
@@ -23,7 +20,11 @@ import { toText, type ElementSource } from '../../../../../src/core/message/elem
 import { type VoiceResolver } from '../../../../../src/core/message/element/voice-element.ts'
 
 export interface OneBotCall {
-  (action: string, params?: Record<string, unknown>, options?: { retries?: number; timeoutMs?: number }): Promise<any>
+  (
+    action: string,
+    params?: Record<string, unknown>,
+    options?: { retries?: number; timeoutMs?: number },
+  ): Promise<any>
 }
 
 export interface OneBotBotInit {
@@ -33,7 +34,7 @@ export interface OneBotBotInit {
   isConnected: () => boolean
   selfId?: string
   id?: string
-  /** `<voice>要念的话</voice>` 出站时用它合成音频；不传就按原样发文字。 */
+
   speak?: VoiceResolver
   recordFile?: VoiceResolver
   log?: { warn: (...args: any[]) => void }
@@ -45,7 +46,8 @@ const pokeAttributes = {
 
 export class OneBotBot extends Bot {
   readonly platform = 'qq'
-  readonly replyConstraints = '合并转发请使用已有的转发 ID，例如 <message><message id="转发ID" forward/></message>。自行拼接的子消息只会按普通内容发送。'
+  readonly replyConstraints =
+    '合并转发请使用已有的转发 ID，例如 <message><message id="转发ID" forward/></message>。自行拼接的子消息只会按普通内容发送。'
   readonly replyElements = {
     'onebot:poke': {
       description: '想轻轻提醒对方或回应对方的戳一戳时，在 QQ 会话中戳一下对方。',
@@ -70,7 +72,9 @@ export class OneBotBot extends Bot {
   private readonly log?: { warn: (...args: any[]) => void }
   private state: BotStatus = 'registered'
   private lastError = ''
-  private versionInfo?: Promise<{ app_name?: string; name?: string; app_version?: string } | undefined>
+  private versionInfo?: Promise<
+    { app_name?: string; name?: string; app_version?: string } | undefined
+  >
   private loginGeneration = 0
   private actions: readonly string[] = []
 
@@ -108,10 +112,13 @@ export class OneBotBot extends Bot {
     return this.lastError
   }
 
-  /** 登录核对通过后调用，把真实 QQ 号补进来。 */
   get user(): User {
     const id = this.selfId
-    return { id, name: this.nickname, avatar: id ? 'https://q1.qlogo.cn/g?b=qq&nk=' + encodeURIComponent(id) + '&s=100' : undefined }
+    return {
+      id,
+      name: this.nickname,
+      avatar: id ? 'https://q1.qlogo.cn/g?b=qq&nk=' + encodeURIComponent(id) + '&s=100' : undefined,
+    }
   }
 
   setSelfId(selfId: string, nickname?: string): void {
@@ -140,8 +147,11 @@ export class OneBotBot extends Bot {
   }
 
   private readVersion() {
-    return this.versionInfo ??= this.call('get_version_info', {}, { timeoutMs: 4000, retries: 0 })
-      .catch(() => undefined)
+    return (this.versionInfo ??= this.call(
+      'get_version_info',
+      {},
+      { timeoutMs: 4000, retries: 0 },
+    ).catch(() => undefined))
   }
 
   async discoverNativeActions(): Promise<void> {
@@ -150,7 +160,9 @@ export class OneBotBot extends Bot {
     const result = await this.call('get_supported_actions', {}, opts).catch(() => undefined)
     const names = Array.isArray(result) ? result : result?.actions
     if (generation === this.loginGeneration && this.status === 'online') {
-      this.actions = Array.isArray(names) ? names.filter((name): name is string => typeof name === 'string') : []
+      this.actions = Array.isArray(names)
+        ? names.filter((name): name is string => typeof name === 'string')
+        : []
     }
   }
 
@@ -165,8 +177,16 @@ export class OneBotBot extends Bot {
       if (this.status !== 'online' || this.selfId !== self) throw new BotStateError(this, method)
       return this.call(method, params, { timeoutMs: options?.timeoutMs, retries })
     }
-    return new OneBotMessageEncoder(direct ? { user_id: id } : { group_id: id }, call, options?.sourceUserId,
-      this.speak, this.recordFile, this.log, this.imageByPath, options?.signal)
+    return new OneBotMessageEncoder(
+      direct ? { user_id: id } : { group_id: id },
+      call,
+      options?.sourceUserId,
+      this.speak,
+      this.recordFile,
+      this.log,
+      this.imageByPath,
+      options?.signal,
+    )
   }
 
   async sendPrivateMessage(userId: string, content: unknown, options?: SendOptions) {
@@ -183,7 +203,10 @@ export class OneBotBot extends Bot {
   }
 
   async getUser(userId: string): Promise<User> {
-    const info = await this.callApi('get_stranger_info', { user_id: String(userId), no_cache: true })
+    const info = await this.callApi('get_stranger_info', {
+      user_id: String(userId),
+      no_cache: true,
+    })
     return {
       id: String(info?.user_id ?? userId),
       name: String(info?.remark || info?.nickname || ''),
@@ -204,7 +227,11 @@ export class OneBotBot extends Bot {
 
   async getGuild(guildId: string): Promise<Guild> {
     const info = await this.callApi('get_group_info', { group_id: String(guildId), no_cache: true })
-    return { id: String(info?.group_id ?? guildId), name: String(info?.group_name ?? ''), raw: info }
+    return {
+      id: String(info?.group_id ?? guildId),
+      name: String(info?.group_name ?? ''),
+      raw: info,
+    }
   }
 
   async getGuildList(): Promise<Guild[]> {
@@ -221,7 +248,11 @@ export class OneBotBot extends Bot {
     return (Array.isArray(list) ? list : []).map((item) => {
       const role = String(item?.role ?? '')
       return {
-        user: { id: String(item?.user_id ?? ''), name: String(item?.card || item?.nickname || ''), nick: String(item?.nickname || '') },
+        user: {
+          id: String(item?.user_id ?? ''),
+          name: String(item?.card || item?.nickname || ''),
+          nick: String(item?.nickname || ''),
+        },
         nick: String(item?.card || ''),
         roles: role === 'owner' ? ['owner'] : role === 'admin' ? ['admin'] : [],
         joinedAt: Number(item?.join_time) ? Number(item.join_time) * 1000 : undefined,
@@ -240,21 +271,29 @@ export class OneBotBot extends Bot {
   async getChannelList(guildId: string): Promise<Channel[]> {
     if (guildId) return [await this.getChannel(guildId)]
     const guilds = await this.getGuildList()
-    return guilds.map((guild) => ({ id: guild.id, type: 'text' as const, name: guild.name, guildId: guild.id }))
+    return guilds.map((guild) => ({
+      id: guild.id,
+      type: 'text' as const,
+      name: guild.name,
+      guildId: guild.id,
+    }))
   }
 
   async getMessage(channelId: string, messageId: string): Promise<Message> {
     const info = await this.callApi('get_msg', { message_id: String(messageId) })
     const { type, id: channel } = messageSource(info, this.selfId)
-    if (!channel || channel !== channelId)
-      throw Error('引用消息不属于当前会话')
+    if (!channel || channel !== channelId) throw Error('引用消息不属于当前会话')
     return this.projectMessage(info, channel, type, forwardBudget())
   }
 
   async getMessagePage(channelId: string, query: MessageQuery = {}) {
     const limit = Math.max(1, Math.min(Math.trunc(query.limit || 20), 100))
-    const history = await this.getMessageList(channelId, { ...query, limit: Math.min(limit + 2, 100), order: 'asc' })
-    const preceding = history.filter(message => message.id !== query.next)
+    const history = await this.getMessageList(channelId, {
+      ...query,
+      limit: Math.min(limit + 2, 100),
+      order: 'asc',
+    })
+    const preceding = history.filter((message) => message.id !== query.next)
     const data = preceding.slice(-limit)
     const oldest = data[0]?.id
     const prev = oldest && (preceding.length > limit || history.length === 100) ? oldest : undefined
@@ -269,21 +308,38 @@ export class OneBotBot extends Bot {
     const target = direct ? { user_id: id } : { group_id: id }
     const params: Record<string, unknown> = { ...target, count }
     if (query.next !== undefined) {
-      if (!/^-?\d+$/.test(query.next) || !Number.isSafeInteger(Number(query.next)) || Number(query.next) === 0)
+      if (
+        !/^-?\d+$/.test(query.next) ||
+        !Number.isSafeInteger(Number(query.next)) ||
+        Number(query.next) === 0
+      )
         throw new Error('无效的 OneBot 消息游标')
       params.message_id = Number(query.next)
       params.reverse_order = true
     }
-    const result = await this.callApi(direct ? 'get_friend_msg_history' : 'get_group_msg_history', params)
+    const result = await this.callApi(
+      direct ? 'get_friend_msg_history' : 'get_group_msg_history',
+      params,
+    )
     const rows = Array.isArray(result) ? result : result?.messages
     if (!Array.isArray(rows)) return []
     const budget = forwardBudget()
     const resultRows: Message[] = []
-    for (const item of rows) resultRows.push(await this.projectMessage(item, channelId, direct ? 'private' : 'group', budget))
-    return resultRows.sort((a,b) => (query.order === 'desc' ? -1 : 1) * ((a.createdAt ?? 0) - (b.createdAt ?? 0)))
+    for (const item of rows)
+      resultRows.push(
+        await this.projectMessage(item, channelId, direct ? 'private' : 'group', budget),
+      )
+    return resultRows.sort(
+      (a, b) => (query.order === 'desc' ? -1 : 1) * ((a.createdAt ?? 0) - (b.createdAt ?? 0)),
+    )
   }
 
-  private async projectMessage(raw, channel: string, channelType: Message['channelType'], budget: ReturnType<typeof forwardBudget>) {
+  private async projectMessage(
+    raw,
+    channel: string,
+    channelType: Message['channelType'],
+    budget: ReturnType<typeof forwardBudget>,
+  ) {
     const row = mapMessage(raw, channel)
     const elements = await this.expandForwards(row.elements, row.id, budget)
     return { ...row, channelType, elements, content: toText(elements) }
@@ -295,46 +351,79 @@ export class OneBotBot extends Bot {
   }
 
   async getGuildMember(guildId: string, userId: string): Promise<GuildMember> {
-    const row = await this.callApi('get_group_member_info', {group_id:guildId,user_id:userId,no_cache:true})
-    return {user:{id:String(row.user_id),name:row.nickname}, nick:row.card || undefined,
-      roles:row.role ? [row.role] : [], joinedAt:row.join_time ? Number(row.join_time)*1000 : undefined, raw:row}
+    const row = await this.callApi('get_group_member_info', {
+      group_id: guildId,
+      user_id: userId,
+      no_cache: true,
+    })
+    return {
+      user: { id: String(row.user_id), name: row.nickname },
+      nick: row.card || undefined,
+      roles: row.role ? [row.role] : [],
+      joinedAt: row.join_time ? Number(row.join_time) * 1000 : undefined,
+      raw: row,
+    }
   }
 
-  async handleFriendRequest(flag:string, approve:boolean) {
-    await this.callApi('set_friend_add_request',{flag,approve})
+  async handleFriendRequest(flag: string, approve: boolean) {
+    await this.callApi('set_friend_add_request', { flag, approve })
   }
 
-  async handleGuildMemberRequest(flag:string, approve:boolean, reason='') {
-    await this.callApi('set_group_add_request',{flag,sub_type:'add',approve,reason})
+  async handleGuildMemberRequest(flag: string, approve: boolean, reason = '') {
+    await this.callApi('set_group_add_request', { flag, sub_type: 'add', approve, reason })
   }
 
-  async handleGuildRequest(flag:string, approve:boolean, reason='') {
-    await this.callApi('set_group_add_request',{flag,sub_type:'invite',approve,reason})
+  async handleGuildRequest(flag: string, approve: boolean, reason = '') {
+    await this.callApi('set_group_add_request', { flag, sub_type: 'invite', approve, reason })
   }
 
-  async kickGuildMember(guildId:string,userId:string,permanent=false) {
-    await this.callApi('set_group_kick',{group_id:guildId,user_id:userId,reject_add_request:permanent})
+  async kickGuildMember(guildId: string, userId: string, permanent = false) {
+    await this.callApi('set_group_kick', {
+      group_id: guildId,
+      user_id: userId,
+      reject_add_request: permanent,
+    })
   }
 
-  async muteGuildMember(guildId:string,userId:string,duration:number) {
+  async muteGuildMember(guildId: string, userId: string, duration: number) {
     if (!Number.isFinite(duration) || duration < 0) throw Error('禁言时长应为非负毫秒数')
-    await this.callApi('set_group_ban',{group_id:guildId,user_id:userId,duration:Math.ceil(duration/1000)})
+    await this.callApi('set_group_ban', {
+      group_id: guildId,
+      user_id: userId,
+      duration: Math.ceil(duration / 1000),
+    })
   }
 
-  _request<T = any>(action: string, params: Record<string, unknown> = {}, options?: { timeoutMs?: number }): Promise<T> {
+  _request<T = any>(
+    action: string,
+    params: Record<string, unknown> = {},
+    options?: { timeoutMs?: number },
+  ): Promise<T> {
     return this.internal<T>(action, params, options)
   }
 
-  async createReaction(channelId: string, messageId: string, emoji: string, channelType?: 'private' | 'group'): Promise<void> {
-    if (!/^\d+$/.test(emoji) || !Number.isSafeInteger(Number(emoji))) throw new Error('OneBot 表情回应需要数字编号')
+  async createReaction(
+    channelId: string,
+    messageId: string,
+    emoji: string,
+    channelType?: 'private' | 'group',
+  ): Promise<void> {
+    if (!/^\d+$/.test(emoji) || !Number.isSafeInteger(Number(emoji)))
+      throw new Error('OneBot 表情回应需要数字编号')
     const selfId = this.selfId
     const connection = this.readVersion()
     const version = await connection
-    if (this.selfId !== selfId || this.versionInfo !== connection) throw new BotStateError(this, 'createReaction')
+    if (this.selfId !== selfId || this.versionInfo !== connection)
+      throw new BotStateError(this, 'createReaction')
     const implementation = String(version?.app_name || version?.name || '').toLowerCase()
     if (implementation.includes('lagrange')) {
       if (channelType === 'private') throw new Error('该 OneBot 实现只支持群消息表情回应')
-      await this._request('set_group_reaction', { group_id: channelId, message_id: messageId, code: emoji, is_add: true })
+      await this._request('set_group_reaction', {
+        group_id: channelId,
+        message_id: messageId,
+        code: emoji,
+        is_add: true,
+      })
     } else {
       await this._request('set_msg_emoji_like', { message_id: messageId, emoji_id: Number(emoji) })
     }
@@ -342,20 +431,45 @@ export class OneBotBot extends Bot {
 
   override async sendTyping(channelId: string, type?: Message['channelType']): Promise<void> {
     if (type !== 'private') return
-    await this.call('set_input_status', { user_id: Number(channelId), event_type: 1 }, { timeoutMs: 5000 })
+    await this.call(
+      'set_input_status',
+      { user_id: Number(channelId), event_type: 1 },
+      { timeoutMs: 5000 },
+    )
   }
 
-  override async getFileUrl(channelId: string, file: FileRef, type?: Message['channelType']): Promise<string> {
+  override async getFileUrl(
+    channelId: string,
+    file: FileRef,
+    type?: Message['channelType'],
+  ): Promise<string> {
     if (file.url) return file.url
     if (!file.id) return ''
     const extra = file.extra || {}
-    const r = type === 'private'
-      ? await this.call('get_private_file_url', { user_id: Number(channelId), file_id: file.id, file_hash: String(extra.hash || '') }, { timeoutMs: 15000 })
-      : await this.call('get_group_file_url', { group_id: Number(channelId), file_id: file.id, ...(extra.busid ? { busid: extra.busid } : {}) }, { timeoutMs: 15000 })
+    const r =
+      type === 'private'
+        ? await this.call(
+            'get_private_file_url',
+            { user_id: Number(channelId), file_id: file.id, file_hash: String(extra.hash || '') },
+            { timeoutMs: 15000 },
+          )
+        : await this.call(
+            'get_group_file_url',
+            {
+              group_id: Number(channelId),
+              file_id: file.id,
+              ...(extra.busid ? { busid: extra.busid } : {}),
+            },
+            { timeoutMs: 15000 },
+          )
     return String(r?.url || '')
   }
 
-  override async internal<T = any>(action: string, params: Record<string, unknown> = {}, options?: { timeoutMs?: number }): Promise<T> {
+  override async internal<T = any>(
+    action: string,
+    params: Record<string, unknown> = {},
+    options?: { timeoutMs?: number },
+  ): Promise<T> {
     if (this.status !== 'online') throw new BotStateError(this, action)
     return this.call(action, params, options)
   }
@@ -364,7 +478,6 @@ export class OneBotBot extends Bot {
     if (this.status !== 'online') throw new BotStateError(this, action)
     return this.call(action, params)
   }
-
 }
 
 export function mapMessage(raw: any, channelId: string): Message {
@@ -380,4 +493,3 @@ export function mapMessage(raw: any, channelId: string): Message {
     raw,
   }
 }
-

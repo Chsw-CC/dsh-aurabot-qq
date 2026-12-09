@@ -2,20 +2,48 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createContributions } from '../../src/core/module/kernel/contributions.ts'
 import { aurabotSystemPrompt } from '../../src/persona/personas.ts'
-import { promptMessage, promptQuote, textElements } from '../../packages/modules/chat/format/prompt-message.ts'
+import {
+  promptMessage,
+  promptQuote,
+  textElements,
+} from '../../packages/modules/chat/format/prompt-message.ts'
 import { flatHistory, identityNote } from '../../packages/modules/chat/history.ts'
 import { createSessionBindings } from '../../packages/modules/chat/session/bindings.ts'
 import { h } from '../../src/core/message/element/element.ts'
 import { clockLabel } from '../../src/chat/reply/format/sanitize.ts'
 
 test('#87 ctx.reminder 支持静态文本、动态回调、按房间轮次提醒与插件清理', () => {
-  const recA = { key: 'mod-a', moduleId: 'mod-a', instance: 'mod-a', contexts: [], rules: [], dshTools: [], tools: [] }
-  const recB = { key: 'mod-b', moduleId: 'mod-b', instance: 'mod-b', contexts: [], rules: [], dshTools: [], tools: [] }
-  const live = new Map([['mod-a', recA], ['mod-b', recB]])
-  const reg = createContributions(live, () => ({}), () => {}, () => {})
+  const recA = {
+    key: 'mod-a',
+    moduleId: 'mod-a',
+    instance: 'mod-a',
+    contexts: [],
+    rules: [],
+    dshTools: [],
+    tools: [],
+  }
+  const recB = {
+    key: 'mod-b',
+    moduleId: 'mod-b',
+    instance: 'mod-b',
+    contexts: [],
+    rules: [],
+    dshTools: [],
+    tools: [],
+  }
+  const live = new Map([
+    ['mod-a', recA],
+    ['mod-b', recB],
+  ])
+  const reg = createContributions(
+    live,
+    () => ({}),
+    () => {},
+    () => {},
+  )
 
   recA.contexts.push('【梗知识库】按需查梗')
-  recA.contexts.push(({ chat }) => chat?.kind === 'private' ? ['【动态规则】仅私聊', ''] : '')
+  recA.contexts.push(({ chat }) => (chat?.kind === 'private' ? ['【动态规则】仅私聊', ''] : ''))
   const offTurn1 = reg.addTurnReminder('mod-b', 'private:1#qq/bot', '[GIF 关键帧说明] 3x3 网格图')
   reg.addTurnReminder('mod-b', 'private:2#qq/bot', '其他房间的轮次提醒')
 
@@ -75,12 +103,27 @@ test('#88 入站消息与引用块按 Satori XML 严格转义属性且保留元�
   )
   assert.doesNotMatch(msg, /\{"messageId":/)
 
-  const rows = flatHistory([
-    { id: 'm1', userId: 'bot1', userName: '小鱼', content: '大家好', createdAt: 0 },
-    { id: 'm2', userId: 'u2', userName: '路人', elements: [h.at('bot1', '小鱼'), h.text(' 嗨')], createdAt: 0 },
-  ], 'bot1')
-  assert.equal(rows[0], '<message id="m1" userId="bot1" userName="小鱼" role="bot">大家好</message>')
-  assert.equal(rows[1], '<message id="m2" userId="u2" userName="路人" mentioned="true"><at id="bot1" name="小鱼"/> 嗨</message>')
+  const rows = flatHistory(
+    [
+      { id: 'm1', userId: 'bot1', userName: '小鱼', content: '大家好', createdAt: 0 },
+      {
+        id: 'm2',
+        userId: 'u2',
+        userName: '路人',
+        elements: [h.at('bot1', '小鱼'), h.text(' 嗨')],
+        createdAt: 0,
+      },
+    ],
+    'bot1',
+  )
+  assert.equal(
+    rows[0],
+    '<message id="m1" userId="bot1" userName="小鱼" role="bot">大家好</message>',
+  )
+  assert.equal(
+    rows[1],
+    '<message id="m2" userId="u2" userName="路人" mentioned="true"><at id="bot1" name="小鱼"/> 嗨</message>',
+  )
   assert.match(identityNote('sandbox', 'bot1'), /role="bot"/)
 })
 
@@ -95,9 +138,15 @@ test('#89 会话绑定对重复工具名与冲突 legacy 别名严格去重', ()
           registered.push(tool.name)
           return () => {}
         },
-        restrict() { return () => {} },
+        restrict() {
+          return () => {}
+        },
       },
-      systemPrompt: { context() { return () => {} } },
+      systemPrompt: {
+        context() {
+          return () => {}
+        },
+      },
     },
   }
   const bindings = createSessionBindings({
@@ -106,17 +155,42 @@ test('#89 会话绑定对重复工具名与冲突 legacy 别名严格去重', ()
     getConfig: () => ({ chat: {}, stickers: {} }),
     log: { info() {}, debug() {}, warn() {} },
     buildTools: () => [
-      { name: 'aura-tool-alpha', description: 'a1', parameters: { type: 'object' }, execute: async () => ({ ok: true }) },
-      { name: 'aura-tool-alpha', description: 'a2', parameters: { type: 'object' }, execute: async () => ({ ok: true }) },
+      {
+        name: 'aura-tool-alpha',
+        description: 'a1',
+        parameters: { type: 'object' },
+        execute: async () => ({ ok: true }),
+      },
+      {
+        name: 'aura-tool-alpha',
+        description: 'a2',
+        parameters: { type: 'object' },
+        execute: async () => ({ ok: true }),
+      },
       {
         name: 'aura-tool-beta',
         description: 'b',
         parameters: { type: 'object' },
         execute: async () => ({ ok: true }),
         legacyTools: [
-          { name: 'aura-tool-alpha', description: 'dup-legacy', parameters: { type: 'object' }, execute: async () => ({ ok: true }) },
-          { name: 'aura-tool-old', description: 'old1', parameters: { type: 'object' }, execute: async () => ({ ok: true }) },
-          { name: 'aura-tool-old', description: 'old2', parameters: { type: 'object' }, execute: async () => ({ ok: true }) },
+          {
+            name: 'aura-tool-alpha',
+            description: 'dup-legacy',
+            parameters: { type: 'object' },
+            execute: async () => ({ ok: true }),
+          },
+          {
+            name: 'aura-tool-old',
+            description: 'old1',
+            parameters: { type: 'object' },
+            execute: async () => ({ ok: true }),
+          },
+          {
+            name: 'aura-tool-old',
+            description: 'old2',
+            parameters: { type: 'object' },
+            execute: async () => ({ ok: true }),
+          },
         ],
       },
     ],
@@ -127,7 +201,13 @@ test('#89 会话绑定对重复工具名与冲突 legacy 别名严格去重', ()
     turnGuard: { running: new Set(), groupChatAllowed: () => true },
     outbound: { sendText: async () => {}, sendSticker: async () => {} },
     contextProviders: [],
-    sourcesFor: () => ({ chatId: 'private:1#qq/bot', system: new Map(), context: '', memory: [], userText: '' }),
+    sourcesFor: () => ({
+      chatId: 'private:1#qq/bot',
+      system: new Map(),
+      context: '',
+      memory: [],
+      userText: '',
+    }),
     outputSources: new Map(),
     cleaningFor: () => ({}),
     replyDifferencesFor: () => '',

@@ -3,12 +3,33 @@ import { roomOf, targetForAccount } from '../../../../src/core/bot/room.ts'
 import type { Target } from '../../../../src/types/core/target.ts'
 import { QUOTE_FORWARD_MAX_CHARS } from '../context/context.ts'
 
-type SourceLookup = (request: { target: Target; selfId: string; messageId: string }) => { text: string; at: number } | undefined
+type SourceLookup = (request: {
+  target: Target
+  selfId: string
+  messageId: string
+}) => { text: string; at: number } | undefined
 
-export function createQuoteResolver({ currentMedia, bot, log, selfId, faceName, historyVisible, imagesOf, quoteSource = undefined as SourceLookup | undefined }) {
+export function createQuoteResolver({
+  currentMedia,
+  bot,
+  log,
+  selfId,
+  faceName,
+  historyVisible,
+  imagesOf,
+  quoteSource = undefined as SourceLookup | undefined,
+}) {
   const QUOTE_CACHE_MAX = 200
-  const usable = (el) => [el?.attrs?.url, el?.attrs?.file].some((x) => typeof x === 'string'
-    && (/^https?:\/\//i.test(x) || /^data:image\/[\w.+-]+;base64,/i.test(x) || x.startsWith('base64://') || x.startsWith('file://') || /^[a-zA-Z]:[\\/]/.test(x)))
+  const usable = (el) =>
+    [el?.attrs?.url, el?.attrs?.file].some(
+      (x) =>
+        typeof x === 'string' &&
+        (/^https?:\/\//i.test(x) ||
+          /^data:image\/[\w.+-]+;base64,/i.test(x) ||
+          x.startsWith('base64://') ||
+          x.startsWith('file://') ||
+          /^[a-zA-Z]:[\\/]/.test(x)),
+    )
   const needsHistory = (parsed) => [...parsed.images, ...parsed.stickers].some((el) => !usable(el))
 
   async function fromHistory(account, room, id, current, channelId) {
@@ -16,10 +37,17 @@ export function createQuoteResolver({ currentMedia, bot, log, selfId, faceName, 
     for (const query of attempts) {
       if (!current()) return null
       try {
-        const list = await account.getMessageList(channelId || room.id, { address: !channelId && room.kind === 'private' ? 'user' : 'channel', channelType: room.kind, ...query })
-        const hit = list.find((m) => String(m?.id ?? '') === id
-          && (!channelId || !m.channelId || String(m.channelId) === channelId)
-          && (!m.channelType || m.channelType === room.kind))
+        const list = await account.getMessageList(channelId || room.id, {
+          address: !channelId && room.kind === 'private' ? 'user' : 'channel',
+          channelType: room.kind,
+          ...query,
+        })
+        const hit = list.find(
+          (m) =>
+            String(m?.id ?? '') === id &&
+            (!channelId || !m.channelId || String(m.channelId) === channelId) &&
+            (!m.channelType || m.channelType === room.kind),
+        )
         if (hit) return hit
       } catch (error) {
         log.debug(`引用消息历史也拉不到（${id}）：`, error.message)
@@ -28,14 +56,18 @@ export function createQuoteResolver({ currentMedia, bot, log, selfId, faceName, 
     return null
   }
 
-  const parse = (account, room, message) => parseInbound({
-    bot: { platform: account.platform, id: account.id, selfId: account.selfId },
-    type: room.kind,
-    channelId: room.id,
-    userId: String(message.userId ?? ''),
-    userName: message.userName,
-    elements: message.elements || [],
-  }, faceName)
+  const parse = (account, room, message) =>
+    parseInbound(
+      {
+        bot: { platform: account.platform, id: account.id, selfId: account.selfId },
+        type: room.kind,
+        channelId: room.id,
+        userId: String(message.userId ?? ''),
+        userName: message.userName,
+        elements: message.elements || [],
+      },
+      faceName,
+    )
 
   async function quotedInfo(replyId, ctx = null) {
     const id = String(replyId || '')
@@ -54,7 +86,20 @@ export function createQuoteResolver({ currentMedia, bot, log, selfId, faceName, 
       return cached
     }
     const current = () => currentMedia()?.quotes === quoteCache
-    const out = { ok: false, who: '', uid: '', text: '', source: '', images: [], stickers: [], records: 0, isBot: false, at: 0, chatId, time: 0 }
+    const out = {
+      ok: false,
+      who: '',
+      uid: '',
+      text: '',
+      source: '',
+      images: [],
+      stickers: [],
+      records: 0,
+      isBot: false,
+      at: 0,
+      chatId,
+      time: 0,
+    }
     const account = bot()
     try {
       if (!account) throw new Error('没有可用的 bot')
@@ -66,20 +111,46 @@ export function createQuoteResolver({ currentMedia, bot, log, selfId, faceName, 
         log.debug(`引用原消息没拉到（${id}）：`, error.message)
       }
       if (!current()) return null
-      if (!message || String(message.id ?? '') !== id) message = await fromHistory(account, room, id, current, ctx?.channelId)
+      if (!message || String(message.id ?? '') !== id)
+        message = await fromHistory(account, room, id, current, ctx?.channelId)
       const cached = ctx?.quote
-      if (!message && cached?.id === id && cached.channelId === channelId && !cached.deletedAt && cached.content) {
+      if (
+        !message &&
+        cached?.id === id &&
+        cached.channelId === channelId &&
+        !cached.deletedAt &&
+        cached.content
+      ) {
         message = { ...cached, elements: [{ type: 'text', attrs: { content: cached.content } }] }
       }
-      if (!current() || (message?.channelId && ctx?.channelId && String(message.channelId) !== channelId)
-          || (message?.channelType && message.channelType !== room.kind)) return null
+      if (
+        !current() ||
+        (message?.channelId && ctx?.channelId && String(message.channelId) !== channelId) ||
+        (message?.channelType && message.channelType !== room.kind)
+      )
+        return null
       const target = targetForAccount(chatId, account)
-      if (target && account.selfId && (!message?.userId || String(message.userId) === String(account.selfId))) {
+      if (
+        target &&
+        account.selfId &&
+        (!message?.userId || String(message.userId) === String(account.selfId))
+      ) {
         try {
           const source = quoteSource?.({ target, selfId: String(account.selfId), messageId: id })
-          if (typeof source?.text === 'string' && Number.isFinite(source.at) && source.at > 0 && historyVisible(chatId, account.selfId, source.at)) {
+          if (
+            typeof source?.text === 'string' &&
+            Number.isFinite(source.at) &&
+            source.at > 0 &&
+            historyVisible(chatId, account.selfId, source.at)
+          ) {
             out.source = source.text.slice(0, 4096)
-            message ??= { id, channelId, createdAt: source.at, userId: account.selfId, userName: account.name }
+            message ??= {
+              id,
+              channelId,
+              createdAt: source.at,
+              userId: account.selfId,
+              userName: account.name,
+            }
           }
         } catch (error) {
           log.debug('读取引用消息的来源失败：', error.message)
@@ -98,11 +169,18 @@ export function createQuoteResolver({ currentMedia, bot, log, selfId, faceName, 
           out.time ||= Number(hit.createdAt) || 0
           const again = parse(account, room, hit)
           if (!needsHistory(again)) parsed = again
-          else { parsed.images = [...parsed.images, ...again.images]; parsed.stickers = [...parsed.stickers, ...again.stickers] }
+          else {
+            parsed.images = [...parsed.images, ...again.images]
+            parsed.stickers = [...parsed.stickers, ...again.stickers]
+          }
         }
       }
-      const forwarded = (message.elements || []).some((el) => el.type === 'forward' && el.children?.length)
-      out.text = String(parsed.text || message.content || '').trim().slice(0, forwarded ? QUOTE_FORWARD_MAX_CHARS : 300)
+      const forwarded = (message.elements || []).some(
+        (el) => el.type === 'forward' && el.children?.length,
+      )
+      out.text = String(parsed.text || message.content || '')
+        .trim()
+        .slice(0, forwarded ? QUOTE_FORWARD_MAX_CHARS : 300)
       out.images = parsed.images
       out.stickers = parsed.stickers
       out.records = parsed.records.length
@@ -112,7 +190,12 @@ export function createQuoteResolver({ currentMedia, bot, log, selfId, faceName, 
     } catch (error) {
       log.debug(`引用消息没拉到（${id}）：`, error.message)
     }
-    if (currentMedia()?.quotes !== quoteCache || quoteCache.get(key)?.deleted || !historyVisible(chatId, out.uid, out.time)) return null
+    if (
+      currentMedia()?.quotes !== quoteCache ||
+      quoteCache.get(key)?.deleted ||
+      !historyVisible(chatId, out.uid, out.time)
+    )
+      return null
     if (quoteCache.size >= QUOTE_CACHE_MAX) quoteCache.delete(quoteCache.keys().next().value)
     quoteCache.set(key, out)
     return out
@@ -123,7 +206,12 @@ export function createQuoteResolver({ currentMedia, bot, log, selfId, faceName, 
     const segs = [...q.images, ...q.stickers].slice(0, take)
     if (!segs.length) return []
     const got = await imagesOf({ stickers: [], images: segs })
-    return got.map((x, i) => ({ type: 'image', data: x.data, mediaType: x.mediaType, name: `quote-${q.uid || 'x'}-${i + 1}` }))
+    return got.map((x, i) => ({
+      type: 'image',
+      data: x.data,
+      mediaType: x.mediaType,
+      name: `quote-${q.uid || 'x'}-${i + 1}`,
+    }))
   }
 
   function recall(chatId: string, messageId: string) {

@@ -1,6 +1,3 @@
-/**
- * 云端同步（cnmeme.wiki）与萌娘百科（zh.moegirl.org.cn）在线补全。
- */
 import type { Browser } from 'puppeteer-core'
 import type { MemeEntry } from './store.ts'
 
@@ -24,7 +21,7 @@ export interface SyncProgress {
 function sleepAbortable(ms: number, signal?: AbortSignal): Promise<boolean> {
   if (ms <= 0) return Promise.resolve(!signal?.aborted)
   if (signal?.aborted) return Promise.resolve(false)
-  return new Promise(resolve => {
+  return new Promise((resolve) => {
     const timer = setTimeout(() => {
       signal?.removeEventListener('abort', onAbort)
       resolve(true)
@@ -53,25 +50,36 @@ function mapCnMemeItem(raw: Record<string, unknown>): MemeEntry | null {
   return {
     title,
     summary,
-    aliases: Array.isArray(raw.aliases) ? raw.aliases.map(v => cleanText(v, 64)).filter(Boolean) : [],
-    keywords: Array.isArray(raw.keywords) ? raw.keywords.map(v => cleanText(v, 64)).filter(Boolean) : [],
-    tags: Array.isArray(raw.tags) ? raw.tags.map(v => cleanText(v, 32)).filter(Boolean) : [],
+    aliases: Array.isArray(raw.aliases)
+      ? raw.aliases.map((v) => cleanText(v, 64)).filter(Boolean)
+      : [],
+    keywords: Array.isArray(raw.keywords)
+      ? raw.keywords.map((v) => cleanText(v, 64)).filter(Boolean)
+      : [],
+    tags: Array.isArray(raw.tags) ? raw.tags.map((v) => cleanText(v, 32)).filter(Boolean) : [],
     slug: cleanText(raw.slug, 128) || undefined,
     updatedAt: cleanText(raw.updated_at, 64) || undefined,
     source: 'cloud',
   }
 }
 
-/** 从 cnmeme.wiki 分页拉取云端词库。 */
-export async function fetchCnMemePages(options: {
-  maxPages?: number
-  pageSize?: number
-  signal?: AbortSignal
-  delayBetweenPagesMs?: number
-  onPage?: (info: { page: number; fetchedItems: number }) => void
-  onPageItems?: (items: MemeEntry[], info: { page: number; fetchedItems: number }) => boolean | void
-} = {}): Promise<MemeEntry[]> {
-  const pageSize = Math.max(1, Math.min(CNMEME_MAX_PAGE_SIZE, options.pageSize ?? CNMEME_MAX_PAGE_SIZE))
+export async function fetchCnMemePages(
+  options: {
+    maxPages?: number
+    pageSize?: number
+    signal?: AbortSignal
+    delayBetweenPagesMs?: number
+    onPage?: (info: { page: number; fetchedItems: number }) => void
+    onPageItems?: (
+      items: MemeEntry[],
+      info: { page: number; fetchedItems: number },
+    ) => boolean | void
+  } = {},
+): Promise<MemeEntry[]> {
+  const pageSize = Math.max(
+    1,
+    Math.min(CNMEME_MAX_PAGE_SIZE, options.pageSize ?? CNMEME_MAX_PAGE_SIZE),
+  )
   const maxPages = Math.max(1, Math.min(200, options.maxPages ?? 30))
   const delayMs = Math.max(0, Number(options.delayBetweenPagesMs) || 0)
   const collected: MemeEntry[] = []
@@ -95,7 +103,8 @@ export async function fetchCnMemePages(options: {
       try {
         const body = (await resp.json()) as { detail?: unknown; message?: unknown }
         if (typeof body?.detail === 'string') detail = body.detail
-        else if (Array.isArray(body?.detail) && body.detail[0]?.msg) detail = String(body.detail[0].msg)
+        else if (Array.isArray(body?.detail) && body.detail[0]?.msg)
+          detail = String(body.detail[0].msg)
         else if (typeof body?.message === 'string') detail = body.message
       } catch {}
       throw Error(`cnmeme.wiki 同步失败（HTTP ${resp.status}${detail ? '：' + detail : ''}）`)
@@ -119,7 +128,6 @@ export async function fetchCnMemePages(options: {
   return collected
 }
 
-/** 在线查询 cnmeme.wiki（使用经过验证的 q 参数，而非未过滤的 keyword）。 */
 export async function searchCnMemeOnline(query: string, limit = 3): Promise<MemeEntry[]> {
   const q = cleanText(query, 120)
   if (!q) return []
@@ -150,12 +158,6 @@ interface PuppeteerLike {
   launch(options?: Record<string, unknown>): Promise<Browser>
 }
 
-/**
- * 萌娘百科（zh.moegirl.org.cn）在线补全：
- * 1. 先查 opensearch 轻量接口（毫秒级、无 Cloudflare 拦截）；
- * 2. 若未命中且启用了内置浏览器服务，则通过真实浏览器访问 zh.moegirl.org.cn 全文搜索，
- *    可覆盖社区词库尚未收录的二次元/时事热梗（例如「鱼灾」→「DeepSeek娘」）。
- */
 export async function searchMoegirlOnline(
   query: string,
   puppeteer?: PuppeteerLike | null,
@@ -188,21 +190,29 @@ export async function searchMoegirlOnline(
     }
   } catch {}
 
-  if (hits.length > 0 && hits.some(item => item.summary && !item.summary.startsWith('萌娘百科词条'))) {
+  if (
+    hits.length > 0 &&
+    hits.some((item) => item.summary && !item.summary.startsWith('萌娘百科词条'))
+  ) {
     return hits
   }
 
   if (!puppeteer || typeof puppeteer.launch !== 'function') return hits
   let browser: Browser | null = null
   try {
-    browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] })
+    browser = await puppeteer.launch({
+      headless: true,
+      args: ['--no-sandbox', '--disable-setuid-sandbox'],
+    })
     const page = await browser.newPage()
     await page.setUserAgent(
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
     )
     const targetUrl = hits[0]?.url || `${MOEGIRL_SEARCH_URL}${encodeURIComponent(q)}`
     await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 15_000 })
-    await page.waitForSelector('.mw-search-results, #mw-content-text p', { timeout: 6_000 }).catch(() => {})
+    await page
+      .waitForSelector('.mw-search-results, #mw-content-text p', { timeout: 6_000 })
+      .catch(() => {})
     const extracted = await page.evaluate((maxItems: number) => {
       const doc = (globalThis as any).document
       const loc = (globalThis as any).location
@@ -223,9 +233,16 @@ export async function searchMoegirlOnline(
         return results
       }
       const heading = doc.querySelector('#firstHeading')?.textContent?.trim() || doc.title
-      const paras = Array.from(doc.querySelectorAll('#mw-content-text .mw-parser-output > p') as any[])
-        .map((p: any) => (p.textContent || '').replace(/\[\d+\]/g, '').replace(/\s+/g, ' ').trim())
-        .filter(text => text.length > 12)
+      const paras = Array.from(
+        doc.querySelectorAll('#mw-content-text .mw-parser-output > p') as any[],
+      )
+        .map((p: any) =>
+          (p.textContent || '')
+            .replace(/\[\d+\]/g, '')
+            .replace(/\s+/g, ' ')
+            .trim(),
+        )
+        .filter((text) => text.length > 12)
       if (heading && paras.length) {
         results.push({
           title: heading,
@@ -236,10 +253,9 @@ export async function searchMoegirlOnline(
       return results
     }, limit)
     if (extracted.length) {
-      return extracted.map(item => ({ ...item, source: 'moegirl' as const }))
+      return extracted.map((item) => ({ ...item, source: 'moegirl' as const }))
     }
   } catch {
-    // 浏览器不可用或被质询时优雅降级返回 opensearch 结果
   } finally {
     if (browser) await browser.close().catch(() => {})
   }

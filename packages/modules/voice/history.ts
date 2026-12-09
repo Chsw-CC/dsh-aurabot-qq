@@ -22,7 +22,12 @@ export async function transcribeLastVoice(ctx: PluginContext, request: HistoryRe
     return { ok: false, message: '请以文本传入完整的用户 ID' }
   }
   const user = String(userId ?? '').trim()
-  const online = ctx.bots.list().filter(bot => bot.status === 'online' && (!platform || (bot.platform === platform && bot.id === botId)))
+  const online = ctx.bots
+    .list()
+    .filter(
+      (bot) =>
+        bot.status === 'online' && (!platform || (bot.platform === platform && bot.id === botId)),
+    )
   if (!online.length) return { ok: false, message: '机器人不在线' }
 
   const candidates: { bot: BotLike; id: string }[] = []
@@ -38,14 +43,23 @@ export async function transcribeLastVoice(ctx: PluginContext, request: HistoryRe
   const self = bot.selfId
   const asr = ctx.get<SpeechRecognition>('asr')
   if (!asr?.active()) return { ok: false, message: '请先开启语音识别' }
-  const current = () => bot.status === 'online' && bot.selfId === self && ctx.bots.get(bot.id, bot.platform) === bot &&
-    ctx.get('asr') === asr && asr.active()
+  const current = () =>
+    bot.status === 'online' &&
+    bot.selfId === self &&
+    ctx.bots.get(bot.id, bot.platform) === bot &&
+    ctx.get('asr') === asr &&
+    asr.active()
   const changed = { ok: false, message: '机器人账号或语音识别服务已改变，请重新选择' }
-  const history = await bot.getMessageList(id, { address: 'user', channelType: 'private', limit: 30 })
+  const history = await bot.getMessageList(id, {
+    address: 'user',
+    channelType: 'private',
+    limit: 30,
+  })
   if (!current()) return changed
   let last: { message: Message; element: Element } | undefined
   for (const message of history) {
-    if (message.userId !== id || (message.channelType && message.channelType !== 'private')) continue
+    if (message.userId !== id || (message.channelType && message.channelType !== 'private'))
+      continue
     if (last && (message.createdAt ?? 0) < (last.message.createdAt ?? 0)) continue
     for (const element of message.elements ?? []) {
       if (element.type === 'voice') last = { message, element }
@@ -57,5 +71,10 @@ export async function transcribeLastVoice(ctx: PluginContext, request: HistoryRe
   const { text } = await asr.recognize(input, true, current)
   if (!current()) return changed
   const at = last.message.createdAt
-  return { ok: Boolean(text), heard: text, at: at == null ? '' : new Date(at).toLocaleString(), ms: Date.now() - started }
+  return {
+    ok: Boolean(text),
+    heard: text,
+    at: at == null ? '' : new Date(at).toLocaleString(),
+    ms: Date.now() - started,
+  }
 }

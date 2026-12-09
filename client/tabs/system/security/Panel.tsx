@@ -10,7 +10,10 @@ function Security({ draft, setDraft }) {
     <div className="ab-grid ab-security">
       <style>{styles}</style>
       <Card title="更新推送" desc="插件有新版本时，面板会提示并给出更新命令。">
-        <Row label="订阅不稳定版本" hint="默认只接收正式版。开启后也接收 beta 和 rc 测试版，功能可能不稳定。">
+        <Row
+          label="订阅不稳定版本"
+          hint="默认只接收正式版。开启后也接收 beta 和 rc 测试版，功能可能不稳定。"
+        >
           <Switch on={unstable} onChange={(v) => setDraft(setPath(draft, 'update.unstable', v))} />
         </Row>
       </Card>

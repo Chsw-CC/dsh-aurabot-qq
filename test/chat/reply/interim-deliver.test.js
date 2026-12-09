@@ -1,5 +1,3 @@
-// 分条发出的中间段（chat.everyStep）只发原话：不转语音、不补表情、不按概率改形态。
-// 判定「哪一段该发」在 steps.test.js；这里管「发的时候别加戏」。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -15,9 +13,15 @@ function setup(t, patch = {}) {
   process.env.AURABOT_DATA_DIR = dir
   const file = join(dir, 'voice.wav')
   writeFileSync(file, 'wav')
-  // 一个 1x1 的 PNG，够 sendImage 认出来是图
+
   const png = join(dir, 'dot.png')
-  writeFileSync(png, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'))
+  writeFileSync(
+    png,
+    Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64',
+    ),
+  )
   const calls = []
   const cfg = normalize({
     enabled: true,
@@ -27,14 +31,28 @@ function setup(t, patch = {}) {
     stickers: { enabled: true, autoChance: 1 },
     ...patch,
   })
-  const stickers = { match: () => null, segmentFor: () => null, pickForReply: () => null, markUsed: () => {} }
+  const stickers = {
+    match: () => null,
+    segmentFor: () => null,
+    pickForReply: () => null,
+    markUsed: () => {},
+  }
   const hub = createHub({
     dsh: {},
     stickers,
     getConfig: () => cfg,
     log: Object.fromEntries(['info', 'warn', 'debug', 'error'].map((k) => [k, () => {}])),
-    onebot: { async call(action, params) { calls.push({ action, params }); return { message_id: 1 } } },
-    tts: { async speak() { return { file, engine: 'test' } } },
+    onebot: {
+      async call(action, params) {
+        calls.push({ action, params })
+        return { message_id: 1 }
+      },
+    },
+    tts: {
+      async speak() {
+        return { file, engine: 'test' }
+      },
+    },
   })
   t.after(() => {
     hub.dispose()
@@ -47,35 +65,65 @@ function setup(t, patch = {}) {
 
 const segmentsOf = (calls) => calls.flatMap((c) => (c.params && c.params.message) || [])
 
-test('小绘把引用留给本轮第一条消息，工具前后共用同一轮，新一轮可再引用', async t => {
-  const s = setup(t, { persona: { current: 'xiaohui' }, voice: { enabled: false }, stickers: { enabled: false } })
+test('小绘把引用留给本轮第一条消息，工具前后共用同一轮，新一轮可再引用', async (t) => {
+  const s = setup(t, {
+    persona: { current: 'xiaohui' },
+    voice: { enabled: false },
+    stickers: { enabled: false },
+  })
   const room = 'private:1#qq/adapter-onebot'
   const options = { modelReply: true, replyToken: {}, quoteIds: ['19'] }
-  const reply = body => `<message><quote id="19"/>${body}</message>`
+  const reply = (body) => `<message><quote id="19"/>${body}</message>`
   await s.hub.deliver(room, reply('稍等'), { ...options, interim: true })
   await s.hub.deliver(room, reply('查到了') + reply('明天开'), options)
   await s.hub.deliver(room, reply('还有这条'), { ...options, replyToken: {} })
-  const messages = s.calls.filter(call => call.action === 'send_private_msg').map(call => call.params.message)
-  assert.deepEqual(messages.map(parts => parts.map(el => el.type)), [['reply', 'text'], ['text'], ['text'], ['reply', 'text']])
+  const messages = s.calls
+    .filter((call) => call.action === 'send_private_msg')
+    .map((call) => call.params.message)
+  assert.deepEqual(
+    messages.map((parts) => parts.map((el) => el.type)),
+    [['reply', 'text'], ['text'], ['text'], ['reply', 'text']],
+  )
   assert.equal(messages[0][0].data.id, '19')
 })
 
-test('小绘私聊首条实际发出的气泡默认引用合批的最近消息，显式引用和原生线程优先', async t => {
-  const s = setup(t, { persona: { current: 'xiaohui' }, voice: { enabled: false }, stickers: { enabled: false } })
+test('小绘私聊首条实际发出的气泡默认引用合批的最近消息，显式引用和原生线程优先', async (t) => {
+  const s = setup(t, {
+    persona: { current: 'xiaohui' },
+    voice: { enabled: false },
+    stickers: { enabled: false },
+  })
   const room = 'private:1#qq/adapter-onebot'
   const options = { modelReply: true, replyToken: {}, quoteIds: ['18', '19', '0'] }
-  await s.hub.deliver(room, '<message><sticker name="缺少"/></message><message>稍等</message>', { ...options, interim: true })
+  await s.hub.deliver(room, '<message><sticker name="缺少"/></message><message>稍等</message>', {
+    ...options,
+    interim: true,
+  })
   await s.hub.deliver(room, '<message>拿到了</message>', options)
-  await s.hub.deliver(room, '<message>我懂了</message><message><quote id="18"/>说这条</message>', { ...options, replyToken: {} })
-  await s.hub.deliver(room, '<message>线程内</message>', { ...options, replyToken: { replyTo: 'parent' } })
-  await s.hub.deliver(room, '<message>下一轮没有编号</message>', { modelReply: true, replyToken: {} })
-  const replies = s.calls.filter(call => call.action === 'send_private_msg').map(call => call.params.message.find(el => el.type === 'reply')?.data.id)
+  await s.hub.deliver(room, '<message>我懂了</message><message><quote id="18"/>说这条</message>', {
+    ...options,
+    replyToken: {},
+  })
+  await s.hub.deliver(room, '<message>线程内</message>', {
+    ...options,
+    replyToken: { replyTo: 'parent' },
+  })
+  await s.hub.deliver(room, '<message>下一轮没有编号</message>', {
+    modelReply: true,
+    replyToken: {},
+  })
+  const replies = s.calls
+    .filter((call) => call.action === 'send_private_msg')
+    .map((call) => call.params.message.find((el) => el.type === 'reply')?.data.id)
   assert.deepEqual(replies, ['19', undefined, '18', undefined, undefined, undefined])
 })
 
 test('中间段不转语音：就算对方要语音、概率也是 1', async (t) => {
   const s = setup(t)
-  await s.hub.deliver('private:1#qq/adapter-onebot', '这段是一句普通闲聊，长度完全在语音阈值内', { interim: true, wantVoice: true })
+  await s.hub.deliver('private:1#qq/adapter-onebot', '这段是一句普通闲聊，长度完全在语音阈值内', {
+    interim: true,
+    wantVoice: true,
+  })
   const types = segmentsOf(s.calls).map((x) => x.type)
   assert.ok(!types.includes('record'), '中间段不该被改成语音条：' + JSON.stringify(types))
   assert.ok(types.includes('text'), '原话要以文字发出去')
@@ -98,14 +146,22 @@ test('普通回复照旧加戏：同样配置下会转语音', async (t) => {
 
 test('中间段里的标签还是解析的：markdown 图片不会当文字发', async (t) => {
   const s = setup(t, { voice: { enabled: false }, stickers: { enabled: false } })
-  await s.hub.deliver('private:1#qq/adapter-onebot', '看这个 ![图](' + s.png + ')', { interim: true })
+  await s.hub.deliver('private:1#qq/adapter-onebot', '看这个 ![图](' + s.png + ')', {
+    interim: true,
+  })
   const segs = segmentsOf(s.calls)
-  assert.ok(segs.some((x) => x.type === 'image'), '图片段要发出来：' + JSON.stringify(segs.map((x) => x.type)))
-  const text = segs.filter((x) => x.type === 'text').map((x) => x.data && x.data.text).join('')
+  assert.ok(
+    segs.some((x) => x.type === 'image'),
+    '图片段要发出来：' + JSON.stringify(segs.map((x) => x.type)),
+  )
+  const text = segs
+    .filter((x) => x.type === 'text')
+    .map((x) => x.data && x.data.text)
+    .join('')
   assert.ok(!text.includes('!['), 'markdown 语法不该漏成文字：' + text)
 })
 
-test('模型回复只交付完整消息块：文字可省 text，纯图片进入发送链路', async t => {
+test('模型回复只交付完整消息块：文字可省 text，纯图片进入发送链路', async (t) => {
   const s = setup(t, { voice: { enabled: false }, stickers: { enabled: false } })
   const room = 'private:1#qq/adapter-onebot'
   for (const raw of ['裸文本', '<text>裸文本</text>', '<message>未闭合']) {
@@ -114,27 +170,45 @@ test('模型回复只交付完整消息块：文字可省 text，纯图片进入
   await s.hub.deliver(room, '草稿<message><text>好</text>呀</message>尾注', { modelReply: true })
   await s.hub.deliver(room, '<message><img src="' + s.png + '"/></message>', { modelReply: true })
   const segments = segmentsOf(s.calls)
-  assert.deepEqual(segments.map(item => item.type), ['text', 'image'])
+  assert.deepEqual(
+    segments.map((item) => item.type),
+    ['text', 'image'],
+  )
   assert.equal(segments[0].data.text, '好呀')
 })
 
 for (const width of [3, 4]) {
-  test('模型代码块逐字送达且不会触发块内动作，围栏长度 ' + width, async t => {
+  test('模型代码块逐字送达且不会触发块内动作，围栏长度 ' + width, async (t) => {
     const s = setup(t, { voice: { enabled: false }, stickers: { enabled: false } })
     const fence = '`'.repeat(width)
-    const literal = [fence, '晚风', '<message>晚安</message>', '', '  <img src="demo.png"/> <at:123456> <face:笑>', fence].join('\n')
+    const literal = [
+      fence,
+      '晚风',
+      '<message>晚安</message>',
+      '',
+      '  <img src="demo.png"/> <at:123456> <face:笑>',
+      fence,
+    ].join('\n')
     const compact = fence + ' 晚风 <message>晚安'
     const room = 'group:1#qq/adapter-onebot'
     const opts = { modelReply: true }
     await s.hub.deliver(room, fence + '\n<message>代码里的示例</message>\n' + fence, opts)
-    await s.hub.deliver(room, '<message>' + compact + '</message>块外文字<message>' + literal + '</message>', opts)
-    assert.deepEqual(segmentsOf(s.calls).map(segment => [segment.type, segment.data.text]), [
-      ['text', compact], ['text', literal],
-    ])
+    await s.hub.deliver(
+      room,
+      '<message>' + compact + '</message>块外文字<message>' + literal + '</message>',
+      opts,
+    )
+    assert.deepEqual(
+      segmentsOf(s.calls).map((segment) => [segment.type, segment.data.text]),
+      [
+        ['text', compact],
+        ['text', literal],
+      ],
+    )
   })
 }
 
-test('模型的混合消息保留元素顺序；一个失效的 file URI 不影响后续视频和文字', async t => {
+test('模型的混合消息保留元素顺序；一个失效的 file URI 不影响后续视频和文字', async (t) => {
   const { hub, calls, png } = setup(t, { voice: { enabled: false }, stickers: { enabled: false } })
   const { pathToFileURL } = await import('node:url')
   const base = new URL('.', pathToFileURL(png))
@@ -142,13 +216,25 @@ test('模型的混合消息保留元素顺序；一个失效的 file URI 不影�
   writeFileSync(file, '示例')
   const video = new URL('sample.mp4', base)
   writeFileSync(video, 'adapter fixture')
-  const result = await hub.deliver('private:1#qq/adapter-onebot',
-    '<message>开始<img src="' + pathToFileURL(png).href + '"/><file src="' + file.href +
-    '"/><file src="' + new URL('missing.txt', base).href + '"/><video src="' + video.href + '"/>结束</message>',
-    { modelReply: true })
+  const result = await hub.deliver(
+    'private:1#qq/adapter-onebot',
+    '<message>开始<img src="' +
+      pathToFileURL(png).href +
+      '"/><file src="' +
+      file.href +
+      '"/><file src="' +
+      new URL('missing.txt', base).href +
+      '"/><video src="' +
+      video.href +
+      '"/>结束</message>',
+    { modelReply: true },
+  )
   const parts = segmentsOf(calls)
-  assert.deepEqual(parts.map(part => part.type), ['text', 'image', 'file', 'video', 'text'])
+  assert.deepEqual(
+    parts.map((part) => part.type),
+    ['text', 'image', 'file', 'video', 'text'],
+  )
   assert.equal(parts.at(-1).data.text, '结束')
   assert.equal(result.failed, 1)
-  assert.equal(calls.filter(call => call.params?.message).length, 1)
+  assert.equal(calls.filter((call) => call.params?.message).length, 1)
 })

@@ -5,9 +5,24 @@ import { runPermissionsCommand } from '../helpers/community-command-functions.js
 const owner = { kind: 'private', userId: '123456' }
 const guest = { kind: 'private', userId: '10000002' }
 function setup() {
-  let config = { owners: [{ platform: 'qq', userId: String(owner.userId) }], allow: { private: [], groups: [] }, capabilityAllow: { image: [], song: [], video: [] }, commandAllow: {} }
-  const deps = { getConfig: () => config, setConfig: (v) => { config = v }, extraCommands: [{ name: 'hello', module: 'probe', aliases: [], description: '', authority: 1 }] }
-  return { deps, config: () => config, call: (arg, msg = owner) => runPermissionsCommand(arg, msg, deps) }
+  let config = {
+    owners: [{ platform: 'qq', userId: String(owner.userId) }],
+    allow: { private: [], groups: [] },
+    capabilityAllow: { image: [], song: [], video: [] },
+    commandAllow: {},
+  }
+  const deps = {
+    getConfig: () => config,
+    setConfig: (v) => {
+      config = v
+    },
+    extraCommands: [{ name: 'hello', module: 'probe', aliases: [], description: '', authority: 1 }],
+  }
+  return {
+    deps,
+    config: () => config,
+    call: (arg, msg = owner) => runPermissionsCommand(arg, msg, deps),
+  }
 }
 
 test('owner can inspect and change independent permissions without implicitly granting chat', () => {
@@ -39,5 +54,4 @@ test('permission administration is reserved for the owner private chat', async (
   assert.match(x.call('添加 私聊 10000002', guest), /主人私聊/)
   assert.match(x.call('添加 私聊 10000002', { ...owner, kind: 'group' }), /主人私聊/)
   assert.deepEqual(x.config().allow.private, [])
-
 })

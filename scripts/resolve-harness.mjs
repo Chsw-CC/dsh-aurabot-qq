@@ -13,7 +13,11 @@ function cleanPath(input) {
 }
 
 function isFile(filePath) {
-  try { return statSync(filePath).isFile() } catch { return false }
+  try {
+    return statSync(filePath).isFile()
+  } catch {
+    return false
+  }
 }
 
 function looksLikeElectron(execPath) {
@@ -24,7 +28,13 @@ function looksLikeElectron(execPath) {
 function runtimeEntry(execPath, source) {
   const resolved = cleanPath(execPath)
   if (!resolved || !isFile(resolved)) return null
-  const real = (() => { try { return realpathSync(resolved) } catch { return resolved } })()
+  const real = (() => {
+    try {
+      return realpathSync(resolved)
+    } catch {
+      return resolved
+    }
+  })()
   const isElectron = looksLikeElectron(real)
   const env = isElectron ? { ELECTRON_RUN_AS_NODE: '1' } : {}
   return {
@@ -35,40 +45,44 @@ function runtimeEntry(execPath, source) {
   }
 }
 
-// Accept the install directory, npm package directory or the actual CLI entry.
 function harnessAt(input) {
   if (!input) return
   const path = cleanPath(input)
   if (!path) return
-  const roots = basename(path).toLowerCase() === 'bin.js'
-    ? [dirname(dirname(path))]
-    : [
-        path,
-        join(path, 'node_modules/@deepseek-ai/dsh'),
-        join(path, 'dsh/node_modules/@deepseek-ai/dsh'),
-        join(path, 'resources/app/node_modules/@deepseek-ai/dsh'),
-        join(path, 'resources/dsh/node_modules/@deepseek-ai/dsh'),
-        join(path, 'Contents/Resources/app/node_modules/@deepseek-ai/dsh'),
-      ]
+  const roots =
+    basename(path).toLowerCase() === 'bin.js'
+      ? [dirname(dirname(path))]
+      : [
+          path,
+          join(path, 'node_modules/@deepseek-ai/dsh'),
+          join(path, 'dsh/node_modules/@deepseek-ai/dsh'),
+          join(path, 'resources/app/node_modules/@deepseek-ai/dsh'),
+          join(path, 'resources/dsh/node_modules/@deepseek-ai/dsh'),
+          join(path, 'Contents/Resources/app/node_modules/@deepseek-ai/dsh'),
+        ]
   for (const root of roots) {
     try {
       const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
       if (pkg.name !== '@deepseek-ai/dsh' || !pkg.bin?.dsh) continue
       const bin = realpathSync(join(root, pkg.bin.dsh))
-      if (!statSync(bin).isFile() || (basename(path).toLowerCase() === 'bin.js' && realpathSync(path) !== bin)) continue
-      // 向上回溯安装根目录（跳过 node_modules/@deepseek-ai/dsh）
+      if (
+        !statSync(bin).isFile() ||
+        (basename(path).toLowerCase() === 'bin.js' && realpathSync(path) !== bin)
+      )
+        continue
+
       let harnessDir = dirname(dirname(bin))
       const norm = harnessDir.replace(/\\/g, '/')
       const nmIdx = norm.lastIndexOf('/node_modules/@deepseek-ai/dsh')
       if (nmIdx > 0) harnessDir = resolve(norm.slice(0, nmIdx))
       return { bin, version: pkg.version, harnessDir }
-    } catch { /* Try the next package layout. */ }
+    } catch {}
   }
 }
 
 function desktopRuntimeCandidates(harnessDir) {
   const list = []
-  const addDir = dir => {
+  const addDir = (dir) => {
     if (!dir) return
     const d = cleanPath(dir)
     if (!d) return
@@ -87,7 +101,10 @@ function desktopRuntimeCandidates(harnessDir) {
         { path: join(d, 'node', 'bin', 'node'), source: 'harness-node' },
         { path: join(d, 'runtime', 'node', 'bin', 'node'), source: 'harness-node' },
         { path: join(d, 'Contents', 'MacOS', 'DeepSeek Harness'), source: 'harness-desktop' },
-        { path: join(d, 'DeepSeek Harness.app', 'Contents', 'MacOS', 'DeepSeek Harness'), source: 'harness-desktop' },
+        {
+          path: join(d, 'DeepSeek Harness.app', 'Contents', 'MacOS', 'DeepSeek Harness'),
+          source: 'harness-desktop',
+        },
       )
     } else {
       list.push(
@@ -167,11 +184,12 @@ export function probeNodeVersion(runtime) {
 
 export function formatRuntimeLabel(runtime) {
   const ver = runtime.runtimeVersion || probeNodeVersion(runtime)
-  const tag = runtime.source === 'host'
-    ? '宿主机 Node（未检测到 Harness 内置 Node / 桌面端，可设 DSH_NODE 或运行 pnpm dev --configure）'
-    : runtime.isElectron
-      ? 'DeepSeek Harness 内置 Electron Node（ELECTRON_RUN_AS_NODE=1）'
-      : 'DeepSeek Harness 内置 Node'
+  const tag =
+    runtime.source === 'host'
+      ? '宿主机 Node（未检测到 Harness 内置 Node / 桌面端，可设 DSH_NODE 或运行 pnpm dev --configure）'
+      : runtime.isElectron
+        ? 'DeepSeek Harness 内置 Electron Node（ELECTRON_RUN_AS_NODE=1）'
+        : 'DeepSeek Harness 内置 Node'
   return `${tag}${ver ? ` ${ver}` : ''} [${runtime.nodeExec}]`
 }
 
@@ -185,25 +203,36 @@ function readCache(cachePath) {
 }
 
 export async function resolveHarnessRuntime({ configure = false, requireHarness = true } = {}) {
-  const configDir = process.platform === 'win32'
-    ? process.env.LOCALAPPDATA || join(homedir(), 'AppData/Local')
-    : process.env.XDG_CONFIG_HOME || join(homedir(), '.config')
+  const configDir =
+    process.platform === 'win32'
+      ? process.env.LOCALAPPDATA || join(homedir(), 'AppData/Local')
+      : process.env.XDG_CONFIG_HOME || join(homedir(), '.config')
   const cache = join(configDir, 'AuraBot', 'dev-harness.json')
   const cached = readCache(cache)
   const saved = harnessAt(cached.bin)
   const explicit = process.env.DSH_BIN
   if (explicit && !configure) {
-    if (!statSync(explicit, { throwIfNoEntry: false })?.isFile()) throw Error('DSH_BIN 应指向 Harness 的 Node 入口文件')
+    if (!statSync(explicit, { throwIfNoEntry: false })?.isFile())
+      throw Error('DSH_BIN 应指向 Harness 的 Node 入口文件')
     const resolvedBin = resolve(explicit)
-    const parsed = harnessAt(resolvedBin) || { bin: resolvedBin, version: '', harnessDir: dirname(dirname(resolvedBin)) }
+    const parsed = harnessAt(resolvedBin) || {
+      bin: resolvedBin,
+      version: '',
+      harnessDir: dirname(dirname(resolvedBin)),
+    }
     const rt = resolveNodeForHarness(parsed.harnessDir, cached.runtime)
     return { ...parsed, ...rt }
   }
   const candidates = [process.cwd(), process.env.DSH_HOME]
   for (const entry of (process.env.PATH || '').split(delimiter).filter(Boolean)) {
-    // Unix 全局 npm 可执行文件通常是符号链接，Windows npm 使用同目录的 shim。
-    try { candidates.push(realpathSync(join(entry, 'dsh'))) } catch {}
-    candidates.push(entry, join(entry, '../lib'), basename(entry) === '.bin' ? dirname(dirname(entry)) : undefined)
+    try {
+      candidates.push(realpathSync(join(entry, 'dsh')))
+    } catch {}
+    candidates.push(
+      entry,
+      join(entry, '../lib'),
+      basename(entry) === '.bin' ? dirname(dirname(entry)) : undefined,
+    )
   }
   if (process.platform === 'win32') {
     candidates.push(
@@ -227,23 +256,36 @@ export async function resolveHarnessRuntime({ configure = false, requireHarness 
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
     if (!requireHarness) {
       const rt = resolveNodeForHarness(found?.harnessDir || '', cached.runtime)
-      return { bin: found?.bin || '', version: found?.version || '', harnessDir: found?.harnessDir || '', ...rt }
+      return {
+        bin: found?.bin || '',
+        version: found?.version || '',
+        harnessDir: found?.harnessDir || '',
+        ...rt,
+      }
     }
-    throw Error('找不到可用的 Harness 安装。请设置 DSH_BIN 指向 @deepseek-ai/dsh/lib/bin.js，或在终端运行 pnpm dev --configure。')
+    throw Error(
+      '找不到可用的 Harness 安装。请设置 DSH_BIN 指向 @deepseek-ai/dsh/lib/bin.js，或在终端运行 pnpm dev --configure。',
+    )
   }
   const terminal = createInterface({ input: process.stdin, output: process.stdout })
   const lines = terminal[Symbol.asyncIterator]()
   try {
     while (true) {
       if (found) console.log(`检测到 DeepSeek Harness ${found.version}\n  ${found.bin}`)
-      process.stdout.write(found ? '回车确认，或输入其他 Harness 安装路径：' : '请输入 DeepSeek Harness 安装目录或 lib/bin.js 的路径：')
+      process.stdout.write(
+        found
+          ? '回车确认，或输入其他 Harness 安装路径：'
+          : '请输入 DeepSeek Harness 安装目录或 lib/bin.js 的路径：',
+      )
       const line = await lines.next()
       if (line.done) throw Error('已取消选择 Harness。')
       const input = line.value.trim()
       if (!input && found) {
         let rt = resolveNodeForHarness(found.harnessDir, cached.runtime)
         console.log(`当前 Node 运行时：${formatRuntimeLabel(rt)}`)
-        process.stdout.write('回车确认该运行时，或输入 DeepSeek Harness 内置 node / 桌面端可执行文件路径：')
+        process.stdout.write(
+          '回车确认该运行时，或输入 DeepSeek Harness 内置 node / 桌面端可执行文件路径：',
+        )
         const rtLine = await lines.next()
         let runtimePath = rt.source === 'host' ? '' : rt.nodeExec
         if (!rtLine.done && rtLine.value.trim()) {
@@ -256,13 +298,20 @@ export async function resolveHarnessRuntime({ configure = false, requireHarness 
           }
         }
         mkdirSync(dirname(cache), { recursive: true })
-        writeFileSync(cache, JSON.stringify({ bin: found.bin, ...(runtimePath ? { runtime: runtimePath } : {}) }) + '\n', 'utf8')
+        writeFileSync(
+          cache,
+          JSON.stringify({ bin: found.bin, ...(runtimePath ? { runtime: runtimePath } : {}) }) +
+            '\n',
+          'utf8',
+        )
         return { ...found, ...rt }
       }
       found = harnessAt(input)
       if (!found) console.log('没有找到有效的 @deepseek-ai/dsh 包和启动文件，请重新输入。')
     }
-  } finally { terminal.close() }
+  } finally {
+    terminal.close()
+  }
 }
 
 export async function resolveHarness(configure) {

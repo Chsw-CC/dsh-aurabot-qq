@@ -8,7 +8,10 @@ import { isAbsolute, join } from 'node:path'
 import { normalize } from '../../src/core/config/index.ts'
 import { createStickerStore } from '../../packages/modules/stickers/store.ts'
 
-const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
+const png = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+  'base64',
+)
 const base64 = 'base64://' + png.toString('base64')
 
 function makeStore(t, addFace) {
@@ -21,7 +24,10 @@ function makeStore(t, addFace) {
     cleanupDir(root)
   })
   const calls = []
-  const cfg = normalize({ enabled: true, stickers: { enabled: true, collect: true, caption: false } })
+  const cfg = normalize({
+    enabled: true,
+    stickers: { enabled: true, collect: true, caption: false },
+  })
   const store = createStickerStore({
     dsh: null,
     getConfig: () => cfg,
@@ -48,16 +54,25 @@ test('#502 手动收藏先传本地文件，并写入 QQ 备注', async (t) => {
   const r = await store.addFromBuffer(png, { name: '测试' })
   assert.equal(r.ok, true)
   assert.equal(r.item.emojiId, 'e1')
-  assert.deepEqual(calls.map(([action]) => action), ['add_custom_face', 'modify_custom_face'])
+  assert.deepEqual(
+    calls.map(([action]) => action),
+    ['add_custom_face', 'modify_custom_face'],
+  )
   assert.deepEqual(calls[1][1], { emoji_id: 'e1', desc: '测试' })
 })
 
 test('#502 自动收藏先传本地文件', async (t) => {
   const { store, calls } = makeStore(t, pathOnly)
-  const r = await store.collect({ type: 'image', attrs: { url: base64, sticker: true } }, 'private:1#qq/adapter-onebot')
+  const r = await store.collect(
+    { type: 'image', attrs: { url: base64, sticker: true } },
+    'private:1#qq/adapter-onebot',
+  )
   assert.equal(r.ok, true, r.reason)
   assert.equal(r.item.emojiId, 'e1')
-  assert.deepEqual(calls.map(([action]) => action), ['add_custom_face'])
+  assert.deepEqual(
+    calls.map(([action]) => action),
+    ['add_custom_face'],
+  )
 })
 
 test('#502 网关读不到路径时保留本地表情，不改用 base64', async (t) => {
@@ -73,7 +88,9 @@ test('#502 网关读不到路径时保留本地表情，不改用 base64', async
 })
 
 test('#502 网关收藏超时保留本地表情', async (t) => {
-  const { store, calls } = makeStore(t, () => { throw Object.assign(new Error('网关超时'), { uncertain: true }) })
+  const { store, calls } = makeStore(t, () => {
+    throw Object.assign(new Error('网关超时'), { uncertain: true })
+  })
   const r = await store.addFromBuffer(png)
   assert.equal(r.ok, true)
   assert.equal(store.library().items[0].emojiId, '')

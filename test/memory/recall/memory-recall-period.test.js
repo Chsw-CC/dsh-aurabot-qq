@@ -1,4 +1,3 @@
-// 定点查记忆：recall_memory 的 period 时间窗透传到检索层，过期记忆在窗口内仍能翻出。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -21,12 +20,16 @@ async function setup(t) {
   const dir = tempV2Dir(join(tmpdir(), 'aurabot-recall-period-'))
   const previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
-  const cfg = normalize({ owners: [{ platform: 'qq', userId: String(OWNER) }], model: { provider: 'p', model: 'm' } })
-  const builders = []
-  const mem = await installMemory(t, { cfg, log, tool: (builder) => builders.push(builder),
+  const cfg = normalize({
+    owners: [{ platform: 'qq', userId: String(OWNER) }],
+    model: { provider: 'p', model: 'm' },
   })
+  const builders = []
+  const mem = await installMemory(t, { cfg, log, tool: (builder) => builders.push(builder) })
   const chat = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot` }
-  const tool = builders.flatMap((b) => b({ chat, level: 'full', sessionId: 's1' })).find((x) => x.name === 'aura-tool-recall_memory')
+  const tool = builders
+    .flatMap((b) => b({ chat, level: 'full', sessionId: 's1' }))
+    .find((x) => x.name === 'aura-tool-recall_memory')
   assert.ok(tool, '应该注册 recall_memory 工具')
   t.after(() => {
     if (previous === undefined) delete process.env.AURABOT_DATA_DIR
@@ -38,7 +41,15 @@ async function setup(t) {
 
 test('recall_memory：period 定点翻出已过期的记忆，不填保持原行为', async (t) => {
   const { mem, tool } = await setup(t)
-  const r = await mem.add({ text: '主人约了那天一起看樱花', about: OWNER, source: 'tool', chatId: `private:${OWNER}#qq/adapter-onebot`, validFrom: dayStr(40), validUntil: dayStr(10), importance: 0.6 })
+  const r = await mem.add({
+    text: '主人约了那天一起看樱花',
+    about: OWNER,
+    source: 'tool',
+    chatId: `private:${OWNER}#qq/adapter-onebot`,
+    validFrom: dayStr(40),
+    validUntil: dayStr(10),
+    importance: 0.6,
+  })
   assert.equal(r.ok, true)
 
   const outside = await tool.execute({ query: '樱花' })

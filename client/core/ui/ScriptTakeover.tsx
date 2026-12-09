@@ -9,7 +9,13 @@ interface LocalScript {
   file: string
   path: string
 }
-export const scriptSlots = { voice: 'tts', asr: 'asr', imagegen: 'image', video: 'video', song: 'song' }
+export const scriptSlots = {
+  voice: 'tts',
+  asr: 'asr',
+  imagegen: 'image',
+  video: 'video',
+  song: 'song',
+}
 
 export function useLocalScripts(enabled: boolean, config) {
   const [scripts, setScripts] = useState([] as LocalScript[])

@@ -78,7 +78,11 @@ test('6. Koishi 风格常驻「⋯」字段菜单（编辑 JSON / 撤销更改 /
   assert.ok(dialogSrc.includes('export function editJsonDialog'), 'dialog.ts 应导出 editJsonDialog')
   assert.ok(dialogSrc.includes('复制到剪贴板'), 'JSON 编辑器弹窗应包含「复制到剪贴板」')
   assert.ok(dialogSrc.includes('保存更改'), 'JSON 编辑器弹窗应包含「保存更改」')
-  assert.match(browserPanelSrc, /BoundField\s+path="browser\.useDshSidebar"/, 'useDshSidebar 应包裹在 BoundField 中从而拥有右侧菜单')
+  assert.match(
+    browserPanelSrc,
+    /BoundField\s+path="browser\.useDshSidebar"/,
+    'useDshSidebar 应包裹在 BoundField 中从而拥有右侧菜单',
+  )
   assert.match(panelSrc, /<FieldSaved\.Provider\b/)
 })
 
@@ -128,7 +132,11 @@ test('10. 保存提示统一顶部居中单条 toast，不再渲染底部重复�
 })
 
 test('11. 前端性能优化：移除顶层 :has(...)、星图去掉 ctx.filter blur、保留鼠标跟随眼睛、支持精简动效开关', () => {
-  for (const cssFile of ['client/core/ui/brand-mark.css', 'client/core/ui/console-controls.css', 'client/core/ui/tide.css']) {
+  for (const cssFile of [
+    'client/core/ui/brand-mark.css',
+    'client/core/ui/console-controls.css',
+    'client/core/ui/tide.css',
+  ]) {
     const css = read(cssFile)
     assert.doesNotMatch(css, /\.ab-root:has\(/, `${cssFile} 不应再使用顶层 .ab-root:has(...)`)
   }
@@ -139,32 +147,63 @@ test('11. 前端性能优化：移除顶层 :has(...)、星图去掉 ctx.filter 
 
   const brandMarkSrc = read('client/core/ui/BrandMark.tsx')
   assert.match(brandMarkSrc, /pointermove/, '应保留鼠标跟随小眼睛')
-  assert.match(brandMarkSrc, /hasRect\s*=\s*false[\s\S]*measure\s*=\s*\(\)/, '小眼睛应缓存边界矩形避免频繁重排')
+  assert.match(
+    brandMarkSrc,
+    /hasRect\s*=\s*false[\s\S]*measure\s*=\s*\(\)/,
+    '小眼睛应缓存边界矩形避免频繁重排',
+  )
 
   const appearanceSrc = read('client/tabs/appearance/Panel.tsx')
   assert.ok(appearanceSrc.includes('精简动效'), '外观设置应提供「精简动效」开关')
 
-  const map = new Map([['aurabot.theme', 'mono'], ['aurabot.reducedMotion', '1']])
+  const map = new Map([
+    ['aurabot.theme', 'mono'],
+    ['aurabot.reducedMotion', '1'],
+  ])
   const storage = { getItem: (k) => map.get(k) ?? null, setItem: (k, v) => map.set(k, v) }
   assert.equal(readAppearance(storage).reducedMotion, true)
 })
 
 test('12. 左侧绿色状态竖线仅在未保存改动(data-dirty)时亮起，保存后清除，且自定义面板全部接入', () => {
   const css = read('client/core/ui/console-controls.css')
-  assert.doesNotMatch(css, /\.ab-setting-actions\[data-modified\]\)::before/, '保存后(data-modified)不应再保持绿色竖线')
+  assert.doesNotMatch(
+    css,
+    /\.ab-setting-actions\[data-modified\]\)::before/,
+    '保存后(data-modified)不应再保持绿色竖线',
+  )
   assert.match(css, /\.ab-row\[data-dirty\]::before/, 'Row 支持直接通过 data-dirty 点亮绿色竖线')
-  assert.match(css, /\.ab-setting-actions\[data-dirty\]\)::before/, 'BoundField 未保存改动应点亮绿色竖线')
+  assert.match(
+    css,
+    /\.ab-setting-actions\[data-dirty\]\)::before/,
+    'BoundField 未保存改动应点亮绿色竖线',
+  )
 
   const controls = read('client/core/ui/Controls.tsx')
-  assert.match(controls, /hasBaseline\s*=\s*hasSaved\s*\|\|\s*hasDefault/, 'BoundField 在未落盘字段上也应能识别未保存改动')
+  assert.match(
+    controls,
+    /hasBaseline\s*=\s*hasSaved\s*\|\|\s*hasDefault/,
+    'BoundField 在未落盘字段上也应能识别未保存改动',
+  )
   assert.match(controls, /data-dirty=\{dirty \? '' : undefined\}/)
 
   const purpose = read('packages/modules/purpose/web/Panel.tsx')
-  assert.match(purpose, /<FieldSaved\.Provider\s+value=\{scopedSaved\}>/, '主动私聊自定义面板应向 BoundField 提供按账号作用域的已保存配置')
+  assert.match(
+    purpose,
+    /<FieldSaved\.Provider\s+value=\{scopedSaved\}>/,
+    '主动私聊自定义面板应向 BoundField 提供按账号作用域的已保存配置',
+  )
 
   const memeWiki = read('packages/modules/meme-wiki/web/Panel.tsx')
-  assert.match(memeWiki, /BoundField\s+path="ext\.meme-wiki\.maxSyncPages"/, '梗知识库自定义面板应接入 BoundField')
+  assert.match(
+    memeWiki,
+    /BoundField\s+path="ext\.meme-wiki\.maxSyncPages"/,
+    '梗知识库自定义面板应接入 BoundField',
+  )
 
   const outputStyle = read('packages/modules/output-style/web/Panel.tsx')
-  assert.match(outputStyle, /BoundField\s+path="ext\.output-style\.strength"/, '输出风格控制自定义面板应接入 BoundField')
+  assert.match(
+    outputStyle,
+    /BoundField\s+path="ext\.output-style\.strength"/,
+    '输出风格控制自定义面板应接入 BoundField',
+  )
 })

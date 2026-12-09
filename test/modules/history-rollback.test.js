@@ -15,7 +15,7 @@ import {
   scheduleRollback,
 } from '../../packages/app/backup/reset.ts'
 
-test('历史回滚：先归档当前数据再从历史快照恢复，且原始快照完整保留可重复回滚', t => {
+test('历史回滚：先归档当前数据再从历史快照恢复，且原始快照完整保留可重复回滚', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'aurabot-rollback-test-'))
   const v2 = join(root, 'v2')
   const prev = process.env.AURABOT_DATA_DIR
@@ -27,7 +27,11 @@ test('历史回滚：先归档当前数据再从历史快照恢复，且原始�
   })
 
   mkdirSync(join(v2, 'config'), { recursive: true })
-  writeFileSync(join(v2, 'config', 'settings.json'), JSON.stringify({ marker: 'v1-snapshot' }), 'utf8')
+  writeFileSync(
+    join(v2, 'config', 'settings.json'),
+    JSON.stringify({ marker: 'v1-snapshot' }),
+    'utf8',
+  )
   writeFileSync(join(v2, 'config.json'), JSON.stringify({ marker: 'v1-root' }), 'utf8')
 
   scheduleReset(true)
@@ -35,7 +39,11 @@ test('历史回滚：先归档当前数据再从历史快照恢复，且原始�
   assert.ok(archived && existsSync(archived), '重置时应产生历史备份快照')
 
   mkdirSync(join(v2, 'config'), { recursive: true })
-  writeFileSync(join(v2, 'config', 'settings.json'), JSON.stringify({ marker: 'v2-current' }), 'utf8')
+  writeFileSync(
+    join(v2, 'config', 'settings.json'),
+    JSON.stringify({ marker: 'v2-current' }),
+    'utf8',
+  )
   writeFileSync(join(v2, 'config.json'), JSON.stringify({ marker: 'v2-root' }), 'utf8')
 
   const list = listHistorySnapshots()
@@ -59,11 +67,14 @@ test('历史回滚：先归档当前数据再从历史快照恢复，且原始�
 
   const afterList = listHistorySnapshots()
   assert.equal(afterList.length, 2, '原快照应完整保留，同时新增回滚前快照')
-  assert.ok(afterList.some(item => item.id === snap.id), '原快照不可被消费删除')
+  assert.ok(
+    afterList.some((item) => item.id === snap.id),
+    '原快照不可被消费删除',
+  )
   assert.equal(rollbackPending(), false)
 })
 
-test('共享完整快照备份：手动完整备份与重置前备份共用同一目录结构且支持直接回滚', t => {
+test('共享完整快照备份：手动完整备份与重置前备份共用同一目录结构且支持直接回滚', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'aurabot-full-snapshot-test-'))
   const v2 = join(root, 'v2')
   const prev = process.env.AURABOT_DATA_DIR
@@ -85,7 +96,7 @@ test('共享完整快照备份：手动完整备份与重置前备份共用同�
   const progress = []
   const created = createFullSnapshot({
     kind: 'backup',
-    onProgress: p => progress.push({ ...p }),
+    onProgress: (p) => progress.push({ ...p }),
   })
   assert.equal(created.kind, 'backup')
   assert.equal(created.label, '手动完整备份')
@@ -103,12 +114,18 @@ test('共享完整快照备份：手动完整备份与重置前备份共用同�
   scheduleRollback(created.id)
   const rolled = applyPendingRollback()
   assert.equal(rolled.snapshotId, created.id)
-  assert.equal(JSON.parse(readFileSync(join(v2, 'config', 'global.json'), 'utf8')).marker, 'manual-v1')
-  assert.equal(readFileSync(join(v2, 'data', 'plugins', 'demo', 'state.db'), 'utf8'), 'sqlite-bytes')
+  assert.equal(
+    JSON.parse(readFileSync(join(v2, 'config', 'global.json'), 'utf8')).marker,
+    'manual-v1',
+  )
+  assert.equal(
+    readFileSync(join(v2, 'data', 'plugins', 'demo', 'state.db'), 'utf8'),
+    'sqlite-bytes',
+  )
   assert.equal(created.path.startsWith(join(v2, '.backup')), true, '快照应统一存放在 v2/.backup 下')
 })
 
-test('防嵌套膨胀：连续多次完整备份与重置均跳过 .backup，绝不出现递归嵌套备份', t => {
+test('防嵌套膨胀：连续多次完整备份与重置均跳过 .backup，绝不出现递归嵌套备份', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'aurabot-no-nesting-test-'))
   const v2 = join(root, 'v2')
   const prev = process.env.AURABOT_DATA_DIR
@@ -138,11 +155,19 @@ test('防嵌套膨胀：连续多次完整备份与重置均跳过 .backup，绝
 
   for (let i = 1; i <= 3; i++) {
     mkdirSync(join(v2, 'config'), { recursive: true })
-    writeFileSync(join(v2, 'config', 'global.json'), JSON.stringify({ marker: `reset-${i}` }), 'utf8')
+    writeFileSync(
+      join(v2, 'config', 'global.json'),
+      JSON.stringify({ marker: `reset-${i}` }),
+      'utf8',
+    )
     scheduleReset(true)
     const archived = applyPendingReset()
     assert.ok(archived && archived.startsWith(join(v2, '.backup')))
-    assert.equal(existsSync(join(archived, '.backup')), false, `第 ${i} 次重置归档中不得包含 .backup`)
+    assert.equal(
+      existsSync(join(archived, '.backup')),
+      false,
+      `第 ${i} 次重置归档中不得包含 .backup`,
+    )
   }
 
   const all = listHistorySnapshots()

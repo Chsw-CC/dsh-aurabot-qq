@@ -9,13 +9,21 @@ export async function bundleSdk(root, target, { collectSources = false } = {}) {
   const runtime = await build({
     entryPoints: [join(root, 'packages/sdk/index.ts')],
     outfile: join(target, 'index.mjs'),
-    banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" },
-    bundle: true, platform: 'node', target: 'node22', format: 'esm', legalComments: 'none',
-    absWorkingDir: root, metafile: collectSources,
+    banner: {
+      js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);",
+    },
+    bundle: true,
+    platform: 'node',
+    target: 'node22',
+    format: 'esm',
+    minifyWhitespace: true,
+    legalComments: 'none',
+    absWorkingDir: root,
+    metafile: collectSources,
   })
   await cp(join(root, 'packages/sdk/types'), join(target, 'types'), { recursive: true })
   await copyFile(join(root, 'packages/sdk/aurabot.d.ts'), join(target, 'aurabot.d.ts'))
-  // Bundle the shared framework types so the published SDK has no source-tree imports.
+
   const types = await rollup({
     input: join(root, 'packages/sdk/types/platform.d.ts'),
     plugins: [dts({ tsconfig: join(root, 'tsconfig.json'), respectExternal: true })],

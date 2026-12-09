@@ -43,7 +43,14 @@ export async function startRecordDatabase(backend: RecordBackend, directory: Ide
     }
     table(sel: any, env?: any): any[] {
       if (typeof sel !== 'string' || !isIdentity(sel)) return super.table(sel, env)
-      const items = directory.list(sel === 'user' ? 'users' : 'channels', '', '', '', 2147483647, 0).rows
+      const items = directory.list(
+        sel === 'user' ? 'users' : 'channels',
+        '',
+        '',
+        '',
+        2147483647,
+        0,
+      ).rows
       const extra = new Map((this._store[sel] || []).map((row) => [keyOf(row, primary), row]))
       return items.map((item: any) => {
         const key = keyOf(item, primary)
@@ -55,7 +62,9 @@ export async function startRecordDatabase(backend: RecordBackend, directory: Ide
           nickname: item.nickname,
           auth: item.effective,
           seen: item.seen,
-          ...(sel === 'user' ? { channelId: Array.isArray(item.channelId) ? [...item.channelId] : [] } : {}),
+          ...(sel === 'user'
+            ? { channelId: Array.isArray(item.channelId) ? [...item.channelId] : [] }
+            : {}),
         }
         for (const change of profiles)
           if (keyOf(change.key, primary) === key) Object.assign(row, change.patch)
@@ -85,20 +94,28 @@ export async function startRecordDatabase(backend: RecordBackend, directory: Ide
         const indexes = structuredClone(this._indexes)
         try {
           const result = await inside.run(true, run)
-          const published:Parameters<IdentityDirectory['publish']>[0] = []
-          for (const {key,patch} of profiles) {
-            const entry = this._store.identity_subject?.find(r => keyOf(r,primary) === keyOf(key,primary))
+          const published: Parameters<IdentityDirectory['publish']>[0] = []
+          for (const { key, patch } of profiles) {
+            const entry = this._store.identity_subject?.find(
+              (r) => keyOf(r, primary) === keyOf(key, primary),
+            )
             if (!entry) throw Error('账号已移除')
-            const fields = Object.fromEntries(Object.entries(patch).map(([name,value]) => {
-              if (name === 'auth') return ['level',key.kind === 'user' && value >= 4 ? null : value]
-              if (typeof value !== 'string' || value.length > (name === 'nickname' ? 128 : 256)) throw Error('无效的账号名称或昵称')
-              return [name,value.trim()]
-            }))
-            Object.assign(entry,fields)
+            const fields = Object.fromEntries(
+              Object.entries(patch).map(([name, value]) => {
+                if (name === 'auth')
+                  return ['level', key.kind === 'user' && value >= 4 ? null : value]
+                if (typeof value !== 'string' || value.length > (name === 'nickname' ? 128 : 256))
+                  throw Error('无效的账号名称或昵称')
+                return [name, value.trim()]
+              }),
+            )
+            Object.assign(entry, fields)
             changes.add('identity_subject')
-            published.push({key,patch:fields})
+            published.push({ key, patch: fields })
           }
-          const writes = [...changes].filter((k) => Object.hasOwn(this._store, k)).map((k) => this.image(k))
+          const writes = [...changes]
+            .filter((k) => Object.hasOwn(this._store, k))
+            .map((k) => this.image(k))
           const drops = [...changes].filter((k) => !Object.hasOwn(this._store, k))
           if (writes.length || drops.length) backend.commit(writes, drops)
           directory.publish(published)
@@ -132,17 +149,21 @@ export async function startRecordDatabase(backend: RecordBackend, directory: Ide
         return
       await this.batch(async () => {
         if (!Object.hasOwn(this._store, name)) this._store[name] = []
-        // Old SQL journals did not store Minato field types. Interpret their storage
-        // values when a plugin redeclares a JSON, list, timestamp or boolean field.
+
         if (previous)
           for (const row of this._store[name])
             for (const [key, field] of Object.entries(next.fields)) {
               const before = previous.fields[key]?.type
               const value = row[key]
               if (value == null || before === field.type) continue
-              if (field.type === 'json' && ['text', 'string'].includes(before) && typeof value === 'string')
+              if (
+                field.type === 'json' &&
+                ['text', 'string'].includes(before) &&
+                typeof value === 'string'
+              )
                 row[key] = JSON.parse(value)
-              if (field.type === 'list' && typeof value === 'string') row[key] = value ? value.split(',') : []
+              if (field.type === 'list' && typeof value === 'string')
+                row[key] = value ? value.split(',') : []
               if (field.type === 'boolean' && typeof value === 'number') row[key] = Boolean(value)
               if (['date', 'time', 'timestamp'].includes(field.type) && typeof value === 'number')
                 row[key] = new Date(value)
@@ -174,7 +195,8 @@ export async function startRecordDatabase(backend: RecordBackend, directory: Ide
       const { table, model } = sel
       if (model.autoInc) {
         let counter = this._store._fields.find((f) => f.table === table)
-        if (!counter) this._store._fields.push((counter = { table, field: model.primary, autoInc: 0 }))
+        if (!counter)
+          this._store._fields.push((counter = { table, field: model.primary, autoInc: 0 }))
         for (const row of this._store[table])
           counter.autoInc = Math.max(counter.autoInc, Number(row[model.primary]) || 0)
       }
@@ -222,7 +244,11 @@ export async function startRecordDatabase(backend: RecordBackend, directory: Ide
         }
         const fields = Object.keys(update)
         const builtinFields = identityFieldsFor(sel.table)
-        if (fields.some((k) => Object.hasOwn(builtinFields, k) && !['name', 'nickname', 'auth'].includes(k)))
+        if (
+          fields.some(
+            (k) => Object.hasOwn(builtinFields, k) && !['name', 'nickname', 'auth'].includes(k),
+          )
+        )
           throw Error('账号主键、所在群组与最近活动时间由适配器维护')
         const rows = this.table(sel.table).filter((r) => executeQuery(r, sel.query, sel.ref))
         for (const row of rows) {
@@ -270,8 +296,16 @@ export async function startRecordDatabase(backend: RecordBackend, directory: Ide
     await fiber
     const service: Database = context.database
     for (const name of ['user', 'channel'])
-      service.extend(name as never, { ...identityFieldsFor(name), ...(name === 'channel' && { assignee: 'string', flag: 'unsigned' }) } as never, { primary: [...primary] } as never)
-    for (const t of catalog.values()) service.extend(t.name as never, unpack(t.fields), t.config as never)
+      service.extend(
+        name as never,
+        {
+          ...identityFieldsFor(name),
+          ...(name === 'channel' && { assignee: 'string', flag: 'unsigned' }),
+        } as never,
+        { primary: [...primary] } as never,
+      )
+    for (const t of catalog.values())
+      service.extend(t.name as never, unpack(t.fields), t.config as never)
     await service.prepared()
     const detach = await directory.attach?.(service)
     return {

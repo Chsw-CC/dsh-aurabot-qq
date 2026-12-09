@@ -1,5 +1,3 @@
-// 使用 DeepSeek Harness 内置 Node 运行时执行构建、检查、测试等项目脚本。
-// 若当前安装不含内置 Node/Electron，自动回退到宿主机 Node 并给出提示。
 import { spawnSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -45,7 +43,7 @@ if (argv[0] === '--check') {
 
 if (argv[0] === '--test') {
   const extra = argv.slice(1)
-  const hasTargets = extra.some(arg => !arg.startsWith('-'))
+  const hasTargets = extra.some((arg) => !arg.startsWith('-'))
   const testArgs = [
     '--import',
     './scripts/ts-resolution.mjs',
@@ -56,7 +54,9 @@ if (argv[0] === '--test') {
 }
 
 if (!argv.length) {
-  console.error('[runtime] 用法：node scripts/with-dsh-node.mjs [--check | --test | <script.mjs> ...args]')
+  console.error(
+    '[runtime] 用法：node scripts/with-dsh-node.mjs [--check | --test | <script.mjs> ...args]',
+  )
   process.exit(1)
 }
 

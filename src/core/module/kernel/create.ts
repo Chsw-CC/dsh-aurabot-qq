@@ -8,14 +8,22 @@ import { storageRoot } from '../../store/layout.ts'
 import { observeService } from '../../service/observe.ts'
 import { serviceHealth } from './service-health.ts'
 import { ModuleRoutes } from './routes.ts'
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, renameSync, rmSync, watch } from 'node:fs'
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  renameSync,
+  rmSync,
+  watch,
+} from 'node:fs'
 import { writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { createPluginContext } from '../context/plugin-context.ts'
 import { isSchema, Schema, schemaDefaults, schemaToSettings } from '../../config/shape/schema.ts'
 import { h } from '../../message/element/element.ts'
-
-// 宿主把 h 挂到全局：插件里直接写 `h('text', { content })`，不用 import。
 ;(globalThis as { h?: typeof h }).h ??= h
 ;(globalThis as { Schema?: typeof Schema }).Schema ??= Schema
 import { readManifest, entryOf as entryOfManifest } from '../manifest.ts'
@@ -26,7 +34,7 @@ import { PERSONA_MEMORY_MODULE } from '../privileged.ts'
 
 interface StartOptions {
   replaces?: any
-  /** 额外实例名；不写就是主实例（注册表键等于模块 id）。 */
+
   instance?: string
   [key: string]: any
 }
@@ -37,12 +45,29 @@ export * from '../loader.ts'
 import { createImporter } from '../importer.ts'
 import { createPlugin } from '../scaffold.ts'
 export * from '../governance.ts'
-import { INSTANCE_RE, BUILTIN_DIR, API_VERSION, instanceKey, stampOfTarget, SNAP, scanUser, userDir, ID_RE, idDir } from '../loader.ts'
+import {
+  INSTANCE_RE,
+  BUILTIN_DIR,
+  API_VERSION,
+  instanceKey,
+  stampOfTarget,
+  SNAP,
+  scanUser,
+  userDir,
+  ID_RE,
+  idDir,
+} from '../loader.ts'
 import type { ModuleDef, ModuleRecord, ModuleError, UserModule } from '../loader.ts'
 
 export * from './util.ts'
 import { createApi } from './api.ts'
-import { canRunWithSettings, missingRequiredFields, normalizeBotOverrideEdit, normalizePluginEdit, PluginConfigError } from './settings.ts'
+import {
+  canRunWithSettings,
+  missingRequiredFields,
+  normalizeBotOverrideEdit,
+  normalizePluginEdit,
+  PluginConfigError,
+} from './settings.ts'
 import { configForBot, type BotOverrideTable, type BotRef } from '../../config/bot-overrides.ts'
 import type { BotScopeMatcher } from '../context/bot-scope.ts'
 import { isObj, type RawConfig } from '../../config/state/shared.ts'
@@ -56,56 +81,84 @@ import { trackDependencies } from './dependencies.ts'
 import { toolService } from '../tool-definition.ts'
 import { ServiceError, ServiceRegistry } from '../../service/registry.ts'
 
-export function createModules({ ctx, core, getConfig, setConfig, logger, version, builtins, personaMemoryRuntime, deliverModule = undefined, chatLog = undefined, initialServices = {} }) {
+export function createModules({
+  ctx,
+  core,
+  getConfig,
+  setConfig,
+  logger,
+  version,
+  builtins,
+  personaMemoryRuntime,
+  deliverModule = undefined,
+  chatLog = undefined,
+  initialServices = {},
+}) {
   const log = logger.child('modules')
   const importer = createImporter(userDir())
-  const builtinDefs = new Map<string, ModuleDef>((builtins as ModuleDef[]).map((d) => [d.id, prepareDef(d)]))
+  const builtinDefs = new Map<string, ModuleDef>(
+    (builtins as ModuleDef[]).map((d) => [d.id, prepareDef(d)]),
+  )
   const fields = new Map<string, SettingsField[]>()
   for (const [id, def] of builtinDefs) {
     if (isSchema(def.config)) fields.set(id, schemaToSettings(def.config))
   }
   const definitions = new Map<string, ModuleDef>()
-  const live = new Map<string, ModuleRecord>() // id → 运行中的模块（见 start）
-  const errors = new Map<string, ModuleError>() // id → { message, at }  启动失败 / 加载失败
+  const live = new Map<string, ModuleRecord>()
+  const errors = new Map<string, ModuleError>()
   const routes = new ModuleRoutes()
-  const pages = new Map() // 完整路径 → { id, path, name, icon, order }
+  const pages = new Map()
   const views = new WeakMap<ModuleRecord, WeakMap<object, Map<string, object>>>()
-  const localProviders = { transcribe: 'asr', convertSpeech: 'song', generateVideo: 'video', generateImage: 'imagegen', tts: 'voice' }
+  const localProviders = {
+    transcribe: 'asr',
+    convertSpeech: 'song',
+    generateVideo: 'video',
+    generateImage: 'imagegen',
+    tts: 'voice',
+  }
   const services = new ServiceRegistry((name, provider, impl) => {
     const key = provider ?? localProviders[name] ?? name
     const rec = live.get(key)
     if (!rec || (rec.def.kind !== 'service' && !rec.exports?.testService)) return impl
     let instances = views.get(rec)
-    if (!instances) views.set(rec, instances = new WeakMap())
+    if (!instances) views.set(rec, (instances = new WeakMap()))
     let names = instances.get(impl)
-    if (!names) instances.set(impl, names = new Map())
-    if (!names.has(name)) names.set(name, observeService(impl, name, () => probes.begin(key, rec)))
+    if (!names) instances.set(impl, (names = new Map()))
+    if (!names.has(name))
+      names.set(
+        name,
+        observeService(impl, name, () => probes.begin(key, rec)),
+      )
     return names.get(name)
   })
   services.provide('tools', toolService, '@core')
-  for (const [name, service] of Object.entries(initialServices)) services.provide(name, service, '@core')
+  for (const [name, service] of Object.entries(initialServices))
+    services.provide(name, service, '@core')
   const hostContext = new RuntimeContext()
   const unbind = core.pipeline && bindApplication(core.pipeline, hostContext)
-  void hostContext.start().catch(error => log.warn(String(error)))
+  void hostContext.start().catch((error) => log.warn(String(error)))
   const unlinkServices = linkServices(hostContext, services)
   const events = createModuleEvents(note)
-  const {emit, emitAsync, claim, filter, filterSync} = events
-  const revisions = new Map() // id → 停止次数，取消在途 import
-  // 模块每次（重）启动都递增一次「代际」：hub 用它判断会话里挂的工具是不是旧模块实例的闭包。
+  const { emit, emitAsync, claim, filter, filterSync } = events
+  const revisions = new Map()
+
   let generation = 0
-  // 导航版本：模块安装/启停/失败/重载（含可用平台随定义变化）时递增；
-  // 面板首屏轮询 /panel/pulse 拿它判断要不要重新拉导航摘要（方案 §二/§2.1）。
+
   let navigationRevisionCounter = 0
-  const bumpNavigation = () => { navigationRevisionCounter++ }
-  const userSeen = new Map() // id → { dir, file, stamp }
-  /** 额外实例上一次启动时的配置快照：配置一改就重启那个实例（适配器要重连）。 */
-  const instanceSeen = new Map() // 注册表键 → JSON(config)
+  const bumpNavigation = () => {
+    navigationRevisionCounter++
+  }
+  const userSeen = new Map()
+
+  const instanceSeen = new Map()
   let watching = null
   let watcher = null
   let pendingSync = null
   let disposed = false
   const availableServices = applicationServices(hostContext)
-  const dependencies = trackDependencies(availableServices, live, errors, stop, sync, error => log.warn(String(error)))
+  const dependencies = trackDependencies(availableServices, live, errors, stop, sync, (error) =>
+    log.warn(String(error)),
+  )
 
   const coreModules = new Set([
     'chat-tools',
@@ -122,8 +175,10 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     'autotelic',
     sandboxAdapterId,
   ])
-  const externalAdapter = (def?: { id?: string; kind?: string }) => def?.kind === 'adapter' && def.id !== sandboxAdapterId
-  const pausedAdapter = (def?: { id?: string; kind?: string }) => getConfig().enabled === false && externalAdapter(def)
+  const externalAdapter = (def?: { id?: string; kind?: string }) =>
+    def?.kind === 'adapter' && def.id !== sandboxAdapterId
+  const pausedAdapter = (def?: { id?: string; kind?: string }) =>
+    getConfig().enabled === false && externalAdapter(def)
   const modCfg = (id: string) => {
     const builtin = builtinDefs.get(id)
     return {
@@ -133,7 +188,10 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
       ...(coreModules.has(id) && { enabled: true, removed: false }),
     }
   }
-  const isEnabled = (id) => !['shangxueink/commands', 'aureth-labs/hello'].includes(id) && modCfg(id).enabled !== false && !modCfg(id).removed
+  const isEnabled = (id) =>
+    !['shangxueink/commands', 'aureth-labs/hello'].includes(id) &&
+    modCfg(id).enabled !== false &&
+    !modCfg(id).removed
   const isUserOn = () => !getConfig().safeMode
   const installed = new Map<string, UserModule>()
   const inspected = new Map<string, { def: ModuleDef; file: string; stamp: string }>()
@@ -146,9 +204,15 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     return builtin ?? { id }
   }
 
-  const adapterCatalog = createAdapterCatalog(builtinDefs, live, installed, isUserOn, id => Boolean(modCfg(id).useBuiltin), id => Boolean(modCfg(id).removed))
+  const adapterCatalog = createAdapterCatalog(
+    builtinDefs,
+    live,
+    installed,
+    isUserOn,
+    (id) => Boolean(modCfg(id).useBuiltin),
+    (id) => Boolean(modCfg(id).removed),
+  )
   const instancesOf = (id) => {
-    // 实例配置和插件设置放在一起（ext.<id>.instances），不是 modules.<id>（那个只管启停）
     const raw = getConfig().ext?.[id]?.instances
     if (!Array.isArray(raw)) return []
     const seen = new Set()
@@ -167,27 +231,36 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     }
     return out
   }
-  /** 某个模块现在有没有实例在跑（主实例或任意额外实例）。 */
+
   const hasModule = (id) => {
     if (live.has(id)) return true
     for (const rec of live.values()) if (rec.moduleId === id) return true
     return false
   }
-  // 接口挂在哪：内置模块（以及从内置搬到社区库的那几个）沿用原来的根路径，别的模块挂在自己的 /ext/<id>/ 下。
-  // 面板里的 call('/x') 要用同一份判断决定基址（见 status().routesAtRoot），两边不能各算各的。
-  const routesAtRoot = (id) => (builtinDefs.has(id) && !externalAdapter(builtinDefs.get(id)))
+
+  const routesAtRoot = (id) => builtinDefs.has(id) && !externalAdapter(builtinDefs.get(id))
 
   const healthListeners = new Set<() => void>()
   let healthRevision = 0
-  const probes = serviceHealth(live, getConfig, () => {
-    healthRevision++
-    bumpNavigation()
-    for (const notify of healthListeners) notify()
-  }, join(storageRoot(), 'mappings', 'service-health.json'), error => log.warn('服务状态映射未保存', error))
+  const probes = serviceHealth(
+    live,
+    getConfig,
+    () => {
+      healthRevision++
+      bumpNavigation()
+      for (const notify of healthListeners) notify()
+    },
+    join(storageRoot(), 'mappings', 'service-health.json'),
+    (error) => log.warn('服务状态映射未保存', error),
+  )
   const testedOnEnable = new WeakSet<ModuleRecord>()
   function testEnabledServices(before, after) {
-    const enabled = (config, rec) => config.modules?.[rec.moduleId]?.enabled !== false &&
-      (!rec.instance || config.ext?.[rec.moduleId]?.instances?.some(item => item.id === rec.instance && item.enabled !== false))
+    const enabled = (config, rec) =>
+      config.modules?.[rec.moduleId]?.enabled !== false &&
+      (!rec.instance ||
+        config.ext?.[rec.moduleId]?.instances?.some(
+          (item) => item.id === rec.instance && item.enabled !== false,
+        ))
     for (const [id, rec] of live) {
       if (enabled(before, rec) || !enabled(after, rec) || testedOnEnable.has(rec)) continue
       if (!rec.exports?.testService && !rec.exports?.serviceReady) continue
@@ -196,49 +269,123 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     }
   }
   async function healthUpdates(after: number, signal?: AbortSignal) {
-    if (after === healthRevision && !disposed && !signal?.aborted) await new Promise<void>(resolve => {
-      const done = () => {
-        clearTimeout(timer)
-        healthListeners.delete(done)
-        signal?.removeEventListener('abort', done)
-        resolve()
-      }
-      const timer = setTimeout(done, 15000)
-      healthListeners.add(done)
-      signal?.addEventListener('abort', done, { once: true })
-    })
-    const entries = after === healthRevision ? undefined : Object.fromEntries([...live.keys()].flatMap(id => {
-      const state = probes.state(id)
-      return state ? [[id, { serviceState: state, serviceError: probes.reason(id) || '' }]] : []
-    }))
+    if (after === healthRevision && !disposed && !signal?.aborted)
+      await new Promise<void>((resolve) => {
+        const done = () => {
+          clearTimeout(timer)
+          healthListeners.delete(done)
+          signal?.removeEventListener('abort', done)
+          resolve()
+        }
+        const timer = setTimeout(done, 15000)
+        healthListeners.add(done)
+        signal?.addEventListener('abort', done, { once: true })
+      })
+    const entries =
+      after === healthRevision
+        ? undefined
+        : Object.fromEntries(
+            [...live.keys()].flatMap((id) => {
+              const state = probes.state(id)
+              return state
+                ? [[id, { serviceState: state, serviceError: probes.reason(id) || '' }]]
+                : []
+            }),
+          )
     return { revision: healthRevision, entries }
   }
-  const { toolCatalog, registeredToolNames, validateTools, buildTools, contextFor, addTurnReminder, clearTurnReminders, rules, dshTools } = createContributions(live, getConfig, rejectConflict, note)
-  const { status, summarizeModules } = createModuleCatalog({ registeredToolNames, installedDefinition, panelFile, serviceState: probes.state, serviceError: probes.reason, live, errors, routes, userSeen, installed, builtinDefs, discover: scanUser, modCfg, isCoreModule: (id) => coreModules.has(id), isUserOn, routesAtRoot, revision: () => navigationRevisionCounter,
-    commandsOf: (id) => (core.pipeline?.list?.(undefined, id) ?? []).filter(c => c.module === id.split('@')[0]).map(c => c.name) })
+  const {
+    toolCatalog,
+    registeredToolNames,
+    validateTools,
+    buildTools,
+    contextFor,
+    addTurnReminder,
+    clearTurnReminders,
+    rules,
+    dshTools,
+  } = createContributions(live, getConfig, rejectConflict, note)
+  const { status, summarizeModules } = createModuleCatalog({
+    registeredToolNames,
+    installedDefinition,
+    panelFile,
+    serviceState: probes.state,
+    serviceError: probes.reason,
+    live,
+    errors,
+    routes,
+    userSeen,
+    installed,
+    builtinDefs,
+    discover: scanUser,
+    modCfg,
+    isCoreModule: (id) => coreModules.has(id),
+    isUserOn,
+    routesAtRoot,
+    revision: () => navigationRevisionCounter,
+    commandsOf: (id) =>
+      (core.pipeline?.list?.(undefined, id) ?? [])
+        .filter((c) => c.module === id.split('@')[0])
+        .map((c) => c.name),
+  })
   const commands = () => core.pipeline?.list?.() ?? []
 
   const botScopeDisposers = new Set<(matcher?: BotScopeMatcher) => void>()
   const registerScopeDisposer = (fn: (matcher?: BotScopeMatcher) => void) => {
     botScopeDisposers.add(fn)
-    return () => { botScopeDisposers.delete(fn) }
+    return () => {
+      botScopeDisposers.delete(fn)
+    }
   }
   const disposeBotScopes = (matcher?: BotScopeMatcher) => {
     for (const fn of [...botScopeDisposers]) {
-      try { fn(matcher) } catch {}
+      try {
+        fn(matcher)
+      } catch {}
     }
   }
-  const apiOf = createApi({ logger, core, chatLog, deliverModule, getConfig, setConfig, version, live, routes, subscribe: events.subscribe, builtinDefs, personaMemoryRuntime, isDisposed: () => disposed, note, cleanup, remove, exportsOf, hasModule, routesAtRoot, emit: (event, ...args) => emit(event, ...args), isEnabled, isUserOn, ctx, registerScopeDisposer, addTurnReminder })
+  const apiOf = createApi({
+    logger,
+    core,
+    chatLog,
+    deliverModule,
+    getConfig,
+    setConfig,
+    version,
+    live,
+    routes,
+    subscribe: events.subscribe,
+    builtinDefs,
+    personaMemoryRuntime,
+    isDisposed: () => disposed,
+    note,
+    cleanup,
+    remove,
+    exportsOf,
+    hasModule,
+    routesAtRoot,
+    emit: (event, ...args) => emit(event, ...args),
+    isEnabled,
+    isUserOn,
+    ctx,
+    registerScopeDisposer,
+    addTurnReminder,
+  })
   const makeApi = (id: string, source: string, rec: ModuleRecord) => apiOf(id, source, rec)
 
-  /** 插件在面板侧栏注册的页面：路径唯一，模块卸载一起撤。 */
   const pageDisposers = new Map<string, () => void>()
   function registerPage(rec: ModuleRecord, page: any, onRemove?: () => void) {
     const path = '/' + String(page?.path || '').replace(/^\/+/, '')
-    if (path === '/') throw new Error('ctx.page 需要 path，例如 { path: "/sandbox", name: "聊天沙盒" }')
+    if (path === '/')
+      throw new Error('ctx.page 需要 path，例如 { path: "/sandbox", name: "聊天沙盒" }')
     const current = pages.get(path)
-    if (current && current.id !== rec.key && live.has(current.id)) throw new Error(`页面 ${path} 已经被模块「${current.id}」注册`)
-    const prefix = rec.instance ? `/ext/${rec.moduleId}/i/${rec.instance}` : (routesAtRoot(rec.moduleId) ? '' : `/ext/${rec.moduleId}`)
+    if (current && current.id !== rec.key && live.has(current.id))
+      throw new Error(`页面 ${path} 已经被模块「${current.id}」注册`)
+    const prefix = rec.instance
+      ? `/ext/${rec.moduleId}/i/${rec.instance}`
+      : routesAtRoot(rec.moduleId)
+        ? ''
+        : `/ext/${rec.moduleId}`
     const item = {
       id: rec.key,
       moduleId: rec.moduleId,
@@ -248,7 +395,9 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
       icon: String(page.icon || ''),
       order: Number(page.order) || 0,
       group: 'platform',
-      url: /^https?:\/\//i.test(String(page.url || '')) ? String(page.url) : '/aurabot/api' + prefix + path,
+      url: /^https?:\/\//i.test(String(page.url || ''))
+        ? String(page.url)
+        : '/aurabot/api' + prefix + path,
     }
     pageDisposers.get(path)?.()
     pages.set(path, item)
@@ -272,7 +421,6 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     if (i >= 0) list.splice(i, 1)
   }
 
-  /** key 是注册表键（主实例 = 模块 id，额外实例 = `id@名字`）。 */
   function note(key, label, error) {
     const message = String(error && error.message ? error.message : error).slice(0, 500)
     const rec = live.get(key)
@@ -283,7 +431,6 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     log.warn(`模块「${key}」${label}出错：`, message)
   }
 
-  /** 按模块 id 取导出：主实例优先，没有再取第一个额外实例。 */
   function exportsOf(id) {
     const primary = live.get(id)
     if (primary) return primary.exports
@@ -291,7 +438,6 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     return null
   }
 
-  // 卸载接口保持同步；模块自己的同步 / 异步收尾失败只记日志。
   const pendingCleanups = new Set<Promise<void>>()
   function cleanup(fn) {
     const failed = (error) => log.warn('模块清理失败：', String(error?.message || error))
@@ -302,7 +448,9 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
         pendingCleanups.add(pending)
         void pending.then(() => pendingCleanups.delete(pending))
       }
-    } catch (error) { failed(error) }
+    } catch (error) {
+      failed(error)
+    }
   }
 
   function prepareDef(def) {
@@ -311,8 +459,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
       : def
   }
 
-  // ---------- 启动 / 停止 ----------
-  async function start(def, source, extra : StartOptions = {}) {
+  async function start(def, source, extra: StartOptions = {}) {
     if (disposed || !isEnabled(def.id) || pausedAdapter(def)) return null
     const id = def.id
     const instance = String(extra.instance || '').trim()
@@ -340,25 +487,33 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     }
     definitions.set(id, def)
     fields.set(id, def.settings || [])
-    // 设置的默认值补进配置（面板表单直接有值可改；已经填过的不动）。
-    // 只有主实例落盘：额外实例的默认值由 api.settings() 在读取时合并，不往共享配置里写。
+
     if (source === 'user' && !instance && def.defaults && typeof def.defaults === 'object') {
       const cur = getConfig().ext?.[id] || {}
       const missing = Object.keys(def.defaults).filter((k) => !(k in cur))
-      if (missing.length) setConfig({ ...getConfig(), ext: { ...getConfig().ext, [id]: { ...Object.fromEntries(missing.map((k) => [k, def.defaults[k]])), ...cur } } })
+      if (missing.length)
+        setConfig({
+          ...getConfig(),
+          ext: {
+            ...getConfig().ext,
+            [id]: { ...Object.fromEntries(missing.map((k) => [k, def.defaults[k]])), ...cur },
+          },
+        })
     }
     live.set(key, rec)
     if (source !== 'builtin' || errors.get(key)?.source !== 'user') errors.delete(key)
-    generation++ // 新实例：会话里的工具要在下一轮重挂
+    generation++
     try {
       const api = makeApi(id, source, rec)
       const rawConfig = api.settings()
       for (const [name, meta] of dependencyEntries(def.inject)) {
-        if (meta.required && !availableServices.has(name)) throw new ServiceError(name, true, '缺少服务「' + name + '」')
+        if (meta.required && !availableServices.has(name))
+          throw new ServiceError(name, true, '缺少服务「' + name + '」')
       }
-      // 插件只写 apply(ctx, config)：ctx 是 v2 能力面，config 是本插件的配置。
+
       const ctx = createPluginContext(api, {
-        hostContext, dispatch: events.dispatch,
+        hostContext,
+        dispatch: events.dispatch,
         bots: core.bots,
         bot: core.bot,
         Schema,
@@ -366,36 +521,47 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
         pipeline: core.pipeline,
         llm: core.llm,
         tts: core.tts,
-        startAdapter: core.adapters && ((spec, config, signal) => core.adapters.start(spec, config, signal, rec.key, def.kind === 'adapter' && modCfg(id).instanceBotIds?.includes(rec.key))),
+        startAdapter:
+          core.adapters &&
+          ((spec, config, signal) =>
+            core.adapters.start(
+              spec,
+              config,
+              signal,
+              rec.key,
+              def.kind === 'adapter' && modCfg(id).instanceBotIds?.includes(rec.key),
+            )),
         services,
         registerPage: (page, onRemove) => registerPage(rec, page, onRemove),
-        nativePreview: id === 'memory' && personaMemoryRuntime
-          ? (read) => api.onDispose(personaMemoryRuntime.registerNativePreview(read))
-          : undefined,
+        nativePreview:
+          id === 'memory' && personaMemoryRuntime
+            ? (read) => api.onDispose(personaMemoryRuntime.registerNativePreview(read))
+            : undefined,
       })
-      const config = def.kind !== 'adapter' && !instance
-        ? new Proxy({} as Record<string, any>, {
-            get(_target, prop) {
-              return Reflect.get(ctx.config, prop)
-            },
-            has(_target, prop) {
-              return Reflect.has(ctx.config, prop)
-            },
-            ownKeys() {
-              return Reflect.ownKeys(ctx.config)
-            },
-            getOwnPropertyDescriptor(_target, prop) {
-              const desc = Reflect.getOwnPropertyDescriptor(ctx.config, prop)
-              return desc ? { ...desc, configurable: true } : undefined
-            },
-            set(_target, prop, value) {
-              return Reflect.set(ctx.config, prop, value)
-            },
-            deleteProperty(_target, prop) {
-              return Reflect.deleteProperty(ctx.config, prop)
-            },
-          })
-        : rawConfig
+      const config =
+        def.kind !== 'adapter' && !instance
+          ? new Proxy({} as Record<string, any>, {
+              get(_target, prop) {
+                return Reflect.get(ctx.config, prop)
+              },
+              has(_target, prop) {
+                return Reflect.has(ctx.config, prop)
+              },
+              ownKeys() {
+                return Reflect.ownKeys(ctx.config)
+              },
+              getOwnPropertyDescriptor(_target, prop) {
+                const desc = Reflect.getOwnPropertyDescriptor(ctx.config, prop)
+                return desc ? { ...desc, configurable: true } : undefined
+              },
+              set(_target, prop, value) {
+                return Reflect.set(ctx.config, prop, value)
+              },
+              deleteProperty(_target, prop) {
+                return Reflect.deleteProperty(ctx.config, prop)
+              },
+            })
+          : rawConfig
       if (typeof def.apply !== 'function') throw new Error('模块没有 apply(ctx, config)')
       const r = def.apply(ctx, config)
       const exports = (r && typeof r.then === 'function' ? await r : r) ?? {}
@@ -405,44 +571,68 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
       }
       rec.exports = exports
       validateTools(rec)
-      log.info(`模块「${def.name || id}」${instance ? `实例 ${instance} ` : ''}${source !== 'user' ? '' : existsSync(join(rec.dir, '.aurabot-source.json')) ? '（模块市场）' : '（自己写的）'}已启动`)
-      bumpNavigation() // 新实例进了注册表：导航摘要可能变（新增/替换）
+      log.info(
+        `模块「${def.name || id}」${instance ? `实例 ${instance} ` : ''}${source !== 'user' ? '' : existsSync(join(rec.dir, '.aurabot-source.json')) ? '（模块市场）' : '（自己写的）'}已启动`,
+      )
+      bumpNavigation()
       emit('module/start', id, key)
       probes.initialize(key)
     } catch (error) {
       if (disposed || rec.stopped || live.get(key) !== rec) return null
-      if (error instanceof RegistrationConflict) { rejectConflict(rec, error); return null }
+      if (error instanceof RegistrationConflict) {
+        rejectConflict(rec, error)
+        return null
+      }
       stop(key, { quiet: true })
-      errors.set(key, { message: String(error && error.message ? error.message : error).slice(0, 800), at: Date.now(), source, invalidConfig: error instanceof PluginConfigError, adapter: def.kind === 'adapter', service: error instanceof ServiceError ? error : undefined })
-      bumpNavigation() // 启动失败也进导航（availability=error）
-      log.warn(`模块「${def.name || id}」${instance ? `实例 ${instance} ` : ''}启动失败：`, error.message)
+      errors.set(key, {
+        message: String(error && error.message ? error.message : error).slice(0, 800),
+        at: Date.now(),
+        source,
+        invalidConfig: error instanceof PluginConfigError,
+        adapter: def.kind === 'adapter',
+        service: error instanceof ServiceError ? error : undefined,
+      })
+      bumpNavigation()
+      log.warn(
+        `模块「${def.name || id}」${instance ? `实例 ${instance} ` : ''}启动失败：`,
+        error.message,
+      )
     }
     return live.get(key)
   }
 
   function rejectConflict(rec: ModuleRecord, error: RegistrationConflict) {
     stop(rec.key, { quiet: true })
-    errors.set(rec.key, { source: rec.source, at: Date.now(), message: error.message, conflictWith: error.owner })
+    errors.set(rec.key, {
+      source: rec.source,
+      at: Date.now(),
+      message: error.message,
+      conflictWith: error.owner,
+    })
     const cfg = getConfig()
     if (rec.instance) {
       const own = cfg.ext[rec.id]
-      const instances = (own.instances as any[]).map(item => (item.id ?? item.name) === rec.instance ? { ...item, enabled: false } : item)
+      const instances = (own.instances as any[]).map((item) =>
+        (item.id ?? item.name) === rec.instance ? { ...item, enabled: false } : item,
+      )
       setConfig({ ...cfg, ext: { ...cfg.ext, [rec.id]: { ...own, instances } } })
     } else {
-      setConfig({ ...cfg, modules: { ...cfg.modules, [rec.id]: { ...cfg.modules[rec.id], enabled: false } } })
+      setConfig({
+        ...cfg,
+        modules: { ...cfg.modules, [rec.id]: { ...cfg.modules[rec.id], enabled: false } },
+      })
     }
     bumpNavigation()
     log.warn(error.message)
   }
 
-  /** 停一个实例（key 是注册表键）。 */
-  function stop(key, { quiet = false } : StopOptions = {}) {
+  function stop(key, { quiet = false }: StopOptions = {}) {
     revisions.set(key, (revisions.get(key) || 0) + 1)
     const rec = live.get(key)
     if (!rec) return false
     live.delete(key)
-    generation++ // 停止或替换也使会话工具缓存失效
-    bumpNavigation() // 模块停了/被替换：导航摘要可能变
+    generation++
+    bumpNavigation()
     rec.stopped = true
     rec.lifetime.abort()
     routes.removeOwner(key)
@@ -456,13 +646,20 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     }
     rec.exports = null
     if (rec.dshTools.length) core.bridge?.refresh()
-    if (!quiet) { log.info(`模块「${rec.def.name || rec.id}」${rec.instance ? `实例 ${rec.instance} ` : ''}已停下`); emit('module/stop', rec.id, key) }
+    if (!quiet) {
+      log.info(
+        `模块「${rec.def.name || rec.id}」${rec.instance ? `实例 ${rec.instance} ` : ''}已停下`,
+      )
+      emit('module/stop', rec.id, key)
+    }
     return true
   }
 
-  /** 停掉一个模块的全部实例（主实例 + 额外实例）。 */
-  function stopModule(id, options : StopOptions = {}) {
-    const keys = [id, ...[...live.keys()].filter((key) => key !== id && live.get(key)?.moduleId === id)]
+  function stopModule(id, options: StopOptions = {}) {
+    const keys = [
+      id,
+      ...[...live.keys()].filter((key) => key !== id && live.get(key)?.moduleId === id),
+    ]
     let stopped = false
     for (const key of keys) if (stop(key, options)) stopped = true
     return stopped
@@ -474,64 +671,87 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     const revision = revisions.get(key) || 0
     const stillWanted = () => {
       const users = isUserOn() ? scanUser() : []
-      const base = wanted(u.id, users) === 'user' && users.some((item) => item.id === u.id && item.file === u.file)
+      const base =
+        wanted(u.id, users) === 'user' &&
+        users.some((item) => item.id === u.id && item.file === u.file)
       if (!base || !instance) return base
       return instancesOf(u.id).some((item) => item.id === instance && item.enabled)
     }
     let def
     let stamp = ''
     try {
-      const imported = await loadDefinition(importer,u)
+      const imported = await loadDefinition(importer, u)
       def = imported.def
       stamp = imported.stamp
       if (disposed || (revisions.get(key) || 0) !== revision) return null
-      if (!stillWanted()) { resyncRequested = true; return null }
+      if (!stillWanted()) {
+        resyncRequested = true
+        return null
+      }
     } catch (error) {
       if (disposed || (revisions.get(key) || 0) !== revision) return null
-      if (!stillWanted()) { resyncRequested = true; return null }
-      errors.set(key, { message: String(error.message || error).slice(0, 800), at: Date.now(), source: 'user', fallback: builtinDefs.has(u.id) })
-      bumpNavigation() // 加载失败也进导航（availability=error）
+      if (!stillWanted()) {
+        resyncRequested = true
+        return null
+      }
+      errors.set(key, {
+        message: String(error.message || error).slice(0, 800),
+        at: Date.now(),
+        source: 'user',
+        fallback: builtinDefs.has(u.id),
+      })
+      bumpNavigation()
       log.warn(`模块「${key}」加载失败：`, error.message)
       userSeen.set(u.id, { ...u, stamp: stampOfTarget(u) })
       return null
     }
     inspected.set(u.id, { def: prepareDef(def), file: u.file, stamp })
     userSeen.set(u.id, { ...u, stamp })
-    // 替换内置模块：记下替换时内置模块的版本，以后内置的更新了提醒一声
+
     const b = builtinDefs.get(u.id)
     const extra: Record<string, any> = { dir: u.dir }
     if (instance) extra.instance = instance
     if (b) {
       extra.replaces = b.version
       const m = modCfg(u.id)
-      if (!m.forkedFrom) setConfig({ ...getConfig(), modules: { ...getConfig().modules, [u.id]: { ...m, forkedFrom: b.version || version } } })
+      if (!m.forkedFrom)
+        setConfig({
+          ...getConfig(),
+          modules: { ...getConfig().modules, [u.id]: { ...m, forkedFrom: b.version || version } },
+        })
     }
-    // setConfig 可能同步触发安全模式或关闭模块，再确认一次才执行 apply。
+
     if (disposed || (revisions.get(key) || 0) !== revision) return null
-    if (!stillWanted()) { resyncRequested = true; return null }
+    if (!stillWanted()) {
+      resyncRequested = true
+      return null
+    }
     return start(def, 'user', extra)
   }
 
-  /** 这个 id 现在该跑哪个版本：'user' | 'builtin' | null（关着）。 */
   function wanted(id, users) {
     if (!isEnabled(id)) return null
     const builtin = builtinDefs.get(id)
-    const user = isUserOn() && users.find(u => u.id === id)
+    const user = isUserOn() && users.find((u) => u.id === id)
     if (user && !(builtin && modCfg(id).useBuiltin)) {
       return pausedAdapter(user.manifest) ? null : 'user'
     }
     return builtin && !pausedAdapter(builtin) ? 'builtin' : null
   }
 
-  /** 插件加载时：内置模块同步启动（被替换 / 关掉的跳过），自己写的随后异步加载。 */
   function boot() {
     if (disposed) return Promise.resolve()
     const users = isUserOn() ? scanUser() : []
-    // Start available services immediately. The sync below starts their dependants after async providers settle.
+
     const starting = []
     for (const def of builtins) {
       if (wanted(def.id, users) !== 'builtin') continue
-      if (dependencyEntries(def.inject).some(([name, meta]) => meta.required && !availableServices.has(name))) continue
+      if (
+        dependencyEntries(def.inject).some(
+          ([name, meta]) => meta.required && !availableServices.has(name),
+        )
+      )
+        continue
       starting.push(start(def, 'builtin'))
     }
     return (async () => {
@@ -547,7 +767,9 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
 
   function startWatching() {
     const dir = userDir()
-    try { mkdirSync(dir, { recursive: true }) } catch (error) {}
+    try {
+      mkdirSync(dir, { recursive: true })
+    } catch (error) {}
     const kick = () => {
       if (disposed || pendingSync) return
       pendingSync = setTimeout(() => {
@@ -558,34 +780,38 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     }
     try {
       watcher = watch(dir, { recursive: true, persistent: false }, (_event, file) => {
-        // 快照目录是我们自己写的，别自己触发自己
         if (file && String(file).includes(SNAP)) return
         kick()
       })
       watcher.on?.('error', (error) => log.warn('模块目录监听出错：', error.message))
     } catch (error) {
-      // Linux 上 fs.watch 不支持 recursive：退回老办法，别让热重载整个失效
       log.warn(`模块目录监听不支持递归（${error.message}），退回 3 秒轮询`)
-      watching = setInterval(() => { sync().catch((error) => log.warn('检查模块变化出错：', error.message)) }, 3000)
+      watching = setInterval(() => {
+        sync().catch((error) => log.warn('检查模块变化出错：', error.message))
+      }, 3000)
       watching.unref?.()
       return
     }
-    watching = setInterval(() => { sync().catch((error) => log.warn('检查模块变化出错：', error.message)) }, 30_000)
+    watching = setInterval(() => {
+      sync().catch((error) => log.warn('检查模块变化出错：', error.message))
+    }, 30_000)
     watching.unref?.()
   }
 
-  /** 按配置和文件夹的现状，把该开的开、该关的关、改过的重新加载。 */
   let syncing = null
   let resyncRequested = false
   let knownPackages = ''
   async function syncPass() {
     const discovered = scanUser()
-    const idsOnDisk = new Set(discovered.map(source => source.id))
+    const idsOnDisk = new Set(discovered.map((source) => source.id))
     for (const id of inspected.keys()) if (!idsOnDisk.has(id)) inspected.delete(id)
     installed.clear()
     for (const source of discovered) installed.set(source.id, source)
-    const inventory = JSON.stringify(discovered.map(source => source.id).sort())
-    if (inventory !== knownPackages) { knownPackages = inventory; bumpNavigation() }
+    const inventory = JSON.stringify(discovered.map((source) => source.id).sort())
+    if (inventory !== knownPackages) {
+      knownPackages = inventory
+      bumpNavigation()
+    }
     const users = isUserOn() ? discovered : []
     const ids = new Set([
       ...builtinDefs.keys(),
@@ -601,14 +827,26 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
         if (hasModule(id)) stopModule(id)
         userSeen.delete(id)
         const cached = inspected.get(id)
-        if (cached && (!u || u.file !== cached.file || stampOfTarget(u) !== cached.stamp)) inspected.delete(id)
-        for (const key of errors.keys()) if ((key === id || key.startsWith(id + '@')) && !errors.get(key)?.conflictWith) errors.delete(key)
+        if (cached && (!u || u.file !== cached.file || stampOfTarget(u) !== cached.stamp))
+          inspected.delete(id)
+        for (const key of errors.keys())
+          if ((key === id || key.startsWith(id + '@')) && !errors.get(key)?.conflictWith)
+            errors.delete(key)
         if (u?.single && !inspected.has(id)) {
           try {
             const imported = await loadDefinition(importer, u)
-            inspected.set(id, { def: prepareDef(imported.def), file: u.file, stamp: imported.stamp })
+            inspected.set(id, {
+              def: prepareDef(imported.def),
+              file: u.file,
+              stamp: imported.stamp,
+            })
           } catch (error) {
-            errors.set(id, { message: String(error?.message || error).slice(0, 800), at: Date.now(), source: 'user', fallback: builtinDefs.has(id) })
+            errors.set(id, {
+              message: String(error?.message || error).slice(0, 800),
+              at: Date.now(),
+              source: 'user',
+              fallback: builtinDefs.has(id),
+            })
           }
         }
         const def = installedDefinition(id, u)
@@ -628,7 +866,11 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
             clearInstanceSeen(id)
           } catch (error) {
             stopModule(id, { quiet: true })
-            errors.set(id, { source: 'user', at: Date.now(), message: String(error.message || error) })
+            errors.set(id, {
+              source: 'user',
+              at: Date.now(),
+              message: String(error.message || error),
+            })
             continue
           }
         }
@@ -640,7 +882,10 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
         }
       }
       if (want === 'builtin') {
-        if (rec && rec.source === 'builtin') { await syncInstances(id, users); continue }
+        if (rec && rec.source === 'builtin') {
+          await syncInstances(id, users)
+          continue
+        }
         if (errors.get(id)?.source === 'builtin' && !rec && !dependencies.ready(id)) {
           if (errors.get(id)?.invalidConfig) await syncInstances(id, users)
           continue
@@ -650,39 +895,54 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
         await syncInstances(id, users)
         continue
       }
-      // 自己写的：没跑、换了文件、改过 → (重新)加载
+
       const seen = userSeen.get(id)
       const changed = !seen || seen.file !== u.file || seen.stamp !== stampOfTarget(u)
-      if (rec && rec.source === 'user' && !changed) { await syncInstances(id, users); continue }
+      if (rec && rec.source === 'user' && !changed) {
+        await syncInstances(id, users)
+        continue
+      }
       if (!changed && !dependencies.ready(id) && (!rec || rec.fallback)) {
         if (errors.get(id)?.invalidConfig) await syncInstances(id, users)
         continue
       }
-      // 代码变了：主实例和所有额外实例一起换代，别让实例继续跑旧代码
+
       if (hasModule(id)) stopModule(id, { quiet: true })
       clearInstanceSeen(id)
       if (seen && changed) log.info(`模块「${id}」文件改了，重新加载`)
       const revision = revisions.get(id) || 0
       const ok = await startUser(u)
       if (disposed) return
-      // import 期间被停止或改了配置时，由下一次检查决定是否启动。
+
       if (resyncRequested) continue
       if ((revisions.get(id) || 0) !== revision) {
         if (errors.get(id)?.invalidConfig) await syncInstances(id, users)
         continue
       }
-      // 替换版加载失败：先用回内置的，免得这项功能直接没了
-      if (!ok && builtinDefs.has(id) && !errors.get(id)?.service && !errors.get(id)?.invalidConfig) {
+
+      if (
+        !ok &&
+        builtinDefs.has(id) &&
+        !errors.get(id)?.service &&
+        !errors.get(id)?.invalidConfig
+      ) {
         await start(builtinDefs.get(id), 'builtin')
         const back = live.get(id)
-        if (back) { back.fallback = true; log.warn(`模块「${id}」：你的版本没加载成功，先用内置的`) }
+        if (back) {
+          back.fallback = true
+          log.warn(`模块「${id}」：你的版本没加载成功，先用内置的`)
+        }
       }
       await syncInstances(id, users)
     }
-    for (const id of [...userSeen.keys()]) if (!users.some((u) => u.id === id)) { userSeen.delete(id); if (errors.get(id)?.source === 'user') errors.delete(id); bumpNavigation() /* 安装的模块被删了：导航摘要要变 */ }
+    for (const id of [...userSeen.keys()])
+      if (!users.some((u) => u.id === id)) {
+        userSeen.delete(id)
+        if (errors.get(id)?.source === 'user') errors.delete(id)
+        bumpNavigation()
+      }
   }
 
-  /** 清掉某个模块所有实例的「上次配置」记录（重载 / 卸载时用）。 */
   function clearInstanceSeen(id) {
     for (const key of [...instanceSeen.keys()]) {
       if (key === id || key.startsWith(`${id}@`)) instanceSeen.delete(key)
@@ -694,15 +954,24 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     const def = rec?.def || definitions.get(id) || builtinDefs.get(id)
     const u = users.find((x) => x.id === id)
     const source = rec?.source ?? wanted(id, users)
-    const reusable = source === 'user' ? Boolean(def?.reusable ?? u?.manifest?.reusable) : Boolean(def?.reusable)
-    const enabledInstances = reusable && isEnabled(id) && source ? instancesOf(id).filter((item) => item.enabled) : []
+    const reusable =
+      source === 'user' ? Boolean(def?.reusable ?? u?.manifest?.reusable) : Boolean(def?.reusable)
+    const enabledInstances =
+      reusable && isEnabled(id) && source ? instancesOf(id).filter((item) => item.enabled) : []
     for (const key of errors.keys()) {
-      if (key.startsWith(id + '@') && !instancesOf(id).some(item => item.enabled && instanceKey(id, item.id) === key)) {
-        if (!errors.get(key)?.conflictWith || !instancesOf(id).some(item => instanceKey(id, item.id) === key)) errors.delete(key)
+      if (
+        key.startsWith(id + '@') &&
+        !instancesOf(id).some((item) => item.enabled && instanceKey(id, item.id) === key)
+      ) {
+        if (
+          !errors.get(key)?.conflictWith ||
+          !instancesOf(id).some((item) => instanceKey(id, item.id) === key)
+        )
+          errors.delete(key)
         instanceSeen.delete(key)
       }
     }
-    // 1) 配置里已经没有的实例：停掉
+
     for (const key of [...live.keys()]) {
       const running = live.get(key)
       if (!running || key === id || running.moduleId !== id) continue
@@ -712,23 +981,31 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
       errors.delete(key)
       log.info(`模块「${id}」实例 ${running.instance} 已按配置移除`)
     }
-    // 2) 该有的实例：没跑 / 配置改过（含代码重载后 instanceSeen 被清空）→ 启动
+
     for (const item of enabledInstances) {
       if (disposed || resyncRequested) return
       const key = instanceKey(id, item.id)
-      const snapshot = JSON.stringify(instanceSettings(getConfig().ext?.[id], fields.get(id) || def?.settings || [], item.id))
+      const snapshot = JSON.stringify(
+        instanceSettings(getConfig().ext?.[id], fields.get(id) || def?.settings || [], item.id),
+      )
       const running = live.get(key)
       if (running && running.source === source && instanceSeen.get(key) === snapshot) continue
-      if (!running && errors.get(key)?.service && !dependencies.ready(key) && instanceSeen.get(key) === snapshot) continue
+      if (
+        !running &&
+        errors.get(key)?.service &&
+        !dependencies.ready(key) &&
+        instanceSeen.get(key) === snapshot
+      )
+        continue
       if (running) stop(key, { quiet: true })
       errors.delete(key)
-      const started = source === 'builtin'
-        ? await start(def, 'builtin', { instance: item.id })
-        : await startUser(u, item.id)
+      const started =
+        source === 'builtin'
+          ? await start(def, 'builtin', { instance: item.id })
+          : await startUser(u, item.id)
       if (started || errors.get(key)?.service || errors.get(key)?.invalidConfig) {
         instanceSeen.set(key, snapshot)
       } else if (!errors.has(key)) {
-        // startUser 在「配置里已经没有这个实例」时会直接返回 null，这里不当作失败
         instanceSeen.delete(key)
       }
     }
@@ -736,8 +1013,11 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
 
   function stopDisabled() {
     for (const [key, rec] of live) {
-      if (!isEnabled(rec.moduleId) || (rec.source === 'user' && !isUserOn()) ||
-          pausedAdapter(rec.def)) {
+      if (
+        !isEnabled(rec.moduleId) ||
+        (rec.source === 'user' && !isUserOn()) ||
+        pausedAdapter(rec.def)
+      ) {
         stop(key)
         userSeen.delete(rec.moduleId)
         instanceSeen.delete(key)
@@ -747,24 +1027,28 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
 
   function sync() {
     if (disposed) return Promise.resolve()
-    if (syncing) { resyncRequested = true; return syncing }
+    if (syncing) {
+      resyncRequested = true
+      return syncing
+    }
     syncing = (async () => {
       do {
         resyncRequested = false
         await syncPass()
       } while (resyncRequested && !disposed)
-    })().finally(() => { syncing = null })
+    })().finally(() => {
+      syncing = null
+    })
     return syncing
   }
 
-  /** 强制重新加载一个模块（面板「重新加载」）。 */
   async function reload(id) {
     if (id.includes('@')) {
       stop(id, { quiet: true })
       instanceSeen.delete(id)
       errors.delete(id)
       await sync()
-      return status().find(m => m.id === id.split('@')[0]) || null
+      return status().find((m) => m.id === id.split('@')[0]) || null
     }
     stopModule(id, { quiet: true })
     clearInstanceSeen(id)
@@ -774,31 +1058,53 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     return status().find((m) => m.id === id) || null
   }
 
-  async function reloadOnConfigChange(beforeExt: Record<string, unknown> = {}, nextExt: Record<string, unknown> = {}, force: readonly string[] = []) {
+  async function reloadOnConfigChange(
+    beforeExt: Record<string, unknown> = {},
+    nextExt: Record<string, unknown> = {},
+    force: readonly string[] = [],
+  ) {
     const ids = new Set([...force, ...Object.keys(beforeExt), ...Object.keys(nextExt)])
     for (const id of ids) {
       const changed = JSON.stringify((beforeExt || {})[id]) !== JSON.stringify((nextExt || {})[id])
       if (!changed && !force.includes(id)) continue
-      // 有实例的模块：改配置（改实例、加实例、删实例、改主配置里的 token）必须让实例重连，
-      // 否则面板上明明改了、实际还在用旧参数跑。
-      const withoutInstances = value => { const { instances, ...base } = isObj(value) ? value : {}; return base }
-      if (!force.includes(id) && (modCfg(id).baseDisabled || JSON.stringify(withoutInstances(beforeExt[id])) === JSON.stringify(withoutInstances(nextExt[id])))) {
+
+      const withoutInstances = (value) => {
+        const { instances, ...base } = isObj(value) ? value : {}
+        return base
+      }
+      if (
+        !force.includes(id) &&
+        (modCfg(id).baseDisabled ||
+          JSON.stringify(withoutInstances(beforeExt[id])) ===
+            JSON.stringify(withoutInstances(nextExt[id])))
+      ) {
         await sync()
         continue
       }
-      const runningInstance = [...live.values()].some((rec) => rec.moduleId === id && rec.key !== id)
+      const runningInstance = [...live.values()].some(
+        (rec) => rec.moduleId === id && rec.key !== id,
+      )
       if (runningInstance || instancesOf(id).length) {
         await reload(id).catch(() => {})
         continue
       }
       const previous = beforeExt[id]
       const next = nextExt[id]
-      const registrationChanged = (isObj(previous) ? previous.registerCommands : undefined) !== (isObj(next) ? next.registerCommands : undefined)
+      const registrationChanged =
+        (isObj(previous) ? previous.registerCommands : undefined) !==
+        (isObj(next) ? next.registerCommands : undefined)
       const running = live.get(id)?.def
       const def = running ?? definitions.get(id) ?? builtinDefs.get(id)
-      if (!force.includes(id) && !registrationChanged && !errors.get(id)?.invalidConfig && !errors.get(id)?.adapter &&
-          running?.kind !== 'adapter' && def?.reloadOnConfig !== true &&
-          (!running || canRunWithSettings(running, isObj(next) ? next : {}))) continue
+      if (
+        !force.includes(id) &&
+        !registrationChanged &&
+        !errors.get(id)?.invalidConfig &&
+        !errors.get(id)?.adapter &&
+        running?.kind !== 'adapter' &&
+        def?.reloadOnConfig !== true &&
+        (!running || canRunWithSettings(running, isObj(next) ? next : {}))
+      )
+        continue
       await reload(id).catch(() => {})
     }
     probes.refresh()
@@ -812,7 +1118,9 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     events.close()
     clearInterval(watching)
     clearTimeout(pendingSync)
-    try { watcher?.close?.() } catch (error) {}
+    try {
+      watcher?.close?.()
+    } catch (error) {}
     watcher = null
     for (const id of [...live.keys()].reverse()) stop(id, { quiet: true })
     unbind?.()
@@ -826,26 +1134,28 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
 
   async function shutdown() {
     dispose()
-    // 仍在执行的 apply 可以迟到返回自己的 dispose，此时也要等文件句柄释放。
-    try { await syncing } finally {
+
+    try {
+      await syncing
+    } finally {
       while (pendingCleanups.size) await Promise.all(pendingCleanups)
     }
   }
 
-  /** 内置模块里没在跑的（关掉的、被替换的）。 */
-  const builtinOff = () => new Set([...builtinDefs.keys()].filter((id) => live.get(id)?.source !== 'builtin'))
+  const builtinOff = () =>
+    new Set([...builtinDefs.keys()].filter((id) => live.get(id)?.source !== 'builtin'))
 
-  /**
-   * 模块声明的能力（package.json.aurabot.capabilities）：
-   * 内置模块没有清单就当未声明（[]）。子智能体委派这类「要本机权限」的能力靠它把关。
-   */
   function capabilitiesOf(id) {
     const key = String(id || '')
     if (!ID_RE.test(key)) return []
     const builtin = builtinDefs.get(key)
     const bundled = builtin && (builtin.packageDir || join(BUILTIN_DIR, key))
     const running = live.get(key)
-    const locations = running?.dir ? [running.dir] : modCfg(key).useBuiltin ? [bundled] : [idDir(key), bundled]
+    const locations = running?.dir
+      ? [running.dir]
+      : modCfg(key).useBuiltin
+        ? [bundled]
+        : [idDir(key), bundled]
     for (const dir of locations) {
       if (!dir || !existsSync(dir)) continue
       const { manifest } = readManifest(dir, { id: key })
@@ -854,32 +1164,33 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     return []
   }
 
-  /** file 是不是在 root 目录里面（root 自己不算；越过 root 的 ../ 一律不算）。 */
   function inside(root, file) {
     const rel = relative(resolve(root), resolve(file))
     return Boolean(rel) && !rel.startsWith('..') && !isAbsolute(rel)
   }
 
-  /**
-   * 模块的面板代码（panel.js），面板拿去执行。
-   * 内置模块也允许带面板：两者本来就是同一条加载链路，面板只需要「定义里声明了 panel」。
-   * 面板文件从模块自己的文件夹读：用户模块在数据目录 modules/<id>，内置模块由装配层指定包根；
-   * 两边都要求落在各自的根目录里，防止 panel 写成 ../../xxx 去读根目录外面的文件。
-   */
   function panelFile(id: string, rec = live.get(id), source = installed.get(id)) {
     if (modCfg(id).removed) return ''
     const builtin = builtinDefs.get(id)
-    const fromUser = rec ? rec.source === 'user' : source && !(builtin && (modCfg(id).useBuiltin || !isUserOn()))
+    const fromUser = rec
+      ? rec.source === 'user'
+      : source && !(builtin && (modCfg(id).useBuiltin || !isUserOn()))
     if (fromUser && (!isUserOn() || source?.single)) return ''
     const def = rec?.def ?? installedDefinition(id, source)
-    const root = rec?.dir || (fromUser ? source?.dir : builtin?.packageDir || (builtin && join(BUILTIN_DIR, id)))
+    const root =
+      rec?.dir ||
+      (fromUser ? source?.dir : builtin?.packageDir || (builtin && join(BUILTIN_DIR, id)))
     if (typeof def.panel === 'function') return def.panel
     if (!root || !def.panel) return ''
     try {
       const base = realpathSync(root)
-      const file = realpathSync(resolve(base, typeof def.panel === 'string' ? def.panel : 'panel.js'))
+      const file = realpathSync(
+        resolve(base, typeof def.panel === 'string' ? def.panel : 'panel.js'),
+      )
       return inside(base, file) && statSync(file).isFile() ? file : ''
-    } catch { return '' }
+    } catch {
+      return ''
+    }
   }
   function panelSource(id) {
     const file = panelFile(id)
@@ -887,12 +1198,16 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     return file ? readFileSync(file, 'utf8') : null
   }
 
-  /** 删除用户模块：先停掉，再把源码和本地改动归档到 modules/.trash；默认保留数据和设置，purge 才清掉。 */
-  async function removeModule(id, { purge = false } : RemoveModuleOptions = {}) {
+  async function removeModule(id, { purge = false }: RemoveModuleOptions = {}) {
     if (typeof id !== 'string' || !ID_RE.test(id)) return { ok: false, message: 'id 不对' }
-    if (builtinDefs.get(id)?.kind === 'adapter') return { ok: false, message: '内置适配器随框架提供，请在机器人页面删除对应实例' }
-    // 单文件插件：modules/<id>.js 或 modules/<id>.mjs。归档方式和文件夹模块一样，只是搬的是一个文件。
-    const singleName = existsSync(join(userDir(), `${id}.js`)) ? `${id}.js` : existsSync(join(userDir(), `${id}.mjs`)) ? `${id}.mjs` : ''
+    if (builtinDefs.get(id)?.kind === 'adapter')
+      return { ok: false, message: '内置适配器随框架提供，请在机器人页面删除对应实例' }
+
+    const singleName = existsSync(join(userDir(), `${id}.js`))
+      ? `${id}.js`
+      : existsSync(join(userDir(), `${id}.mjs`))
+        ? `${id}.mjs`
+        : ''
     if (singleName) {
       const singleFile = join(userDir(), singleName)
       const trashDir = join(userDir(), '.trash')
@@ -924,7 +1239,11 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
         await sync()
       }
       const dataStatus = purge ? '数据和设置已清除' : '数据和设置已保留'
-      return { ok: true, archive: `modules/.trash/${folder}`, message: `删掉了，源码已移到 modules/.trash/${folder}。${dataStatus}。` }
+      return {
+        ok: true,
+        archive: `modules/.trash/${folder}`,
+        message: `删掉了，源码已移到 modules/.trash/${folder}。${dataStatus}。`,
+      }
     }
     const dir = idDir(id)
     if (!inside(userDir(), dir)) return { ok: false, message: 'id 不对' }
@@ -932,7 +1251,8 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     if (!lstatSync(dir).isDirectory()) return { ok: false, message: `modules/${id} 不是文件夹` }
     const trash = join(userDir(), '.trash')
     mkdirSync(trash, { recursive: true })
-    if (!lstatSync(trash).isDirectory()) return { ok: false, message: 'modules/.trash 不是文件夹，没法归档' }
+    if (!lstatSync(trash).isDirectory())
+      return { ok: false, message: 'modules/.trash 不是文件夹，没法归档' }
     const stamp = new Date().toISOString().replace(/[:.]/g, '-')
     const folder = `${id.replaceAll('/', '__')}-${stamp}-${randomUUID().slice(0, 8)}`
     const archive = `modules/.trash/${folder}`
@@ -952,7 +1272,11 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     }
     const dataStatus = purge ? '数据和设置已清除' : '数据和设置已保留'
     const fallback = builtinDefs.has(id) ? '内置版本会继续运行。' : ''
-    return { ok: true, archive, message: `删掉了，源码和本地改动已移到 ${archive}。${dataStatus}。${fallback}` }
+    return {
+      ok: true,
+      archive,
+      message: `删掉了，源码和本地改动已移到 ${archive}。${dataStatus}。${fallback}`,
+    }
   }
 
   let migrating = false
@@ -962,17 +1286,26 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     if (active() !== from || !from || to === from) throw Error('当前数据库已经改变，请刷新。')
     migrating = true
     try {
-      const source = isUserOn() && scanUser().find(entry => entry.id === to)
+      const source = isUserOn() && scanUser().find((entry) => entry.id === to)
       const def = source ? (await loadDefinition(importer, source)).def : builtinDefs.get(to)
-      if (typeof def?.openDatabaseBackend !== 'function') throw Error('目标插件未安装或版本不支持迁移。')
+      if (typeof def?.openDatabaseBackend !== 'function')
+        throw Error('目标插件未安装或版本不支持迁移。')
       const dir = dataDir('modules-data', to)
-      const backend = await def.openDatabaseBackend({ dataDir: (...parts: string[]) => join(dir, ...parts) })
+      const backend = await def.openDatabaseBackend({
+        dataDir: (...parts: string[]) => join(dir, ...parts),
+      })
       const manager = exportsOf('database')
       if (active() !== from || !manager?.migrate) throw Error('数据库服务尚未就绪。')
       const select = (a: string, b: string) => {
         const cfg = getConfig()
-        setConfig({ ...cfg, modules: { ...cfg.modules, [a]: { ...cfg.modules?.[a], enabled:false },
-          [b]: { ...cfg.modules?.[b], enabled:true } } })
+        setConfig({
+          ...cfg,
+          modules: {
+            ...cfg.modules,
+            [a]: { ...cfg.modules?.[a], enabled: false },
+            [b]: { ...cfg.modules?.[b], enabled: true },
+          },
+        })
       }
       const unlock = await manager.migrate(backend)
       try {
@@ -985,25 +1318,43 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
         await sync()
         throw error
       }
-    } finally { migrating = false }
+    } finally {
+      migrating = false
+    }
   }
 
-  const builtinInventory = () => [...builtinDefs.values()].filter(def => !coreModules.has(def.id)).map(def => ({
-    id: def.id, name: def.name || def.id, description: def.description || '', version: def.version || version,
-    builtin: true, installed: !modCfg(def.id).removed, category: 'builtin', kind: def.kind || 'plugin',
-  }))
+  const builtinInventory = () =>
+    [...builtinDefs.values()]
+      .filter((def) => !coreModules.has(def.id))
+      .map((def) => ({
+        id: def.id,
+        name: def.name || def.id,
+        description: def.description || '',
+        version: def.version || version,
+        builtin: true,
+        installed: !modCfg(def.id).removed,
+        category: 'builtin',
+        kind: def.kind || 'plugin',
+      }))
 
   async function setBuiltinInstalled(id: string, installed: boolean, purge: boolean) {
-    if (!installed && builtinDefs.get(id)?.kind === 'adapter') return { ok: false, message: '内置适配器随框架提供，请在机器人页面删除对应实例' }
-    if (!builtinDefs.has(id) || coreModules.has(id)) return { ok: false, message: '不能更改此内核功能' }
-    if (scanUser().some(entry => entry.id === id)) return { ok: false, message: '请先卸载同名的外部插件' }
+    if (!installed && builtinDefs.get(id)?.kind === 'adapter')
+      return { ok: false, message: '内置适配器随框架提供，请在机器人页面删除对应实例' }
+    if (!builtinDefs.has(id) || coreModules.has(id))
+      return { ok: false, message: '不能更改此内核功能' }
+    if (scanUser().some((entry) => entry.id === id))
+      return { ok: false, message: '请先卸载同名的外部插件' }
     if (Boolean(modCfg(id).removed) === !installed) return { ok: true, message: '安装状态已同步' }
     const cfg = getConfig()
     const item = !installed && purge ? {} : cfg.modules?.[id]
     const ext = { ...cfg.ext }
     if (!installed && purge) delete ext[id]
     if (!installed) stopModule(id)
-    setConfig({ ...cfg, ext, modules: { ...cfg.modules, [id]: { ...item, enabled: false, removed: !installed } } })
+    setConfig({
+      ...cfg,
+      ext,
+      modules: { ...cfg.modules, [id]: { ...item, enabled: false, removed: !installed } },
+    })
     bumpNavigation()
     await sync()
     if (!installed && purge) rmSync(dataDir('modules-data', id), { recursive: true, force: true })
@@ -1014,17 +1365,29 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
 
   const { installDocs, promptFor } = createDocs({ userDir, version })
 
-  const publicHandle = { use: exportsOf, has: hasModule, list: () => status().map(({ id, name, running }) => ({ id, name, running })), emit }
+  const publicHandle = {
+    use: exportsOf,
+    has: hasModule,
+    list: () => status().map(({ id, name, running }) => ({ id, name, running })),
+    emit,
+  }
 
   return {
-    schemaOptions: (name: string, draft: Record<string, unknown>) => hostContext.dynamicSchemas.options(name, draft),
+    schemaOptions: (name: string, draft: Record<string, unknown>) =>
+      hostContext.dynamicSchemas.options(name, draft),
     hasListeners: events.has,
     isBuiltinAdapter: (id: string) => builtinDefs.get(id)?.kind === 'adapter',
-    failedAdapters: () => [...errors].filter(([key, error]) => error.adapter && isEnabled(key.split('@')[0])).map(([instance, error]) => ({ instance, reason: error.message })),
+    failedAdapters: () =>
+      [...errors]
+        .filter(([key, error]) => error.adapter && isEnabled(key.split('@')[0]))
+        .map(([instance, error]) => ({ instance, reason: error.message })),
     configForBot<T extends RawConfig = RawConfig>(pluginId: string, bot?: BotRef): T {
       const def = definitions.get(pluginId) ?? builtinDefs.get(pluginId)
       const resolvedFields = fields.get(pluginId) ?? def?.settings ?? []
-      return configForBot<T>(getConfig(), pluginId, bot, { defaults: def?.defaults, fields: resolvedFields })
+      return configForBot<T>(getConfig(), pluginId, bot, {
+        defaults: def?.defaults,
+        fields: resolvedFields,
+      })
     },
     isCoreModule: (id: string) => coreModules.has(id),
     disposeBotScopes,
@@ -1043,23 +1406,48 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
       if (isObj(patch)) {
         for (const id of Object.keys(patch)) {
           const def = definitions.get(id) ?? builtinDefs.get(id)
-          if (def && isObj(next[id])) next[id] = normalizePluginEdit(def, previous[id] ?? {}, next[id])
+          if (def && isObj(next[id]))
+            next[id] = normalizePluginEdit(def, previous[id] ?? {}, next[id])
         }
       }
       if (isObj(botOverridePatch) && isObj(nextBotOverrides)) {
         for (const id of Object.keys(botOverridePatch)) {
           const def = definitions.get(id) ?? builtinDefs.get(id)
           if (def && isObj(nextBotOverrides[id])) {
-            nextBotOverrides[id] = normalizeBotOverrideEdit(def, next[id] ?? {}, nextBotOverrides[id])
+            nextBotOverrides[id] = normalizeBotOverrideEdit(
+              def,
+              next[id] ?? {},
+              nextBotOverrides[id],
+            )
           }
         }
       }
     },
-    switchDatabase, toolCatalog: () => toolCatalog(core.bots?.list() || []), builtinInventory, setBuiltinInstalled, testService: probes.test, adapterCatalog, fields, boot, sync, reload, dispose, shutdown, status, create: createPlugin, remove: removeModule, promptFor, panelSource, reloadOnConfigChange,
-    // 对外按模块 id 停 —— 一起停掉它的额外实例
+    switchDatabase,
+    toolCatalog: () => toolCatalog(core.bots?.list() || []),
+    builtinInventory,
+    setBuiltinInstalled,
+    testService: probes.test,
+    adapterCatalog,
+    fields,
+    boot,
+    sync,
+    reload,
+    dispose,
+    shutdown,
+    status,
+    create: createPlugin,
+    remove: removeModule,
+    promptFor,
+    panelSource,
+    reloadOnConfigChange,
+
     stopDisabled,
     stop: (id, options) => stopModule(id, options),
-    use: exportsOf, has: hasModule, running: (id) => live.get(id)?.source || null, generation: () => generation,
+    use: exportsOf,
+    has: hasModule,
+    running: (id) => live.get(id)?.source || null,
+    generation: () => generation,
     services: {
       setOverride: (name: string, service: object | null) => services.setOverride(name, service),
       get: (name: string) => services.get(name),
@@ -1068,16 +1456,34 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
       provide: (name: string, service: unknown) => services.provide(name, service, '@core'),
       names: () => services.names(),
     },
-    pages: () => [...pages.values()].sort((a, b) => a.order - b.order || a.path.localeCompare(b.path)),
-    /** 某个模块正在跑的额外实例名（面板/调试用）。 */
-    instances: (id) => [...live.values()].filter((rec) => rec.moduleId === id && rec.key !== id).map((rec) => rec.instance),
+    pages: () =>
+      [...pages.values()].sort((a, b) => a.order - b.order || a.path.localeCompare(b.path)),
+
+    instances: (id) =>
+      [...live.values()]
+        .filter((rec) => rec.moduleId === id && rec.key !== id)
+        .map((rec) => rec.instance),
     capabilitiesOf,
-    // 面板首屏提速：导航摘要（纯内存）与导航版本号（安装/启停/失败/重载时递增）
-    healthUpdates, testEnabledServices, summarizeModules, navigationRevision: () => navigationRevisionCounter,
-    emit, emitAsync, claim, filter, filterSync, buildTools,
+
+    healthUpdates,
+    testEnabledServices,
+    summarizeModules,
+    navigationRevision: () => navigationRevisionCounter,
+    emit,
+    emitAsync,
+    claim,
+    filter,
+    filterSync,
+    buildTools,
     bail: (event: string, ...args: unknown[]) => events.dispatch('bail', undefined, event, args),
-    // 插件核心自己听事件（不属于任何模块，不会被撤掉）
-    listen: (event, fn) => events.subscribe('@core', event, fn), contextFor, clearTurnReminders, rules, commands, dshTools, builtinOff,
+
+    listen: (event, fn) => events.subscribe('@core', event, fn),
+    contextFor,
+    clearTurnReminders,
+    rules,
+    commands,
+    dshTools,
+    builtinOff,
     handle: (path, req, res) => routes.handle(path, req, res),
     hasRoute: (path) => routes.has(path),
     routeAccess: (path, method?: string) => routes.access(path, method),

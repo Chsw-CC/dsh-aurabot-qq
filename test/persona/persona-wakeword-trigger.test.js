@@ -37,7 +37,12 @@ function renderBundleComponent(exportName, props) {
       const inst = active
       const i = inst.cursor++
       if (!(i in inst.cells)) inst.cells[i] = typeof init === 'function' ? init() : init
-      return [inst.cells[i], (v) => { inst.cells[i] = typeof v === 'function' ? v(inst.cells[i]) : v }]
+      return [
+        inst.cells[i],
+        (v) => {
+          inst.cells[i] = typeof v === 'function' ? v(inst.cells[i]) : v
+        },
+      ]
     },
     useRef(init) {
       const inst = active
@@ -54,7 +59,13 @@ function renderBundleComponent(exportName, props) {
   const source = injectExports(clientBundleText(), `{ ${exportName} }`)
   new Script(source).runInNewContext({
     structuredClone,
-    window: { __ModuleLoader__: { load: (v) => { loader = v } } },
+    window: {
+      __ModuleLoader__: {
+        load: (v) => {
+          loader = v
+        },
+      },
+    },
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     fetch: async () => ({ json: async () => ({ ok: true }) }),
     setTimeout,
@@ -63,7 +74,8 @@ function renderBundleComponent(exportName, props) {
   const Comp = loader.factory(() => React)[exportName]
   function expand(node, path = 'root', depth = 0) {
     if (!node || typeof node !== 'object' || depth > 24) return node
-    if (Array.isArray(node)) return node.map((item, idx) => expand(item, `${path}[${idx}]`, depth + 1))
+    if (Array.isArray(node))
+      return node.map((item, idx) => expand(item, `${path}[${idx}]`, depth + 1))
     if (typeof node.type === 'function') {
       const key = `${path}/${node.type.name || 'fn'}#${node.props?.key ?? ''}`
       let inst = instances.get(key)
@@ -79,7 +91,9 @@ function renderBundleComponent(exportName, props) {
         const merged = Object.assign(
           {},
           node.props,
-          kids.length || !node.props.children ? { children: kids.length ? kids : node.props.children } : {},
+          kids.length || !node.props.children
+            ? { children: kids.length ? kids : node.props.children }
+            : {},
         )
         const out = node.type(merged)
         active = prev
@@ -165,7 +179,12 @@ test('Spec 63：关闭 chat.triggers.name 后人格卡唤醒词不触发，@ 和
     persona: { current: 'miko' },
     wakeWords: ['全局回退词'],
     inboundAccess: { allBots: [{ platform: 'qq', botId: 'bot-a' }] },
-    group: { proactiveEnabled: false, interjectChance: 0, engagedEnabled: false, quietHours: [0, 0] },
+    group: {
+      proactiveEnabled: false,
+      interjectChance: 0,
+      engagedEnabled: false,
+      quietHours: [0, 0],
+    },
     chat: { triggers: { name: false, mention: true, quote: true } },
   })
   const { onMessage } = createIncomingMessages({
@@ -229,31 +248,34 @@ test('Spec 63：关闭 chat.triggers.name 后人格卡唤醒词不触发，@ 和
     ...extra,
   })
 
-  // 1) 关闭 name 开关：叫人格卡唤醒词不触发
-  await onMessage(baseSession({
-    content: '星野你在吗',
-    elements: [{ type: 'text', attrs: { content: '星野你在吗' } }],
-  }))
+  await onMessage(
+    baseSession({
+      content: '星野你在吗',
+      elements: [{ type: 'text', attrs: { content: '星野你在吗' } }],
+    }),
+  )
   assert.equal(enqueued.length, 0, '关闭后人格卡唤醒词不应触发回复')
 
-  // 2) @ 机器人仍正常触发
-  await onMessage(baseSession({
-    content: '你好',
-    elements: [
-      { type: 'at', attrs: { id: '10001' } },
-      { type: 'text', attrs: { content: ' 你好' } },
-    ],
-  }))
+  await onMessage(
+    baseSession({
+      content: '你好',
+      elements: [
+        { type: 'at', attrs: { id: '10001' } },
+        { type: 'text', attrs: { content: ' 你好' } },
+      ],
+    }),
+  )
   assert.equal(enqueued.length, 1, '@ 开关不受 name=false 影响')
 
-  // 3) 引用机器人消息仍正常触发
   repliedToBotFlag = true
-  await onMessage(baseSession({
-    content: '接着说',
-    elements: [
-      { type: 'quote', attrs: { id: 'q1' } },
-      { type: 'text', attrs: { content: '接着说' } },
-    ],
-  }))
+  await onMessage(
+    baseSession({
+      content: '接着说',
+      elements: [
+        { type: 'quote', attrs: { id: 'q1' } },
+        { type: 'text', attrs: { content: '接着说' } },
+      ],
+    }),
+  )
   assert.equal(enqueued.length, 2, '引用开关不受 name=false 影响')
 })

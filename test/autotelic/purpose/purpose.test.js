@@ -1,13 +1,5 @@
 import { tempV2Dir } from '../../helpers/v2-data.js'
-// 目的机制（主动搭话引擎移植版）：
-//   · 排程重算（nextFireAt 落盘、tick 重算、重启不补发）
-//   · 闸门（总开关 / 主人刚说话 / 安静时段）
-//   · 目标归属升级（群友目标重复 ≥3 次才升 self）
-//   · 回执反馈（主人回复正/负 → confirmed / rejected）
-//   · pending 待续（备忘【状态】待续 → 惦记账本 → 下次优先）
-//   · silent（模型跳过不硬发）
-// 引擎是纯函数，归属/回执/待续直接测 engine.js；接线用假 hub/memory/mood（同 fake-dsh 模式）。
-// 落盘测试必须 AURABOT_DATA_DIR 隔离。
+
 import { test, before, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs'
@@ -25,25 +17,32 @@ let dataRoot = ''
 before(async () => {
   dataRoot = tempV2Dir(join(tmpdir(), 'aurabot-purpose-'))
   process.env.AURABOT_DATA_DIR = dataRoot
-  ;({ createPurpose, purposeConfig, cleanReply } = await import('../../../packages/modules/purpose/impl/module/index.ts'))
+  ;({ createPurpose, purposeConfig, cleanReply } = await import(
+    '../../../packages/modules/purpose/impl/module/index.ts'
+  ))
   engine = await import('../../../packages/modules/purpose/impl/engine/index.ts')
   const { setOwnerBots } = await import('../../../src/core/config/owners.ts')
   setOwnerBots(() => [{ platform: 'qq', id: 'adapter-onebot', status: 'online' }])
 })
 
 beforeEach(() => {
-  // 每个用例独立数据目录，互不串状态
   process.env.AURABOT_DATA_DIR = tempV2Dir(join(tmpdir(), 'aurabot-purpose-'))
 })
 
-function stateFile() { return join(process.env.AURABOT_DATA_DIR, 'purpose', 'purpose-state.json') }
+function stateFile() {
+  return join(process.env.AURABOT_DATA_DIR, 'purpose', 'purpose-state.json')
+}
 
-// 假 hub：runSystemTurn 可脚本化回复；deliver 记录投递（成功返回 {missedAt:[], sent}，同 hub.deliver 真契约）
 const DEFAULT_MEMORIES = [
   { id: 'mm1', text: '主人上周在玩星穹列车', importance: 0.6 },
   { id: 'mm2', text: '主人喜欢下班后打两把游戏放松', importance: 0.5 },
 ]
-function makeHub({ reply = '<message>主人，今天想到一件事想跟你说</message>', lastOwnerChatAt = 0, lastBot = { at: 0, text: '' }, log = [] } = {}) {
+function makeHub({
+  reply = '<message>主人，今天想到一件事想跟你说</message>',
+  lastOwnerChatAt = 0,
+  lastBot = { at: 0, text: '' },
+  log = [],
+} = {}) {
   return {
     lastOwnerChatAt,
     lastBotToOwner: lastBot,
@@ -51,20 +50,37 @@ function makeHub({ reply = '<message>主人，今天想到一件事想跟你说<
     chatLogOf: () => [],
     delivered: [],
     turns: log,
-    async runSystemTurn(name, title, prompt, options = {}) { this.turns.push({ name, title, prompt, options }); return typeof reply === 'function' ? reply(prompt, options) : reply },
-    async deliver(chatId, text, opts = {}) { this.delivered.push({ chatId, text, opts }); return { missedAt: [], failed: 0, errors: [], sent: this.deliverSent ?? text } },
+    async runSystemTurn(name, title, prompt, options = {}) {
+      this.turns.push({ name, title, prompt, options })
+      return typeof reply === 'function' ? reply(prompt, options) : reply
+    },
+    async deliver(chatId, text, opts = {}) {
+      this.delivered.push({ chatId, text, opts })
+      return { missedAt: [], failed: 0, errors: [], sent: this.deliverSent ?? text }
+    },
   }
 }
 
 function makePurpose(hub, overrides = {}) {
   const cfg = {
-    enabled: true, owners: [{ platform: 'qq', userId: String(OWNER) }], ownerName: '主人',
-    speakUp: { enabled: false, awakeFrom: 0, awakeTo: 24, idleMinutes: 30, minIntervalMinutes: 5, maxIntervalMinutes: 5, maxPerDay: 10, nudge: true },
+    enabled: true,
+    owners: [{ platform: 'qq', userId: String(OWNER) }],
+    ownerName: '主人',
+    speakUp: {
+      enabled: false,
+      awakeFrom: 0,
+      awakeTo: 24,
+      idleMinutes: 30,
+      minIntervalMinutes: 5,
+      maxIntervalMinutes: 5,
+      maxPerDay: 10,
+      nudge: true,
+    },
     ext: { purpose: { enabled: true, initialDelayMinutes: 1, minMaterials: 0 } },
     ...overrides,
   }
   const nudges = []
-  // use(id)：默认没有浏览型模块（与老环境一致）；用例可注入 overrides.modules
+
   const use = (id) => (overrides.modules && overrides.modules[id]) || null
   const p = createPurpose({
     getConfig: () => cfg,
@@ -72,16 +88,23 @@ function makePurpose(hub, overrides = {}) {
     log: { info() {}, warn() {}, debug() {} },
     isMuted: () => false,
     mood: () => ({ nudge: (d, r, chatId) => nudges.push({ d, r, chatId }) }),
-    memory: () => ({ list: () => (overrides.memories ?? DEFAULT_MEMORIES).map((m) => ({ id: m.id || 'm1', text: m.text, importance: m.importance ?? 0.8, at: Date.now() })) }),
+    memory: () => ({
+      list: () =>
+        (overrides.memories ?? DEFAULT_MEMORIES).map((m) => ({
+          id: m.id || 'm1',
+          text: m.text,
+          importance: m.importance ?? 0.8,
+          at: Date.now(),
+        })),
+    }),
     personaText: () => overrides.persona || '',
     use,
-    // 载体（#446）：没给就当没装桌宠模块（petOf() 为 null → 一律按离线回落处理）
+
     pet: () => overrides.pet || null,
   })
   return { p, cfg, nudges }
 }
 
-// 把状态文件的 nextFireAt 拨到过去，下一次 tick 就到点
 function dueNow() {
   const s = JSON.parse(readFileSync(stateFile(), 'utf8'))
   s.nextFireAt = Date.now() - 1
@@ -89,36 +112,42 @@ function dueNow() {
 }
 
 function setupTick(p, hub) {
-  return p.tick().then(() => { dueNow(); return p.tick() })
+  return p.tick().then(() => {
+    dueNow()
+    return p.tick()
+  })
 }
-
-// ---------- 排程重算 ----------
 
 test('排程：tick 到点才出发，跑完后 nextFireAt 重新落盘到未来', async () => {
   const hub = makeHub()
   const { p } = makePurpose(hub)
-  await p.tick() // 首次：只排程，不发
+  await p.tick()
   const s1 = JSON.parse(readFileSync(stateFile(), 'utf8'))
   assert.ok(s1.nextFireAt > Date.now(), '首次 tick 排出未来的 nextFireAt')
   assert.equal(hub.delivered.length, 0)
 
   dueNow()
-  await p.tick() // 到点：真跑一轮
+  await p.tick()
   assert.equal(hub.delivered.length, 1)
   assert.equal(hub.delivered[0].chatId, `private:${OWNER}#qq/adapter-onebot`)
-  // 不带 own:true：这条是别处发的，hub 要把她说的话记进 saidElsewhere，
-  // 主人在私聊回复时才补得回她的上下文（她得知道自己刚发过什么）。
-  assert.ok(!hub.delivered[0].opts.own, '目的引擎 QQ 投递不能带 own:true，否则 hub 不做「别处说过」桥接')
+
+  assert.ok(
+    !hub.delivered[0].opts.own,
+    '目的引擎 QQ 投递不能带 own:true，否则 hub 不做「别处说过」桥接',
+  )
   assert.equal(hub.delivered[0].opts.userText, '【系统提醒，不是主人说的话】（她主动找你）')
   const s2 = JSON.parse(readFileSync(stateFile(), 'utf8'))
   assert.equal(s2.lastOutcome, 'sent')
   assert.equal(s2.countToday, 1)
-  assert.ok(s2.nextFireAt >= Date.now() + 5 * MIN - 1000, `跑完重排到未来（gap 5 分钟）：${new Date(s2.nextFireAt).toISOString()}`)
+  assert.ok(
+    s2.nextFireAt >= Date.now() + 5 * MIN - 1000,
+    `跑完重排到未来（gap 5 分钟）：${new Date(s2.nextFireAt).toISOString()}`,
+  )
 })
 
 test('deliver 没真发出去（sent 空）：按 silent 结算，不算说过（#211 review）', async () => {
   const hub = makeHub()
-  hub.deliverSent = '' // 模拟吞错/dry-run/hook 拦截：一条都没真发
+  hub.deliverSent = ''
   const { p } = makePurpose(hub)
   await setupTick(p, hub)
   assert.equal(hub.delivered.length, 1)
@@ -140,12 +169,15 @@ test('闸门：安静时段（醒着窗口外）不发，推到安静结束', as
   const { p, cfg } = makePurpose(hub)
   cfg.speakUp.awakeFrom = 9
   cfg.speakUp.awakeTo = 22
-  // 当前真实时钟必然落在 9:00~22:00 之外或之内不定，直接用引擎断言派生关系更稳
+
   const c = purposeConfig(cfg)
   assert.equal(c.quietStart, '22:00')
   assert.equal(c.quietEnd, '09:00')
   assert.ok(engine.inQuietHours(new Date('2026-01-01T23:00:00').getTime(), c), '23 点属于安静时段')
-  assert.ok(!engine.inQuietHours(new Date('2026-01-01T12:00:00').getTime(), c), '中午不属于安静时段')
+  assert.ok(
+    !engine.inQuietHours(new Date('2026-01-01T12:00:00').getTime(), c),
+    '中午不属于安静时段',
+  )
 })
 
 test('闸门：醒着窗口跨天（9 点到次日 3 点）时，安静时段是 3 点–9 点', () => {
@@ -156,9 +188,18 @@ test('闸门：醒着窗口跨天（9 点到次日 3 点）时，安静时段是
   const c = purposeConfig(cfg)
   assert.equal(c.quietStart, '03:00')
   assert.equal(c.quietEnd, '09:00')
-  assert.ok(engine.inQuietHours(new Date('2026-01-01T04:00:00').getTime(), c), '凌晨 4 点属于安静时段')
-  assert.ok(!engine.inQuietHours(new Date('2026-01-01T23:00:00').getTime(), c), '晚上 23 点不在安静时段')
-  assert.ok(!engine.inQuietHours(new Date('2026-01-01T02:00:00').getTime(), c), '凌晨 2 点还在醒着窗口')
+  assert.ok(
+    engine.inQuietHours(new Date('2026-01-01T04:00:00').getTime(), c),
+    '凌晨 4 点属于安静时段',
+  )
+  assert.ok(
+    !engine.inQuietHours(new Date('2026-01-01T23:00:00').getTime(), c),
+    '晚上 23 点不在安静时段',
+  )
+  assert.ok(
+    !engine.inQuietHours(new Date('2026-01-01T02:00:00').getTime(), c),
+    '凌晨 2 点还在醒着窗口',
+  )
 })
 
 test('闸门：总开关关掉后 tick 完全静默', async () => {
@@ -174,7 +215,7 @@ test('闸门：总开关关掉后 tick 完全静默', async () => {
 
 test('闸门：与旧「主动搭话」互不影响——speakUp 关着不影响 purpose 开着跑', async () => {
   const hub = makeHub()
-  const { p } = makePurpose(hub) // makePurpose 默认 speakUp.enabled=false、ext.purpose.enabled=true
+  const { p } = makePurpose(hub)
   await setupTick(p, hub)
   assert.equal(hub.delivered.length, 1, 'speakUp 总开关关着，目的引擎照常工作')
 })
@@ -188,13 +229,11 @@ test('重启不补发：上次在途（pending）改判 interrupted，归零重�
   s.lastOutcome = 'pending'
   s.nextFireAt = Date.now() + 10 * MIN
   writeFileSync(stateFile(), JSON.stringify(s))
-  await p.tick() // 还没到点，但读取时应已改判
+  await p.tick()
   const s2 = JSON.parse(readFileSync(stateFile(), 'utf8'))
   assert.equal(s2.lastOutcome, 'interrupted')
   assert.equal(hub.delivered.length, deliveredBefore, '不补发')
 })
-
-// ---------- 状态（host.js / 概览页依赖，同步返回） ----------
 
 test('state() 同步返回且含 count；count 跟今日次数走', async () => {
   const hub = makeHub()
@@ -205,17 +244,26 @@ test('state() 同步返回且含 count；count 跟今日次数走', async () => 
   assert.equal(p.state().count, 1)
 })
 
-// ---------- 归属升级（引擎纯逻辑） ----------
-
 test('归属：群友聊一次只记 member 目标，重复 ≥3 次才升出 self 目标', () => {
   const memberMsg = (n) => ({
-    id: `qq:group:1:${1000 + n}`, source: 'qq', kind: 'member', at: Date.now() + n,
-    who: '群友', text: ['那个养鱼游戏，怎么玩啊', '那个养鱼游戏，联机开黑真快乐', '那个养鱼游戏，出攻略了吗'][n] ?? '那个养鱼游戏，还在吗',
+    id: `qq:group:1:${1000 + n}`,
+    source: 'qq',
+    kind: 'member',
+    at: Date.now() + n,
+    who: '群友',
+    text:
+      ['那个养鱼游戏，怎么玩啊', '那个养鱼游戏，联机开黑真快乐', '那个养鱼游戏，出攻略了吗'][n] ??
+      '那个养鱼游戏，还在吗',
   })
   const now = Date.now()
   const first = engine.formGoalHypotheses({
-    materials: [memberMsg(0)], goals: [], observations: [],
-    now, lastMasterAt: now - 10 * 3600_000, roleName: '大肥鱼', persona: { hasText: false, traits: [], text: '', bias: {} },
+    materials: [memberMsg(0)],
+    goals: [],
+    observations: [],
+    now,
+    lastMasterAt: now - 10 * 3600_000,
+    roleName: '大肥鱼',
+    persona: { hasText: false, traits: [], text: '', bias: {} },
   })
   const owners1 = first.goals.filter((g) => g.domain === 'play').map((g) => g.owner)
   assert.ok(owners1.includes('member'), '第一次：先记成群友的目标')
@@ -225,8 +273,13 @@ test('归属：群友聊一次只记 member 目标，重复 ≥3 次才升出 se
   let observations = []
   for (let i = 0; i < 3; i++) {
     const r = engine.formGoalHypotheses({
-      materials: [memberMsg(i)], goals, observations,
-      now, lastMasterAt: now - 10 * 3600_000, roleName: '大肥鱼', persona: { hasText: false, traits: [], text: '', bias: {} },
+      materials: [memberMsg(i)],
+      goals,
+      observations,
+      now,
+      lastMasterAt: now - 10 * 3600_000,
+      roleName: '大肥鱼',
+      persona: { hasText: false, traits: [], text: '', bias: {} },
     })
     goals = r.goals
     observations = r.observations
@@ -242,73 +295,168 @@ test('归属：群友聊一次只记 member 目标，重复 ≥3 次才升出 se
 test('归属置信度公式：一条只出现一次的素材 confidence 不高（试探语气），主人私聊话题则 0.78', () => {
   const now = Date.now()
   const mediaOnce = engine.formGoalHypotheses({
-    materials: [{ id: 'm1', source: 'memory', kind: 'memory', at: now, who: '记忆', text: '想起一个叫星穹列车的游戏' }],
-    goals: [], observations: [], now, lastMasterAt: now - 3600_000,
-    roleName: '大肥鱼', persona: { hasText: false, traits: [], text: '', bias: {} },
+    materials: [
+      {
+        id: 'm1',
+        source: 'memory',
+        kind: 'memory',
+        at: now,
+        who: '记忆',
+        text: '想起一个叫星穹列车的游戏',
+      },
+    ],
+    goals: [],
+    observations: [],
+    now,
+    lastMasterAt: now - 3600_000,
+    roleName: '大肥鱼',
+    persona: { hasText: false, traits: [], text: '', bias: {} },
   })
   const g = mediaOnce.goals.find((x) => x.source === 'memory')
   assert.ok(g && g.confidence < 0.7, `单条记忆目标置信度保守（实际 ${g?.confidence}）`)
 
   const ownerTurn = engine.formGoalHypotheses({
-    materials: [{ id: 'q1', source: 'qq', kind: 'owner', at: now, who: '主人', text: '我明天要去医院复查，有点紧张', meta: { key: `private:${OWNER}#qq/adapter-onebot` } }],
-    goals: [], observations: [], now, lastMasterAt: now - 3600_000,
-    roleName: '大肥鱼', persona: { hasText: false, traits: [], text: '', bias: {} },
+    materials: [
+      {
+        id: 'q1',
+        source: 'qq',
+        kind: 'owner',
+        at: now,
+        who: '主人',
+        text: '我明天要去医院复查，有点紧张',
+        meta: { key: `private:${OWNER}#qq/adapter-onebot` },
+      },
+    ],
+    goals: [],
+    observations: [],
+    now,
+    lastMasterAt: now - 3600_000,
+    roleName: '大肥鱼',
+    persona: { hasText: false, traits: [], text: '', bias: {} },
   })
   const care = ownerTurn.goals.find((x) => x.owner === 'owner' && x.domain === 'care')
   assert.ok(care, '主人私聊里说的事形成「想接上/想问后来」目标')
   assert.ok(care.confidence >= 0.7, `主人直接说的事置信度高（实际 ${care?.confidence}）`)
 })
 
-// ---------- 回执反馈（引擎纯逻辑） ----------
-
 test('回执：主人正面回复 → confirmed 置信度涨；负面 → rejected 不再主动提', () => {
   const now = Date.now()
   const actedAt = now - 3600_000
-  const mk = () => [{
-    id: 'g1', owner: 'self', domain: 'play', object: { type: 'game', name: '养鱼游戏' },
-    intent: '想拉主人一起玩', confidence: 0.5, value: 0.5, urgency: 0.3, risk: 0.1,
-    action: 'invite', status: 'active', evidence: [], createdAt: actedAt, lastSeenAt: actedAt,
-    expiresAt: now + 86400_000, attempts: 1, lastActionAt: actedAt, lastFeedbackAt: 0, sightings: 1, source: 'self',
-  }]
-  const pos = engine.applyGoalFeedback(mk(), [{ kind: 'owner', at: now - 1000, text: '好啊，一起玩吧' }], now)
+  const mk = () => [
+    {
+      id: 'g1',
+      owner: 'self',
+      domain: 'play',
+      object: { type: 'game', name: '养鱼游戏' },
+      intent: '想拉主人一起玩',
+      confidence: 0.5,
+      value: 0.5,
+      urgency: 0.3,
+      risk: 0.1,
+      action: 'invite',
+      status: 'active',
+      evidence: [],
+      createdAt: actedAt,
+      lastSeenAt: actedAt,
+      expiresAt: now + 86400_000,
+      attempts: 1,
+      lastActionAt: actedAt,
+      lastFeedbackAt: 0,
+      sightings: 1,
+      source: 'self',
+    },
+  ]
+  const pos = engine.applyGoalFeedback(
+    mk(),
+    [{ kind: 'owner', at: now - 1000, text: '好啊，一起玩吧' }],
+    now,
+  )
   assert.equal(pos[0].status, 'confirmed')
   assert.ok(pos[0].confidence > 0.5)
 
-  const neg = engine.applyGoalFeedback(mk(), [{ kind: 'owner', at: now - 1000, text: '不要，没空' }], now)
+  const neg = engine.applyGoalFeedback(
+    mk(),
+    [{ kind: 'owner', at: now - 1000, text: '不要，没空' }],
+    now,
+  )
   assert.equal(neg[0].status, 'rejected')
   assert.ok(neg[0].confidence < 0.4)
 })
 
 test('回执：中性回复只微调置信度，不改变状态', () => {
   const now = Date.now()
-  const goals = [{
-    id: 'g1', owner: 'self', domain: 'play', object: { type: 'game', name: '养鱼游戏' },
-    intent: '想拉主人一起玩', confidence: 0.5, value: 0.5, urgency: 0.3, risk: 0.1,
-    action: 'invite', status: 'hypothesis', evidence: [], createdAt: now, lastSeenAt: now,
-    expiresAt: now + 86400_000, attempts: 1, lastActionAt: now - 3600_000, lastFeedbackAt: 0, sightings: 1, source: 'self',
-  }]
-  const out = engine.applyGoalFeedback(goals, [{ kind: 'owner', at: now - 1000, text: '嗯嗯' }], now)
+  const goals = [
+    {
+      id: 'g1',
+      owner: 'self',
+      domain: 'play',
+      object: { type: 'game', name: '养鱼游戏' },
+      intent: '想拉主人一起玩',
+      confidence: 0.5,
+      value: 0.5,
+      urgency: 0.3,
+      risk: 0.1,
+      action: 'invite',
+      status: 'hypothesis',
+      evidence: [],
+      createdAt: now,
+      lastSeenAt: now,
+      expiresAt: now + 86400_000,
+      attempts: 1,
+      lastActionAt: now - 3600_000,
+      lastFeedbackAt: 0,
+      sightings: 1,
+      source: 'self',
+    },
+  ]
+  const out = engine.applyGoalFeedback(
+    goals,
+    [{ kind: 'owner', at: now - 1000, text: '嗯嗯' }],
+    now,
+  )
   assert.equal(out[0].status, 'hypothesis')
   assert.ok(Math.abs(out[0].confidence - 0.52) < 1e-9)
 })
-
-// ---------- pending 待续 ----------
 
 test('待续：备忘【状态】待续 → 进惦记账本；下次 selectPurpose 优先接上', async () => {
   const now = Date.now()
   const state = engine.createPurposeState(now)
   const config = engine.normalizePurposeConfig({})
   engine.applyPurposeOutcome(state, {
-    now, config,
+    now,
+    config,
     outcome: 'sent',
     text: '主人，你上次说的那个面试怎么样啦',
-    memo: { purpose: '关心面试结果', kind: 'care', need: 'care', emotionText: '', status: '待续', followUp: '等面试结果出来再问一次' },
-    planned: { text: '关心面试', kind: 'care', need: 'care', action: 'ask', emotion: 'worried', fromPending: false },
+    memo: {
+      purpose: '关心面试结果',
+      kind: 'care',
+      need: 'care',
+      emotionText: '',
+      status: '待续',
+      followUp: '等面试结果出来再问一次',
+    },
+    planned: {
+      text: '关心面试',
+      kind: 'care',
+      need: 'care',
+      action: 'ask',
+      emotion: 'worried',
+      fromPending: false,
+    },
   })
   assert.equal(state.pending.length, 1)
   assert.match(state.pending[0].text, /面试结果/)
 
-  const picked = engine.selectPurpose({ seeds: [], goals: [], pending: state.pending, history: state.history, config, drives: state.drives, now, random: () => 0.01 })
+  const picked = engine.selectPurpose({
+    seeds: [],
+    goals: [],
+    pending: state.pending,
+    history: state.history,
+    config,
+    drives: state.drives,
+    now,
+    random: () => 0.01,
+  })
   assert.ok(picked.purpose, '有 pending 时应能选出目的')
   assert.equal(picked.fromPending, true, '随机最小时优先接上惦记的事')
 })
@@ -316,17 +464,37 @@ test('待续：备忘【状态】待续 → 进惦记账本；下次 selectPurpo
 test('待续：备忘【状态】完成 → 相似 pending 被移除', () => {
   const now = Date.now()
   const state = engine.createPurposeState(now)
-  engine.addPendingPurpose(state, { text: '关心面试结果', kind: 'care', need: 'care', now, config: engine.normalizePurposeConfig({}) })
+  engine.addPendingPurpose(state, {
+    text: '关心面试结果',
+    kind: 'care',
+    need: 'care',
+    now,
+    config: engine.normalizePurposeConfig({}),
+  })
   engine.applyPurposeOutcome(state, {
-    now, config: engine.normalizePurposeConfig({}),
-    outcome: 'sent', text: '面试结果出来啦？',
-    memo: { purpose: '关心面试结果', kind: 'care', need: 'care', emotionText: '', status: '完成', followUp: '' },
-    planned: { text: '关心面试结果', kind: 'care', need: 'care', action: 'ask', emotion: 'worried', fromPending: false },
+    now,
+    config: engine.normalizePurposeConfig({}),
+    outcome: 'sent',
+    text: '面试结果出来啦？',
+    memo: {
+      purpose: '关心面试结果',
+      kind: 'care',
+      need: 'care',
+      emotionText: '',
+      status: '完成',
+      followUp: '',
+    },
+    planned: {
+      text: '关心面试结果',
+      kind: 'care',
+      need: 'care',
+      action: 'ask',
+      emotion: 'worried',
+      fromPending: false,
+    },
   })
   assert.equal(state.pending.length, 0)
 })
-
-// ---------- silent：模型有权跳过，不硬发 ----------
 
 test('silent：模型回 [沉默] 时不投递、结局记 silent，但不白占今日次数的重试', async () => {
   const hub = makeHub({ reply: '  [沉默]  ' })
@@ -348,25 +516,26 @@ test('silent：模型只输出内部备忘（跳过）也被清洗成 silent', a
 })
 
 test('清洗：去掉备忘段、引号和「大肥鱼：」前缀', () => {
-  assert.equal(cleanReply('「主人，晚上一起打游戏吗」\n【目的】邀请主人玩游戏\n【状态】完成'), '主人，晚上一起打游戏吗')
+  assert.equal(
+    cleanReply('「主人，晚上一起打游戏吗」\n【目的】邀请主人玩游戏\n【状态】完成'),
+    '主人，晚上一起打游戏吗',
+  )
   assert.equal(cleanReply('大肥鱼：想你了'), '想你了')
 })
 
-// ---------- 素材适配（记忆 importance 0~1 → 0~100） ----------
-
 test('记忆适配：aurabot 0~1 重要度 ×100 后能过引擎阈值，成为素材', async () => {
   const hub = makeHub({ reply: () => `<message>想起「星穹列车」了，主人玩过吗</message>` })
-  const { p } = makePurpose(hub, { memories: [
-    { id: 'mm1', text: '主人上周在玩星穹列车', importance: 0.6 },
-    { id: 'mm2', text: '主人喜欢下班后打两把游戏放松', importance: 0.5 },
-  ] })
+  const { p } = makePurpose(hub, {
+    memories: [
+      { id: 'mm1', text: '主人上周在玩星穹列车', importance: 0.6 },
+      { id: 'mm2', text: '主人喜欢下班后打两把游戏放松', importance: 0.5 },
+    ],
+  })
   await setupTick(p, hub)
   assert.equal(hub.delivered.length, 1)
   const s = JSON.parse(readFileSync(stateFile(), 'utf8'))
   assert.ok(s.lastMaterialCount >= 1, `记忆素材应被计入（实际 ${s.lastMaterialCount}）`)
 })
-
-// ---------- 心情打通 ----------
 
 test('心情：sent 后按情绪 nudge mood；silent 不 nudge', async () => {
   const hub = makeHub()
@@ -376,22 +545,32 @@ test('心情：sent 后按情绪 nudge mood；silent 不 nudge', async () => {
   if (s.lastOutcome === 'sent') {
     const emo = s.history.at(-1)?.emotion ?? ''
     assert.ok(nudges.length === 1 || emo === '' || emo === 'calm', 'sent 时推了心情')
-    if (nudges.length) assert.equal(nudges[0].chatId, `private:${OWNER}#qq/adapter-onebot`, '心情原因要记到主人私聊，不能变成全局原因')
+    if (nudges.length)
+      assert.equal(
+        nudges[0].chatId,
+        `private:${OWNER}#qq/adapter-onebot`,
+        '心情原因要记到主人私聊，不能变成全局原因',
+      )
   }
 })
 
 test('心情：记忆素材带亲近情绪时，sent 会正向 nudge', async () => {
   const now = Date.now()
-  // 直接验引擎侧的情绪映射来源：connect+正面 → affectionate → +5
-  const emo = engine.appraiseMaterial({ material: { text: '主人说喜欢你', kind: 'memory', selfRef: true }, need: 'connect', now, lastMasterAt: now - 3600_000 })
+
+  const emo = engine.appraiseMaterial({
+    material: { text: '主人说喜欢你', kind: 'memory', selfRef: true },
+    need: 'connect',
+    now,
+    lastMasterAt: now - 3600_000,
+  })
   assert.equal(emo, 'affectionate')
 })
 
-// ---------- 生成提示词（模型直接输出那句话，无 QQ 发送工具指令） ----------
-
 test('提示词：不带 qq_send_private_message 发送指令；带反注入与索取边界', async () => {
   const hub = makeHub()
-  const { p } = makePurpose(hub, { memories: [{ id: 'mm1', text: '主人上周在玩星穹列车', importance: 0.6 }] })
+  const { p } = makePurpose(hub, {
+    memories: [{ id: 'mm1', text: '主人上周在玩星穹列车', importance: 0.6 }],
+  })
   await p.tick()
   assert.ok(hub.turns.length >= 0)
   const pv = await p.preview()
@@ -401,32 +580,72 @@ test('提示词：不带 qq_send_private_message 发送指令；带反注入与�
   assert.match(pv.prompt, /不要要钱、不要要贵重东西/, '索取边界写进提示词')
 })
 
-// ---------- 白名单的朋友 ----------
-
 test('白名单：朋友单独排程，提示词里没有主人的记忆和群聊，发给朋友本人', async () => {
   const FRIEND = '20000009'
   const now = Date.now()
   const rows = [
-    { t: now - 7200000, chatId: `private:${FRIEND}#qq/adapter-onebot`, who: '阿花', uid: FRIEND, text: '我最近在学游泳，好累呀' },
-    { t: now - 7100000, chatId: `private:${FRIEND}#qq/adapter-onebot`, who: 'bot', text: '加油，下次跟我说说' },
-    { t: now - 7000000, chatId: 'group:555#qq/adapter-onebot', who: '路人', uid: '333333', text: '群里的八卦不能外传' },
-    { t: now - 6900000, chatId: `private:${OWNER}#qq/adapter-onebot`, who: '主人', uid: OWNER, text: '我准备辞职了别告诉别人' },
+    {
+      t: now - 7200000,
+      chatId: `private:${FRIEND}#qq/adapter-onebot`,
+      who: '阿花',
+      uid: FRIEND,
+      text: '我最近在学游泳，好累呀',
+    },
+    {
+      t: now - 7100000,
+      chatId: `private:${FRIEND}#qq/adapter-onebot`,
+      who: 'bot',
+      text: '加油，下次跟我说说',
+    },
+    {
+      t: now - 7000000,
+      chatId: 'group:555#qq/adapter-onebot',
+      who: '路人',
+      uid: '333333',
+      text: '群里的八卦不能外传',
+    },
+    {
+      t: now - 6900000,
+      chatId: `private:${OWNER}#qq/adapter-onebot`,
+      who: '主人',
+      uid: OWNER,
+      text: '我准备辞职了别告诉别人',
+    },
   ]
-  const hub = { ...makeHub({ reply: '<message>游泳学得怎么样啦</message>' }), chatLogDays: () => ['d'], chatLogOf: () => rows, lastPrivateAt: () => now - 7200000 }
+  const hub = {
+    ...makeHub({ reply: '<message>游泳学得怎么样啦</message>' }),
+    chatLogDays: () => ['d'],
+    chatLogOf: () => rows,
+    lastPrivateAt: () => now - 7200000,
+  }
   const memories = [
     { id: 'f1', text: '阿花最近在学游泳', about: FRIEND, importance: 0.7, at: now },
     { id: 'o1', text: '主人打算偷偷辞职', about: OWNER, importance: 0.9, at: now },
     { id: 'n1', text: '没写是谁的日记内容', about: '', importance: 0.9, at: now },
   ]
   const cfg = {
-    enabled: true, owners: [{ platform: 'qq', userId: String(OWNER) }], ownerName: '主人',
-    speakUp: { allow: [FRIEND, OWNER], awakeFrom: 0, awakeTo: 24, idleMinutes: 30, minIntervalMinutes: 5, maxIntervalMinutes: 5, maxPerDay: 10, nudge: false },
+    enabled: true,
+    owners: [{ platform: 'qq', userId: String(OWNER) }],
+    ownerName: '主人',
+    speakUp: {
+      allow: [FRIEND, OWNER],
+      awakeFrom: 0,
+      awakeTo: 24,
+      idleMinutes: 30,
+      minIntervalMinutes: 5,
+      maxIntervalMinutes: 5,
+      maxPerDay: 10,
+      nudge: false,
+    },
     ext: { purpose: { enabled: true, initialDelayMinutes: 1, minMaterials: 0 } },
   }
   const p = createPurpose({
-    getConfig: () => cfg, hub, log: { info() {}, warn() {}, debug() {} },
+    getConfig: () => cfg,
+    hub,
+    log: { info() {}, warn() {}, debug() {} },
     isMuted: (id) => id === `private:${OWNER}#qq/adapter-onebot`,
-    mood: () => null, personaText: () => '',
+    mood: () => null,
+    personaText: () => '',
     memory: () => ({ list: () => memories, profiles: () => [{ qq: FRIEND, name: '阿花' }] }),
   })
   await p.tick()
@@ -434,32 +653,74 @@ test('白名单：朋友单独排程，提示词里没有主人的记忆和群�
   const s = JSON.parse(readFileSync(file, 'utf8'))
   writeFileSync(file, JSON.stringify({ ...s, nextFireAt: Date.now() - 1 }))
   await p.tick()
-  assert.equal(hub.turns.length, 1, JSON.stringify(JSON.parse(readFileSync(file, 'utf8')).lastOutcome))
+  assert.equal(
+    hub.turns.length,
+    1,
+    JSON.stringify(JSON.parse(readFileSync(file, 'utf8')).lastOutcome),
+  )
   const { prompt } = hub.turns[0]
   assert.match(prompt, /游泳/)
   assert.doesNotMatch(prompt, /辞职|八卦|日记|主人/)
-  assert.deepEqual(hub.delivered, [{ chatId: `private:${FRIEND}#qq/adapter-onebot`, text: '<message>游泳学得怎么样啦</message>', opts: { modelReply: true, userText: '【系统提醒，不是主人说的话】（她主动找你）' } }])
+  assert.deepEqual(hub.delivered, [
+    {
+      chatId: `private:${FRIEND}#qq/adapter-onebot`,
+      text: '<message>游泳学得怎么样啦</message>',
+      opts: { modelReply: true, userText: '【系统提醒，不是主人说的话】（她主动找你）' },
+    },
+  ])
 })
 
 test('白名单：朋友不吃主人人格卡（persona 为空，不生成「我是…」人格目标）', async () => {
   const FRIEND = '20000011'
   const now = Date.now()
   const rows = [
-    { t: now - 7200000, chatId: `private:${FRIEND}#qq/adapter-onebot`, who: '阿强', uid: FRIEND, text: '我最近在健身，每天跑步五公里' },
-    { t: now - 7100000, chatId: `private:${FRIEND}#qq/adapter-onebot`, who: 'bot', text: '坚持得不错，下次跟我说说' },
+    {
+      t: now - 7200000,
+      chatId: `private:${FRIEND}#qq/adapter-onebot`,
+      who: '阿强',
+      uid: FRIEND,
+      text: '我最近在健身，每天跑步五公里',
+    },
+    {
+      t: now - 7100000,
+      chatId: `private:${FRIEND}#qq/adapter-onebot`,
+      who: 'bot',
+      text: '坚持得不错，下次跟我说说',
+    },
   ]
-  const hub = { ...makeHub({ reply: '健身进展怎么样啦' }), chatLogDays: () => ['d'], chatLogOf: () => rows, lastPrivateAt: () => now - 7200000 }
-  const memories = [{ id: 'f1', text: '阿强最近在健身跑步', about: FRIEND, importance: 0.7, at: now }]
+  const hub = {
+    ...makeHub({ reply: '健身进展怎么样啦' }),
+    chatLogDays: () => ['d'],
+    chatLogOf: () => rows,
+    lastPrivateAt: () => now - 7200000,
+  }
+  const memories = [
+    { id: 'f1', text: '阿强最近在健身跑步', about: FRIEND, importance: 0.7, at: now },
+  ]
   const cfg = {
-    enabled: true, owners: [{ platform: 'qq', userId: String(OWNER) }], ownerName: '主人',
-    speakUp: { allow: [FRIEND], awakeFrom: 0, awakeTo: 24, idleMinutes: 30, minIntervalMinutes: 5, maxIntervalMinutes: 5, maxPerDay: 10, nudge: false },
+    enabled: true,
+    owners: [{ platform: 'qq', userId: String(OWNER) }],
+    ownerName: '主人',
+    speakUp: {
+      allow: [FRIEND],
+      awakeFrom: 0,
+      awakeTo: 24,
+      idleMinutes: 30,
+      minIntervalMinutes: 5,
+      maxIntervalMinutes: 5,
+      maxPerDay: 10,
+      nudge: false,
+    },
     ext: { purpose: { enabled: true, initialDelayMinutes: 1, minMaterials: 0 } },
   }
   const p = createPurpose({
-    getConfig: () => cfg, hub, log: { info() {}, warn() {}, debug() {} },
+    getConfig: () => cfg,
+    hub,
+    log: { info() {}, warn() {}, debug() {} },
     isMuted: (id) => id === `private:${OWNER}#qq/adapter-onebot`,
-    // 主人线有完整人格卡：爱玩、黏人；朋友线必须完全不受它影响
-    mood: () => null, personaText: () => '她是一条活泼爱玩又黏人的鱼，总想找主人说话',
+
+    mood: () => null,
+    personaText: () => '她是一条活泼爱玩又黏人的鱼，总想找主人说话',
     memory: () => ({ list: () => memories, profiles: () => [{ qq: FRIEND, name: '阿强' }] }),
   })
   await p.tick()
@@ -470,29 +731,49 @@ test('白名单：朋友不吃主人人格卡（persona 为空，不生成「我
   assert.equal(hub.turns.length, 1, '朋友线照常跑一轮')
   const { prompt } = hub.turns[0]
   assert.match(prompt, /健身/, '提示词来自朋友自己的素材')
-  // 人格覆写/人格目标都来自 analyzePersona(personaText)；朋友分支 persona=null，提示词里不应出现主人人格卡的底色句
+
   assert.doesNotMatch(prompt, /活泼爱玩|黏人/, '主人人格卡的底色不应出现在朋友提示词里')
   const s2 = JSON.parse(readFileSync(file, 'utf8'))
-  assert.ok(!(s2.goals || []).some((g) => g.source === 'persona'),
-    '朋友目标里不应有 persona 来源的目标（人格卡不作用于朋友线）')
+  assert.ok(
+    !(s2.goals || []).some((g) => g.source === 'persona'),
+    '朋友目标里不应有 persona 来源的目标（人格卡不作用于朋友线）',
+  )
 })
 
 test('白名单：没聊过的朋友不找，人设再完整也不凭空开口', async () => {
   const FRIEND = '20000010'
   const hub = { ...makeHub(), lastPrivateAt: () => 0 }
   const cfg = {
-    enabled: true, owners: [{ platform: 'qq', userId: String(OWNER) }], ownerName: '主人',
-    speakUp: { allow: [FRIEND], awakeFrom: 0, awakeTo: 24, idleMinutes: 30, minIntervalMinutes: 5, maxIntervalMinutes: 5, maxPerDay: 10, nudge: false },
+    enabled: true,
+    owners: [{ platform: 'qq', userId: String(OWNER) }],
+    ownerName: '主人',
+    speakUp: {
+      allow: [FRIEND],
+      awakeFrom: 0,
+      awakeTo: 24,
+      idleMinutes: 30,
+      minIntervalMinutes: 5,
+      maxIntervalMinutes: 5,
+      maxPerDay: 10,
+      nudge: false,
+    },
     ext: { purpose: { enabled: true, initialDelayMinutes: 1, minMaterials: 0 } },
   }
   const p = createPurpose({
-    getConfig: () => cfg, hub, log: { info() {}, warn() {}, debug() {} },
-    isMuted: (id) => id === `private:${OWNER}#qq/adapter-onebot`, mood: () => null,
-    personaText: () => '她是一条活泼的鱼，喜欢聊天', memory: () => ({ list: () => [] }),
+    getConfig: () => cfg,
+    hub,
+    log: { info() {}, warn() {}, debug() {} },
+    isMuted: (id) => id === `private:${OWNER}#qq/adapter-onebot`,
+    mood: () => null,
+    personaText: () => '她是一条活泼的鱼，喜欢聊天',
+    memory: () => ({ list: () => [] }),
   })
   await p.tick()
   const file = join(process.env.AURABOT_DATA_DIR, 'purpose', 'friends', `${FRIEND}.json`)
-  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), nextFireAt: Date.now() - 1 }))
+  writeFileSync(
+    file,
+    JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), nextFireAt: Date.now() - 1 }),
+  )
   await p.tick()
   assert.equal(hub.turns.length, 0)
   assert.equal(hub.delivered.length, 0)
@@ -505,22 +786,38 @@ test('内部备忘的标题不发到 QQ（#172）', () => {
   assert.equal(cleanReply('这是我的内部备忘录哦'), '这是我的内部备忘录哦', '句子中间提到不算')
 })
 
-// ── 稳健性调优（否定守卫 / 按权重截断 / memo 兜底 / 选择层配置化）─────────────
-
 test('否定守卫：「不想玩」不算玩欲，「不喜欢」不算正反馈', () => {
   const aff = engine.needAffinity('我今天不想玩游戏，别推荐了')
   assert.equal(aff.play > 0, false, '「不想玩」不该推高 play 亲和')
   const want = engine.needAffinity('好想试试那个新插件')
   assert.equal(want.install > 0, true, '正常「想试试」仍然命中')
-  // classifyOwnerReply：负面优先 + 正面词否定守卫
-  const goals = [{
-    id: 'g1', owner: 'self', domain: 'play',
-    object: { type: 'game', name: '星穹列车' },
-    intent: '想拉主人一起玩', evidence: [], confidence: 0.5, value: 0.5,
-    urgency: 0.3, risk: 0.1, action: 'invite', nextStep: '', status: 'active',
-    emotion: '', createdAt: 0, lastSeenAt: 0, expiresAt: 0,
-    attempts: 1, lastActionAt: Date.now() - 1000, lastFeedbackAt: 0, sightings: 1, source: 'self',
-  }]
+
+  const goals = [
+    {
+      id: 'g1',
+      owner: 'self',
+      domain: 'play',
+      object: { type: 'game', name: '星穹列车' },
+      intent: '想拉主人一起玩',
+      evidence: [],
+      confidence: 0.5,
+      value: 0.5,
+      urgency: 0.3,
+      risk: 0.1,
+      action: 'invite',
+      nextStep: '',
+      status: 'active',
+      emotion: '',
+      createdAt: 0,
+      lastSeenAt: 0,
+      expiresAt: 0,
+      attempts: 1,
+      lastActionAt: Date.now() - 1000,
+      lastFeedbackAt: 0,
+      sightings: 1,
+      source: 'self',
+    },
+  ]
   const mats = [{ kind: 'owner', at: Date.now(), text: '不喜欢这个，下次别提了' }]
   const out = engine.applyGoalFeedback(goals, mats, Date.now())
   assert.equal(out[0].status, 'rejected', '「不喜欢」必须判负反馈')
@@ -529,16 +826,28 @@ test('否定守卫：「不想玩」不算玩欲，「不喜欢」不算正反�
 test('提示词截断：超长先丢低权重素材，主人私聊保留', () => {
   const now = Date.now()
   const ownerMats = Array.from({ length: 5 }, (_, i) => ({
-    id: `own-${i}`, source: 'qq', kind: 'owner', at: now - i * MIN, who: '主人',
+    id: `own-${i}`,
+    source: 'qq',
+    kind: 'owner',
+    at: now - i * MIN,
+    who: '主人',
     text: `主人的重要私聊第 ${i} 条，提到明天要一起出去玩`,
   }))
   const memberMats = Array.from({ length: 24 }, (_, i) => ({
-    id: `mem-${i}`, source: 'qq', kind: 'member', at: now - 60 * MIN - i * MIN, who: '群友',
+    id: `mem-${i}`,
+    source: 'qq',
+    kind: 'member',
+    at: now - 60 * MIN - i * MIN,
+    who: '群友',
     text: `群友闲聊填充内容第 ${i} 条，聊一些不重要的日常话题凑字数：今天的天气真好啊，午饭吃了什么，下午要不要一起出去走走看看电影什么的，晚上再说吧，反正也没什么正经事，就是随便聊聊打发时间而已`,
   }))
   const prompt = engine.buildPurposePrompt({
-    now, config: { ...engine.DEFAULT_PURPOSE_CONFIG, promptMaxChars: 4000 },
-    ownerUin: OWNER, materials: [...ownerMats, ...memberMats], candidates: [], drives: engine.DEFAULT_DRIVES,
+    now,
+    config: { ...engine.DEFAULT_PURPOSE_CONFIG, promptMaxChars: 4000 },
+    ownerUin: OWNER,
+    materials: [...ownerMats, ...memberMats],
+    candidates: [],
+    drives: engine.DEFAULT_DRIVES,
   })
   assert.ok(prompt.length <= 4000, `截断后应不超过上限（实际 ${prompt.length}）`)
   assert.ok(prompt.includes('主人的重要私聊第 0 条'), '最高权重素材必须保留')
@@ -546,50 +855,64 @@ test('提示词截断：超长先丢低权重素材，主人私聊保留', () =>
 })
 
 test('memo 兜底：裸标签行和 JSON 回执都能解析', () => {
-  const loose = engine.parsePurposeMemo('目的：想知道主人后来怎么样\n状态：待续\n待续：明天再问一次')
+  const loose = engine.parsePurposeMemo(
+    '目的：想知道主人后来怎么样\n状态：待续\n待续：明天再问一次',
+  )
   assert.equal(loose.purpose, '想知道主人后来怎么样')
   assert.equal(loose.status, '待续')
   assert.equal(loose.followUp, '明天再问一次')
   assert.equal(loose.memoLoose, true)
-  const json = engine.parsePurposeMemo('正文\n{"目的":"想问主人晚饭吃了没","status":"完成","need":"care"}')
+  const json = engine.parsePurposeMemo(
+    '正文\n{"目的":"想问主人晚饭吃了没","status":"完成","need":"care"}',
+  )
   assert.equal(json.purpose, '想问主人晚饭吃了没')
   assert.equal(json.status, '完成')
   assert.equal(json.need, 'care')
   assert.equal(json.memoLoose, true)
-  // 带格式标注的正常回执不算 loose
+
   const strict = engine.parsePurposeMemo('【目的】问问晚饭\n【状态】完成')
   assert.equal(strict.memoLoose, false)
-  // 都没有就还是 null
+
   assert.equal(engine.parsePurposeMemo('今天天气不错'), null)
 })
 
 test('选择层配置化：pending 优先概率与情绪权重走 config', () => {
-  const cfg = { ...engine.DEFAULT_PURPOSE_CONFIG, pendingShareProbability: 1, lonelyEmotionWeight: 2, needRepeatPenalty: 0.5 }
+  const cfg = {
+    ...engine.DEFAULT_PURPOSE_CONFIG,
+    pendingShareProbability: 1,
+    lonelyEmotionWeight: 2,
+    needRepeatPenalty: 0.5,
+  }
   const norm = engine.normalizePurposeConfig(cfg)
   assert.equal(norm.pendingShareProbability, 1)
   assert.equal(norm.lonelyEmotionWeight, 2)
   assert.equal(norm.needRepeatPenalty, 0.5)
-  // 越界值被钳制
-  const clamped = engine.normalizePurposeConfig({ pendingShareProbability: 3, lonelyEmotionWeight: 9, needRepeatPenalty: 0.1, driveHalfLifeHours: 999 })
+
+  const clamped = engine.normalizePurposeConfig({
+    pendingShareProbability: 3,
+    lonelyEmotionWeight: 9,
+    needRepeatPenalty: 0.1,
+    driveHalfLifeHours: 999,
+  })
   assert.equal(clamped.pendingShareProbability, 1)
   assert.equal(clamped.lonelyEmotionWeight, 2)
   assert.equal(clamped.needRepeatPenalty, 0.3)
   assert.equal(clamped.driveHalfLifeHours, 72)
 })
 
-// ── 显式感受（喜 / 欲 / 意）结算 ─────────────────────────────────────────────
-
 test('感受：备忘【感受】解析成驱动增量与心情增量', () => {
   const memo = engine.parsePurposeMemo('【目的】分享一件事\n【状态】完成\n【感受】玩+0.10 喜-0.05')
   assert.ok(memo.feelings, 'feelings 必须解析出来')
   assert.equal(memo.feelings.drives.play, 0.1)
   assert.equal(memo.feelings.moodDelta, -0.5, '喜-0.05 → moodDelta -0.5')
-  // 欲/意 按本次目的的需要维度结算；写不出需要维度就丢弃
-  const memo2 = engine.parsePurposeMemo('【目的】想学点东西\n【需求】学\n【状态】完成\n【感受】欲+0.2')
+
+  const memo2 = engine.parsePurposeMemo(
+    '【目的】想学点东西\n【需求】学\n【状态】完成\n【感受】欲+0.2',
+  )
   assert.equal(memo2.feelings.drives.learn, 0.2)
   const memo3 = engine.parsePurposeMemo('【目的】随便说说\n【状态】完成\n【感受】欲+0.2')
   assert.equal(memo3.feelings.drives.learn, undefined, '没有需要维度时欲/意不瞎猜')
-  // 非法/缺失 → null
+
   const none = engine.parsePurposeMemo('【目的】x\n【状态】完成')
   assert.equal(none.feelings, null)
 })
@@ -597,17 +920,22 @@ test('感受：备忘【感受】解析成驱动增量与心情增量', () => {
 test('感受结算：applyPurposeOutcome 把感受增量叠加进驱动（满足衰减之后）', () => {
   const state = engine.createPurposeState()
   state.drives.play = 0.3
-  const memo = { purpose: '想玩', kind: 'share', need: 'play', status: '完成', feelings: { drives: { play: 0.2 }, moodDelta: 5 } }
+  const memo = {
+    purpose: '想玩',
+    kind: 'share',
+    need: 'play',
+    status: '完成',
+    feelings: { drives: { play: 0.2 }, moodDelta: 5 },
+  }
   engine.applyPurposeOutcome(state, { now: Date.now(), outcome: 'sent', text: '陪你玩', memo })
-  // sent 先 ×0.45（0.3→0.135），再 +0.2
+
   assert.ok(Math.abs(state.drives.play - 0.335) < 1e-9, `实际 ${state.drives.play}`)
 })
 
-// ── 行为学习（回复时段直方图 / need 反馈率）──────────────────────────────────
-
 test('回复时段直方图：记主人私聊时刻，排程向高频小时轻推', () => {
   const state = engine.createPurposeState()
-  const now = new Date(); now.setHours(21, 30, 0, 0)
+  const now = new Date()
+  now.setHours(21, 30, 0, 0)
   const mats = [
     { kind: 'owner', at: now.getTime() - MIN, text: '在的' },
     { kind: 'owner', at: now.getTime() - 2 * MIN, text: '好呀' },
@@ -616,34 +944,49 @@ test('回复时段直方图：记主人私聊时刻，排程向高频小时轻�
   engine.recordOwnerReplyHours(state, mats, now.getTime())
   assert.equal(state.replyHours[21], 2, '21 点记 2 次')
   assert.equal(state.replyHours[now.getHours() === 21 ? 20 : 21] >= 0, true)
-  // 不重复计数
+
   engine.recordOwnerReplyHours(state, mats, now.getTime())
   assert.equal(state.replyHours[21], 2, '同一批素材不重复计数')
-  // 样本足够时向高频小时偏移
+
   for (let i = 0; i < 6; i += 1) state.replyHours[21] += 1
-  const base = new Date(now.getTime()); base.setHours(12, 0, 0, 0)
-  const shift = engine.bestReplyHourShift(base.getTime(), state.replyHours, { maxShiftMs: 12 * 60 * MIN })
+  const base = new Date(now.getTime())
+  base.setHours(12, 0, 0, 0)
+  const shift = engine.bestReplyHourShift(base.getTime(), state.replyHours, {
+    maxShiftMs: 12 * 60 * MIN,
+  })
   assert.ok(shift > 0, '中午发车应被推向 21 点')
-  // 样本太少不偏置
-  const sparse = new Array(24).fill(0); sparse[9] = 2
+
+  const sparse = new Array(24).fill(0)
+  sparse[9] = 2
   assert.equal(engine.bestReplyHourShift(base.getTime(), sparse), 0)
 })
 
 test('need 反馈学习：正反馈多的维度抬驱动地板，少的加速回落', () => {
-  const learned = { play: { positive: 8, negative: 1, neutral: 2 }, consume: { positive: 1, negative: 6, neutral: 1 } }
-  const { drives } = engine.deriveDrives({ drives: engine.DEFAULT_DRIVES, now: Date.now(), needFeedback: learned })
-  assert.ok(drives.play >= engine.DEFAULT_DRIVES.play + 0.08 - 1e-9, `play 应抬地板（实际 ${drives.play}）`)
+  const learned = {
+    play: { positive: 8, negative: 1, neutral: 2 },
+    consume: { positive: 1, negative: 6, neutral: 1 },
+  }
+  const { drives } = engine.deriveDrives({
+    drives: engine.DEFAULT_DRIVES,
+    now: Date.now(),
+    needFeedback: learned,
+  })
+  assert.ok(
+    drives.play >= engine.DEFAULT_DRIVES.play + 0.08 - 1e-9,
+    `play 应抬地板（实际 ${drives.play}）`,
+  )
   assert.ok(drives.consume < engine.DEFAULT_DRIVES.consume + 1e-9, 'consume 应向默认回落')
-  // 样本不足不动
+
   const sparse = { learn: { positive: 2, negative: 0, neutral: 0 } }
-  const { drives: d2 } = engine.deriveDrives({ drives: engine.DEFAULT_DRIVES, now: Date.now(), needFeedback: sparse })
+  const { drives: d2 } = engine.deriveDrives({
+    drives: engine.DEFAULT_DRIVES,
+    now: Date.now(),
+    needFeedback: sparse,
+  })
   assert.ok(Math.abs(d2.learn - engine.DEFAULT_DRIVES.learn) < 1e-9, '样本 <5 不偏置')
 })
 
 test('needFeedback 接线：runOnce 把 formGoalHypotheses 的反馈结算真正并进长期账本', async () => {
-  // 场景：上一轮主动搭话过（目标 attempts=1 且 lastActionAt 已落），
-  // 主人随后正面回复 → 本轮 runOnce 应把这条反馈记进 state.needFeedback.play.positive。
-  // 主人回复放在 35 分钟前：躲开「主人刚说话」闸门（默认空闲阈值 30 分钟）。
   const now = Date.now()
   const actedAt = now - 3600_000
   const replyAt = now - 35 * MIN
@@ -651,40 +994,78 @@ test('needFeedback 接线：runOnce 把 formGoalHypotheses 的反馈结算真正
     lastOwnerChatAt: replyAt,
     lastBotToOwner: { at: 0, text: '' },
     chatLogDays: () => ['d1'],
-    chatLogOf: (day) => day === 'd1'
-      ? [{ chatId: `private:${OWNER}#qq/adapter-onebot`, who: '主人', uid: OWNER, text: '好啊，一起玩吧', t: replyAt }]
-      : [],
+    chatLogOf: (day) =>
+      day === 'd1'
+        ? [
+            {
+              chatId: `private:${OWNER}#qq/adapter-onebot`,
+              who: '主人',
+              uid: OWNER,
+              text: '好啊，一起玩吧',
+              t: replyAt,
+            },
+          ]
+        : [],
     delivered: [],
     turns: [],
-    async runSystemTurn(name, title, prompt) { this.turns.push({ name, title, prompt }); return '主人，今天想到一件事想跟你说' },
-    async deliver(chatId, text) { this.delivered.push({ chatId, text }); return { missedAt: [] } },
+    async runSystemTurn(name, title, prompt) {
+      this.turns.push({ name, title, prompt })
+      return '主人，今天想到一件事想跟你说'
+    },
+    async deliver(chatId, text) {
+      this.delivered.push({ chatId, text })
+      return { missedAt: [] }
+    },
   }
   const { p } = makePurpose(hub)
-  await p.tick() // 首次只排程
+  await p.tick()
   const s = JSON.parse(readFileSync(stateFile(), 'utf8'))
-  s.goals = [{
-    id: 'g1', owner: 'self', domain: 'play', object: { type: 'game', name: '养鱼游戏' },
-    intent: '想拉主人一起玩', confidence: 0.5, value: 0.5, urgency: 0.3, risk: 0.1,
-    action: 'invite', status: 'active', evidence: [], createdAt: actedAt, lastSeenAt: actedAt,
-    expiresAt: now + 86400_000, attempts: 1, lastActionAt: actedAt, lastFeedbackAt: 0, sightings: 1, source: 'self',
-  }]
+  s.goals = [
+    {
+      id: 'g1',
+      owner: 'self',
+      domain: 'play',
+      object: { type: 'game', name: '养鱼游戏' },
+      intent: '想拉主人一起玩',
+      confidence: 0.5,
+      value: 0.5,
+      urgency: 0.3,
+      risk: 0.1,
+      action: 'invite',
+      status: 'active',
+      evidence: [],
+      createdAt: actedAt,
+      lastSeenAt: actedAt,
+      expiresAt: now + 86400_000,
+      attempts: 1,
+      lastActionAt: actedAt,
+      lastFeedbackAt: 0,
+      sightings: 1,
+      source: 'self',
+    },
+  ]
   writeFileSync(stateFile(), JSON.stringify(s))
   dueNow()
   await p.tick()
   const s2 = JSON.parse(readFileSync(stateFile(), 'utf8'))
-  assert.ok(s2.needFeedback && s2.needFeedback.play && s2.needFeedback.play.positive >= 1,
-    `主人的正面回复应记进需要反馈账本（实际 ${JSON.stringify(s2.needFeedback)}）`)
+  assert.ok(
+    s2.needFeedback && s2.needFeedback.play && s2.needFeedback.play.positive >= 1,
+    `主人的正面回复应记进需要反馈账本（实际 ${JSON.stringify(s2.needFeedback)}）`,
+  )
 })
 
 test('感受解析：多字需要词不被拆开（关心/分享/自我/创作/体验）', () => {
-  // 修复前：字符类把「关心」拆成 关+心，全落空 → drives 为空
   const f1 = engine.parseFeelings('关心+0.2 分享+0.1', { need: '' })
-  assert.deepEqual(f1.drives, { care: 0.2, share: 0.1 }, `完整词应整体结算（实际 ${JSON.stringify(f1?.drives)}）`)
+  assert.deepEqual(
+    f1.drives,
+    { care: 0.2, share: 0.1 },
+    `完整词应整体结算（实际 ${JSON.stringify(f1?.drives)}）`,
+  )
   const f2 = engine.parseFeelings('自我+0.15 创作-0.05', { need: '' })
   assert.deepEqual(f2.drives, { identity: 0.15, create: -0.05 })
   const f3 = engine.parseFeelings('体验+0.1', { need: '' })
   assert.deepEqual(f3.drives, { consume: 0.1 })
-  // 混排：多字词与单字词（玩/喜）互不干扰
+
   const f4 = engine.parseFeelings('玩+0.1 关心+0.2 喜-0.05', { need: '' })
   assert.deepEqual(f4.drives, { play: 0.1, care: 0.2 })
   assert.equal(f4.moodDelta, -0.5)
@@ -692,31 +1073,59 @@ test('感受解析：多字需要词不被拆开（关心/分享/自我/创作/�
 
 test('首次排程：ensurePurposeSchedule 吃已有的回复时段直方图', () => {
   const state = engine.createPurposeState()
-  // 21 点密集回复，现在 19 点发车 → 初始排程应被轻推向 21 点（默认最大偏移 3 小时内）
-  state.replyHours[21] = 8
-  const base = new Date(); base.setHours(19, 0, 0, 0)
-  engine.ensurePurposeSchedule(state, { now: base.getTime(), config: engine.normalizePurposeConfig({ initialDelayMinutes: 2 }) })
-  const shifted = new Date(state.nextFireAt)
-  assert.ok(shifted.getHours() === 21 && state.nextFireAt - base.getTime() >= 120 * MIN,
-    `首次排程应被直方图轻推（实际 ${shifted.getHours()} 点 / ${new Date(state.nextFireAt).toISOString()}）`)
-})
 
-// ── 人格覆写 / 风险表配置化 / 情绪画像 ───────────────────────────────────────
+  state.replyHours[21] = 8
+  const base = new Date()
+  base.setHours(19, 0, 0, 0)
+  engine.ensurePurposeSchedule(state, {
+    now: base.getTime(),
+    config: engine.normalizePurposeConfig({ initialDelayMinutes: 2 }),
+  })
+  const shifted = new Date(state.nextFireAt)
+  assert.ok(
+    shifted.getHours() === 21 && state.nextFireAt - base.getTime() >= 120 * MIN,
+    `首次排程应被直方图轻推（实际 ${shifted.getHours()} 点 / ${new Date(state.nextFireAt).toISOString()}）`,
+  )
+})
 
 test('风险表配置化：riskScale 统一乘在目标风险上，且被钳制', () => {
   const now = Date.now()
-  const materials = [{
-    id: 'plug-1', source: 'feed', kind: 'video', at: now, who: '网页',
-    title: '一个超好用的插件', text: '这个插件真好用，推荐大家装',
-  }]
-  const base = { materials, goals: [], observations: [], drives: engine.DEFAULT_DRIVES, now, lastMasterAt: now, config: engine.normalizePurposeConfig({}) }
-  const calm = engine.formGoalHypotheses({ ...base, config: engine.normalizePurposeConfig({ riskScale: 0.5 }) })
-  const bold = engine.formGoalHypotheses({ ...base, config: engine.normalizePurposeConfig({ riskScale: 2 }) })
+  const materials = [
+    {
+      id: 'plug-1',
+      source: 'feed',
+      kind: 'video',
+      at: now,
+      who: '网页',
+      title: '一个超好用的插件',
+      text: '这个插件真好用，推荐大家装',
+    },
+  ]
+  const base = {
+    materials,
+    goals: [],
+    observations: [],
+    drives: engine.DEFAULT_DRIVES,
+    now,
+    lastMasterAt: now,
+    config: engine.normalizePurposeConfig({}),
+  }
+  const calm = engine.formGoalHypotheses({
+    ...base,
+    config: engine.normalizePurposeConfig({ riskScale: 0.5 }),
+  })
+  const bold = engine.formGoalHypotheses({
+    ...base,
+    config: engine.normalizePurposeConfig({ riskScale: 2 }),
+  })
   const installCalm = calm.goals.find((g) => g.domain === 'install')
   const installBold = bold.goals.find((g) => g.domain === 'install')
   assert.ok(installCalm && installBold, 'install 素材应产生目标')
-  assert.ok(installBold.risk > installCalm.risk, `胆大的风险应更高（${installBold.risk} vs ${installCalm.risk}）`)
-  // 钳制：越界值回到 0.3~2
+  assert.ok(
+    installBold.risk > installCalm.risk,
+    `胆大的风险应更高（${installBold.risk} vs ${installCalm.risk}）`,
+  )
+
   assert.equal(engine.normalizePurposeConfig({ riskScale: 9 }).riskScale, 2)
   assert.equal(engine.normalizePurposeConfig({ riskScale: 0.01 }).riskScale, 0.3)
 })
@@ -728,49 +1137,90 @@ test('人格覆写：胆量/话多/黏人地板从人格卡进引擎', () => {
   assert.equal(chatty.overrides.dailyMaxBonus, 1)
   const clingy = engine.analyzePersona('我很黏人，怕孤独')
   assert.equal(clingy.overrides.connectFloor, 0.1)
-  // 同 key 冲突时第一个命中生效
+
   const mixed = engine.analyzePersona('大胆又胆小的鱼')
   assert.equal(mixed.overrides.riskScale, 0.8, '「大胆」先出现先生效')
-  // 合并进配置：dailyMax +1、riskScale 相乘、connectFloor 落位
+
   const cfg = engine.normalizePurposeConfig({ dailyMax: 3 })
   const merged = engine.applyPersonaOverrides(cfg, chatty)
   assert.equal(merged.dailyMax, 4)
-  const merged2 = engine.applyPersonaOverrides(engine.normalizePurposeConfig({ riskScale: 1.2, dailyMax: 0 }), shy)
+  const merged2 = engine.applyPersonaOverrides(
+    engine.normalizePurposeConfig({ riskScale: 1.2, dailyMax: 0 }),
+    shy,
+  )
   assert.ok(Math.abs(merged2.riskScale - 1.5) < 1e-9, '1.2 × 1.25 = 1.5')
   assert.equal(merged2.dailyMax, 0, 'dailyMax=0（不限）不吃加成')
-  // 没有覆写就原样返回
+
   assert.equal(engine.applyPersonaOverrides(cfg, {}), cfg)
 })
 
 test('黏人地板：connectFloor 抬 connect 驱动下限', () => {
   const now = Date.now()
-  const { drives: plain } = engine.deriveDrives({ drives: engine.DEFAULT_DRIVES, now, lastMasterAt: now })
-  const { drives: clingy } = engine.deriveDrives({ drives: engine.DEFAULT_DRIVES, now, lastMasterAt: now, connectFloor: 0.1 })
-  assert.ok(Math.abs(plain.connect - engine.DEFAULT_DRIVES.connect) < 1e-9, '刚见过主人时 connect 不涨')
-  assert.ok(clingy.connect >= engine.DEFAULT_DRIVES.connect + 0.1 - 1e-9, `黏人地板生效（实际 ${clingy.connect}）`)
+  const { drives: plain } = engine.deriveDrives({
+    drives: engine.DEFAULT_DRIVES,
+    now,
+    lastMasterAt: now,
+  })
+  const { drives: clingy } = engine.deriveDrives({
+    drives: engine.DEFAULT_DRIVES,
+    now,
+    lastMasterAt: now,
+    connectFloor: 0.1,
+  })
+  assert.ok(
+    Math.abs(plain.connect - engine.DEFAULT_DRIVES.connect) < 1e-9,
+    '刚见过主人时 connect 不涨',
+  )
+  assert.ok(
+    clingy.connect >= engine.DEFAULT_DRIVES.connect + 0.1 - 1e-9,
+    `黏人地板生效（实际 ${clingy.connect}）`,
+  )
   assert.ok(clingy.connect <= 0.95)
 })
 
 test('情绪画像：候选带 valence/arousal，提示词强弱措辞跟 arousal 走', () => {
   assert.deepEqual(engine.emotionProfile('excited'), { valence: 0.8, arousal: 0.8 })
-  assert.deepEqual(engine.emotionProfile('unknown-emotion'), { valence: 0, arousal: 0.4 }, '未知情绪回中性')
-  // 候选带画像
+  assert.deepEqual(
+    engine.emotionProfile('unknown-emotion'),
+    { valence: 0, arousal: 0.4 },
+    '未知情绪回中性',
+  )
+
   const picked = engine.selectPurpose({
-    seeds: [{ id: 's1', kind: 'share', need: 'share', action: 'share', emotion: 'excited', text: '想分享一件好事', weight: 1 }],
-    goals: [], pending: [], history: [], now: Date.now(),
-    random: () => 0, // 稳定选择
+    seeds: [
+      {
+        id: 's1',
+        kind: 'share',
+        need: 'share',
+        action: 'share',
+        emotion: 'excited',
+        text: '想分享一件好事',
+        weight: 1,
+      },
+    ],
+    goals: [],
+    pending: [],
+    history: [],
+    now: Date.now(),
+    random: () => 0,
   })
   const cand = picked.candidates.find((c) => c.emotion === 'happy')
   assert.ok(cand, ' excited 候选应归一化为 happy 并保留')
   assert.equal(cand.emotionProfile.arousal, 0.8)
-  // 提示词措辞：强烈 vs 隐约
-  const promptLoud = engine.buildPurposePrompt({ now: Date.now(), selected: { emotion: 'excited', need: 'share', action: 'share' }, drives: engine.DEFAULT_DRIVES })
-  const promptSoft = engine.buildPurposePrompt({ now: Date.now(), selected: { emotion: 'down', need: 'share', action: 'share' }, drives: engine.DEFAULT_DRIVES })
+
+  const promptLoud = engine.buildPurposePrompt({
+    now: Date.now(),
+    selected: { emotion: 'excited', need: 'share', action: 'share' },
+    drives: engine.DEFAULT_DRIVES,
+  })
+  const promptSoft = engine.buildPurposePrompt({
+    now: Date.now(),
+    selected: { emotion: 'down', need: 'share', action: 'share' },
+    drives: engine.DEFAULT_DRIVES,
+  })
   assert.ok(promptLoud.includes('强烈地有点开心'), '高 arousal 用「强烈地」')
   assert.ok(promptSoft.includes('隐约有点低落'), '低 arousal 用「隐约」')
 })
-
-// ── 模型打分 / 星期分桶 / 朋友分账 ───────────────────────────────────────────
 
 test('素材打分：配了模型就批量打分，模型覆盖与 JSON 围栏解析都走通', async () => {
   const hub = makeHub({
@@ -788,7 +1238,14 @@ test('素材打分：配了模型就批量打分，模型覆盖与 JSON 围栏�
       { id: 'mm1', text: '主人在玩星穹列车', importance: 0.8 },
       { id: 'mm2', text: '主人喜欢研究各种原理', importance: 0.8 },
     ],
-    ext: { purpose: { enabled: true, initialDelayMinutes: 1, minMaterials: 0, scoringModel: { provider: 'deepseek', model: 'deepseek-chat' } } },
+    ext: {
+      purpose: {
+        enabled: true,
+        initialDelayMinutes: 1,
+        minMaterials: 0,
+        scoringModel: { provider: 'deepseek', model: 'deepseek-chat' },
+      },
+    },
   })
   const pv = await p.preview()
   const scored = hub.turns.find((t) => t.name === 'purpose-score')
@@ -798,10 +1255,21 @@ test('素材打分：配了模型就批量打分，模型覆盖与 JSON 围栏�
   assert.ok(items.length >= 2, '素材已就位')
   const hit = items.filter((m) => m.scoredEmotion).length
   assert.ok(hit >= 2, `模型判的情绪回写进素材（命中 ${hit}）`)
-  // 打分回合失败 → 静默回退，主流程不炸
-  const hub2 = makeHub({ reply: () => { throw new Error('模拟超时') } })
+
+  const hub2 = makeHub({
+    reply: () => {
+      throw new Error('模拟超时')
+    },
+  })
   const { p: p2 } = makePurpose(hub2, {
-    ext: { purpose: { enabled: true, initialDelayMinutes: 1, minMaterials: 0, scoringModel: { provider: 'x', model: 'y' } } },
+    ext: {
+      purpose: {
+        enabled: true,
+        initialDelayMinutes: 1,
+        minMaterials: 0,
+        scoringModel: { provider: 'x', model: 'y' },
+      },
+    },
   })
   const pv2 = await p2.preview()
   assert.ok(pv2.prompt, '打分挂了也能照常出提示词（回退关键词法）')
@@ -809,116 +1277,219 @@ test('素材打分：配了模型就批量打分，模型覆盖与 JSON 围栏�
 
 test('星期分桶：记录星期分布，排程向高回流日挪（≤7 天，样本不足不动）', () => {
   const state = engine.createPurposeState()
-  const monday = (() => { const d = new Date(); d.setHours(10, 0, 0, 0); while (d.getDay() !== 1) d.setDate(d.getDate() + 1); return d.getTime() })()
-  const mats = Array.from({ length: 10 }, (_, i) => ({ id: `w${i}`, kind: 'owner', at: monday + i * MIN }))
-  // 9 条落在周一、1 条落在周四：两桶分布才够「分散度门槛」（单桶说明只是某天聊得多，不可信）
+  const monday = (() => {
+    const d = new Date()
+    d.setHours(10, 0, 0, 0)
+    while (d.getDay() !== 1) d.setDate(d.getDate() + 1)
+    return d.getTime()
+  })()
+  const mats = Array.from({ length: 10 }, (_, i) => ({
+    id: `w${i}`,
+    kind: 'owner',
+    at: monday + i * MIN,
+  }))
+
   const thursday = monday + 3 * 24 * 60 * MIN
   mats.push({ id: 'w-extra', kind: 'owner', at: thursday + 30 * MIN })
   engine.recordOwnerReplyHours(state, mats, thursday + 60 * MIN)
   assert.equal(state.replyWeekday[1], 10, '周一记 10 次')
-  // 周三发车 → 挪到下周一（同一时刻）
+
   const wednesday = monday + 2 * 24 * 60 * MIN
   const shift = engine.bestReplyWeekdayShift(wednesday, state.replyWeekday)
   assert.equal(shift, 5 * 24 * 60 * MIN, '周三 → 下周一（5 天后）')
-  // 今天就是高回流日不动
+
   assert.equal(engine.bestReplyWeekdayShift(monday, state.replyWeekday), 0)
-  // 样本不足不动
+
   assert.equal(engine.bestReplyWeekdayShift(wednesday, [0, 2, 0, 0, 0, 0, 0]), 0)
 })
 
 test('星期分桶：样本全挤在一个星期几不偏置（不把下次主动推走一整周）', () => {
-  // 2026-11-06 实测踩到：31 条样本全来自周四一天，周五发车被推到下周四。
-  // 分散度门槛：非零桶 <2 就当「没有可信的常回话日」，不挪。
-  const friday = (() => { const d = new Date(); d.setHours(9, 16, 0, 0); while (d.getDay() !== 5) d.setDate(d.getDate() + 1); return d.getTime() })()
+  const friday = (() => {
+    const d = new Date()
+    d.setHours(9, 16, 0, 0)
+    while (d.getDay() !== 5) d.setDate(d.getDate() + 1)
+    return d.getTime()
+  })()
   const allThursday = [0, 0, 0, 0, 31, 0, 0]
   assert.equal(engine.bestReplyWeekdayShift(friday, allThursday), 0, '单桶直方图不偏置')
-  // 对照：样本确实分散在多个星期几时，仍然往高回流日挪
+
   const spread = [0, 0, 0, 4, 31, 0, 0]
   const shift = engine.bestReplyWeekdayShift(friday, spread)
   assert.equal(shift, 6 * 24 * 60 * MIN, '多桶时周五 → 下周四（6 天后）')
 })
 
 test('星期分桶：分散度门槛的边界——两桶即生效，单桶再多也不挪', () => {
-  const friday = (() => { const d = new Date(); d.setHours(9, 16, 0, 0); while (d.getDay() !== 5) d.setDate(d.getDate() + 1); return d.getTime() })()
-  // 边界：第二个桶只有 1 条也算「分散」，门槛是「非零桶 ≥2」而不是「第二桶要够多」
-  assert.equal(engine.bestReplyWeekdayShift(friday, [0, 0, 0, 1, 30, 0, 0]), 6 * 24 * 60 * MIN, '两桶（哪怕第二桶只有 1 条）就照常偏置')
-  // 反向：单桶样本量再大也不可信——门槛在 total 判定之后，与样本多少无关
-  assert.equal(engine.bestReplyWeekdayShift(friday, [0, 0, 0, 0, 500, 0, 0]), 0, '单桶 500 条仍不偏置')
-  // 全零（没有任何回流记录）：既没有可信日，也不会算出 NaN / 负偏移
+  const friday = (() => {
+    const d = new Date()
+    d.setHours(9, 16, 0, 0)
+    while (d.getDay() !== 5) d.setDate(d.getDate() + 1)
+    return d.getTime()
+  })()
+
+  assert.equal(
+    engine.bestReplyWeekdayShift(friday, [0, 0, 0, 1, 30, 0, 0]),
+    6 * 24 * 60 * MIN,
+    '两桶（哪怕第二桶只有 1 条）就照常偏置',
+  )
+
+  assert.equal(
+    engine.bestReplyWeekdayShift(friday, [0, 0, 0, 0, 500, 0, 0]),
+    0,
+    '单桶 500 条仍不偏置',
+  )
+
   assert.equal(engine.bestReplyWeekdayShift(friday, [0, 0, 0, 0, 0, 0, 0]), 0)
-  // 样本量门槛仍先于分散度门槛：总数 <7 时哪怕已经分散也不挪
-  assert.equal(engine.bestReplyWeekdayShift(friday, [0, 0, 0, 3, 3, 0, 0]), 0, '总数 6 < minSamples 不偏置')
-  assert.equal(engine.bestReplyWeekdayShift(friday, [0, 0, 0, 3, 4, 0, 0]), 6 * 24 * 60 * MIN, '总数 7 达标且分散 → 偏置')
+
+  assert.equal(
+    engine.bestReplyWeekdayShift(friday, [0, 0, 0, 3, 3, 0, 0]),
+    0,
+    '总数 6 < minSamples 不偏置',
+  )
+  assert.equal(
+    engine.bestReplyWeekdayShift(friday, [0, 0, 0, 3, 4, 0, 0]),
+    6 * 24 * 60 * MIN,
+    '总数 7 达标且分散 → 偏置',
+  )
 })
 
 test('朋友分账：朋友线的直方图与反馈账本落在朋友自己的状态文件里', async () => {
   const FRIEND = '20000011'
   const now = Date.now()
-  const rows = Array.from({ length: 6 }, (_, i) => ({ chatId: `private:${FRIEND}#qq/adapter-onebot`, who: 'them', uid: FRIEND, text: `朋友聊的第 ${i} 件事，想玩游戏`, t: now - i * MIN }))
+  const rows = Array.from({ length: 6 }, (_, i) => ({
+    chatId: `private:${FRIEND}#qq/adapter-onebot`,
+    who: 'them',
+    uid: FRIEND,
+    text: `朋友聊的第 ${i} 件事，想玩游戏`,
+    t: now - i * MIN,
+  }))
   const hub = makeHub({ reply: '想一起玩吗\n【目的】想一起玩\n【需求】玩\n【状态】完成' })
   hub.chatLogDays = () => ['day1']
   hub.chatLogOf = (day) => rows
   hub.lastPrivateAt = (qq) => (qq === FRIEND ? now : 0)
   const { p } = makePurpose(hub, {
-    speakUp: { enabled: false, awakeFrom: 0, awakeTo: 24, idleMinutes: 30, minIntervalMinutes: 5, maxIntervalMinutes: 5, maxPerDay: 10, nudge: false, allow: [FRIEND] },
+    speakUp: {
+      enabled: false,
+      awakeFrom: 0,
+      awakeTo: 24,
+      idleMinutes: 30,
+      minIntervalMinutes: 5,
+      maxIntervalMinutes: 5,
+      maxPerDay: 10,
+      nudge: false,
+      allow: [FRIEND],
+    },
   })
-  // 朋友线跑一轮：直方图记进朋友状态文件
+
   const friendFile = join(process.env.AURABOT_DATA_DIR, 'purpose', 'friends', `${FRIEND}.json`)
   mkdirSync(join(process.env.AURABOT_DATA_DIR, 'purpose', 'friends'), { recursive: true })
   writeFileSync(friendFile, JSON.stringify(engine.createPurposeState(now)))
-  await p.tick() // 主人线没素材/pending → skip 或跑一轮，都只动主人文件
+  await p.tick()
   const s = JSON.parse(readFileSync(friendFile, 'utf8'))
   const ownerFile = JSON.parse(readFileSync(stateFile(), 'utf8'))
-  assert.ok(!ownerFile.replyHoursSeen?.length || ownerFile.replyHoursSeen.length === 0, '朋友的素材不进主人直方图')
-  assert.ok(Array.isArray(s.replyHours) && Array.isArray(s.replyWeekday), '朋友状态带自己的分桶字段')
-  assert.ok(!ownerFile.needFeedback || Object.keys(ownerFile.needFeedback).length === 0, '主人的 needFeedback 不被朋友线污染')
+  assert.ok(
+    !ownerFile.replyHoursSeen?.length || ownerFile.replyHoursSeen.length === 0,
+    '朋友的素材不进主人直方图',
+  )
+  assert.ok(
+    Array.isArray(s.replyHours) && Array.isArray(s.replyWeekday),
+    '朋友状态带自己的分桶字段',
+  )
+  assert.ok(
+    !ownerFile.needFeedback || Object.keys(ownerFile.needFeedback).length === 0,
+    '主人的 needFeedback 不被朋友线污染',
+  )
 })
-
-// ── 浏览型模块素材口（rss-reader「自主上网」）────────────────────────────────
 
 test('素材口：rss-reader 的条目进素材池，朋友线不吃', async () => {
   const now = Date.now()
   const rssModule = {
     materials: () => [
-      { id: 'rss:https://f|k1', title: 'DeepSeek 发布新模型', text: '在「某周刊」看到《DeepSeek 发布新模型》。大模型推理提升', url: 'https://e/1', at: now },
-      { id: 'rss:https://f|k2', title: '新的开源插件', text: '在「某周刊」看到《新的开源插件》。装在自己身上会很好用', url: 'https://e/2', at: now - MIN },
+      {
+        id: 'rss:https://f|k1',
+        title: 'DeepSeek 发布新模型',
+        text: '在「某周刊」看到《DeepSeek 发布新模型》。大模型推理提升',
+        url: 'https://e/1',
+        at: now,
+      },
+      {
+        id: 'rss:https://f|k2',
+        title: '新的开源插件',
+        text: '在「某周刊」看到《新的开源插件》。装在自己身上会很好用',
+        url: 'https://e/2',
+        at: now - MIN,
+      },
     ],
   }
-  const hub = makeHub({ reply: '我看到一个挺有意思的东西\n【目的】想跟你说说\n【需求】分享\n【状态】完成' })
+  const hub = makeHub({
+    reply: '我看到一个挺有意思的东西\n【目的】想跟你说说\n【需求】分享\n【状态】完成',
+  })
   const { p } = makePurpose(hub, { modules: { 'rss-reader': rssModule } })
   const pv = await p.preview()
   const rss = pv.materials.filter((m) => String(m.text || '').includes('某周刊'))
   assert.ok(rss.length >= 1, `自主上网的条目应进素材池（实际 ${pv.materials.length} 条素材）`)
   assert.equal(rss[0].source, 'feed', '走引擎的外部素材分支')
   assert.ok(/DeepSeek|插件/.test(rss[0].text))
-  // 素材口异常/返回坏值时静默跳过，不影响既有链路
-  const broken = makePurpose(hub, { modules: { 'rss-reader': { materials: () => { throw new Error('炸了') } } } })
+
+  const broken = makePurpose(hub, {
+    modules: {
+      'rss-reader': {
+        materials: () => {
+          throw new Error('炸了')
+        },
+      },
+    },
+  })
   const pv2 = await broken.p.preview()
   assert.ok(pv2.materials.length >= 1, '素材口炸了也照常出提示词')
-  // 没装模块：行为与从前一致
+
   const plain = await makePurpose(hub).p.preview()
   assert.ok(plain.materials.length >= 1)
 })
 
-// ---------- 代发决断（broker 档：api.proactive.submit 的内容先给引擎过目） ----------
-
 test('代发决断：固定一条工作区会话（system:purpose-broker），不按模块/条目分会话', async () => {
   const hub = makeHub({ reply: '原样' })
   const { p } = makePurpose(hub)
-  // 三个不同模块、三个不同 itemId 各提交一条：会话名必须都一样
-  await p.brokerReview({ to: `private:${OWNER}#qq/adapter-onebot`, text: '抖音日报', moduleId: 'douyin', itemId: 'i-douyin' })
-  await p.brokerReview({ to: `private:${OWNER}#qq/adapter-onebot`, text: 'B站周报', moduleId: 'bili', itemId: 'i-bili' })
-  await p.brokerReview({ to: `private:${OWNER}#qq/adapter-onebot`, text: '热榜摘要', moduleId: 'tophub', itemId: 'i-tophub' })
+
+  await p.brokerReview({
+    to: `private:${OWNER}#qq/adapter-onebot`,
+    text: '抖音日报',
+    moduleId: 'douyin',
+    itemId: 'i-douyin',
+  })
+  await p.brokerReview({
+    to: `private:${OWNER}#qq/adapter-onebot`,
+    text: 'B站周报',
+    moduleId: 'bili',
+    itemId: 'i-bili',
+  })
+  await p.brokerReview({
+    to: `private:${OWNER}#qq/adapter-onebot`,
+    text: '热榜摘要',
+    moduleId: 'tophub',
+    itemId: 'i-tophub',
+  })
   assert.equal(hub.turns.length, 3, '每条都要真的开决断回合（会话窗口里才看得到过程）')
-  assert.deepEqual(hub.turns.map((t) => t.name), ['purpose-broker', 'purpose-broker', 'purpose-broker'], '会话名固定，不随模块/条目变')
-  // 标题按主人定的名字（不带「QQ · 」前缀，titleFor 会统一拼成「QQ · 目的引擎（代发决断）」）
-  assert.deepEqual(hub.turns.map((t) => t.title), ['目的引擎（代发决断）', '目的引擎（代发决断）', '目的引擎（代发决断）'])
+  assert.deepEqual(
+    hub.turns.map((t) => t.name),
+    ['purpose-broker', 'purpose-broker', 'purpose-broker'],
+    '会话名固定，不随模块/条目变',
+  )
+
+  assert.deepEqual(
+    hub.turns.map((t) => t.title),
+    ['目的引擎（代发决断）', '目的引擎（代发决断）', '目的引擎（代发决断）'],
+  )
 })
 
 test('代发决断：会话提示词写明是哪个模块提交的（工作区里看得见来源）', async () => {
   const hub = makeHub({ reply: '原样' })
   const { p } = makePurpose(hub)
-  await p.brokerReview({ to: `private:${OWNER}#qq/adapter-onebot`, text: '今天刷到一条视频', moduleId: 'douyin', itemId: 'x' })
+  await p.brokerReview({
+    to: `private:${OWNER}#qq/adapter-onebot`,
+    text: '今天刷到一条视频',
+    moduleId: 'douyin',
+    itemId: 'x',
+  })
   assert.match(hub.turns[0].prompt, /模块「douyin」/, '提示词要交代提交方')
   assert.match(hub.turns[0].prompt, /今天刷到一条视频/, '要把原文本带进会话')
 })
@@ -927,29 +1498,71 @@ test('代发决断：记忆里刚记下同样的内容 ≠ 已经跟主人说过
   const now = Date.now()
   const CONTENT = '刷到条电竞锐评我完全看不懂，可热评有人立flag：IG进决赛就抽十个兄弟喝奶茶'
   const memories = [
-    // 这条正是「bili 模块刚写进记忆」的稿子：几秒前记下，内容和待发消息几乎一样
-    { id: 'm-fresh', text: '比赛我一个字没看懂，倒被热评那条「进决赛抽十个兄弟喝奶茶」甜到了，这股高兴劲儿比锐评好看多了', importance: 0.8, at: now - 3000, source: 'tool' },
-    { id: 'm-old', text: '主人喜欢看我讲刷到的东西', importance: 0.7, at: now - 3 * 24 * 3600 * 1000, source: 'tool' },
+    {
+      id: 'm-fresh',
+      text: '比赛我一个字没看懂，倒被热评那条「进决赛抽十个兄弟喝奶茶」甜到了，这股高兴劲儿比锐评好看多了',
+      importance: 0.8,
+      at: now - 3000,
+      source: 'tool',
+    },
+    {
+      id: 'm-old',
+      text: '主人喜欢看我讲刷到的东西',
+      importance: 0.7,
+      at: now - 3 * 24 * 3600 * 1000,
+      source: 'tool',
+    },
   ]
-  // 聊天流水：她最近**没有**在私聊里发过这条内容
+
   const rows = [
-    { t: now - 3600000, chatId: `private:${OWNER}#qq/adapter-onebot`, who: '主人', uid: OWNER, text: '早点睡' },
-    { t: now - 3000000, chatId: `private:${OWNER}#qq/adapter-onebot`, who: 'bot', text: '好，你也早点睡' },
+    {
+      t: now - 3600000,
+      chatId: `private:${OWNER}#qq/adapter-onebot`,
+      who: '主人',
+      uid: OWNER,
+      text: '早点睡',
+    },
+    {
+      t: now - 3000000,
+      chatId: `private:${OWNER}#qq/adapter-onebot`,
+      who: 'bot',
+      text: '好，你也早点睡',
+    },
   ]
   const hub = { ...makeHub({ reply: '原样' }), chatLogDays: () => ['d'], chatLogOf: () => rows }
   const p = createPurpose({
     getConfig: () => ({
-      enabled: true, owners: [{ platform: 'qq', userId: String(OWNER) }], ownerName: '主人',
-      speakUp: { enabled: false, awakeFrom: 0, awakeTo: 24, idleMinutes: 30, minIntervalMinutes: 5, maxIntervalMinutes: 5, maxPerDay: 10, nudge: false },
+      enabled: true,
+      owners: [{ platform: 'qq', userId: String(OWNER) }],
+      ownerName: '主人',
+      speakUp: {
+        enabled: false,
+        awakeFrom: 0,
+        awakeTo: 24,
+        idleMinutes: 30,
+        minIntervalMinutes: 5,
+        maxIntervalMinutes: 5,
+        maxPerDay: 10,
+        nudge: false,
+      },
       ext: { purpose: { enabled: true, initialDelayMinutes: 1, minMaterials: 0 } },
     }),
     hub,
     log: { info() {}, warn() {}, debug() {} },
-    isMuted: () => false, mood: () => null,
-    memory: () => ({ list: () => memories, recall: () => memories.map((m) => ({ it: m, score: 0.9 })), personaPerson: () => null }),
+    isMuted: () => false,
+    mood: () => null,
+    memory: () => ({
+      list: () => memories,
+      recall: () => memories.map((m) => ({ it: m, score: 0.9 })),
+      personaPerson: () => null,
+    }),
     personaText: () => '爱撒娇的大肥鱼',
   })
-  const r = await p.brokerReview({ to: `private:${OWNER}#qq/adapter-onebot`, text: CONTENT, moduleId: 'bili' })
+  const r = await p.brokerReview({
+    to: `private:${OWNER}#qq/adapter-onebot`,
+    text: CONTENT,
+    moduleId: 'bili',
+  })
   assert.equal(r.send, true, '记忆里有同样内容不算说过，不能因此沉默')
   const prompt = hub.turns[0].prompt
   assert.match(prompt, /不等于你已经/, '要明确记忆不等于讲过')
@@ -963,22 +1576,50 @@ test('代发决断：聊天流水里确实发过类似内容 → 明确提示重
   const now = Date.now()
   const CONTENT = '刷到条电竞锐评我完全看不懂，可热评有人立flag：IG进决赛就抽十个兄弟喝奶茶'
   const rows = [
-    { t: now - 3000000, chatId: `private:${OWNER}#qq/adapter-onebot`, who: 'bot', text: '爸爸，刷到条电竞锐评我完全看不懂，可热评有人立flag：IG进决赛就抽十个兄弟喝奶茶～' },
-    { t: now - 2000000, chatId: `private:${OWNER}#qq/adapter-onebot`, who: '主人', uid: OWNER, text: '哈哈哈有意思' },
+    {
+      t: now - 3000000,
+      chatId: `private:${OWNER}#qq/adapter-onebot`,
+      who: 'bot',
+      text: '爸爸，刷到条电竞锐评我完全看不懂，可热评有人立flag：IG进决赛就抽十个兄弟喝奶茶～',
+    },
+    {
+      t: now - 2000000,
+      chatId: `private:${OWNER}#qq/adapter-onebot`,
+      who: '主人',
+      uid: OWNER,
+      text: '哈哈哈有意思',
+    },
   ]
   const hub = { ...makeHub({ reply: '原样' }), chatLogDays: () => ['d'], chatLogOf: () => rows }
   const p = createPurpose({
     getConfig: () => ({
-      enabled: true, owners: [{ platform: 'qq', userId: String(OWNER) }], ownerName: '主人',
-      speakUp: { enabled: false, awakeFrom: 0, awakeTo: 24, idleMinutes: 30, minIntervalMinutes: 5, maxIntervalMinutes: 5, maxPerDay: 10, nudge: false },
+      enabled: true,
+      owners: [{ platform: 'qq', userId: String(OWNER) }],
+      ownerName: '主人',
+      speakUp: {
+        enabled: false,
+        awakeFrom: 0,
+        awakeTo: 24,
+        idleMinutes: 30,
+        minIntervalMinutes: 5,
+        maxIntervalMinutes: 5,
+        maxPerDay: 10,
+        nudge: false,
+      },
       ext: { purpose: { enabled: true, initialDelayMinutes: 1, minMaterials: 0 } },
     }),
     hub,
     log: { info() {}, warn() {}, debug() {} },
-    isMuted: () => false, mood: () => null, memory: () => ({ list: () => [], recall: () => [] }),
+    isMuted: () => false,
+    mood: () => null,
+    memory: () => ({ list: () => [], recall: () => [] }),
     personaText: () => '',
   })
-  await p.brokerReview({ to: `private:${OWNER}#qq/adapter-onebot`, text: CONTENT, moduleId: 'bili' })
+  await p.brokerReview({
+    to: `private:${OWNER}#qq/adapter-onebot`,
+    text: CONTENT,
+    moduleId: 'bili',
+  })
   const prompt = hub.turns[0].prompt
   assert.match(prompt, /最近已经发过很像的话/, '真发过要明确告诉模型')
 })
@@ -986,8 +1627,19 @@ test('代发决断：聊天流水里确实发过类似内容 → 明确提示重
 test('代发决断：提示词注入人格、心情、相关记忆、人物档案与最近聊天（不再只有一段干巴巴的原文）', async () => {
   const now = Date.now()
   const rows = [
-    { t: now - 600000, chatId: `private:${OWNER}#qq/adapter-onebot`, who: '主人', uid: OWNER, text: '今天有点累，先睡了' },
-    { t: now - 300000, chatId: `private:${OWNER}#qq/adapter-onebot`, who: 'bot', text: '好，那你早点休息' },
+    {
+      t: now - 600000,
+      chatId: `private:${OWNER}#qq/adapter-onebot`,
+      who: '主人',
+      uid: OWNER,
+      text: '今天有点累，先睡了',
+    },
+    {
+      t: now - 300000,
+      chatId: `private:${OWNER}#qq/adapter-onebot`,
+      who: 'bot',
+      text: '好，那你早点休息',
+    },
   ]
   const hub = { ...makeHub({ reply: '原样' }), chatLogDays: () => ['d'], chatLogOf: () => rows }
   const memories = [
@@ -999,15 +1651,32 @@ test('代发决断：提示词注入人格、心情、相关记忆、人物档�
   const moodChats = []
   const p = createPurpose({
     getConfig: () => ({
-      enabled: true, owners: [{ platform: 'qq', userId: String(OWNER) }], ownerName: '主人',
-      speakUp: { enabled: false, awakeFrom: 0, awakeTo: 24, idleMinutes: 30, minIntervalMinutes: 5, maxIntervalMinutes: 5, maxPerDay: 10, nudge: false },
+      enabled: true,
+      owners: [{ platform: 'qq', userId: String(OWNER) }],
+      ownerName: '主人',
+      speakUp: {
+        enabled: false,
+        awakeFrom: 0,
+        awakeTo: 24,
+        idleMinutes: 30,
+        minIntervalMinutes: 5,
+        maxIntervalMinutes: 5,
+        maxPerDay: 10,
+        nudge: false,
+      },
       ext: { purpose: { enabled: true, initialDelayMinutes: 1, minMaterials: 0 } },
     }),
     hub,
     log: { info() {}, warn() {}, debug() {} },
     isMuted: () => false,
-    // 心情：contextLine 有就用它（真实 mood 模块的形态）
-    mood: () => ({ contextLine: chat => { moodChats.push(chat); return '（你现在有点低落，因为主人刚说要去睡。这会自然地影响你说话：话少一点、别太闹。）'; }, nudge: (d, r) => nudges.push({ d, r }) }),
+
+    mood: () => ({
+      contextLine: (chat) => {
+        moodChats.push(chat)
+        return '（你现在有点低落，因为主人刚说要去睡。这会自然地影响你说话：话少一点、别太闹。）'
+      },
+      nudge: (d, r) => nudges.push({ d, r }),
+    }),
     memory: () => ({
       list: (q) => memories,
       recall: () => memories.map((m) => ({ it: m, score: 0.8 })),
@@ -1015,23 +1684,27 @@ test('代发决断：提示词注入人格、心情、相关记忆、人物档�
     }),
     personaText: () => '她是一条住在 QQ 里的大肥鱼，说话软糯、爱撒娇、偶尔犯傻但很贴心。',
   })
-  await p.brokerReview({ to: `private:${OWNER}#qq/adapter-onebot`, text: 'B站上有个「怎么养大肥鱼」的教程', moduleId: 'bili' })
+  await p.brokerReview({
+    to: `private:${OWNER}#qq/adapter-onebot`,
+    text: 'B站上有个「怎么养大肥鱼」的教程',
+    moduleId: 'bili',
+  })
   const prompt = hub.turns[0].prompt
-  // 人格
+
   assert.match(prompt, /大肥鱼/, '要带人格（她是谁）')
   assert.match(prompt, /软糯|撒娇/, '人格描述要进提示词')
-  // 心情：代发决断只给主人私聊过目，contextLine 也必须按这个 chatId 取，不能把群里的原因带进来
+
   assert.match(prompt, /有点低落/, '心情 contextLine 要进提示词')
   assert.match(prompt, /别太闹|话少/, '心情对说话风格的影响要进提示词')
   assert.deepEqual(moodChats, [{ chatId: `private:${OWNER}#qq/adapter-onebot` }])
-  // 记忆（按内容检索）
+
   assert.match(prompt, /面试|爸爸|半夜/, '相关记忆要进提示词')
-  // 人物档案
+
   assert.match(prompt, /爸爸/, '人物档案（称呼）要进提示词')
   assert.match(prompt, /互相惦记着/, '相处方式要进提示词')
-  // 最近聊天
+
   assert.match(prompt, /今天有点累|早点休息/, '最近的聊天来往要进提示词')
-  // 不掺排程/额度
+
   assert.doesNotMatch(prompt, /下次可开口|剩余额度|额度已用/, '审查上下文不该掺排程与额度')
 })
 
@@ -1039,7 +1712,11 @@ test('代发决断：引擎没开时不过目，按原文放行（决断是增�
   const hub = makeHub()
   const { p, cfg } = makePurpose(hub)
   cfg.ext.purpose.enabled = false
-  const r = await p.brokerReview({ to: `private:${OWNER}#qq/adapter-onebot`, text: '抖音日报来了', moduleId: 'douyin' })
+  const r = await p.brokerReview({
+    to: `private:${OWNER}#qq/adapter-onebot`,
+    text: '抖音日报来了',
+    moduleId: 'douyin',
+  })
   assert.deepEqual(r, { ok: true, send: true, text: '抖音日报来了', reviewed: false })
   assert.equal(hub.turns.length, 0, '不该起决断回合')
 })
@@ -1054,33 +1731,54 @@ test('代发决断：非主人私聊（朋友/群）不过目，按原文放行'
 })
 
 test('代发决断：决断为沉默 → 不发；改写 → 用改写文本；出错 → 原文放行', async () => {
-  // 沉默
   const silentHub = makeHub({ reply: '[沉默]' })
   const silent = makePurpose(silentHub)
-  const r1 = await silent.p.brokerReview({ to: `private:${OWNER}#qq/adapter-onebot`, text: '没必要说的', moduleId: 'm', itemId: 'i1' })
+  const r1 = await silent.p.brokerReview({
+    to: `private:${OWNER}#qq/adapter-onebot`,
+    text: '没必要说的',
+    moduleId: 'm',
+    itemId: 'i1',
+  })
   assert.equal(r1.send, false, '引擎说沉默就不发')
   assert.equal(silentHub.turns.length, 1)
   assert.match(silentHub.turns[0].prompt, /没必要说的/, '决断回合的提示词要带上原文本')
 
-  // 改写
-  const rewriteHub = makeHub({ reply: '<message>主人，抖音里那条视频我看到最后了，结尾很有意思</message>' })
+  const rewriteHub = makeHub({
+    reply: '<message>主人，抖音里那条视频我看到最后了，结尾很有意思</message>',
+  })
   const rewrite = makePurpose(rewriteHub)
-  const r2 = await rewrite.p.brokerReview({ to: `private:${OWNER}#qq/adapter-onebot`, text: '抖音日报', moduleId: 'douyin' })
+  const r2 = await rewrite.p.brokerReview({
+    to: `private:${OWNER}#qq/adapter-onebot`,
+    text: '抖音日报',
+    moduleId: 'douyin',
+  })
   assert.equal(r2.send, true)
-  assert.equal(r2.text, '<message>主人，抖音里那条视频我看到最后了，结尾很有意思</message>', '用改写后的文本')
+  assert.equal(
+    r2.text,
+    '<message>主人，抖音里那条视频我看到最后了，结尾很有意思</message>',
+    '用改写后的文本',
+  )
 
-  // 原样
   const rawHub = makeHub({ reply: '原样' })
   const raw = makePurpose(rawHub)
-  const r3 = await raw.p.brokerReview({ to: `private:${OWNER}#qq/adapter-onebot`, text: '就发这句', moduleId: 'm' })
+  const r3 = await raw.p.brokerReview({
+    to: `private:${OWNER}#qq/adapter-onebot`,
+    text: '就发这句',
+    moduleId: 'm',
+  })
   assert.equal(r3.send, true)
   assert.equal(r3.text, '就发这句', '「原样」指令回原文')
 
-  // 决断回合出错：按原文放行（门闸已放行的消息不能被决断故障卡死）
   const errHub = makeHub()
-  errHub.runSystemTurn = async () => { throw new Error('决断炸了') }
+  errHub.runSystemTurn = async () => {
+    throw new Error('决断炸了')
+  }
   const err = makePurpose(errHub)
-  const r4 = await err.p.brokerReview({ to: `private:${OWNER}#qq/adapter-onebot`, text: '原文直发', moduleId: 'm' })
+  const r4 = await err.p.brokerReview({
+    to: `private:${OWNER}#qq/adapter-onebot`,
+    text: '原文直发',
+    moduleId: 'm',
+  })
   assert.equal(r4.send, true)
   assert.equal(r4.text, '原文直发')
 })
@@ -1096,7 +1794,11 @@ test('代发决断：最近 20 条私聊流水都喂进去（8 条看不全上�
   hub.chatLogDays = () => ['d1']
   hub.chatLogOf = (day) => (day === 'd1' ? rows : [])
   const { p } = makePurpose(hub)
-  await p.brokerReview({ to: `private:${OWNER}#qq/adapter-onebot`, text: '模块推来的消息', moduleId: 'bili' })
+  await p.brokerReview({
+    to: `private:${OWNER}#qq/adapter-onebot`,
+    text: '模块推来的消息',
+    moduleId: 'bili',
+  })
   const prompt = hub.turns[0].prompt
   assert.match(prompt, /第25条消息/, '最新一条要在')
   assert.match(prompt, /第6条消息/, '倒数第 20 条要在（20 条窗口）')
@@ -1106,28 +1808,41 @@ test('代发决断：最近 20 条私聊流水都喂进去（8 条看不全上�
 test('代发决断：跨天也要凑够 20 条（零点刚过时只看当天会不够）', async () => {
   const hub = makeHub({ reply: '原样' })
   const yesterday = Array.from({ length: 15 }, (_, i) => ({
-    chatId: `private:${OWNER}#qq/adapter-onebot`, who: 'owner', text: `昨天的第${i + 1}条`, t: Date.now() - (30 - i) * 1000,
+    chatId: `private:${OWNER}#qq/adapter-onebot`,
+    who: 'owner',
+    text: `昨天的第${i + 1}条`,
+    t: Date.now() - (30 - i) * 1000,
   }))
   const today = Array.from({ length: 10 }, (_, i) => ({
-    chatId: `private:${OWNER}#qq/adapter-onebot`, who: 'bot', text: `今天的第${i + 1}条`, t: Date.now() - (10 - i) * 1000,
+    chatId: `private:${OWNER}#qq/adapter-onebot`,
+    who: 'bot',
+    text: `今天的第${i + 1}条`,
+    t: Date.now() - (10 - i) * 1000,
   }))
   hub.chatLogDays = () => ['d1', 'd2']
   hub.chatLogOf = (day) => (day === 'd1' ? yesterday : day === 'd2' ? today : [])
   const { p } = makePurpose(hub)
-  await p.brokerReview({ to: `private:${OWNER}#qq/adapter-onebot`, text: '模块推来的消息', moduleId: 'bili' })
+  await p.brokerReview({
+    to: `private:${OWNER}#qq/adapter-onebot`,
+    text: '模块推来的消息',
+    moduleId: 'bili',
+  })
   const prompt = hub.turns[0].prompt
   assert.match(prompt, /今天的第10条/, '今天最新的要有')
   assert.match(prompt, /昨天的第11条/, '往前凑满 20 条时，昨天的也要读进来')
 })
 
 test('代发决断：人格卡整份喂进去（5000 字窗口，后半段说话规则也要能看到）', async () => {
-  // 前半段：身份设定；后半段：说话规则——截 1500 字会把后半段切掉
-  const head = '她是一条活泼爱玩又黏人的鱼。'.repeat(120)   // 约 1680 字，确保超过旧的 1500 截断线
+  const head = '她是一条活泼爱玩又黏人的鱼。'.repeat(120)
   const tail = '【说话规则】说人话，不用校准闭环这类词；不说应酬话。'
   const persona = head + tail
   const hub = makeHub({ reply: '原样' })
   const { p } = makePurpose(hub, { persona })
-  await p.brokerReview({ to: `private:${OWNER}#qq/adapter-onebot`, text: '模块推来的消息', moduleId: 'bili' })
+  await p.brokerReview({
+    to: `private:${OWNER}#qq/adapter-onebot`,
+    text: '模块推来的消息',
+    moduleId: 'bili',
+  })
   const prompt = hub.turns[0].prompt
   assert.match(prompt, /说人话/, '人格后半段的说话规则要在提示词里')
   assert.ok(persona.length > 1500, '人格本身超过 1500 字，用来证明窗口放大了')
@@ -1137,18 +1852,17 @@ test('代发决断：人格超过 5000 字才截断（防止极端长卡把 prom
   const long = '甲'.repeat(6000) + '结尾标记'
   const hub = makeHub({ reply: '原样' })
   const { p } = makePurpose(hub, { persona: long })
-  await p.brokerReview({ to: `private:${OWNER}#qq/adapter-onebot`, text: '模块推来的消息', moduleId: 'bili' })
+  await p.brokerReview({
+    to: `private:${OWNER}#qq/adapter-onebot`,
+    text: '模块推来的消息',
+    moduleId: 'bili',
+  })
   const prompt = hub.turns[0].prompt
   assert.doesNotMatch(prompt, /结尾标记/, '超 5000 字的部分被截掉')
 })
 
-// ---------- 追问（#298） ----------
-// 追问是一条真实的主动开口：她要判断的对象是「你刚问完一句、主人没回」这件事。
-// 这一组用例统一把时钟固定住，只改网关/流水/开关，逐个盯 #298 的六条缺陷。
-
 const NUDGE_FILE = () => join(process.env.AURABOT_DATA_DIR, 'purpose', 'nudge.json')
 
-// 一个已经「问到一半」的现场：她最后一句是提问，主人 20 分钟没回。
 function nudgeScene({
   lastBot = { at: Date.now() - 20 * MIN, text: '你今天几点下班呀？' },
   lastOwnerChatAt = 0,
@@ -1162,38 +1876,46 @@ function nudgeScene({
     hub.chatLogDays = () => ['d1']
     hub.chatLogOf = () => chatRows
   }
-  // runTurnInChat：在目标私聊里生成（#446）。默认成功；用例可以覆盖成 busy。
+
   hub.chatTurns = []
   hub.runTurnInChat = async (chatId, prompt, opts = {}) => {
     hub.chatTurns.push({ chatId, prompt, opts })
     if (hub.turnInChatResult) return hub.turnInChatResult
     const sent = typeof reply === 'function' ? reply(prompt, opts) : reply
-    // 真实 hub 在这个私聊里真发出话之后，会把 lastBotToOwner 换成「她刚说的这句」
-    // （src/chat/hub.js，且发生在 onTurnEnd 之前）。fake 必须照这个时序更新，
-    // 否则上一轮写下的 nudgedFor 一直等于这一轮还没变的 lb.at，后面的循环用例会被误挡。
+
     if (sent) hub.lastBotToOwner = { at: Date.now(), text: String(sent) }
     return { ok: true, sent }
   }
   const { p, cfg } = makePurpose(hub, {
-    speakUp: { enabled: true, awakeFrom: 0, awakeTo: 24, idleMinutes: 30, minIntervalMinutes: 5, maxIntervalMinutes: 5, maxPerDay: 10, nudge: true, ...speakUp },
+    speakUp: {
+      enabled: true,
+      awakeFrom: 0,
+      awakeTo: 24,
+      idleMinutes: 30,
+      minIntervalMinutes: 5,
+      maxIntervalMinutes: 5,
+      maxPerDay: 10,
+      nudge: true,
+      ...speakUp,
+    },
   })
   return { hub, p, cfg }
 }
 
-// Math.random 让「一半机会」可控：0.9 = 抽空不发，0.1 = 决定发。
-// 引擎内部用 Math.random（含排程），所以按调用序号脚本化更稳。
 function stubRandom(seq) {
   const original = Math.random
   let i = 0
   Math.random = () => (i < seq.length ? seq[i++] : seq[seq.length - 1])
-  return () => { Math.random = original }
+  return () => {
+    Math.random = original
+  }
 }
 
 test('追问：speakUp.enabled=false 时一步都不做（用户关掉主动搭话仍被追问的那个 bug）', async () => {
   const { hub, cfg } = nudgeScene()
   cfg.speakUp.enabled = false
   const { p } = makePurpose(hub, { speakUp: cfg.speakUp })
-  // 直接跑 tick：到点也不该冒出追问回合
+
   await p.tick()
   assert.equal(hub.chatTurns.length, 0, '总开关关掉时不能在私聊里生成追问')
   assert.equal(hub.delivered.length, 0, '也不能退回系统会话另发一条')
@@ -1203,41 +1925,54 @@ test('追问：speakUp.enabled=false 时一步都不做（用户关掉主动搭�
 test('追问：陈述句带「嘛」不触发，句尾「嘛？」才触发（正则要锚句尾）', async () => {
   const restore = stubRandom([0, 0.1])
   try {
-    // 陈述句：末尾是「你先忙」，中间的「嘛」是语气词，不是提问
-    const a = nudgeScene({ lastBot: { at: Date.now() - 20 * MIN, text: '这算什么嘛 反正我也不着急 你先忙' } })
+    const a = nudgeScene({
+      lastBot: { at: Date.now() - 20 * MIN, text: '这算什么嘛 反正我也不着急 你先忙' },
+    })
     await a.p.tick()
     assert.equal(a.hub.chatTurns.length, 0, '陈述句里的「嘛」不算提问，不该追问')
 
-    // 句尾「嘛？」：是提问
     const b = nudgeScene({ lastBot: { at: Date.now() - 20 * MIN, text: '你真的不想去嘛？' } })
     await b.p.tick()
     assert.equal(b.hub.chatTurns.length, 1, '句尾「嘛？」是提问，要追问')
-  } finally { restore() }
+  } finally {
+    restore()
+  }
 })
 
 test('追问：句尾「吗」「呢」「没」都算提问，句中的不算', async () => {
   const restore = stubRandom([0, 0.1])
   try {
     for (const [text, want] of [
-      ['你吃了吗', 1], ['在干嘛呢', 1], ['你睡了没', 1], ['你说呢 我先去忙', 0], ['去哪了吗我说', 0],
+      ['你吃了吗', 1],
+      ['在干嘛呢', 1],
+      ['你睡了没', 1],
+      ['你说呢 我先去忙', 0],
+      ['去哪了吗我说', 0],
     ]) {
       const s = nudgeScene({ lastBot: { at: Date.now() - 20 * MIN, text } })
       await s.p.tick()
       assert.equal(s.hub.chatTurns.length, want, `「${text}」应当 ${want ? '追问' : '不追问'}`)
     }
-  } finally { restore() }
+  } finally {
+    restore()
+  }
 })
 
 test('追问：抽空不发时不消耗 nudgedFor（下一分钟还能再追）', async () => {
-  // 0 = 引擎排程用不到；这里只要保证「抛硬币」落在抽空那半边
   const restore = stubRandom([0.9, 0.9, 0.9])
   try {
     const { hub, p } = nudgeScene()
     await p.tick()
     assert.equal(hub.chatTurns.length, 0, '抽空决定不发，这一分钟不该生成')
     const flag = existsSync(NUDGE_FILE()) ? JSON.parse(readFileSync(NUDGE_FILE(), 'utf8')) : {}
-    assert.notEqual(flag.nudgedFor, hub.lastBotToOwner.at, '没真发就不能写 nudgedFor，否则永久吃掉这条消息的追问机会')
-  } finally { restore() }
+    assert.notEqual(
+      flag.nudgedFor,
+      hub.lastBotToOwner.at,
+      '没真发就不能写 nudgedFor，否则永久吃掉这条消息的追问机会',
+    )
+  } finally {
+    restore()
+  }
 })
 
 test('追问：真发了才写 nudgedFor，且同一条消息只追一次', async () => {
@@ -1248,38 +1983,49 @@ test('追问：真发了才写 nudgedFor，且同一条消息只追一次', asyn
     assert.equal(s.hub.chatTurns.length, 1, '决定要发就生成一轮')
     const flag = JSON.parse(readFileSync(NUDGE_FILE(), 'utf8'))
     assert.equal(flag.nudgedFor, s.hub.lastBotToOwner.at, '真决定发了才落标记')
-    // 再 tick 一次：同一条消息已经追过，不能重复打扰
+
     await s.p.tick()
     assert.equal(s.hub.chatTurns.length, 1, '同一条消息只追一次')
-  } finally { restore() }
+  } finally {
+    restore()
+  }
 })
 
 test('追问：安静时段闸门（把安静时段设成覆盖当前时刻，断言不追问）', async () => {
   const restore = stubRandom([0, 0.1])
   try {
-    // 把「醒着窗口」收成一个不含当前小时的点：24 小时窗口除了当前小时都是醒着，
-    // 于是当前时刻必然落进安静时段（这是构造出来的确定性场景，不依赖跑测试的钟点）。
     const h = new Date().getHours()
     const s = nudgeScene({ speakUp: { awakeFrom: (h + 1) % 24, awakeTo: h } })
     const cfg = purposeConfig(s.cfg)
     assert.ok(engine.inQuietHours(Date.now(), cfg), '构造前提：当前时刻在安静时段内')
     await s.p.tick()
-    assert.equal(s.hub.chatTurns.length, 0, '安静时段内不能追问（以前走 normalize 前的老路径，这条闸门没吃到）')
-  } finally { restore() }
+    assert.equal(
+      s.hub.chatTurns.length,
+      0,
+      '安静时段内不能追问（以前走 normalize 前的老路径，这条闸门没吃到）',
+    )
+  } finally {
+    restore()
+  }
 })
 
 test('追问：达到每日上限时不发（追问也要吃 dailyMax）', async () => {
   const restore = stubRandom([0.1])
   try {
     const s = nudgeScene({ speakUp: { maxPerDay: 3 } })
-    // 直接把「今天已经说满 3 次」写进状态：追问以前根本不吃这本账，现在必须吃。
+
     const d = new Date()
     const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
     mkdirSync(join(process.env.AURABOT_DATA_DIR, 'purpose'), { recursive: true })
-    writeFileSync(stateFile(), JSON.stringify({ day, countToday: 3, nextFireAt: Date.now() + 60 * MIN }))
+    writeFileSync(
+      stateFile(),
+      JSON.stringify({ day, countToday: 3, nextFireAt: Date.now() + 60 * MIN }),
+    )
     await s.p.tick()
     assert.equal(s.hub.chatTurns.length, 0, '到每日上限后不能再追问')
-  } finally { restore() }
+  } finally {
+    restore()
+  }
 })
 
 test('追问：走目标私聊会话，不走 system:purpose-nudge（#446 / #298 第 5 点）', async () => {
@@ -1288,38 +2034,65 @@ test('追问：走目标私聊会话，不走 system:purpose-nudge（#446 / #298
     const s = nudgeScene()
     await s.p.tick()
     assert.equal(s.hub.chatTurns.length, 1, '要在私聊里生成一轮')
-    assert.equal(s.hub.chatTurns[0].chatId, `private:${OWNER}#qq/adapter-onebot`, '必须是目标私聊的真实会话')
+    assert.equal(
+      s.hub.chatTurns[0].chatId,
+      `private:${OWNER}#qq/adapter-onebot`,
+      '必须是目标私聊的真实会话',
+    )
     assert.equal(s.hub.chatTurns[0].opts.noTools, true, '主动回合不能借机拿工具')
-    // 不能再落进后台会话：runSystemTurn 一次都不该被叫
-    assert.equal(s.hub.turns.filter((t) => t.name === 'purpose-nudge').length, 0, '不许再用 system:purpose-nudge')
-    // 也不能自己再 deliver 一次：回复由 hub 的 turn/end 落地，否则双发
+
+    assert.equal(
+      s.hub.turns.filter((t) => t.name === 'purpose-nudge').length,
+      0,
+      '不许再用 system:purpose-nudge',
+    )
+
     assert.equal(s.hub.delivered.length, 0, '私聊内生成时不要再 deliver，避免双发')
-  } finally { restore() }
+  } finally {
+    restore()
+  }
 })
 
 test('追问：busy 让位时不消耗追问机会，也不吃掉这一分钟 tick', async () => {
   const restore = stubRandom([0, 0.1, 0.1])
   try {
     const s = nudgeScene()
-    s.hub.turnInChatResult = { ok: false, reason: 'busy' } // 主人正在说话
+    s.hub.turnInChatResult = { ok: false, reason: 'busy' }
     await s.p.tick()
     assert.equal(s.hub.chatTurns.length, 1, '尝试过一次')
     const flag = existsSync(NUDGE_FILE()) ? JSON.parse(readFileSync(NUDGE_FILE(), 'utf8')) : {}
     assert.notEqual(flag.nudgedFor, s.hub.lastBotToOwner.at, '让位不算追过，标记必须回滚')
-    // 让位后同一条消息下一分钟还能再追
+
     s.hub.turnInChatResult = null
     await s.p.tick()
     assert.equal(s.hub.chatTurns.length, 2, '让位之后还能再追')
-  } finally { restore() }
+  } finally {
+    restore()
+  }
 })
 
 test('追问：prompt 带上主人最近 1-2 条真实消息 + 真实静默分钟数', async () => {
   const restore = stubRandom([0, 0.1])
   try {
     const rows = [
-      { chatId: `private:${OWNER}#qq/adapter-onebot`, who: 'owner', text: '今天加班到九点', t: Date.now() - 60 * MIN },
-      { chatId: `private:${OWNER}#qq/adapter-onebot`, who: 'owner', text: '回头再聊', t: Date.now() - 55 * MIN },
-      { chatId: `private:${OWNER}#qq/adapter-onebot`, who: 'bot', text: '你今天几点下班呀？', t: Date.now() - 20 * MIN },
+      {
+        chatId: `private:${OWNER}#qq/adapter-onebot`,
+        who: 'owner',
+        text: '今天加班到九点',
+        t: Date.now() - 60 * MIN,
+      },
+      {
+        chatId: `private:${OWNER}#qq/adapter-onebot`,
+        who: 'owner',
+        text: '回头再聊',
+        t: Date.now() - 55 * MIN,
+      },
+      {
+        chatId: `private:${OWNER}#qq/adapter-onebot`,
+        who: 'bot',
+        text: '你今天几点下班呀？',
+        t: Date.now() - 20 * MIN,
+      },
     ]
     const s = nudgeScene({ chatRows: rows })
     await s.p.tick()
@@ -1328,49 +2101,50 @@ test('追问：prompt 带上主人最近 1-2 条真实消息 + 真实静默分�
     assert.match(prompt, /今天加班到九点/, '要带 1-2 条，不是只带最后一条')
     assert.match(prompt, /20 分钟|20分钟/, '真实静默分钟数要进提示词')
     assert.match(prompt, /真实/, '要明确告诉她这个静默时长才是真的（防 time-context 串台）')
-    assert.doesNotMatch(prompt, /你今天几点下班呀？\s*\n.*你今天几点下班呀？/, '她自己那句不要重复列')
-  } finally { restore() }
+    assert.doesNotMatch(
+      prompt,
+      /你今天几点下班呀？\s*\n.*你今天几点下班呀？/,
+      '她自己那句不要重复列',
+    )
+  } finally {
+    restore()
+  }
 })
 
 test('追问：追出来的新话不会变成下一条追问的由头（不连环催）', async () => {
   const restore = stubRandom([0, 0.1, 0.1, 0.1])
   try {
-    // 真实时序：hub 在 deliverTurn 里把 lastBotToOwner 换成她刚追出去的那句，
-    // 且发生在 onTurnEnd 之前——所以这里模拟「发送成功后 lastBotToOwner 已更新」的 hub。
     const s = nudgeScene({ reply: '人呢？' })
     const realTurn = s.hub.runTurnInChat
     s.hub.runTurnInChat = async (chatId, prompt, opts) => {
       const r = await realTurn(chatId, prompt, opts)
-      if (r && r.ok) s.hub.lastBotToOwner = { at: Date.now(), text: '人呢？' } // 她刚追出去的话
+      if (r && r.ok) s.hub.lastBotToOwner = { at: Date.now(), text: '人呢？' }
       return r
     }
     await s.p.tick()
     assert.equal(s.hub.chatTurns.length, 1, '第一轮追问发出去了')
 
-    // 关键不变量：标记必须推进到她刚追出去的这条新话上。
-    // 之后不管过多久，只要主人没再说话，lastBotToOwner 一直是这条，nudgedFor 也一直是它，
-    // 「同一条只追一次」的既有判定就会挡住——不会拿她自己的追问再追一次。
     const flag = JSON.parse(readFileSync(NUDGE_FILE(), 'utf8'))
-    assert.equal(flag.nudgedFor, s.hub.lastBotToOwner.at,
-      'nudgedFor 要推进到她这次追问本身，否则「人呢？」几十分钟后会被当成新由头再追一次（连环催）')
+    assert.equal(
+      flag.nudgedFor,
+      s.hub.lastBotToOwner.at,
+      'nudgedFor 要推进到她这次追问本身，否则「人呢？」几十分钟后会被当成新由头再追一次（连环催）',
+    )
 
-    // 不是永久封死：真正的新话（时间戳不同）照常能追。
     s.hub.lastOwnerChatAt = 0
     s.hub.lastBotToOwner = { at: Date.now() - 20 * MIN, text: '那你今晚还来不来呢？' }
     await s.p.tick()
     assert.equal(s.hub.chatTurns.length, 2, '之后的新话要能正常触发追问（不能永久封死）')
-  } finally { restore() }
+  } finally {
+    restore()
+  }
 })
 
-// ---------- 正向主动搭话迁进私聊会话（#446 作者报的实际症状） ----------
-// FuLuTang 的复现：01:05「目的回合」主动发了大米布丁，03:19 主人回「你咋做」进了 private 会话，接不住。
-// 所以真正要迁的是这里——追问只是第三条会话。
-
-// 给正向回合用的现场：目的引擎开着、到点、有素材。
 function forwardScene({
-  // 真实形态：正文在前，内部备忘在回合最后另起一段（引擎提示词就是这么要求的）
   reply = '<message>今天的大米布丁我做好了，你要不要尝尝？</message>\n\n【目的】说说布丁\n【状态】完成',
-  carrier = 'chat', petOnline = false, petFallbackToChat = true,
+  carrier = 'chat',
+  petOnline = false,
+  petFallbackToChat = true,
   inChatResult = null,
 } = {}) {
   const hub = makeHub({ reply })
@@ -1378,11 +2152,26 @@ function forwardScene({
   hub.runTurnInChat = async (chatId, prompt, opts = {}) => {
     hub.chatTurns.push({ chatId, prompt, opts })
     if (inChatResult) return inChatResult
-    return { ok: true, silent: false, raw: typeof reply === 'function' ? reply(prompt, opts) : reply }
+    return {
+      ok: true,
+      silent: false,
+      raw: typeof reply === 'function' ? reply(prompt, opts) : reply,
+    }
   }
-  const pet = { dispatch: async () => ({ ok: true, via: 'pet' }), online: () => ({ online: petOnline }) }
+  const pet = {
+    dispatch: async () => ({ ok: true, via: 'pet' }),
+    online: () => ({ online: petOnline }),
+  }
   const { p, cfg } = makePurpose(hub, {
-    ext: { purpose: { enabled: true, initialDelayMinutes: 1, minMaterials: 0, carrier, petFallbackToChat } },
+    ext: {
+      purpose: {
+        enabled: true,
+        initialDelayMinutes: 1,
+        minMaterials: 0,
+        carrier,
+        petFallbackToChat,
+      },
+    },
     pet,
   })
   return { hub, p, cfg }
@@ -1394,9 +2183,17 @@ test('正向搭话：carrier=chat 时走目标私聊会话，不再用 system:pu
   dueNow()
   await s.p.tick()
   assert.equal(s.hub.chatTurns.length, 1, '要在目标私聊里生成')
-  assert.equal(s.hub.chatTurns[0].chatId, `private:${OWNER}#qq/adapter-onebot`, '必须是主人私聊的真实会话')
+  assert.equal(
+    s.hub.chatTurns[0].chatId,
+    `private:${OWNER}#qq/adapter-onebot`,
+    '必须是主人私聊的真实会话',
+  )
   assert.equal(s.hub.chatTurns[0].opts.noTools, true, '主动回合不能拿工具')
-  assert.equal(s.hub.chatTurns[0].opts.suppressDelivery, true, '原文要先清洗掉内部备忘，不能让 hub 直接投递')
+  assert.equal(
+    s.hub.chatTurns[0].opts.suppressDelivery,
+    true,
+    '原文要先清洗掉内部备忘，不能让 hub 直接投递',
+  )
   assert.equal(s.hub.turns.filter((t) => t.name === 'purpose').length, 0, '不许再用 system:purpose')
 })
 
@@ -1424,7 +2221,7 @@ test('正向搭话：载具仍是 QQ 时照旧走 deliver + enginePolicy 记账�
   assert.equal(d.opts.enginePolicy, cred, '引擎策略源记账不能丢')
   assert.equal(d.opts.enginePolicyName, 'purpose')
   assert.ok(!d.opts.own, '不能带 own:true（那是 #211 已修好的桥接语义）')
-  // 结算照旧
+
   const st = JSON.parse(readFileSync(stateFile(), 'utf8'))
   assert.equal(st.lastOutcome, 'sent', '发送成功要照旧结算')
   assert.equal(st.countToday, 1, '次数照旧记一次')
@@ -1440,12 +2237,15 @@ test('遗留桌宠配置也只走机器人私聊', async () => {
 })
 
 test('正向搭话：carrier=chat 时即使 petFallbackToChat=false 也照常走私聊会话', async () => {
-  // petFallbackToChat 只跟桌宠载体有关；carrier=chat 时它不该把这一轮挤回 system 会话。
   const s = forwardScene({ carrier: 'chat', petFallbackToChat: false })
   await s.p.tick()
   dueNow()
   await s.p.tick()
-  assert.equal(s.hub.chatTurns.length, 1, 'carrier=chat 一定要在私聊里生成（petFallbackToChat 与它无关）')
+  assert.equal(
+    s.hub.chatTurns.length,
+    1,
+    'carrier=chat 一定要在私聊里生成（petFallbackToChat 与它无关）',
+  )
   assert.equal(s.hub.delivered.length, 1, '照常投递')
 })
 

@@ -62,7 +62,11 @@ test('SQLite → records → restart → SQLite preserves typed rows, identities
   )
   try {
     let db = engine.service
-    db.extend('items', { id: 'unsigned', n: 'integer', date: 'timestamp', info: 'json' }, { autoInc: true })
+    db.extend(
+      'items',
+      { id: 'unsigned', n: 'integer', date: 'timestamp', info: 'json' },
+      { autoInc: true },
+    )
     db.extend('user', { color: 'string' })
     const date = new Date(123456789)
     const info = { $aura: ['literal'], example: { bytes: 'b' } }
@@ -86,7 +90,9 @@ test('SQLite → records → restart → SQLite preserves typed rows, identities
       }),
       /cancel/,
     )
-    await Promise.all(Array.from({ length: 6 }, (_, i) => db.create('items', { n: i + 2, date, info })))
+    await Promise.all(
+      Array.from({ length: 6 }, (_, i) => db.create('items', { n: i + 2, date, info })),
+    )
     assert.equal(await db.eval('items', (r) => $.sum(r.n)), 28)
     assert.deepEqual(
       await db
@@ -119,7 +125,7 @@ test('SQLite → records → restart → SQLite preserves typed rows, identities
     await engine.close()
   }
 })
-test('driver handoff and restart keep committed chat, memory and authority', async t => {
+test('driver handoff and restart keep committed chat, memory and authority', async (t) => {
   const { dir, directory, sqlite, records, open } = await setup(t)
   const account = { platform: 'qq', botId: 'bot', kind: 'user', id: 'member' }
   const message = { t: 1, who: '成员', text: '跨驱动聊天流水' }
@@ -130,7 +136,7 @@ test('driver handoff and restart keep committed chat, memory and authority', asy
     const memory = (await openPersonaMemories(engine.service, [])).open('persona')
     await journal.append('2026-12-01', message)
     await memory.run(() => memory.save(state))
-    await directory.observe(account, {type:'private', channelId:account.id, userId:account.id})
+    await directory.observe(account, { type: 'private', channelId: account.id, userId: account.id })
     await directory.grantFromConsole(account, 4)
     for (const target of [records, sqlite]) {
       const release = await engine.migrate(target)
@@ -148,20 +154,25 @@ test('driver handoff and restart keep committed chat, memory and authority', asy
   }
 })
 
-test('记录后端省略的可空权限字段可反复切回 SQLite，并保留显式等级零', async t => {
+test('记录后端省略的可空权限字段可反复切回 SQLite，并保留显式等级零', async (t) => {
   const { records, sqlite, open } = await setup(t)
   let engine = await open(sqlite)
   try {
-    engine.service.extend('sparse_level', {
-      id: 'string', level: { type: 'integer', nullable: true, initial: null },
-    }, { primary: 'id' })
+    engine.service.extend(
+      'sparse_level',
+      {
+        id: 'string',
+        level: { type: 'integer', nullable: true, initial: null },
+      },
+      { primary: 'id' },
+    )
     await engine.service.create('sparse_level', { id: 'unset', level: null })
     await engine.service.create('sparse_level', { id: 'zero', level: 0 })
     await engine.migrate(records)
     await engine.close()
     const tables = records.load()
-    const rows = tables.find(t => t.name === 'sparse_level').rows
-    delete rows.find(r => r.id === 'unset').level
+    const rows = tables.find((t) => t.name === 'sparse_level').rows
+    delete rows.find((r) => r.id === 'unset').level
     records.replace(tables)
     engine = await open(records)
     for (let i = 0; i < 3; i++) {
@@ -172,10 +183,13 @@ test('记录后端省略的可空权限字段可反复切回 SQLite，并保留�
       await engine.close()
       engine = await open(records)
       assert.deepEqual(await engine.service.get('sparse_level', {}, { sort: { id: 'asc' } }), [
-        { id: 'unset', level: null }, { id: 'zero', level: 0 },
+        { id: 'unset', level: null },
+        { id: 'zero', level: 0 },
       ])
     }
-  } finally { await engine.close() }
+  } finally {
+    await engine.close()
+  }
 })
 
 test('legacy SQL journal is imported once and incomplete trailing bytes are ignored', async (t) => {
@@ -218,7 +232,8 @@ test('async native driver imports, executes and exports rows without a SQL backe
     engine = await open(sqlite)
     engine.service.extend('notes', { id: 'unsigned', text: 'string' }, { autoInc: true })
     assert.deepEqual(await engine.service.get('notes', {}, { sort: { id: 'asc' } }), [
-      { id: 1, text: 'two' }, { id: 2, text: 'three' },
+      { id: 1, text: 'two' },
+      { id: 2, text: 'three' },
     ])
   } finally {
     await engine.close()

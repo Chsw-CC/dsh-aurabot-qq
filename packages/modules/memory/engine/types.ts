@@ -1,5 +1,3 @@
-// 记忆库对外的调用选项。字段全部可选，调用方只传自己关心的那几个。
-
 export interface MemoryVisibleOptions {
   gistChatId?: string
   includeGroup?: boolean
@@ -32,11 +30,26 @@ export interface MemoryVisibleOptions {
 
 export type SearchOptions = MemoryVisibleOptions
 
-export interface NormalizeRelationOptions { chatId?: string; names?: string[]; owner?: string }
-export interface CompressionClustersOptions { now?: number; afterDays?: number; minItems?: number }
-export interface ClearPersonMemoryOptions { keepNoMemory?: boolean; reset?: boolean }
-export interface DeletePersonOptions { keepNoMemory?: boolean }
-export interface SetNoMemoryOptions { deleteExisting?: boolean }
+export interface NormalizeRelationOptions {
+  chatId?: string
+  names?: string[]
+  owner?: string
+}
+export interface CompressionClustersOptions {
+  now?: number
+  afterDays?: number
+  minItems?: number
+}
+export interface ClearPersonMemoryOptions {
+  keepNoMemory?: boolean
+  reset?: boolean
+}
+export interface DeletePersonOptions {
+  keepNoMemory?: boolean
+}
+export interface SetNoMemoryOptions {
+  deleteExisting?: boolean
+}
 
 export interface RecallOptions {
   about?: string
@@ -54,10 +67,19 @@ export interface RecallOptions {
   period?: Record<string, any> | null
 }
 
-export interface RecallAsyncOptions { limit?: number }
-export interface VectorHitsOptions { respectForget?: boolean }
-export interface PersonaPersonOptions { notesLimit?: number }
-export interface PersonaNotesOptions { limit?: number; offset?: number }
+export interface RecallAsyncOptions {
+  limit?: number
+}
+export interface VectorHitsOptions {
+  respectForget?: boolean
+}
+export interface PersonaPersonOptions {
+  notesLimit?: number
+}
+export interface PersonaNotesOptions {
+  limit?: number
+  offset?: number
+}
 
 export interface SavePersonaPersonOptions {
   about?: string
@@ -70,11 +92,43 @@ export interface SavePersonaPersonOptions {
 
 export type SaveChatOptions = SavePersonaPersonOptions
 
-export interface GistsOptions { chatId?: string; level?: string | number; about?: string }
-export interface TimelineOptions { kind?: string; platform?: string; chatId?: string; level?: string | number; about?: string }
-export interface RecommendationsOptions { id?: string; kind?: string; chat?: Record<string, any> }
-export interface CompressDetailsOptions { now?: number; maxCalls?: number }
-export interface ConsolidateOptions { includeToday?: boolean; background?: boolean }
-export interface PageOptions { limit?: number; offset?: number }
-export interface NoteViaOptions { via?: string; chatId?: string; who?: string; text?: string; at?: number }
-export interface ContextViaOptions { chatId?: string; query?: string }
+export interface GistsOptions {
+  chatId?: string
+  level?: string | number
+  about?: string
+}
+export interface TimelineOptions {
+  kind?: string
+  platform?: string
+  chatId?: string
+  level?: string | number
+  about?: string
+}
+export interface RecommendationsOptions {
+  id?: string
+  kind?: string
+  chat?: Record<string, any>
+}
+export interface CompressDetailsOptions {
+  now?: number
+  maxCalls?: number
+}
+export interface ConsolidateOptions {
+  includeToday?: boolean
+  background?: boolean
+}
+export interface PageOptions {
+  limit?: number
+  offset?: number
+}
+export interface NoteViaOptions {
+  via?: string
+  chatId?: string
+  who?: string
+  text?: string
+  at?: number
+}
+export interface ContextViaOptions {
+  chatId?: string
+  query?: string
+}

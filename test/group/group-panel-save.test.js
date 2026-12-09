@@ -1,4 +1,3 @@
-// 群命令和未保存面板草稿并存：不让旧页面悄悄撤销 /quiet。
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
@@ -11,29 +10,58 @@ import { cleanupDir } from '../helpers/cleanup.js'
 let fake, app, dir
 const G = '30000003'
 const key = JSON.stringify(['qq', 'group', G])
-const groupMsg = { kind: 'group', chatId: `group:${G}#qq/adapter-onebot`, groupId: G, userId: '10000001' }
-const save = async body => (await fake.call('/save', body)).json()
+const groupMsg = {
+  kind: 'group',
+  chatId: `group:${G}#qq/adapter-onebot`,
+  groupId: G,
+  userId: '10000001',
+}
+const save = async (body) => (await fake.call('/save', body)).json()
 const snapshot = () => structuredClone(app.getConfig())
-const command = name => runBuiltin(name.replace(/^\//, ''), '', groupMsg, { getConfig: app.getConfig, setConfig: app.setConfig, commands: () => [] })
+const command = (name) =>
+  runBuiltin(name.replace(/^\//, ''), '', groupMsg, {
+    getConfig: app.getConfig,
+    setConfig: app.setConfig,
+    commands: () => [],
+  })
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), 'aurabot-group-save-'))
   process.env.AURABOT_DATA_DIR = dir
   process.env.AURABOT_WORKSPACE = join(dir, 'workspace')
-  writeFileSync(join(dir, 'config.json'), JSON.stringify({ enabled: false, setupDone: true,
-    owners: [{ platform: 'qq', userId: '10000001' }], voice: { enabled: false },
-    onebot: {} }))
-  fake = createFakeDsh({ brain: async () => { throw new Error('设置保存不应开启对话') } })
+  writeFileSync(
+    join(dir, 'config.json'),
+    JSON.stringify({
+      enabled: false,
+      setupDone: true,
+      owners: [{ platform: 'qq', userId: '10000001' }],
+      voice: { enabled: false },
+      onebot: {},
+    }),
+  )
+  fake = createFakeDsh({
+    brain: async () => {
+      throw new Error('设置保存不应开启对话')
+    },
+  })
   app = (await import('../../packages/app/index.ts')).apply(fake.ctx)
   await app.ready
 })
-after(async () => { fake?.dispose(); await app?.dispose?.(); cleanupDir(dir) })
+after(async () => {
+  fake?.dispose()
+  await app?.dispose?.()
+  cleanupDir(dir)
+})
 
 test('面板草稿早于 /quiet：整次保存拒绝，不写其他字段', async () => {
   await command('/normal')
   const old = snapshot()
   await command('/quiet')
   const quiet = snapshot()
-  const r = await save({ chatRooms: old.chatRooms, approvalTimeoutSec: 600, _groupSettingsBase: { chatRooms: old.chatRooms } })
+  const r = await save({
+    chatRooms: old.chatRooms,
+    approvalTimeoutSec: 600,
+    _groupSettingsBase: { chatRooms: old.chatRooms },
+  })
   assert.equal(r.ok, false)
   assert.equal(r.code, 'group_settings_conflict')
   assert.deepEqual(app.getConfig(), quiet)
@@ -47,7 +75,10 @@ test('其他页面不携带未改的群设置：不妨碍 /quiet，也可保存�
 })
 test('基线匹配可改窗口接话，空 overrides 可恢复继承；元数据不入配置', async () => {
   let base = snapshot().group
-  let r = await save({ group: { ...base, overrides: { [G]: { proactiveEnabled: false, engagedEnabled: true } } }, _groupSettingsBase: { group: base } })
+  let r = await save({
+    group: { ...base, overrides: { [G]: { proactiveEnabled: false, engagedEnabled: true } } },
+    _groupSettingsBase: { group: base },
+  })
   assert.notEqual(r.ok, false)
   assert.equal(app.getConfig().group.overrides[G].engagedEnabled, true)
   assert.equal(Object.hasOwn(app.getConfig(), '_groupSettingsBase'), false)
@@ -60,20 +91,34 @@ test('其他地方改旁听名单：不能用旧名单覆盖，也不写同次�
   const old = snapshot()
   await save({ memory: { passiveGroups: [G] } })
   const current = snapshot()
-  const r = await save({ group: { ...old.group, proactiveEnabled: false }, memory: { passiveGroups: [] },
-    _groupSettingsBase: { group: old.group, passiveGroups: old.memory.passiveGroups } })
+  const r = await save({
+    group: { ...old.group, proactiveEnabled: false },
+    memory: { passiveGroups: [] },
+    _groupSettingsBase: { group: old.group, passiveGroups: old.memory.passiveGroups },
+  })
   assert.equal(r.code, 'group_settings_conflict')
   assert.deepEqual(app.getConfig(), current)
 })
 test('旁听与群接话是独立部分，改群接话不覆盖后来增加的旁听名单', async () => {
   const base = snapshot().group
-  const r = await save({ group: { ...base, proactiveEnabled: false }, _groupSettingsBase: { group: base } })
+  const r = await save({
+    group: { ...base, proactiveEnabled: false },
+    _groupSettingsBase: { group: base },
+  })
   assert.notEqual(r.ok, false)
   assert.deepEqual(app.getConfig().memory.passiveGroups, [G])
 })
 test('读取最新设置后可继续保存，/chatty /normal 仍可覆盖新开关', async () => {
   const base = snapshot()
-  assert.notEqual((await save({ memory: { passiveGroups: [] }, _groupSettingsBase: { passiveGroups: base.memory.passiveGroups } })).ok, false)
+  assert.notEqual(
+    (
+      await save({
+        memory: { passiveGroups: [] },
+        _groupSettingsBase: { passiveGroups: base.memory.passiveGroups },
+      })
+    ).ok,
+    false,
+  )
   await command('/chatty')
   assert.equal(app.getConfig().chatRooms[key].group.proactiveEnabled, true)
   await command('/normal')
@@ -93,21 +138,39 @@ test('旁听名单允许平台原始 ID，混入无效 ID 时整次拒绝', asyn
     assert.equal(r.code, 'invalid_passive_groups')
     assert.deepEqual(app.getConfig(), before)
   }
-  assert.notEqual((await save({ memory: { passiveGroups: '群30000003，forum/12，0300000340000004' } })).ok, false)
-  assert.deepEqual(app.getConfig().memory.passiveGroups, ['群30000003', 'forum/12', '0300000340000004'])
+  assert.notEqual(
+    (await save({ memory: { passiveGroups: '群30000003，forum/12，0300000340000004' } })).ok,
+    false,
+  )
+  assert.deepEqual(app.getConfig().memory.passiveGroups, [
+    '群30000003',
+    'forum/12',
+    '0300000340000004',
+  ])
 })
 
 test('模式同时改白名单和 AI 限制；旧草稿不能覆盖另一个入口的加白', async () => {
   const old = snapshot()
   app.setConfig({ ...old, allow: { ...old.allow, groups: [G] } })
   const current = snapshot()
-  let r = await save({ allow: { groups: [] }, group: { moduleOnlyGroups: [G] }, _groupSettingsBase: { groups: old.allow.groups } })
-  assert.equal(r.code, 'group_settings_conflict'); assert.deepEqual(snapshot(), current)
-  r = await save({ allow: { groups: [G] }, group: { moduleOnlyGroups: [G] }, _groupSettingsBase: { groups: current.allow.groups, group: current.group } })
-  assert.notEqual(r.ok, false); assert.deepEqual(app.getConfig().group.moduleOnlyGroups, [G])
+  let r = await save({
+    allow: { groups: [] },
+    group: { moduleOnlyGroups: [G] },
+    _groupSettingsBase: { groups: old.allow.groups },
+  })
+  assert.equal(r.code, 'group_settings_conflict')
+  assert.deepEqual(snapshot(), current)
+  r = await save({
+    allow: { groups: [G] },
+    group: { moduleOnlyGroups: [G] },
+    _groupSettingsBase: { groups: current.allow.groups, group: current.group },
+  })
+  assert.notEqual(r.ok, false)
+  assert.deepEqual(app.getConfig().group.moduleOnlyGroups, [G])
   const before = snapshot()
   for (const value of [null, ['非法|字符'], ['30000003/../40000004']]) {
     r = await save({ group: { moduleOnlyGroups: value }, enabled: !before.enabled })
-    assert.equal(r.code, 'invalid_group_ids'); assert.deepEqual(snapshot(), before)
+    assert.equal(r.code, 'invalid_group_ids')
+    assert.deepEqual(snapshot(), before)
   }
 })

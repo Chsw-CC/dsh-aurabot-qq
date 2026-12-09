@@ -1,12 +1,16 @@
 import { tempV2Dir } from '../helpers/v2-data.js'
-// 自画像参考图与文字回退：全部使用假模型、假发送和临时文件。
+
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { normalize } from '../../src/core/config/index.ts'
-import { createImageGen, customRequest, isUnsupportedReference } from '../../packages/modules/imagegen/engine.ts'
+import {
+  createImageGen,
+  customRequest,
+  isUnsupportedReference,
+} from '../../packages/modules/imagegen/engine.ts'
 import { createLocal } from '../../src/local/index.ts'
 import { apply } from '../../packages/modules/imagegen/index.ts'
 import { cleanupDir } from '../helpers/cleanup.js'
@@ -14,8 +18,19 @@ import { hostCtx } from '../helpers/chat-facade.js'
 
 const PNG = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), Buffer.alloc(64)])
 const log = { info() {}, debug() {}, warn() {} }
-const cfgOf = (imageGen = {}) => normalize({ imageGen: { enabled: true, baseUrl: 'https://image.example/v1', model: 'draw', seeOwn: false, stylePrompt: '水彩', ...imageGen } })
-const response = () => new Response(JSON.stringify({ data: [{ b64_json: PNG.toString('base64') }] }))
+const cfgOf = (imageGen = {}) =>
+  normalize({
+    imageGen: {
+      enabled: true,
+      baseUrl: 'https://image.example/v1',
+      model: 'draw',
+      seeOwn: false,
+      stylePrompt: '水彩',
+      ...imageGen,
+    },
+  })
+const response = () =>
+  new Response(JSON.stringify({ data: [{ b64_json: PNG.toString('base64') }] }))
 function sandbox(t) {
   const old = process.env.AURABOT_DATA_DIR
   const dir = tempV2Dir(join(tmpdir(), 'aurabot-self-'))
@@ -27,30 +42,82 @@ function sandbox(t) {
   })
   return dir
 }
-function setup(cfg, { look = { image: PNG, appearance: '蓝色短发' }, owner = true, local, send = true, external } = {}) {
-  let build, reads = 0
-  const sent = [], events = [], notices = [], lookSessions = []
+function setup(
+  cfg,
+  {
+    look = { image: PNG, appearance: '蓝色短发' },
+    owner = true,
+    local,
+    send = true,
+    external,
+  } = {},
+) {
+  let build,
+    reads = 0
+  const sent = [],
+    events = [],
+    notices = [],
+    lookSessions = []
   const gen = apply({
-    root: { read: () => cfg, config: cfg }, logger: log, harness: {}, server: { get() {}, post() {} },
-    effect() {}, provide() {}, prompt() {}, tool: (fn) => { build = fn },
-    lazy: (id) => id === 'dsh-image' ? external : { addEvent: (e) => events.push(e) },
-    ...hostCtx({ local, ask: async () => '', personas: { look: (sessionId) => { reads++; lookSessions.push(sessionId); return look } }, hub: {
-      turnSendersAllOwner: () => owner, canSeeImages: async () => false,
-      modelFor: () => null, lastTextOf: () => '',
-      sendText: async (...args) => { notices.push(args); return send },
-      referenceImage: () => { throw new Error('self 不应读取聊天图片') },
-      sendSegments: async (...args) => { sent.push(args); return send },
-    } }),
+    root: { read: () => cfg, config: cfg },
+    logger: log,
+    harness: {},
+    server: { get() {}, post() {} },
+    effect() {},
+    provide() {},
+    prompt() {},
+    tool: (fn) => {
+      build = fn
+    },
+    lazy: (id) => (id === 'dsh-image' ? external : { addEvent: (e) => events.push(e) }),
+    ...hostCtx({
+      local,
+      ask: async () => '',
+      personas: {
+        look: (sessionId) => {
+          reads++
+          lookSessions.push(sessionId)
+          return look
+        },
+      },
+      hub: {
+        turnSendersAllOwner: () => owner,
+        canSeeImages: async () => false,
+        modelFor: () => null,
+        lastTextOf: () => '',
+        sendText: async (...args) => {
+          notices.push(args)
+          return send
+        },
+        referenceImage: () => {
+          throw new Error('self 不应读取聊天图片')
+        },
+        sendSegments: async (...args) => {
+          sent.push(args)
+          return send
+        },
+      },
+    }),
   })
-  const tool = build({ target: { platform: 'qq', botId: 'adapter-onebot', type: 'private', id: '10001' }, chat: { kind: 'private', chatId: 'private:10001#qq/adapter-onebot', userId: '10001' }, sessionId: 'self-test' })
+  const tool = build({
+    target: { platform: 'qq', botId: 'adapter-onebot', type: 'private', id: '10001' },
+    chat: { kind: 'private', chatId: 'private:10001#qq/adapter-onebot', userId: '10001' },
+    sessionId: 'self-test',
+  })
   return { tool, gen, sent, events, notices, lookSessions, reads: () => reads }
 }
 
 test('self 多图按顺序传入并附对应备注，单图服务仅用第一张，全部关闭不读旧 image', async (t) => {
   sandbox(t)
   const seen = []
-  t.mock.method(globalThis, 'fetch', async (url, init) => { seen.push({ url, init }); return response() })
-  const refs = [{ image: PNG, note: '工作服' }, { image: Buffer.concat([PNG, Buffer.from([1])]), note: 'Q版形象' }]
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    seen.push({ url, init })
+    return response()
+  })
+  const refs = [
+    { image: PNG, note: '工作服' },
+    { image: Buffer.concat([PNG, Buffer.from([1])]), note: 'Q版形象' },
+  ]
   const multi = setup(cfgOf(), { look: { references: refs, appearance: '蓝色短发' } })
   const out = await multi.tool.execute({ prompt: '上班', image: 'self' })
   assert.equal(out.ok, true, out.message)
@@ -75,9 +142,20 @@ test('self 明确单图错误只重试第一张，移除未使用备注；普通
   const seen = []
   t.mock.method(globalThis, 'fetch', async (url, init) => {
     seen.push({ url, init })
-    return seen.length === 1 ? new Response(JSON.stringify({ error: { message: 'Only one image is supported' } }), { status: 400 }) : response()
+    return seen.length === 1
+      ? new Response(JSON.stringify({ error: { message: 'Only one image is supported' } }), {
+          status: 400,
+        })
+      : response()
   })
-  const s = setup(cfgOf(), { look: { references: [{ image: PNG, note: '常服' }, { image: PNG, note: '工作服' }] } })
+  const s = setup(cfgOf(), {
+    look: {
+      references: [
+        { image: PNG, note: '常服' },
+        { image: PNG, note: '工作服' },
+      ],
+    },
+  })
   const out = await s.tool.execute({ prompt: '散步', image: 'self' })
   assert.equal(out.ok, true, out.message)
   assert.equal(seen.length, 2)
@@ -88,10 +166,20 @@ test('self 明确单图错误只重试第一张，移除未使用备注；普通
 
 test('服务明确多图不支持或上限2张时按数量降级；未使用图片不读取', async (t) => {
   sandbox(t)
-  for (const [message, count] of [['This endpoint does not support multiple images', 1], ['This endpoint supports at most 2 images', 2]]) {
+  for (const [message, count] of [
+    ['This endpoint does not support multiple images', 1],
+    ['This endpoint supports at most 2 images', 2],
+  ]) {
     const seen = []
-    const mock = t.mock.method(globalThis, 'fetch', async (_url, init) => { seen.push(init); return seen.length === 1 ? new Response(JSON.stringify({ message }), { status: 400 }) : response() })
-    const s = setup(cfgOf(), { look: { references: [{ image: PNG }, { image: PNG }, { image: PNG }] } })
+    const mock = t.mock.method(globalThis, 'fetch', async (_url, init) => {
+      seen.push(init)
+      return seen.length === 1
+        ? new Response(JSON.stringify({ message }), { status: 400 })
+        : response()
+    })
+    const s = setup(cfgOf(), {
+      look: { references: [{ image: PNG }, { image: PNG }, { image: PNG }] },
+    })
     const out = await s.tool.execute({ image: 'self', prompt: '散步' })
     assert.equal(out.ok, true, out.message)
     assert.equal(out.referenceCount, count)
@@ -99,7 +187,11 @@ test('服务明确多图不支持或上限2张时按数量降级；未使用图�
     mock.mock.restore()
   }
   t.mock.method(globalThis, 'fetch', async () => response())
-  const bad = { get image() { throw new Error('不应读取未使用图片') } }
+  const bad = {
+    get image() {
+      throw new Error('不应读取未使用图片')
+    },
+  }
   for (const cfg of [cfgOf({ img2img: false }), cfgOf({ model: 'dall-e-2' })]) {
     const refs = cfg.imageGen.img2img ? [{ image: PNG }, bad] : [bad]
     const s = setup(cfg, { look: { references: refs, appearance: '蓝发' } })
@@ -108,24 +200,46 @@ test('服务明确多图不支持或上限2张时按数量降级；未使用图�
 })
 
 test('custom images 为 JSON 数组，单图旧参数保持兼容；本地声明数量限制', async () => {
-  const cfg = cfgOf({ provider: 'custom', custom: { method: 'POST', url: 'https://image.example/edit', params: [{ key: 'refs', value: '{images}' }] } })
+  const cfg = cfgOf({
+    provider: 'custom',
+    custom: {
+      method: 'POST',
+      url: 'https://image.example/edit',
+      params: [{ key: 'refs', value: '{images}' }],
+    },
+  })
   const req = customRequest(cfg.imageGen, '散步', PNG, [PNG, PNG])
   assert.deepEqual(JSON.parse(req.body).refs, [PNG.toString('base64'), PNG.toString('base64')])
   assert.equal(await createImageGen({ getConfig: () => cfg, log }).referenceLimit(), 8)
-  const local = { active: () => true, referenceLimit: async () => 3, call: async (_slot, args) => { assert.equal(args.images.length, 2); assert.equal(args.image, undefined); return PNG } }
+  const local = {
+    active: () => true,
+    referenceLimit: async () => 3,
+    call: async (_slot, args) => {
+      assert.equal(args.images.length, 2)
+      assert.equal(args.image, undefined)
+      return PNG
+    },
+  }
   const gen = createImageGen({ getConfig: () => cfgOf(), log, local })
   assert.equal(await gen.referenceLimit(), 3)
   assert.deepEqual(await gen.generate('散步', { images: [PNG, PNG] }), PNG)
 })
 
 test('本地多图脚本按声明上限接收数组，单图也兼容数组入口', async (t) => {
-  const dir = sandbox(t), cfg = cfgOf()
+  const dir = sandbox(t),
+    cfg = cfgOf()
   cfg.local.image = true
   mkdirSync(join(dir, 'local'), { recursive: true })
-  writeFileSync(join(dir, 'local', 'image.mjs'), `export const supportsImages = true; export const maxReferenceImages = 2; export default async ({images}) => { if (!Array.isArray(images) || images.length > 2) throw new Error('数组错误'); return {base64:images[0]} }`)
+  writeFileSync(
+    join(dir, 'local', 'image.mjs'),
+    `export const supportsImages = true; export const maxReferenceImages = 2; export default async ({images}) => { if (!Array.isArray(images) || images.length > 2) throw new Error('数组错误'); return {base64:images[0]} }`,
+  )
   const local = createLocal({ getConfig: () => cfg, log })
   assert.equal(await local.referenceLimit(), 2)
-  const s = setup(cfg, { local, look: { references: [{ image: PNG }, { image: PNG }, { image: PNG }] } })
+  const s = setup(cfg, {
+    local,
+    look: { references: [{ image: PNG }, { image: PNG }, { image: PNG }] },
+  })
   const out = await s.tool.execute({ image: 'self', prompt: '散步' })
   assert.equal(out.ok, true, out.message)
   assert.equal(out.referenceCount, 2)
@@ -136,7 +250,10 @@ test('本地多图脚本按声明上限接收数组，单图也兼容数组入�
 test('self 别名：OpenAI edits 收到原图、外貌、构图；发送存图一次', async (t) => {
   sandbox(t)
   const seen = []
-  t.mock.method(globalThis, 'fetch', async (url, init) => { seen.push({ url, init }); return response() })
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    seen.push({ url, init })
+    return response()
+  })
   const s = setup(cfgOf())
   for (const image of ['self', ' SELF ', '自己', '人设图']) {
     const out = await s.tool.execute({ prompt: '海边散步', image, shape: 'portrait' })
@@ -160,14 +277,50 @@ test('能力矩阵与自画像文字回退：custom、Codex、img2img 关闭、�
   for (const custom of [
     { url: 'https://image.example/draw?text={prompt}' },
     { url: 'https://image.example/draw#{image}' },
-    { method: 'POST', url: 'https://image.example/draw', params: [{ key: 'image', value: '{image}' }, { key: 'image', value: '' }] },
-  ]) assert.equal(await createImageGen({ getConfig: () => cfgOf({ provider: 'custom', custom }), log }).supportsReference(), false)
-  assert.equal(await createImageGen({ getConfig: () => cfgOf({ provider: 'custom', custom: { url: 'https://image.example/draw?image={image}' } }), log }).supportsReference(), true)
+    {
+      method: 'POST',
+      url: 'https://image.example/draw',
+      params: [
+        { key: 'image', value: '{image}' },
+        { key: 'image', value: '' },
+      ],
+    },
+  ])
+    assert.equal(
+      await createImageGen({
+        getConfig: () => cfgOf({ provider: 'custom', custom }),
+        log,
+      }).supportsReference(),
+      false,
+    )
+  assert.equal(
+    await createImageGen({
+      getConfig: () =>
+        cfgOf({ provider: 'custom', custom: { url: 'https://image.example/draw?image={image}' } }),
+      log,
+    }).supportsReference(),
+    true,
+  )
   const codex = createImageGen({ getConfig: () => cfgOf({ provider: 'codex' }), log })
   assert.equal(await codex.supportsReference(), false)
   const seen = []
-  t.mock.method(globalThis, 'fetch', async (url, init) => { seen.push({ url, init }); return url.endsWith('/draw') ? new Response(PNG, { headers: { 'content-type': 'image/png' } }) : response() })
-  for (const extra of [{ img2img: false }, { provider: 'custom', custom: { method: 'POST', url: 'https://image.example/draw', params: [{ key: 'prompt', value: '{prompt}' }] } }]) {
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    seen.push({ url, init })
+    return url.endsWith('/draw')
+      ? new Response(PNG, { headers: { 'content-type': 'image/png' } })
+      : response()
+  })
+  for (const extra of [
+    { img2img: false },
+    {
+      provider: 'custom',
+      custom: {
+        method: 'POST',
+        url: 'https://image.example/draw',
+        params: [{ key: 'prompt', value: '{prompt}' }],
+      },
+    },
+  ]) {
     const s = setup(cfgOf(extra))
     const out = await s.tool.execute({ prompt: '散步', image: 'self' })
     assert.equal(out.ok, true, out.message)
@@ -179,7 +332,10 @@ test('能力矩阵与自画像文字回退：custom、Codex、img2img 关闭、�
   const cfg = cfgOf()
   cfg.local.image = true
   mkdirSync(join(dir, 'local'), { recursive: true })
-  writeFileSync(join(dir, 'local', 'image.mjs'), `export default async ({ image, prompt }) => { if (image || !prompt.includes('蓝色短发')) throw new Error('参数错误'); return Buffer.from('${PNG.toString('base64')}', 'base64') }`)
+  writeFileSync(
+    join(dir, 'local', 'image.mjs'),
+    `export default async ({ image, prompt }) => { if (image || !prompt.includes('蓝色短发')) throw new Error('参数错误'); return Buffer.from('${PNG.toString('base64')}', 'base64') }`,
+  )
   const local = createLocal({ getConfig: () => cfg, log })
   const s = setup(cfg, { local })
   assert.equal(await s.gen.supportsReference(), false)
@@ -189,7 +345,14 @@ test('能力矩阵与自画像文字回退：custom、Codex、img2img 关闭、�
 })
 
 test('custom GET 的图片参数放在 fragment 之前，能力声明与实际请求一致', async () => {
-  const cfg = cfgOf({ provider: 'custom', custom: { method: 'GET', url: 'https://image.example/draw#preview', params: [{ key: 'image', value: '{image}' }] } })
+  const cfg = cfgOf({
+    provider: 'custom',
+    custom: {
+      method: 'GET',
+      url: 'https://image.example/draw#preview',
+      params: [{ key: 'image', value: '{image}' }],
+    },
+  })
   assert.equal(await createImageGen({ getConfig: () => cfg, log }).supportsReference(), true)
   const request = customRequest(cfg.imageGen, '散步', PNG)
   assert.equal(new URL(request.url).searchParams.get('image'), PNG.toString('base64'))
@@ -202,14 +365,15 @@ test('仅明确不支持参考图才文字重试；其他错误不重试', async
     const seen = []
     const mock = t.mock.method(globalThis, 'fetch', async (url, init) => {
       seen.push({ url, init })
-      return seen.length === 1 ? new Response(JSON.stringify({ error: { message: 'upstream error' } }), { status }) : response()
+      return seen.length === 1
+        ? new Response(JSON.stringify({ error: { message: 'upstream error' } }), { status })
+        : response()
     })
     const s = setup(cfgOf())
     const out = await s.tool.execute({ prompt: '散步', image: 'self' })
-    // 2026-11-22：没有配置 fallback 时，5xx 改为原地重试 2 次（见 imagegen.js viaOpenAI）。
-    // mock 第二次就返回成功，所以 500 与 404 一样是 2 次请求；401/429 仍一次即止。
+
     assert.equal(out.ok, status === 404 || status === 500)
-    assert.equal(seen.length, (status === 404 || status === 500) ? 2 : 1)
+    assert.equal(seen.length, status === 404 || status === 500 ? 2 : 1)
     if (status === 404) {
       assert.match(seen[1].url, /generations$/)
       assert.match(JSON.parse(seen[1].init.body).prompt, /蓝色短发/)
@@ -225,21 +389,30 @@ test('仅明确不支持参考图才文字重试；其他错误不重试', async
 test('缺少人设时行为不变；权限先于读图；只有文字也可画自己', async (t) => {
   sandbox(t)
   const requests = []
-  t.mock.method(globalThis, 'fetch', async (_url, init) => { requests.push(JSON.parse(init.body)); return response() })
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    requests.push(JSON.parse(init.body))
+    return response()
+  })
   const noLook = setup(cfgOf({ img2img: false }), { look: {} })
   const out = await noLook.tool.execute({ prompt: '散步', image: 'self' })
   assert.equal(out.ok, true)
   assert.doesNotMatch(out.message, /形象一致性有限/)
   assert.equal(requests[0].prompt, '水彩，散步')
   const text = setup(cfgOf(), { look: { appearance: '红色裙子' } })
-  assert.match((await text.tool.execute({ prompt: '散步', image: 'self' })).message, /形象一致性有限/)
+  assert.match(
+    (await text.tool.execute({ prompt: '散步', image: 'self' })).message,
+    /形象一致性有限/,
+  )
   assert.match(requests[1].prompt, /红色裙子/)
   const denied = setup(cfgOf(), { owner: false })
   assert.equal((await denied.tool.execute({ prompt: '散步', image: 'self' })).ok, false)
   assert.equal(denied.reads(), 0)
   assert.equal(requests.length, 2)
   const onlyImage = setup(cfgOf({ img2img: false }), { look: { image: PNG } })
-  assert.match((await onlyImage.tool.execute({ prompt: '散步', image: 'self' })).message, /未配置外貌描述/)
+  assert.match(
+    (await onlyImage.tool.execute({ prompt: '散步', image: 'self' })).message,
+    /未配置外貌描述/,
+  )
 })
 
 test('self 多图备用服务保留图片、显式尺寸、会话人格和进度通知', async (t) => {
@@ -247,11 +420,25 @@ test('self 多图备用服务保留图片、显式尺寸、会话人格和进度
   const seen = []
   t.mock.method(globalThis, 'fetch', async (url, init) => {
     seen.push({ url, init })
-    return seen.length === 1 ? new Response(JSON.stringify({ message: 'unavailable' }), { status: 503 }) : response()
+    return seen.length === 1
+      ? new Response(JSON.stringify({ message: 'unavailable' }), { status: 503 })
+      : response()
   })
-  const cfg = cfgOf({ fallbackEnabled: true, fallbacks: [{ id: 'backup', provider: 'openai', baseUrl: 'https://backup.example/v1', model: 'backup' }] })
-  const s = setup(cfg, { look: { references: [{ image: PNG }, { image: PNG }], appearance: '蓝发' } })
-  const out = await s.tool.execute({ prompt: '散步', image: 'self', size: '2048x2048', notice: '我来画散步的样子。' })
+  const cfg = cfgOf({
+    fallbackEnabled: true,
+    fallbacks: [
+      { id: 'backup', provider: 'openai', baseUrl: 'https://backup.example/v1', model: 'backup' },
+    ],
+  })
+  const s = setup(cfg, {
+    look: { references: [{ image: PNG }, { image: PNG }], appearance: '蓝发' },
+  })
+  const out = await s.tool.execute({
+    prompt: '散步',
+    image: 'self',
+    size: '2048x2048',
+    notice: '我来画散步的样子。',
+  })
   assert.equal(out.ok, true, out.message)
   assert.equal(out.referenceCount, 2)
   assert.deepEqual(s.lookSessions, ['self-test'])
@@ -269,10 +456,26 @@ test('self 多图备用服务保留图片、显式尺寸、会话人格和进度
 test('仅外部文生图就绪时 self 使用外貌文字，不读取无法发送的人设图', async (t) => {
   sandbox(t)
   const seen = []
-  const external = { ready: () => true, generate: async (prompt, opts) => { seen.push({ prompt, opts }); return PNG } }
-  const s = setup(cfgOf({ baseUrl: '', model: '' }), { external, look: {
-    appearance: '蓝发', references: [{ get image() { throw new Error('不应读取参考图') } }],
-  } })
+  const external = {
+    ready: () => true,
+    generate: async (prompt, opts) => {
+      seen.push({ prompt, opts })
+      return PNG
+    },
+  }
+  const s = setup(cfgOf({ baseUrl: '', model: '' }), {
+    external,
+    look: {
+      appearance: '蓝发',
+      references: [
+        {
+          get image() {
+            throw new Error('不应读取参考图')
+          },
+        },
+      ],
+    },
+  })
   const out = await s.tool.execute({ prompt: '散步', image: 'self', size: '2048x2048' })
   assert.equal(out.ok, true, out.message)
   assert.equal(out.referenceCount, 0)

@@ -73,7 +73,7 @@ function extractKeywords(text: string): Set<string> {
     if (!token || token.length < 2 || QUERY_STOPWORDS.has(token)) continue
     out.add(token.toLowerCase())
   }
-  // Add 2-char CJK bigrams so compound names (e.g. 三角洲 / 密码) match reliably even without spaces.
+
   const cjkRuns = clean.match(/[\u4e00-\u9fff]{2,}/g) || []
   for (const run of cjkRuns) {
     for (let index = 0; index < run.length - 1; index++) {
@@ -104,7 +104,11 @@ export interface GroupDigest {
   smallTalkSpeakers: string[]
 }
 
-export function buildGroupDigest(chatId: string, rows: CrossSessionRow[], limit: number): GroupDigest {
+export function buildGroupDigest(
+  chatId: string,
+  rows: CrossSessionRow[],
+  limit: number,
+): GroupDigest {
   const tail = rows.slice(-limit)
   const keyFacts: CrossSessionRow[] = []
   const informative: CrossSessionRow[] = []
@@ -162,12 +166,6 @@ export interface CrossSessionRecallResult {
   mode: 'none' | 'explicit' | 'on-demand'
 }
 
-/**
- * Three-layer on-demand cross-session memory:
- *  1. Layer 1: Rolling 24h digest per group (high-salience facts verbatim, greetings/chitchat compressed).
- *  2. Layer 2: On-demand recall by explicit group inquiry OR topic/fact keyword match, bounded to Top-K.
- *  3. Layer 3: Concise tool hint for deep lookup (aura-tool-search_chatlog / aura-tool-chat_history).
- */
 export function buildCrossSessionBackdrop(
   rows: CrossSessionRow[],
   queryText: string,
@@ -184,12 +182,14 @@ export function buildCrossSessionBackdrop(
     byGroup.get(row.chatId)!.push(row)
   }
 
-  const digests = [...byGroup.entries()].map(([chatId, list]) => buildGroupDigest(chatId, list, limit))
+  const digests = [...byGroup.entries()].map(([chatId, list]) =>
+    buildGroupDigest(chatId, list, limit),
+  )
 
-  // Mode A: On-demand relevance recall (when query does NOT explicitly mention "群", check for high-confidence topic/fact matches)
   if (!explicitGroupAsk) {
     if (queryKeywords.size === 0) return { text: '', groupCount: 0, entryCount: 0, mode: 'none' }
-    const matchedBlocks: Array<{ score: number; latestAt: number; block: string; count: number }> = []
+    const matchedBlocks: Array<{ score: number; latestAt: number; block: string; count: number }> =
+      []
     for (const digest of digests) {
       const candidates = [...digest.keyFacts, ...digest.informative]
       const scored = candidates
@@ -199,8 +199,10 @@ export function buildCrossSessionBackdrop(
         .slice(0, Math.min(4, limit))
       if (!scored.length) continue
       const topScore = scored[0].score
-      const lines = scored.map((item) =>
-        (isHighSalienceFact(cleanText(item.row.text)) ? '· [关键信息] ' : '· ') + formatEntry(item.row),
+      const lines = scored.map(
+        (item) =>
+          (isHighSalienceFact(cleanText(item.row.text)) ? '· [关键信息] ' : '· ') +
+          formatEntry(item.row),
       )
       matchedBlocks.push({
         score: topScore,
@@ -222,11 +224,13 @@ export function buildCrossSessionBackdrop(
     return { text, groupCount: picked.length, entryCount, mode: 'on-demand' }
   }
 
-  // Mode B: Explicit group inquiry ("群里在聊什么" etc.) — compact digest + verbatim key facts, bounded Top-K groups
   const ranked = digests
     .map((digest) => {
       const candidates = [...digest.keyFacts, ...digest.informative]
-      const bestHit = candidates.reduce((best, row) => Math.max(best, scoreRowRelevance(row, queryKeywords)), 0)
+      const bestHit = candidates.reduce(
+        (best, row) => Math.max(best, scoreRowRelevance(row, queryKeywords)),
+        0,
+      )
       return { digest, bestHit }
     })
     .sort((a, b) => b.bestHit - a.bestHit || b.digest.latestAt - a.digest.latestAt)
@@ -255,7 +259,9 @@ export function buildCrossSessionBackdrop(
       const speakers = digest.smallTalkSpeakers.length
         ? `${digest.smallTalkSpeakers.join('、')}等人`
         : '群友'
-      lines.push(`· [闲聊概览] ${speakers}寒暄/打招呼等日常水群（${digest.smallTalkCount} 条已概括）`)
+      lines.push(
+        `· [闲聊概览] ${speakers}寒暄/打招呼等日常水群（${digest.smallTalkCount} 条已概括）`,
+      )
     }
     if (!lines.length) continue
     const count = facts.length + info.length

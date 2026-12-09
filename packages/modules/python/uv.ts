@@ -1,4 +1,3 @@
-// 安装共享 uv 时只从校验过的发行包里取可执行文件。
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
@@ -16,12 +15,16 @@ const WHEELS = {
   },
 }
 
-/** 下载并安装对应 CPU 架构的 uv。 */
 export async function installUv(dest: string, signal: AbortSignal) {
   const linuxWheel = process.platform === 'linux' && WHEELS[process.arch]
   const sources = linuxWheel
-    ? ['https://mirrors.aliyun.com/pypi/', 'https://files.pythonhosted.org/'].map(base => ({ url: base + linuxWheel.path, sha256: linuxWheel.sha256 }))
-    : process.platform === 'win32' && process.arch === 'x64' ? UV_SOURCES.filter(source => source.sha256) : []
+    ? ['https://mirrors.aliyun.com/pypi/', 'https://files.pythonhosted.org/'].map((base) => ({
+        url: base + linuxWheel.path,
+        sha256: linuxWheel.sha256,
+      }))
+    : process.platform === 'win32' && process.arch === 'x64'
+      ? UV_SOURCES.filter((source) => source.sha256)
+      : []
   if (!sources.length) throw Error('此平台请先安装 uv 或指定 AURABOT_UV')
   const stage = dest + '.' + randomUUID() + '.download'
   const entry = 'uv-0.13.5.data/scripts/' + (process.platform === 'win32' ? 'uv.exe' : 'uv')
@@ -32,7 +35,8 @@ export async function installUv(dest: string, signal: AbortSignal) {
       const response = await fetch(source.url, { signal: AbortSignal.any([signal, timeout]) })
       if (!response.ok) throw new Error('HTTP ' + response.status)
       const bytes = Buffer.from(await response.arrayBuffer())
-      if (createHash('sha256').update(bytes).digest('hex') !== source.sha256) throw new Error('下载的 uv 校验不通过')
+      if (createHash('sha256').update(bytes).digest('hex') !== source.sha256)
+        throw new Error('下载的 uv 校验不通过')
       const uv = readZip(bytes, 256 * 1024 * 1024).get(entry)
       if (!uv) throw new Error('安装包里找不到 uv')
       mkdirSync(dirname(dest), { recursive: true })

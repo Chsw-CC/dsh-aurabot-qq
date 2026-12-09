@@ -1,18 +1,8 @@
 import styles from './panel.css'
 import { confirmAction } from '../../../../client/core/ui/dialog.ts'
 import { accountName } from '../../../../client/core/ui/bot-account.ts'
-import React, {
-  useState,
-  useEffect,
-  useRef,
-} from '../../../../client/core/ui/react.ts'
-import {
-  API,
-  bustCache,
-  get,
-  getCached,
-  post,
-} from '../../../../client/core/api/api.ts'
+import React, { useState, useEffect, useRef } from '../../../../client/core/ui/react.ts'
+import { API, bustCache, get, getCached, post } from '../../../../client/core/api/api.ts'
 import { pct, setPath } from '../../../../client/core/ui/format.ts'
 import {
   Btn,
@@ -25,7 +15,7 @@ import {
   cx,
   useField,
 } from '../../../../client/core/ui/ui.ts'
-// 和 src/features/companion.js 的 moodEffects 严丝合缝：心情区间 → 贴表情系数
+
 const REACT_MOOD_BANDS = [
   ['85 以上', 1.6],
   ['70–84', 1.25],
@@ -42,7 +32,7 @@ const collectors = [
 
 function Stickers({ st, draft, setDraft, toast }) {
   const f = useField(draft, setDraft)
-  // 起名用哪个模型：列 DSH 里已经接好的模型，能看图的标出来（AI 补全必须看图）
+
   const [models, setModels] = useState(null)
   useEffect(() => {
     getCached('/models')
@@ -51,10 +41,7 @@ function Stickers({ st, draft, setDraft, toast }) {
   }, [])
   const cm = (draft.stickers && draft.stickers.captionModel) || {}
   const cmKey = cm.provider && cm.model ? cm.provider + '::' + cm.model : ''
-  const cmHit =
-    cmKey && models
-      ? models.find((m) => m.provider + '::' + m.model === cmKey)
-      : null
+  const cmHit = cmKey && models ? models.find((m) => m.provider + '::' + m.model === cmKey) : null
   const pickCaptionModel = (v) => {
     const [p, ...rest] = String(v || '').split('::')
     setDraft(
@@ -75,9 +62,7 @@ function Stickers({ st, draft, setDraft, toast }) {
         desc="聊天时从表情库配图；关闭后不发表情包。"
       >
         <Row
-          label={
-            draft.stickers.limitTagged ? '回复配表情的概率' : '自动配表情的概率'
-          }
+          label={draft.stickers.limitTagged ? '回复配表情的概率' : '自动配表情的概率'}
           hint={
             draft.stickers.limitTagged
               ? draft.stickers.keywordExemption
@@ -122,9 +107,7 @@ function Stickers({ st, draft, setDraft, toast }) {
             label="收藏谁的表情包"
             hint="收藏范围同时受群聊和私聊开关限制。私聊白名单来自「会话限制」中相应平台和机器人的用户 ID。"
           >
-            <div className="ab-sticker-mode">
-              {f.choices('stickers.collectWho', collectors)}
-            </div>
+            <div className="ab-sticker-mode">{f.choices('stickers.collectWho', collectors)}</div>
           </Row>
         ) : null}
         <Row label="每小时最多收">
@@ -162,24 +145,16 @@ function Stickers({ st, draft, setDraft, toast }) {
                 value: m.provider + '::' + m.model,
                 label:
                   m.name +
-                  (m.vision === true
-                    ? '（能看图）'
-                    : m.vision === false
-                      ? '（不看图）'
-                      : ''),
+                  (m.vision === true ? '（能看图）' : m.vision === false ? '（不看图）' : ''),
                 desc: m.provider,
                 group: m.provider,
               })),
             )}
             onChange={pickCaptionModel}
           />
-          {models === null ? (
-            <span className="ab-muted ab-small">{' 正在查模型…'}</span>
-          ) : null}
+          {models === null ? <span className="ab-muted ab-small">{' 正在查模型…'}</span> : null}
           {cmHit && cmHit.vision === false ? (
-            <span className="ab-small sticker-warning">
-              {' 这个模型看不了图，起名会被跳过'}
-            </span>
+            <span className="ab-small sticker-warning">{' 这个模型看不了图，起名会被跳过'}</span>
           ) : null}
         </Row>
       </Card>
@@ -197,9 +172,7 @@ function Stickers({ st, draft, setDraft, toast }) {
             min={0}
             max={100}
             value={pct(draft.stickers.reactChance ?? 0.15)}
-            onChange={(v) =>
-              setDraft(setPath(draft, 'stickers.reactChance', v / 100))
-            }
+            onChange={(v) => setDraft(setPath(draft, 'stickers.reactChance', v / 100))}
             fmt={(v) => v + '%'}
           />
         </Row>
@@ -223,13 +196,7 @@ function Stickers({ st, draft, setDraft, toast }) {
                     <tr key={label}>
                       <td>{label}</td>
                       <td>{mult}×</td>
-                      <td>
-                        {Math.min(
-                          100,
-                          Math.round(base * Number(mult) * 1000) / 10,
-                        )}
-                        %
-                      </td>
+                      <td>{Math.min(100, Math.round(base * Number(mult) * 1000) / 10)}%</td>
                     </tr>
                   ))}
                 </tbody>
@@ -248,9 +215,7 @@ function Stickers({ st, draft, setDraft, toast }) {
 
 function AccountLibrary({ st, toast }) {
   const [selected, setSelected] = useState('')
-  const accounts = (st.connections || []).filter(
-    (row) => row.platform && row.id && row.selfId,
-  )
+  const accounts = (st.connections || []).filter((row) => row.platform && row.id && row.selfId)
   const options = accounts.map((row) => ({
     value: new URLSearchParams({
       platform: row.platform,
@@ -309,9 +274,7 @@ function Library({ scope, toast }) {
     if (moreBusy || !hasMore) return
     setMoreBusy(true)
     try {
-      const r = await getCached(
-        scoped('/stickers?limit=40&offset=' + (items || []).length),
-      )
+      const r = await getCached(scoped('/stickers?limit=40&offset=' + (items || []).length))
       if (r.ok === false) return toast(r.message || '加载失败', 'err')
       setItems((prev) => [...(prev || []), ...(r.items || [])])
       setHasMore(Boolean(r.hasMore))
@@ -331,24 +294,22 @@ function Library({ scope, toast }) {
     setHasMore(nextTotal > nextLoaded)
   }
   const editSticker = (md5, patch) => {
-    setItems((prev) =>
-      (prev || []).map((i) => (i.md5 === md5 ? { ...i, ...patch } : i)),
-    )
+    setItems((prev) => (prev || []).map((i) => (i.md5 === md5 ? { ...i, ...patch } : i)))
   }
   useEffect(() => {
     load()
   }, [])
   const [newName, setNewName] = useState('')
-  // 多选：勾中若干张，一次确认全部删掉（不用一张张点、一张张确认）
+
   const [picking, setPicking] = useState(false)
   const [picked, setPicked] = useState([])
   const [dropRemote, setDropRemote] = useState(true)
-  // AI 批量补名字 / 标签：后台跑，这里每 2 秒看一次进度
+
   const [job, setJob] = useState(null)
   const [redoAll, setRedoAll] = useState(false)
   const shown = useRef(0)
   const jobRunning = Boolean(job && job.running)
-  // 面板关掉再打开时，后台可能还有一轮在跑：接上它的进度，别让按钮看起来能再点一次
+
   useEffect(() => {
     get(scoped('/sticker/caption-status')).then((r) => {
       if (r && r.running) {
@@ -370,7 +331,7 @@ function Library({ scope, toast }) {
         load()
         toast(r.message || '整理完了', r.failed ? 'err' : 'ok')
       } else if ((r.done || 0) - shown.current >= 5) {
-        shown.current = r.done || 0 // 每跑五张刷一下，新起的名字能早点看到
+        shown.current = r.done || 0
         bustCache()
         load()
       }
@@ -400,11 +361,8 @@ function Library({ scope, toast }) {
     })
   }
   const toggle = (md5) =>
-    setPicked((cur) =>
-      cur.includes(md5) ? cur.filter((x) => x !== md5) : [...cur, md5],
-    )
-  const allPicked =
-    Boolean(items && items.length) && picked.length === items.length
+    setPicked((cur) => (cur.includes(md5) ? cur.filter((x) => x !== md5) : [...cur, md5]))
+  const allPicked = Boolean(items && items.length) && picked.length === items.length
   const dropPicked = async () => {
     if (!picked.length) return
     const n = picked.length
@@ -416,24 +374,19 @@ function Library({ scope, toast }) {
       md5s: picked,
       remote: dropRemote,
     })
-    toast(
-      r.message || (r.ok ? '删掉了 ' + n + ' 张' : '没删成'),
-      r.ok ? 'ok' : 'err',
-    )
+    toast(r.message || (r.ok ? '删掉了 ' + n + ' 张' : '没删成'), r.ok ? 'ok' : 'err')
     if (r.ok) {
       removeStickers(picked)
       setPicked([])
     }
   }
-  // DSH 是 Electron，不支持 prompt() 弹框：名字在页面上填（不填就自动看图起名）
+
   const upload = async (files) => {
     const list = [...(files || [])]
     if (!list.length) return
     let ok = 0
     const errs = []
     for (const file of list) {
-      // 跟宿主侧 src/features/stickers.js 的 PANEL_UPLOAD_MAX_BYTES 对齐：
-      // 那条路是 JSON + base64（体积 ×1.33），所以比平台侧收表情的那一档小。
       if (file.size > 20 * 1024 * 1024) {
         errs.push(file.name + ' 超过 20MB')
         continue
@@ -457,14 +410,12 @@ function Library({ scope, toast }) {
     }
     setNewName('')
     toast(
-      errs.length
-        ? (ok ? `加好 ${ok} 张；` : '') + errs.join('；')
-        : `加好了 ${ok} 张`,
+      errs.length ? (ok ? `加好 ${ok} 张；` : '') + errs.join('；') : `加好了 ${ok} 张`,
       errs.length ? 'err' : 'ok',
     )
     load()
   }
-  // 右上角工具条：平时是上传 / 导入 / AI 补标签 / 多选，多选模式下换成批量操作
+
   const bar = picking
     ? [
         <span key="n" className="ab-muted ab-small">
@@ -474,9 +425,7 @@ function Library({ scope, toast }) {
           key="all"
           small
           kind="ghost"
-          onClick={() =>
-            setPicked(allPicked ? [] : (items || []).map((i) => i.md5))
-          }
+          onClick={() => setPicked(allPicked ? [] : (items || []).map((i) => i.md5))}
         >
           {allPicked ? '全不选' : '全选'}
         </Btn>,
@@ -485,11 +434,7 @@ function Library({ scope, toast }) {
           small
           kind="ghost"
           onClick={() =>
-            setPicked(
-              (items || [])
-                .map((i) => i.md5)
-                .filter((md5) => !picked.includes(md5)),
-            )
+            setPicked((items || []).map((i) => i.md5).filter((md5) => !picked.includes(md5)))
           }
         >
           反选
@@ -506,13 +451,7 @@ function Library({ scope, toast }) {
           />
           {' 连平台收藏一起删'}
         </label>,
-        <Btn
-          key="del"
-          small
-          kind="danger"
-          disabled={!picked.length}
-          onClick={dropPicked}
-        >
+        <Btn key="del" small kind="danger" disabled={!picked.length} onClick={dropPicked}>
           删除所选
         </Btn>,
         <Btn
@@ -548,11 +487,7 @@ function Library({ scope, toast }) {
           data-empty={!newName || undefined}
           onChange={(e) => setNewName(e.target.value)}
         />,
-        <Btn
-          key="up"
-          small
-          onClick={() => fileRef.current && fileRef.current.click()}
-        >
+        <Btn key="up" small onClick={() => fileRef.current && fileRef.current.click()}>
           ＋ 上传
         </Btn>,
         favorites && (
@@ -585,11 +520,7 @@ function Library({ scope, toast }) {
           className="ab-small ab-muted"
           title="勾上以后连已经有名字的也重新起一遍（会重新花模型调用）"
         >
-          <input
-            type="checkbox"
-            checked={redoAll}
-            onChange={(e) => setRedoAll(e.target.checked)}
-          />
+          <input type="checkbox" checked={redoAll} onChange={(e) => setRedoAll(e.target.checked)} />
           {' 全部重做'}
         </label>,
         <Btn
@@ -620,10 +551,7 @@ function Library({ scope, toast }) {
       title={
         '表情库' +
         (items
-          ? '（' +
-            items.length +
-            (stickerTotal > items.length ? '/' + stickerTotal : '') +
-            ' 张）'
+          ? '（' + items.length + (stickerTotal > items.length ? '/' + stickerTotal : '') + ' 张）'
           : '')
       }
       right={<div className="ab-flex">{bar}</div>}
@@ -633,10 +561,7 @@ function Library({ scope, toast }) {
           {job.running ? (
             <i key="s" className="ab-spin" />
           ) : (
-            <span
-              key="k"
-              className={job.failed ? 'sticker-warning' : 'sticker-done'}
-            >
+            <span key="k" className={job.failed ? 'sticker-warning' : 'sticker-done'}>
               ✓
             </span>
           )}
@@ -654,10 +579,7 @@ function Library({ scope, toast }) {
             <div key="bar" className="ab-progress">
               <i
                 style={{
-                  width:
-                    Math.round(
-                      ((job.done || 0) / Math.max(job.total || 1, 1)) * 100,
-                    ) + '%',
+                  width: Math.round(((job.done || 0) / Math.max(job.total || 1, 1)) * 100) + '%',
                 }}
               />
             </div>
@@ -719,11 +641,6 @@ function Library({ scope, toast }) {
   )
 }
 
-/**
- * 一张表情：名字（备注）和标签都能直接改，改完离开输入框就保存（#31：模型起的名字 / 标签不对时手动纠正）。
- * 多选模式下整张卡片就是勾选框，点一下就选中。
- */
-
 function StickerCell({
   it,
   scoped,
@@ -738,7 +655,7 @@ function StickerCell({
   const [name, setName] = useState(it.name || '')
   const tagText = (it.tags || []).join(' ')
   const [tags, setTags] = useState(tagText)
-  // 外面改了（AI 起名 / 刷新列表）时，框里跟着换成新的
+
   useEffect(() => {
     setName(it.name || '')
   }, [it.name])
@@ -760,9 +677,7 @@ function StickerCell({
     <div
       className={cx('ab-sticker', picking && 'pick', selected && 'on')}
       onClick={picking ? () => onToggle(it.md5) : undefined}
-      title={
-        picking ? (selected ? '再点一下取消选中' : '点一下选中这张') : undefined
-      }
+      title={picking ? (selected ? '再点一下取消选中' : '点一下选中这张') : undefined}
     >
       <img
         src={API + scoped('/sticker/image?md5=' + it.md5)}
@@ -813,8 +728,7 @@ function StickerCell({
           className="ab-btn sm danger x"
           title="删除"
           onClick={async () => {
-            if (!(await confirmAction('删掉这张表情？（平台收藏里也会删）')))
-              return
+            if (!(await confirmAction('删掉这张表情？（平台收藏里也会删）'))) return
             const r = await post(scoped('/sticker/delete'), { md5: it.md5 })
             if (r.ok) {
               if (onDeleted) onDeleted(it.md5)

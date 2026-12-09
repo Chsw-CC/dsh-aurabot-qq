@@ -9,12 +9,15 @@ export interface TurnTool {
   parameters: { type: 'object'; properties?: Record<string, unknown>; required?: string[] }
   execute(args: Record<string, unknown>): unknown
 }
-/** Resolve a historical name only when its owning tool is available in this turn. */
-export function resolveTurnTool<T extends { name: string; legacyTools?: T[] }>(tools: T[], name: string): T | undefined {
+
+export function resolveTurnTool<T extends { name: string; legacyTools?: T[] }>(
+  tools: T[],
+  name: string,
+): T | undefined {
   const candidates = new Set([name, withAuraToolPrefix(name), stripAuraToolPrefix(name)])
   return (
-    tools.find(tool => candidates.has(tool.name)) ??
-    tools.flatMap(tool => tool.legacyTools ?? []).find(tool => candidates.has(tool.name))
+    tools.find((tool) => candidates.has(tool.name)) ??
+    tools.flatMap((tool) => tool.legacyTools ?? []).find((tool) => candidates.has(tool.name))
   )
 }
 export interface ToolTurn {
@@ -68,17 +71,17 @@ async function execute(call: Call, tool?: TurnTool) {
   }
 }
 
-export async function runToolTurn(
-  llm: Stream,
-  base: LlmParams,
-  turn: ToolTurn,
-) {
+export async function runToolTurn(llm: Stream, base: LlmParams, turn: ToolTurn) {
   const messages = [...base.messages]
   const completed = new Map<string, { key: string; result: Awaited<ReturnType<typeof execute>> }>()
   for (let round = 0; round <= 4; round++) {
     if (!turn.active()) throw Error('会话已结束')
     const offered = round < 4 ? turn.available() : []
-    const tools = offered.map(({ name, description, parameters }) => ({ name, description, parameters }))
+    const tools = offered.map(({ name, description, parameters }) => ({
+      name,
+      description,
+      parameters,
+    }))
     const blocks = new Map<number, Block>()
     let text = '',
       replayState: unknown,
@@ -86,7 +89,8 @@ export async function runToolTurn(
     for await (const chunk of llm.stream({ ...base, messages, tools })) {
       if (!turn.active()) throw Error('会话已结束')
       if (chunk.type === 'text-delta') text += chunk.text || ''
-      if (chunk.type === 'block-end' && chunk.block) blocks.set(chunk.index ?? blocks.size, chunk.block)
+      if (chunk.type === 'block-end' && chunk.block)
+        blocks.set(chunk.index ?? blocks.size, chunk.block)
       if (chunk.type === 'finish') {
         finished = chunk.reason?.kind || ''
         if (finished === 'error' || finished === 'aborted')
@@ -117,8 +121,10 @@ export async function runToolTurn(
       const key = JSON.stringify([call.name, call.arguments]),
         previous = completed.get(call.id)
       if (previous && previous.key !== key) throw Error('模型重复使用了不同请求的工具调用编号')
-      const tool = resolveTurnTool(offered, call.name) && resolveTurnTool(turn.available(), call.name)
-      if (tool && !previous && turn.beforeTool && !turn.beforeTool()) throw Error('消息已由另一回合处理')
+      const tool =
+        resolveTurnTool(offered, call.name) && resolveTurnTool(turn.available(), call.name)
+      if (tool && !previous && turn.beforeTool && !turn.beforeTool())
+        throw Error('消息已由另一回合处理')
       const result = previous?.result ?? (await execute(call, tool))
       completed.set(call.id, { key, result })
       messages.push({

@@ -11,7 +11,8 @@ import { MessagingBot, fallback, subscribe } from '../../messaging.ts'
 import type { PluginContext } from '../../../../src/types/plugin/ctx.ts'
 
 export const name = 'adapter-iirose'
-export const usage = '填写蔷薇花园账号的用户名、UID 和密码，再指定初始登录房间。加密房间还需填写房间密码。'
+export const usage =
+  '填写蔷薇花园账号的用户名、UID 和密码，再指定初始登录房间。加密房间还需填写房间密码。'
 export const kind = 'adapter'
 export const reusable = true
 export const reloadOnConfig = true
@@ -26,12 +27,18 @@ export const config = Schema.object({
   color: Schema.string().default('#311fba').role('color'),
   keepAliveEnable: Schema.boolean().default(true),
   loginRequestTimeout: Schema.number().default(60),
-  timeout: Schema.number().min(1000).max(30000).default(15000).description('WebSocket 握手超时（毫秒）'),
+  timeout: Schema.number()
+    .min(1000)
+    .max(30000)
+    .default(15000)
+    .description('WebSocket 握手超时（毫秒）'),
   maxRetryInterval: Schema.number().default(30),
   silentRetry: Schema.boolean().default(true).description('重连时减少日志'),
   debugMode: Schema.boolean().default(false).description('记录连接状态'),
   deleteMessageDelay: Schema.natural().default(1500).description('撤回消息前等待的毫秒数'),
-  refreshTimeout: Schema.natural().default(15000).description('区分成员刷新和离开的等待时间（毫秒）'),
+  refreshTimeout: Schema.natural()
+    .default(15000)
+    .description('区分成员刷新和离开的等待时间（毫秒）'),
   fullDebugMode: Schema.boolean().default(false).description('记录入站报文大小与已解析的类型'),
   sessionCacheSize: Schema.natural().min(50).max(1000).default(500),
   onlyHangUpMode: Schema.boolean().default(false).description('只接收消息'),
@@ -56,10 +63,13 @@ function render(element: Element) {
   if (['img', 'image', 'video'].includes(element.type) && /^https?:\/\//i.test(url)) {
     return '[' + url.replace(/#e$/, '') + (element.type === 'video' ? '' : '#e') + ']'
   }
-  if (['img', 'image', 'video'].includes(element.type)) throw Error('蔷薇图像和视频需要平台客户端可访问的 HTTP(S) 链接')
+  if (['img', 'image', 'video'].includes(element.type))
+    throw Error('蔷薇图像和视频需要平台客户端可访问的 HTTP(S) 链接')
   if (element.type === 'br') return '\n'
-  if (element.type === 'a' && element.attrs.href) return String.fromCharCode(92) + element.attrs.href
-  if (element.type === 'at' && !element.attrs.name && element.attrs.id) return '[@' + element.attrs.id + '@]'
+  if (element.type === 'a' && element.attrs.href)
+    return String.fromCharCode(92) + element.attrs.href
+  if (element.type === 'at' && !element.attrs.name && element.attrs.id)
+    return '[@' + element.attrs.id + '@]'
   if (element.type === 'at' && element.attrs.name) return '[*' + element.attrs.name + '*]'
   if (element.type === 'sharp') return '[_' + element.attrs.id + '_]'
   if (element.children?.length) return element.children.map(render).join('')
@@ -67,30 +77,59 @@ function render(element: Element) {
 }
 
 const roseElements = {
-  'iirose:markdown': { description: '发送蔷薇花园 Markdown 消息', body: 'Markdown 正文', example: '<message><iirose:markdown>**你好**</iirose:markdown></message>' },
+  'iirose:markdown': {
+    description: '发送蔷薇花园 Markdown 消息',
+    body: 'Markdown 正文',
+    example: '<message><iirose:markdown>**你好**</iirose:markdown></message>',
+  },
 }
 
 class RoseBot extends MessagingBot {
   declare readonly replyElements?: typeof roseElements
   declare readonly replyConstraints: string
-  constructor(id: string, uid: string, nickname: string, receiveOnly: boolean, send: ConstructorParameters<typeof MessagingBot>[5]) {
-    super('iirose', id, uid, nickname, receiveOnly ? [] : ['text', 'br', 'at', 'a', 'sharp', 'image', 'video', 'voice', 'quote', 'markdown'], send)
+  constructor(
+    id: string,
+    uid: string,
+    nickname: string,
+    receiveOnly: boolean,
+    send: ConstructorParameters<typeof MessagingBot>[5],
+  ) {
+    super(
+      'iirose',
+      id,
+      uid,
+      nickname,
+      receiveOnly
+        ? []
+        : ['text', 'br', 'at', 'a', 'sharp', 'image', 'video', 'voice', 'quote', 'markdown'],
+      send,
+    )
     this.replyElements = receiveOnly ? undefined : roseElements
-    this.replyConstraints = receiveOnly ? '此账号处于仅挂机模式，无法发送消息。' : '图片、视频和语音均需使用对方客户端可以访问的 HTTP(S) 链接。'
+    this.replyConstraints = receiveOnly
+      ? '此账号处于仅挂机模式，无法发送消息。'
+      : '图片、视频和语音均需使用对方客户端可以访问的 HTTP(S) 链接。'
   }
-  get user() { return { ...super.user, ...this.connection?.user } }
+  get user() {
+    return { ...super.user, ...this.connection?.user }
+  }
   connection: ReturnType<typeof roseConnection>
-  async internal<T>(action: string, params = {}): Promise<T> { return this.connection.invoke(action, params) }
+  async internal<T>(action: string, params = {}): Promise<T> {
+    return this.connection.invoke(action, params)
+  }
   async getUser(id: string) {
-    const row = this.connection.cache.get('wsdata/userlist.json')?.find(user => user.uid === id)
+    const row = this.connection.cache.get('wsdata/userlist.json')?.find((user) => user.uid === id)
     return { id, name: row?.username || id, avatar: row?.avatar }
   }
   withdraw: (channel: string, ids: readonly string[]) => Promise<void>
   async deleteMessage(channel: string, ids: string | readonly string[]) {
     return this.withdraw(channel, typeof ids === 'string' ? [ids] : ids)
   }
-  async getFriendList() { return [] }
-  async createDirectChannel(user: string) { return { id: 'private:' + user, type: 'direct' as const } }
+  async getFriendList() {
+    return []
+  }
+  async createDirectChannel(user: string) {
+    return { id: 'private:' + user, type: 'direct' as const }
+  }
   private async rooms() {
     const tree = await this.internal<Record<string, unknown>>('getRoomList')
     const result = new Map<string, { id: string; name: string; avatar: string; rooms?: string[] }>()
@@ -106,7 +145,9 @@ class RoseBot extends MessagingBot {
     const room = (await this.rooms()).get(id)
     return { id, name: room?.name ?? id, avatar: room?.avatar }
   }
-  async getGuildList() { return [await this.getGuild(await this.internal<string>('getRoomId'))] }
+  async getGuildList() {
+    return [await this.getGuild(await this.internal<string>('getRoomId'))]
+  }
   async getChannelList(guild: string) {
     const rooms = await this.rooms()
     const result = []
@@ -124,30 +165,41 @@ class RoseBot extends MessagingBot {
   }
   async getGuildMemberList(guild: string) {
     const users = this.connection.cache.get('wsdata/userlist.json') || []
-    return { data: users.filter(u => u.room === guild).map(u => ({ user: { id: u.uid, name: u.username, avatar: u.avatar } })) }
+    return {
+      data: users
+        .filter((u) => u.room === guild)
+        .map((u) => ({ user: { id: u.uid, name: u.username, avatar: u.avatar } })),
+    }
   }
   async getGuildMember(guild: string, user: string) {
-    const member = (await this.getGuildMemberList(guild)).data.find(m => m.user.id === user)
+    const member = (await this.getGuildMemberList(guild)).data.find((m) => m.user.id === user)
     if (!member) throw Error('该房间的在线名单中没有此用户')
     return member
   }
   async getChannel(id: string) {
-    if (id.startsWith('private:')) return { id, type: 'direct' as const, name: (await this.getUser(id.slice(8))).name }
+    if (id.startsWith('private:'))
+      return { id, type: 'direct' as const, name: (await this.getUser(id.slice(8))).name }
     return { id, name: (await this.getGuild(id)).name, type: 'text' as const, guildId: id }
   }
   async getMessageList(channel: string, query: MessageQuery = {}) {
     const id = channel.replace(/^(private|group):/, '')
-    const list = [...this.messages.values()].filter(m => m.channelId === id).sort((a, b) => a.createdAt - b.createdAt)
-    const cursor = query.next ? list.findIndex(m => m.id === query.next) : -1
+    const list = [...this.messages.values()]
+      .filter((m) => m.channelId === id)
+      .sort((a, b) => a.createdAt - b.createdAt)
+    const cursor = query.next ? list.findIndex((m) => m.id === query.next) : -1
     if (query.next && cursor < 0) return []
     const limit = Math.max(1, Math.min(500, query.limit ?? 50))
-    const page = query.direction === 'after' ? list.slice(cursor + 1, cursor + 1 + limit)
-      : list.slice(0, cursor < 0 ? list.length : cursor).slice(-limit)
+    const page =
+      query.direction === 'after'
+        ? list.slice(cursor + 1, cursor + 1 + limit)
+        : list.slice(0, cursor < 0 ? list.length : cursor).slice(-limit)
     return query.order === 'asc' ? page : page.reverse()
   }
   readonly messages = new Map<string, Message>()
   async getMessage(channel: string, id: string) {
-    const message = this.messages.get(JSON.stringify([channel.replace(/^(private|group):/, ''), id]))
+    const message = this.messages.get(
+      JSON.stringify([channel.replace(/^(private|group):/, ''), id]),
+    )
     if (!message || message.channelId !== channel.replace(/^(private|group):/, ''))
       throw Error('消息不在当前会话的缓存中')
     return message
@@ -167,7 +219,9 @@ export async function apply(ctx: PluginContext, cfg) {
           room = markup(cfg.roomId)
         let socket: WebSocket
         const profile = { ...cfg, uid, roomId: room }
-        const signal = runtime.signal ? AbortSignal.any([controller.signal, runtime.signal]) : controller.signal
+        const signal = runtime.signal
+          ? AbortSignal.any([controller.signal, runtime.signal])
+          : controller.signal
         let send: (data: Uint8Array) => void
         const username = String(cfg.usename)
           .trim()
@@ -179,15 +233,22 @@ export async function apply(ctx: PluginContext, cfg) {
           Boolean(cfg.onlyHangUpMode),
           async (id, direct, elements) => {
             if (cfg.onlyHangUpMode) return { skipped: true }
-            if (!direct && !id.startsWith('private:') && id.replace(/^group:/, '') !== profile.roomId)
+            if (
+              !direct &&
+              !id.startsWith('private:') &&
+              id.replace(/^group:/, '') !== profile.roomId
+            )
               throw Error('机器人不在目标房间')
             direct ||= id.startsWith('private:')
             const channel = id.replace(/^(private|group):/, '')
-            let text = '', receipt
+            let text = '',
+              receipt
             const flush = () => {
               if (!text) return
               const color = bubbleColor(cfg.color)
-              const packet = direct ? privatePacket(channel, text, color) : publicPacket(text, color)
+              const packet = direct
+                ? privatePacket(channel, text, color)
+                : publicPacket(text, color)
               send(frame(packet.data))
               receipt = { id: packet.messageId }
               text = ''
@@ -199,10 +260,18 @@ export async function apply(ctx: PluginContext, cfg) {
                 flush()
               } else if (element.type === 'quote') {
                 const source = await bot.getMessage(channel, String(element.attrs.id))
-                text = source.content + ' (_hr) ' + source.userName + '_' + Math.floor(Date.now() / 1000) + ' (hr_) ' + text
+                text =
+                  source.content +
+                  ' (_hr) ' +
+                  source.userName +
+                  '_' +
+                  Math.floor(Date.now() / 1000) +
+                  ' (hr_) ' +
+                  text
               } else if (['audio', 'voice'].includes(element.type)) {
                 const url = new URL(String(element.attrs.url || element.attrs.src))
-                if (!['http:', 'https:'].includes(url.protocol)) throw Error('蔷薇语音需要可访问的 HTTP(S) 地址')
+                if (!['http:', 'https:'].includes(url.protocol))
+                  throw Error('蔷薇语音需要可访问的 HTTP(S) 地址')
                 flush()
                 if (!url.href.endsWith('.weba')) url.searchParams.set('iiroseaudio', '.weba')
                 text = url.href
@@ -214,7 +283,8 @@ export async function apply(ctx: PluginContext, cfg) {
           },
         )
         const wire = (payload: string) => {
-          if (!socket || socket.readyState !== 1 || signal.aborted || cfg.onlyHangUpMode) throw Error('当前连接无法发送报文')
+          if (!socket || socket.readyState !== 1 || signal.aborted || cfg.onlyHangUpMode)
+            throw Error('当前连接无法发送报文')
           socket.send(frame(payload))
         }
         bot.withdraw = async (channel, ids) => {
@@ -222,15 +292,25 @@ export async function apply(ctx: PluginContext, cfg) {
           const target = channel.replace(/^(private|group):/, '')
           for (const id of ids) {
             if (!/^\d+$/.test(id)) throw Error('无效的蔷薇消息 ID')
-            const direct = channel.startsWith('private:') || (!channel.startsWith('group:') && target !== profile.roomId)
+            const direct =
+              channel.startsWith('private:') ||
+              (!channel.startsWith('group:') && target !== profile.roomId)
             if (direct && !/^[a-z0-9]+$/i.test(target)) throw Error('无效的蔷薇用户 ID')
             if (!direct && target !== profile.roomId) throw Error('机器人不在目标房间')
             wire(direct ? 'v0*' + target + '#' + id : 'v0#' + id)
           }
         }
-        bot.connection = roseConnection(profile, { id: uid, name: username, avatar: '' }, runtime, signal, wire,
-          () => socket?.close(), (channel, content) => bot.sendMessage(channel, content), bot.messages,
-          /^[a-z0-9]+$/i.test(uid) ? ctx.dataDir?.('adapter', name, uid) : undefined)
+        bot.connection = roseConnection(
+          profile,
+          { id: uid, name: username, avatar: '' },
+          runtime,
+          signal,
+          wire,
+          () => socket?.close(),
+          (channel, content) => bot.sendMessage(channel, content),
+          bot.messages,
+          /^[a-z0-9]+$/i.test(uid) ? ctx.dataDir?.('adapter', name, uid) : undefined,
+        )
         let node = 0
         send = await subscribe(
           runtime.signal ? AbortSignal.any([controller.signal, runtime.signal]) : controller.signal,

@@ -1,5 +1,3 @@
-// 豆包语音（火山引擎）预设：面板里只填 API Key，请求头 / 请求体 / 模型版本都由插件凑好。
-// 起一个本地假服务，看它到底发了什么、流式返回的多段音频能不能拼成一个文件。
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
@@ -8,7 +6,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { cleanupDir } from '../helpers/cleanup.js'
 
-// 生成的音频别落到主人真实的语音缓存里
 const dataDir = mkdtempSync(join(tmpdir(), 'aurabot-volcano-'))
 process.env.AURABOT_DATA_DIR = dataDir
 
@@ -18,38 +15,55 @@ const server = createServer((req, res) => {
   const chunks = []
   req.on('data', (c) => chunks.push(c))
   req.on('end', () => {
-    hits.push({ method: req.method, url: req.url, headers: req.headers, body: Buffer.concat(chunks).toString('utf8') })
+    hits.push({
+      method: req.method,
+      url: req.url,
+      headers: req.headers,
+      body: Buffer.concat(chunks).toString('utf8'),
+    })
     respond(res)
   })
 })
 await new Promise((done) => server.listen(0, '127.0.0.1', done))
-// 接口地址本来写死在上游，这里指到假服务
+
 process.env.AURABOT_VOLCANO_URL = `http://127.0.0.1:${server.address().port}/tts`
 
-const { volcanoSynth, volcanoResourceFor } = await import('../../packages/modules/voice/tts/index.ts')
+const { volcanoSynth, volcanoResourceFor } = await import(
+  '../../packages/modules/voice/tts/index.ts'
+)
 const { VOLCANO_VOICES } = await import('../../packages/modules/voice/tts/volcano-voices.ts')
-const { normalize, publicConfig, mergeFromPanel, DEFAULTS } = await import('../../src/core/config/index.ts')
+const { normalize, publicConfig, mergeFromPanel, DEFAULTS } = await import(
+  '../../src/core/config/index.ts'
+)
 
 const mp3 = Buffer.alloc(900, 0x55)
 mp3.write('ID3', 0, 'ascii')
 const b64 = mp3.toString('base64')
-// 火山真实返回：几段 JSON 连着吐，最后一段是「合成结束」
-const stream = () => [
-  JSON.stringify({ header: { code: 0, message: '' }, data: b64.slice(0, 300) }),
-  JSON.stringify({ header: { code: 0, message: '' }, data: b64.slice(300) }),
-  JSON.stringify({ header: { code: 20000000, message: 'ok' } }),
-].join('')
+
+const stream = () =>
+  [
+    JSON.stringify({ header: { code: 0, message: '' }, data: b64.slice(0, 300) }),
+    JSON.stringify({ header: { code: 0, message: '' }, data: b64.slice(300) }),
+    JSON.stringify({ header: { code: 20000000, message: 'ok' } }),
+  ].join('')
 
 after(() => {
   server.close()
   cleanupDir(dataDir)
 })
 
-const conf = (extra = {}) => ({ apiKey: 'sk-test-key', voiceType: 'zh_female_vv_uranus_bigtts', ...extra })
+const conf = (extra = {}) => ({
+  apiKey: 'sk-test-key',
+  voiceType: 'zh_female_vv_uranus_bigtts',
+  ...extra,
+})
 
 test('2.0 音色：Key 走 X-Api-Key，模型版本自动配 2.0，语速换算成 v3 的百分比', async () => {
   hits.length = 0
-  respond = (res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(stream()) }
+  respond = (res) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(stream())
+  }
 
   const file = await volcanoSynth('你好呀', conf({ speedRatio: 1.2 }))
   assert.equal(readFileSync(file).length, mp3.length, '流式那几段要拼成完整文件')
@@ -68,7 +82,10 @@ test('2.0 音色：Key 走 X-Api-Key，模型版本自动配 2.0，语速换算�
 
 test('1.0 音色不写 resourceId 也能自己认成 seed-tts-1.0', async () => {
   hits.length = 0
-  respond = (res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(stream()) }
+  respond = (res) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(stream())
+  }
   await volcanoSynth('你好', conf({ voiceType: 'zh_female_qinqienvsheng_moon_bigtts' }))
   assert.equal(hits[0].headers['x-api-resource-id'], 'seed-tts-1.0')
 
@@ -78,7 +95,10 @@ test('1.0 音色不写 resourceId 也能自己认成 seed-tts-1.0', async () => 
 
 test('原速不传 speech_rate（有些音色不认这个字段）', async () => {
   hits.length = 0
-  respond = (res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(stream()) }
+  respond = (res) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(stream())
+  }
   await volcanoSynth('正常语速', conf())
   assert.equal(JSON.parse(hits[0].body).req_params.audio_params.speech_rate, undefined)
 })
@@ -102,7 +122,10 @@ test('音色和模型版本对不上：报错里点出来是音色的问题', as
     res.writeHead(200, { 'content-type': 'application/json' })
     res.end(JSON.stringify({ header: { code: 55000000, message: 'mismatched with speaker' } }))
   }
-  await assert.rejects(() => volcanoSynth('嗨', conf({ resourceId: 'seed-tts-1.0' })), /音色和模型版本对不上/)
+  await assert.rejects(
+    () => volcanoSynth('嗨', conf({ resourceId: 'seed-tts-1.0' })),
+    /音色和模型版本对不上/,
+  )
 })
 
 test('模型没开通：直接说去「开通管理」点一下', async () => {
@@ -121,8 +144,10 @@ test('音色清单：360 个上下、id 不重复、1.0 / 2.0 都有、中文男
   assert.ok(VOLCANO_VOICES.some((v) => v.ver === '1.0'))
   assert.ok(VOLCANO_VOICES.some((v) => v.group === '中文 · 女声'))
   assert.ok(VOLCANO_VOICES.some((v) => v.group === '中文 · 男声'))
-  // 每条都得能落进一个组，面板才不会出现没有表头、也没有名字的空选项
-  assert.ok(VOLCANO_VOICES.every((v) => v.id && v.name && v.group && (v.ver === '1.0' || v.ver === '2.0')))
+
+  assert.ok(
+    VOLCANO_VOICES.every((v) => v.id && v.name && v.group && (v.ver === '1.0' || v.ver === '2.0')),
+  )
 })
 
 test('配置归一化：engine 认 volcano，脏值落回安全的一侧', () => {

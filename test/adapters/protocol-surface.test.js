@@ -14,17 +14,25 @@ class TextBot extends Bot {
   selfId = '123'
   status = 'online'
   sent = []
-  supports(type) { return type === 'text' }
+  supports(type) {
+    return type === 'text'
+  }
   async sendMessage(room, content) {
     this.sent.push([room, content])
     return { id: String(this.sent.length) }
   }
-  async sendPrivateMessage(room, content) { return this.sendMessage(room, content) }
+  async sendPrivateMessage(room, content) {
+    return this.sendMessage(room, content)
+  }
 }
 
 function connect(raw) {
   const errors = []
-  const bot = wrapAdapterBot(raw, { allowed: () => true, log: assert.fail, error: message => errors.push(message) })
+  const bot = wrapAdapterBot(raw, {
+    allowed: () => true,
+    log: assert.fail,
+    error: (message) => errors.push(message),
+  })
   return { bot, errors }
 }
 
@@ -33,7 +41,10 @@ test('optional writes log instance and method, reject, never reach the platform'
   const { bot, errors } = connect(raw)
   for (const method of ['editMessage', 'updateMessage', 'deleteMessage', 'createReaction']) {
     assert.equal(bot.supportsApi(method), false)
-    await assert.rejects(bot[method]('room', 'message', 'new'), { name: 'UnsupportedApiError', code: 'UNSUPPORTED_API' })
+    await assert.rejects(bot[method]('room', 'message', 'new'), {
+      name: 'UnsupportedApiError',
+      code: 'UNSUPPORTED_API',
+    })
     assert.match(errors.at(-1), new RegExp('text/first.*' + method))
   }
   assert.equal(errors.length, 4)
@@ -45,28 +56,47 @@ test('optional writes log instance and method, reject, never reach the platform'
 test('implemented edits, batch recalls and gateway failures keep their semantics', async () => {
   const raw = new TextBot()
   const calls = []
-  raw.updateMessage = async (...args) => { calls.push(args); return { id: args[1] } }
-  raw.deleteMessage = async (...args) => { calls.push(args); if (args[1] === 'bad') throw Error('forbidden') }
+  raw.updateMessage = async (...args) => {
+    calls.push(args)
+    return { id: args[1] }
+  }
+  raw.deleteMessage = async (...args) => {
+    calls.push(args)
+    if (args[1] === 'bad') throw Error('forbidden')
+  }
   const { bot, errors } = connect(raw)
   assert.equal(bot.supportsApi('editMessage'), true)
   await bot.editMessage('r', 'm', 'edited')
   await assert.rejects(bot.deleteMessage('r', ['ok', 'bad', 'later']), /forbidden/)
-  assert.deepEqual(calls, [['r', 'm', 'edited'], ['r', 'ok'], ['r', 'bad']])
+  assert.deepEqual(calls, [
+    ['r', 'm', 'edited'],
+    ['r', 'ok'],
+    ['r', 'bad'],
+  ])
   assert.deepEqual(errors, [])
 })
 
 test('adapter-reported missing capability preserves the error and logs exactly once', async () => {
   const raw = new TextBot()
-  const failure = Object.assign(new Error('unsupported upstream operation'), { code: 'UNSUPPORTED_API' })
-  raw.deleteMessage = async () => { throw failure }
+  const failure = Object.assign(new Error('unsupported upstream operation'), {
+    code: 'UNSUPPORTED_API',
+  })
+  raw.deleteMessage = async () => {
+    throw failure
+  }
   const { bot, errors } = connect(raw)
-  await assert.rejects(bot.deleteMessage('r', 'm'), error => error === failure)
+  await assert.rejects(bot.deleteMessage('r', 'm'), (error) => error === failure)
   assert.deepEqual(errors, ['机器人实例 text/first 未实现 deleteMessage'])
 })
 
 test('native operations support a named object method and the existing action form', async () => {
   const raw = new TextBot()
-  raw.internal = { prefix: 'sent:', async 发朋友圈({ text }) { return this.prefix + text } }
+  raw.internal = {
+    prefix: 'sent:',
+    async 发朋友圈({ text }) {
+      return this.prefix + text
+    },
+  }
   const { bot } = connect(raw)
   assert.equal(await bot.internal.发朋友圈({ text: 'demo' }), 'sent:demo')
   assert.equal(await bot.internal('发朋友圈', { text: 'demo' }), 'sent:demo')
@@ -76,7 +106,8 @@ test('native operations support a named object method and the existing action fo
 
 test('paginated iteration follows cursors and rejects an upstream cursor loop', async () => {
   const raw = new TextBot()
-  raw.getGuildPage = async next => next ? { data: [{ id: 'b' }] } : { data: [{ id: 'a' }], next: '2' }
+  raw.getGuildPage = async (next) =>
+    next ? { data: [{ id: 'b' }] } : { data: [{ id: 'a' }], next: '2' }
   const { bot } = connect(raw)
   assert.deepEqual(await Array.fromAsync(bot.getGuildIter()), [{ id: 'a' }, { id: 'b' }])
   raw.getGuildPage = async () => ({ data: [], next: 'loop' })
@@ -85,13 +116,22 @@ test('paginated iteration follows cursors and rejects an upstream cursor loop', 
 
 test('login creation, disconnect, profile update, removal and rebind are scoped to each instance', async () => {
   const seen = []
-  const registry = new AdapterRegistry({ bots: new BotRegistry(), log: assert.fail,
-    onLogin: (type, bot, login) => seen.push([bot.id, type, login.status]) })
-  const start = async id => {
+  const registry = new AdapterRegistry({
+    bots: new BotRegistry(),
+    log: assert.fail,
+    onLogin: (type, bot, login) => seen.push([bot.id, type, login.status]),
+  })
+  const start = async (id) => {
     let runtime
     const raw = new TextBot()
     raw.id = id
-    const handle = await registry.start({ platform: 'text', connect: async (_, rt) => { runtime = rt; return raw } })
+    const handle = await registry.start({
+      platform: 'text',
+      connect: async (_, rt) => {
+        runtime = rt
+        return raw
+      },
+    })
     return { raw, runtime, handle }
   }
   const a = await start('a')
@@ -106,30 +146,45 @@ test('login creation, disconnect, profile update, removal and rebind are scoped 
   await a.handle.dispose()
   a.runtime.emitEvent('login-updated', {})
   await b.handle.dispose()
-  assert.deepEqual(seen, [['a','login-added',1], ['b','login-added',1], ['a','login-updated',0],
-    ['a','login-removed',0], ['a','login-added',1], ['a','login-removed',0], ['b','login-removed',0]])
+  assert.deepEqual(seen, [
+    ['a', 'login-added', 1],
+    ['b', 'login-added', 1],
+    ['a', 'login-updated', 0],
+    ['a', 'login-removed', 0],
+    ['a', 'login-added', 1],
+    ['a', 'login-removed', 0],
+    ['b', 'login-removed', 0],
+  ])
 })
 
 test('login profiles are synchronous and a pending request cannot overwrite an updated login', async () => {
   const registry = new AdapterRegistry({ bots: new BotRegistry(), log: assert.fail })
   const raw = new TextBot()
-  let runtime, resolveProfile, reads = 0
+  let runtime,
+    resolveProfile,
+    reads = 0
   raw.getSelf = () => {
     reads++
-    return new Promise(resolve => { resolveProfile = resolve })
+    return new Promise((resolve) => {
+      resolveProfile = resolve
+    })
   }
   const { bot, dispose } = await registry.start({
     platform: 'text',
-    async connect(_, rt) { runtime = rt; return raw },
+    async connect(_, rt) {
+      runtime = rt
+      return raw
+    },
   })
-  const login = user => runtime.emitEvent('login-updated', { login: { user, platform: 'text', status: 1 } })
+  const login = (user) =>
+    runtime.emitEvent('login-updated', { login: { user, platform: 'text', status: 1 } })
   assert.equal(bot.user.id, raw.selfId)
   assert.equal(bot.name, undefined)
   login({ id: '123', name: 'New', nick: 'nickname', avatar: 'pic', isBot: true })
   assert.equal(bot.user.name, 'New')
   assert.equal(bot.nick, 'nickname')
   resolveProfile({ id: '123', name: 'Old' })
-  await new Promise(resolve => setImmediate(resolve))
+  await new Promise((resolve) => setImmediate(resolve))
   assert.equal(bot.name, 'New')
   assert.equal(reads, 1)
   raw.selfId = '456'
@@ -146,8 +201,19 @@ test('login profiles are synchronous and a pending request cannot overwrite an u
 test('session exposes structured input and cancels queued messages only in the same conversation', async () => {
   const raw = new TextBot()
   const { bot } = connect(raw)
-  const make = channelId => new Session({ bot, channelId, type: 'group', userId: 'u', userName: 'Alice',
-    eventId: 'event', messageId: 'msg', content: 'hello', guildId: 'g', channelName: 'room' })
+  const make = (channelId) =>
+    new Session({
+      bot,
+      channelId,
+      type: 'group',
+      userId: 'u',
+      userName: 'Alice',
+      eventId: 'event',
+      messageId: 'msg',
+      content: 'hello',
+      guildId: 'g',
+      channelName: 'room',
+    })
   const a = make('a')
   assert.equal(a.selfId, '123')
   assert.equal(a.event.id, 'event')
@@ -162,7 +228,11 @@ test('session exposes structured input and cancels queued messages only in the s
   a.cancelQueued()
   await Promise.all([other, a.sendQueued('last')])
   assert.deepEqual(await dropped, [])
-  assert.deepEqual(raw.sent, [['a','first'], ['b','other'], ['a','last']])
+  assert.deepEqual(raw.sent, [
+    ['a', 'first'],
+    ['b', 'other'],
+    ['a', 'last'],
+  ])
 })
 
 test('Telegram translates standard edit and recall into native methods', async () => {
@@ -175,7 +245,10 @@ test('Telegram translates standard edit and recall into native methods', async (
   await bot.editMessage('-8', '12', '改好了')
   await bot.deleteMessage('-8', '12')
   assert.deepEqual(requests, [
-    { action: 'editMessageText', params: { chat_id: '-8', message_id: 12, text: '改好了', entities: [] } },
+    {
+      action: 'editMessageText',
+      params: { chat_id: '-8', message_id: 12, text: '改好了', entities: [] },
+    },
     { action: 'deleteMessage', params: { chat_id: '-8', message_id: 12 } },
   ])
 })
@@ -190,8 +263,13 @@ test('OneBot friend-added is separate from the request and identifies the privat
 test('placeholders from an independently loaded copy of the SDK are not capabilities', async () => {
   const { Bot: SdkBot } = await import('../../src/core/bot/index.ts?sdk-copy')
   class ExternalBot extends SdkBot {
-    id = 'external'; platform = 'external'; selfId = '123'; status = 'online'
-    supports() { return false }
+    id = 'external'
+    platform = 'external'
+    selfId = '123'
+    status = 'online'
+    supports() {
+      return false
+    }
     async sendMessage() {}
     async sendPrivateMessage() {}
   }

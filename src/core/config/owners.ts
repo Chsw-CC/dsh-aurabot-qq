@@ -13,7 +13,8 @@ export interface Owner {
 type OwnerSession = { platform: string; userId: string; bot: { id: string } }
 type OwnerInput = { owners?: unknown }
 
-const identifier = (value: unknown) => typeof value === 'string' || typeof value === 'number' ? String(value).trim() : ''
+const identifier = (value: unknown) =>
+  typeof value === 'string' || typeof value === 'number' ? String(value).trim() : ''
 
 function readOwners(value: unknown): Owner[] {
   const seen = new Set<string>()
@@ -28,7 +29,9 @@ function readOwners(value: unknown): Owner[] {
     if (seen.has(key)) continue
     seen.add(key)
     const note = typeof row.note === 'string' ? row.note.trim() : ''
-    const first = !rows.some(other => other.platform === platform && other.botId === (botId || undefined))
+    const first = !rows.some(
+      (other) => other.platform === platform && other.botId === (botId || undefined),
+    )
     const role = row.role === 4 || row.role === 5 ? row.role : first ? 5 : 4
     rows.push({ platform, userId, role, ...(botId && { botId }), ...(note && { note }) })
   }
@@ -39,24 +42,36 @@ export function ownersOf(input: OwnerInput): Owner[] {
   return readOwners(input.owners)
 }
 
-type AccountConfig = { owners?: Owner[]; modules?: Record<string, { instanceBotIds?: string[]; legacyOneBotInstances?: string[] }> }
-
-export function accountOwners(cfg: AccountConfig, platform: string, botId: string) {
-  const owners = (cfg.owners ?? []).filter(row => row.platform === platform)
-  if (!owners.some(row => !row.botId)) return owners.filter(row => row.botId === botId)
-  const legacy = cfg.modules?.[oneBotModule]?.legacyOneBotInstances
-  const managed = Object.values(cfg.modules ?? {}).some(module =>
-    module.instanceBotIds?.some(id => oneBotAccountId(id, legacy) === botId))
-  return owners.filter(row => row.botId === botId || (!managed && !row.botId))
+type AccountConfig = {
+  owners?: Owner[]
+  modules?: Record<string, { instanceBotIds?: string[]; legacyOneBotInstances?: string[] }>
 }
 
-export function isOwnerOf(cfg: AccountConfig, source: OwnerSession | string | number, platform?: string, botId?: string): boolean {
+export function accountOwners(cfg: AccountConfig, platform: string, botId: string) {
+  const owners = (cfg.owners ?? []).filter((row) => row.platform === platform)
+  if (!owners.some((row) => !row.botId)) return owners.filter((row) => row.botId === botId)
+  const legacy = cfg.modules?.[oneBotModule]?.legacyOneBotInstances
+  const managed = Object.values(cfg.modules ?? {}).some((module) =>
+    module.instanceBotIds?.some((id) => oneBotAccountId(id, legacy) === botId),
+  )
+  return owners.filter((row) => row.botId === botId || (!managed && !row.botId))
+}
+
+export function isOwnerOf(
+  cfg: AccountConfig,
+  source: OwnerSession | string | number,
+  platform?: string,
+  botId?: string,
+): boolean {
   const session = source && typeof source === 'object' ? source : undefined
   const origin = session?.platform ?? platform
   const user = identifier(session?.userId ?? source)
   const bot = session?.bot?.id ?? botId
   if (!origin || !user) return false
-  return Boolean((user === 'admin' && bot && sandboxAccount(origin, bot)) || accountOwners(cfg, origin, bot).some(row => row.userId === user))
+  return Boolean(
+    (user === 'admin' && bot && sandboxAccount(origin, bot)) ||
+      accountOwners(cfg, origin, bot).some((row) => row.userId === user),
+  )
 }
 
 type OwnerBot = { platform: string; id: string; status?: string }
@@ -66,21 +81,33 @@ let sandboxAccount: (platform: string, botId: string) => boolean = () => false
 
 export const isSandboxAccount = (platform: string, botId: string) => sandboxAccount(platform, botId)
 
-export function setOwnerBots(list: () => OwnerBot[], sandbox = (_platform: string, _id: string) => false) {
+export function setOwnerBots(
+  list: () => OwnerBot[],
+  sandbox = (_platform: string, _id: string) => false,
+) {
   ownerBots = list
   sandboxAccount = sandbox
-  return () => { if (ownerBots === list) { ownerBots = () => []; sandboxAccount = () => false } }
+  return () => {
+    if (ownerBots === list) {
+      ownerBots = () => []
+      sandboxAccount = () => false
+    }
+  }
 }
 
 function botFor(owner: Owner): string {
   if (owner.botId) return owner.botId
-  const bots = ownerBots().filter(bot => bot.platform === owner.platform)
-  return (bots.find(bot => bot.status === 'online') ?? bots[0])?.id ?? ''
+  const bots = ownerBots().filter((bot) => bot.platform === owner.platform)
+  return (bots.find((bot) => bot.status === 'online') ?? bots[0])?.id ?? ''
 }
 
 export function primaryOwner(cfg: { owners?: Owner[] }): Owner | undefined {
   const live = ownerBots()
-  return cfg.owners?.find(row => live.some(bot => bot.platform === row.platform && (!row.botId || bot.id === row.botId))) ?? cfg.owners?.[0]
+  return (
+    cfg.owners?.find((row) =>
+      live.some((bot) => bot.platform === row.platform && (!row.botId || bot.id === row.botId)),
+    ) ?? cfg.owners?.[0]
+  )
 }
 
 export function ownerId(cfg: { owners?: Owner[] }): string {
@@ -90,7 +117,9 @@ export function ownerId(cfg: { owners?: Owner[] }): string {
 export function ownerRoom(cfg: { owners?: Owner[] }): string {
   const owner = primaryOwner(cfg)
   const botId = owner && botFor(owner)
-  return botId ? roomKey({ platform: owner.platform, botId, type: 'private', id: owner.userId }) : ''
+  return botId
+    ? roomKey({ platform: owner.platform, botId, type: 'private', id: owner.userId })
+    : ''
 }
 
 export function mainRoom(cfg: { owners?: Owner[] }, type: 'private' | 'group', id: string): string {
@@ -99,7 +128,8 @@ export function mainRoom(cfg: { owners?: Owner[] }, type: 'private' | 'group', i
   return botId && id ? roomKey({ platform: owner.platform, botId, type, id: String(id) }) : ''
 }
 
-export const personRoom = (cfg: { owners?: Owner[] }, userId: string) => mainRoom(cfg, 'private', userId)
+export const personRoom = (cfg: { owners?: Owner[] }, userId: string) =>
+  mainRoom(cfg, 'private', userId)
 
 export function isOwnerRoom(cfg: { owners?: Owner[] }, key: unknown): boolean {
   const room = roomOf(key)
@@ -112,5 +142,7 @@ export function ownersForRoom(cfg: { owners?: Owner[] }, key: unknown): string[]
 }
 
 export function ownersOn(cfg: { owners?: Owner[] }, platform: string, botId: string): string[] {
-  return (cfg.owners ?? []).filter(row => row.platform === platform && (!row.botId || row.botId === botId)).map(row => row.userId)
+  return (cfg.owners ?? [])
+    .filter((row) => row.platform === platform && (!row.botId || row.botId === botId))
+    .map((row) => row.userId)
 }

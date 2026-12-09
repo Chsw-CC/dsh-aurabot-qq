@@ -6,7 +6,13 @@ import { themes } from '../../../src/core/config/themes.ts'
 import { followsMode, schemeIds } from '../../../src/core/config/appearance-css.ts'
 import { resolvedKey } from '../system/theme-state.ts'
 export { initialAppearance } from '../system/theme-state.ts'
-export function Appearance({ appearance, changeAppearance, systemDark, extraThemes = {}, onboarding = false }) {
+export function Appearance({
+  appearance,
+  changeAppearance,
+  systemDark,
+  extraThemes = {},
+  onboarding = false,
+}) {
   const [preview, setPreview] = useState(appearance)
   useEffect(() => setPreview(appearance), [appearance])
   const palettes = { ...themes, ...extraThemes }
@@ -34,14 +40,11 @@ export function Appearance({ appearance, changeAppearance, systemDark, extraThem
   )
   const modes = supportsModes && (
     <Card title="明暗模式">
-      {choices(
-        'mode',
-        [
-          ['system', '跟随系统'],
-          ['light', '浅色'],
-          ['dark', '暗色'],
-        ],
-      )}
+      {choices('mode', [
+        ['system', '跟随系统'],
+        ['light', '浅色'],
+        ['dark', '暗色'],
+      ])}
       {appearance.scheme === 'default' && (
         <div>
           <h4>强调色</h4>
@@ -61,7 +64,8 @@ export function Appearance({ appearance, changeAppearance, systemDark, extraThem
       <Card title="配色方案" desc="默认与简约黑白支持浅色、暗色和跟随系统。">
         <div className="v2-themes">
           {[...schemeIds, ...Object.keys(extraThemes)].map((id) => {
-            const theme = palettes[resolvedKey({ ...appearance, scheme: id }, systemDark, extraThemes)]
+            const theme =
+              palettes[resolvedKey({ ...appearance, scheme: id }, systemDark, extraThemes)]
             return (
               <button
                 type="button"
@@ -101,17 +105,19 @@ export function Appearance({ appearance, changeAppearance, systemDark, extraThem
           </Row>
         </Card>
       )}
-      {!onboarding && <Card title="实时预览">
-        <section className="v2-preview" data-scheme={key} data-accent={preview.accent}>
-          <b>沙盒机器人</b>
-          <span>✓ 在线</span>
-          <p>
-            接收消息
-            <i className="v2-preview-switch" />
-          </p>
-          <blockquote>收到，我在这里。</blockquote>
-        </section>
-      </Card>}
+      {!onboarding && (
+        <Card title="实时预览">
+          <section className="v2-preview" data-scheme={key} data-accent={preview.accent}>
+            <b>沙盒机器人</b>
+            <span>✓ 在线</span>
+            <p>
+              接收消息
+              <i className="v2-preview-switch" />
+            </p>
+            <blockquote>收到，我在这里。</blockquote>
+          </section>
+        </Card>
+      )}
     </div>
   )
 }

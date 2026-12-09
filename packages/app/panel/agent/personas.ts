@@ -29,17 +29,28 @@ import { linkSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 
-export function registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, use, hub, setConfig, log, community, openFolder = undefined }) {
+export function registerPersonaRoutes({
+  http,
+  ctx,
+  generate,
+  getConfig,
+  bridge,
+  use,
+  hub,
+  setConfig,
+  log,
+  community,
+  openFolder = undefined,
+}) {
   const { send, route, query, readRaw, readBody } = http
 
-  // 人格：新增写操作显式限制 POST，避免 GET 绕过 CSRF 方法检查。
   const personaPost = (req, res) => {
     if (req.method === 'POST') return true
     send(res, 405, { ok: false, message: '请使用 POST' })
     return false
   }
   const savedLookId = (id) => {
-    readLook(id) // 严格检查 id，不接受清洗后指向另一人格
+    readLook(id)
     if (!readPersona(id)) throw new Error('请先保存人格')
     return id
   }
@@ -80,7 +91,10 @@ export function registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, 
     const b = JSON.parse((await readRaw(req, 16 * 1024)).toString('utf8'))
     return {
       ok: true,
-      look: configureLookImage(savedLookId(b.id), b.imageId, { reference: b.reference, note: b.note }),
+      look: configureLookImage(savedLookId(b.id), b.imageId, {
+        reference: b.reference,
+        note: b.note,
+      }),
     }
   })
   route('/persona/look/describe', async (req, res) => {
@@ -91,32 +105,38 @@ export function registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, 
     if (!buffers.length) throw new Error('请先上传人设图')
     const imageHash = readLook(id).imageHash
     const text = await describeLook({ dsh: ctx, generate, cfg: getConfig(), buffers })
-    // 在途解析不覆盖换图后的状态；描述仍由面板确认保存。
-    if (!readPersona(id) || readLook(id).imageHash !== imageHash) throw new Error('人设图已变化，请重新解析')
+
+    if (!readPersona(id) || readLook(id).imageHash !== imageHash)
+      throw new Error('人设图已变化，请重新解析')
     return { ok: true, text, imageHash }
   })
-  route('/persona/market', async req => {
+  route('/persona/market', async (req) => {
     const force = query(req).force === '1'
-    const info = typeof community.listMarketPersonasInfo === 'function'
-      ? await community.listMarketPersonasInfo(force)
-      : { cards: await community.listMarketPersonas(force), generatedAt: '' }
-    const local = new Set(listPersonas().map(p => p.id))
+    const info =
+      typeof community.listMarketPersonasInfo === 'function'
+        ? await community.listMarketPersonasInfo(force)
+        : { cards: await community.listMarketPersonas(force), generatedAt: '' }
+    const local = new Set(listPersonas().map((p) => p.id))
     return {
       ok: true,
       current: getConfig().persona.current,
       generatedAt: info.generatedAt || '',
-      cards: info.cards.map(card => ({ ...card, installed: local.has(card.id) })),
+      cards: info.cards.map((card) => ({ ...card, installed: local.has(card.id) })),
     }
   })
-  route('/persona/market/preview', async req => {
+  route('/persona/market/preview', async (req) => {
     const { id, sha256 } = query(req)
     return { ok: true, raw: (await community.personaFile(id, sha256)).raw }
   })
   route('/persona/market/install', async (req, res) => {
     if (!personaPost(req, res)) return
     const { id, sha256, localId = id } = await readBody(req)
-    if (typeof localId !== 'string' || !/^[a-z0-9_-]{1,40}$/.test(localId)
-      || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(localId)) return { ok: false, message: '请输入有效的本机人格 ID' }
+    if (
+      typeof localId !== 'string' ||
+      !/^[a-z0-9_-]{1,40}$/.test(localId) ||
+      /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(localId)
+    )
+      return { ok: false, message: '请输入有效的本机人格 ID' }
     const conflict = { ok: false, message: '本机已有这个 ID 的人格，请换一个 ID' }
     if (readPersona(localId)) return conflict
     const { card, raw } = await community.personaFile(id, sha256, 'install')
@@ -140,17 +160,29 @@ export function registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, 
     } catch (error) {
       if (error.code === 'EEXIST') return conflict
       throw error
-    } finally { rmSync(tmp, { force: true }) }
-    const refUrls = normalizeReferenceImages([...(parsed.referenceImages || []), ...(card.referenceImages || [])])
-    let lookImport: { imported: number; skipped: number; failed: Array<{ url: string; reason: string }> } | undefined
+    } finally {
+      rmSync(tmp, { force: true })
+    }
+    const refUrls = normalizeReferenceImages([
+      ...(parsed.referenceImages || []),
+      ...(card.referenceImages || []),
+    ])
+    let lookImport:
+      | { imported: number; skipped: number; failed: Array<{ url: string; reason: string }> }
+      | undefined
     if (refUrls.length) {
-      const transport = typeof community?.httpTransport === 'function' ? community.httpTransport() : undefined
+      const transport =
+        typeof community?.httpTransport === 'function' ? community.httpTransport() : undefined
       const resImport = await importReferenceImages(localId, refUrls, {
         ...(transport?.fetcher ? { fetcher: transport.fetcher } : {}),
         mirrors: transport?.mirrors ?? getConfig()?.github,
         log,
       })
-      lookImport = { imported: resImport.imported, skipped: resImport.skipped, failed: resImport.failed }
+      lookImport = {
+        imported: resImport.imported,
+        skipped: resImport.skipped,
+        failed: resImport.failed,
+      }
     }
     bridge.refresh()
     return { ok: true, id: localId, ...(lookImport ? { lookImport } : {}) }
@@ -163,12 +195,15 @@ export function registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, 
     claimPending: claimPending(getConfig()),
   }))
   route('/personas/open', async () => {
-    if (typeof openFolder !== 'function') return { ok: false, message: '当前环境不支持打开本地目录' }
+    if (typeof openFolder !== 'function')
+      return { ok: false, message: '当前环境不支持打开本地目录' }
     return openFolder(personaDir())
   })
   route('/persona/get', async (req) => {
     const p = readPersona(query(req).id)
-    return p ? { ok: true, persona: p, look: readLook(p.id) } : { ok: false, message: '没有这个人格' }
+    return p
+      ? { ok: true, persona: p, look: readLook(p.id) }
+      : { ok: false, message: '没有这个人格' }
   })
   route('/persona/save', async (req, res) => {
     if (!personaPost(req, res)) return
@@ -176,27 +211,44 @@ export function registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, 
     if (b.createOnly === true) {
       const rawId = typeof b.id === 'string' ? b.id.trim() : ''
       if (!isValidPersonaId(rawId)) {
-        return { ok: false, code: 'INVALID_PERSONA_ID', message: '人格 ID 只能使用 1~40 位英文字母、数字、- 或 _' }
+        return {
+          ok: false,
+          code: 'INVALID_PERSONA_ID',
+          message: '人格 ID 只能使用 1~40 位英文字母、数字、- 或 _',
+        }
       }
       if (readPersona(rawId)) {
-        return { ok: false, code: 'PERSONA_EXISTS', message: '本机已有这个 ID 的人格，请修改人格 ID 后再保存' }
+        return {
+          ok: false,
+          code: 'PERSONA_EXISTS',
+          message: '本机已有这个 ID 的人格，请修改人格 ID 后再保存',
+        }
       }
       b.id = rawId
     }
     readLook(b.id)
-    if (b.appearance !== undefined && typeof b.appearance !== 'string') throw new Error('外貌描述须为文字')
+    if (b.appearance !== undefined && typeof b.appearance !== 'string')
+      throw new Error('外貌描述须为文字')
     const p = savePersona(b.id, b)
     if (b.appearance !== undefined) saveAppearance(p.id, b.appearance, b.appearanceSource)
-    let lookImport: { imported: number; skipped: number; failed: Array<{ url: string; reason: string }> } | undefined
-    const shouldImportRefs = (b.importReferenceImages === true || b.createOnly === true) && p.referenceImages?.length
+    let lookImport:
+      | { imported: number; skipped: number; failed: Array<{ url: string; reason: string }> }
+      | undefined
+    const shouldImportRefs =
+      (b.importReferenceImages === true || b.createOnly === true) && p.referenceImages?.length
     if (shouldImportRefs) {
-      const transport = typeof community?.httpTransport === 'function' ? community.httpTransport() : undefined
+      const transport =
+        typeof community?.httpTransport === 'function' ? community.httpTransport() : undefined
       const resImport = await importReferenceImages(p.id, p.referenceImages, {
         ...(transport?.fetcher ? { fetcher: transport.fetcher } : {}),
         mirrors: transport?.mirrors ?? getConfig()?.github,
         log,
       })
-      lookImport = { imported: resImport.imported, skipped: resImport.skipped, failed: resImport.failed }
+      lookImport = {
+        imported: resImport.imported,
+        skipped: resImport.skipped,
+        failed: resImport.failed,
+      }
     }
     bridge.refresh()
     const extraMsg = lookImport?.imported ? `，已自动下载 ${lookImport.imported} 张人设图` : ''
@@ -211,16 +263,29 @@ export function registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, 
   route('/persona/bind', async (req, res) => {
     if (!personaPost(req, res)) return
     const { platform, botId, type, id, persona } = await readBody(req)
-    if (typeof platform !== 'string' || !platform.trim() || platform.length > 128 ||
-        (botId !== undefined && (typeof botId !== 'string' || botId.length > 256)) ||
-        (type !== undefined && !['private', 'group', 'channel', 'user'].includes(type)) ||
-        (type ? typeof id !== 'string' || !id.trim() || id.length > 512 : id !== undefined))
+    if (
+      typeof platform !== 'string' ||
+      !platform.trim() ||
+      platform.length > 128 ||
+      (botId !== undefined && (typeof botId !== 'string' || botId.length > 256)) ||
+      (type !== undefined && !['private', 'group', 'channel', 'user'].includes(type)) ||
+      (type ? typeof id !== 'string' || !id.trim() || id.length > 512 : id !== undefined)
+    )
       return { ok: false, message: '请选择平台并填写有效的目标' }
-    if (persona !== null && (typeof persona !== 'string' || safeId(persona) !== persona || !readPersona(persona)))
+    if (
+      persona !== null &&
+      (typeof persona !== 'string' || safeId(persona) !== persona || !readPersona(persona))
+    )
       return { ok: false, message: '角色卡不存在' }
-    const scope: PersonaTarget = { platform: platform.trim(), ...(botId && { botId }), ...(type && { type, id: id.trim() }) }
+    const scope: PersonaTarget = {
+      platform: platform.trim(),
+      ...(botId && { botId }),
+      ...(type && { type, id: id.trim() }),
+    }
     const cfg = getConfig()
-    const bindings = (cfg.persona.bindings || []).filter(row => bindingKey(row) !== bindingKey(scope))
+    const bindings = (cfg.persona.bindings || []).filter(
+      (row) => bindingKey(row) !== bindingKey(scope),
+    )
     if (persona) bindings.push({ ...scope, persona })
     setConfig({ ...cfg, persona: { ...cfg.persona, bindings } })
     return { ok: true }
@@ -228,9 +293,11 @@ export function registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, 
   route('/persona/delete', async (req) => {
     const b = await readBody(req)
     const id = safeId(b.id)
-    if (id === safeId(getConfig().persona.current)) return { ok: false, message: '正在用的人格不能删' }
-    if (getConfig().persona.bindings?.some(row => row.persona === id)) return { ok: false, message: '先在人格页的「配置单个会话的人格卡」中解除这张卡的绑定' }
-    // 连数据一起删：只删 persona-data/<id>/。根目录归数据归属人格（还没认领时大家共用），不能删。
+    if (id === safeId(getConfig().persona.current))
+      return { ok: false, message: '正在用的人格不能删' }
+    if (getConfig().persona.bindings?.some((row) => row.persona === id))
+      return { ok: false, message: '先在人格页的「配置单个会话的人格卡」中解除这张卡的绑定' }
+
     const dir = personaDataDir(getConfig(), id)
     if (b.withData && id && dir !== dataDir()) {
       const database = use('database')
@@ -254,14 +321,14 @@ export function registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, 
     const b = await readBody(req)
     const id = safeId(b.id)
     if (!readPersona(id)) return { ok: false, message: '没有这个人格' }
-    // 正在回复或在忙后台的事：切过去会把旧人格的回复当成新人格的发出去
+
     if (id !== safeId(getConfig().persona.current) && hub.busy())
       return { ok: false, message: '她正在回复或在忙后台的事，等这一轮结束再切' }
     setConfig({ ...getConfig(), persona: { ...getConfig().persona, current: id } })
     log.info(`切换人格 → ${id}`)
     return { ok: true, current: id, message: '切换好了，下一轮回复起生效' }
   })
-  // 老用户升级后认领根目录的数据：只能认领一次，之后其他人格用 persona-data/<id>/ 里自己的记忆和会话
+
   route('/persona/data-owner', async (req) => {
     const b = await readBody(req)
     const id = safeId(b.id)
@@ -272,12 +339,14 @@ export function registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, 
     log.info(`根目录的记忆和会话归给人格 ${id}`)
     return { ok: true, dataOwner: id, message: '认领好了，其他人格从下一轮起用自己的记忆和会话' }
   })
-  // 人格页「AI 润色」：只改面板上这一节的文字，不保存；用不用由主人在面板里选
+
   route('/persona/polish', async (req) => {
     const b = await readBody(req)
     const title = String(b.title || '').slice(0, 30) || '开场（她是谁）'
     const text = String(b.text || '').slice(0, 4000)
-    const others = (Array.isArray(b.others) ? b.others : []).map((x) => String(x).slice(0, 30)).slice(0, 20)
+    const others = (Array.isArray(b.others) ? b.others : [])
+      .map((x) => String(x).slice(0, 30))
+      .slice(0, 20)
     const system =
       '你在帮人改一个聊天角色的人设。人设按【标题】分节，你一次只改其中一节。' +
       '只输出这一节改好后的正文：不要写标题，不要加粗、不要 Markdown 标题，不要任何解释。原来是「- 」开头的条目就继续用条目，一条一行、短句。'

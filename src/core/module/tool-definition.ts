@@ -1,7 +1,6 @@
 import { schemaToJSONSchema, validateSchema, type SchemaNode } from '../config/shape/schema.ts'
 import { defineTool as buildTool } from '../../tools/index.ts'
 
-/** 作者使用与配置项相同的 Schema 定义工具参数，执行前统一校验并填入默认值。 */
 export function defineTool<T>(spec: {
   name: string
   description: string
@@ -22,7 +21,9 @@ export function defineTool<T>(spec: {
       if (!result.ok) throw new TypeError(result.error)
       return spec.run(result.value as T)
     },
-    render: (_args, value) => [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value) }],
+    render: (_args, value) => [
+      { type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value) },
+    ],
   })
 }
 

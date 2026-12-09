@@ -9,15 +9,16 @@ export interface Mutes {
   until(room: string): number | undefined
 }
 
-/** 每个聊天的闭嘴状态：房间键 → 截止毫秒，0 表示一直。 */
 export function createMutes(): Mutes {
   const file = () => dataDir('mutes.json')
   const load = (): Record<string, number> => readJson(file(), {})
   const save = (map: Record<string, number>) => writeJson(file(), map)
   const paces = new Map<string, 'quiet' | 'chatty'>()
   return {
-    pace: room => paces.get(room),
-    setPace(room, mode) { paces.set(room, mode) },
+    pace: (room) => paces.get(room),
+    setPace(room, mode) {
+      paces.set(room, mode)
+    },
     muted(room, now = Date.now()) {
       const map = load()
       if (!(room in map)) return false

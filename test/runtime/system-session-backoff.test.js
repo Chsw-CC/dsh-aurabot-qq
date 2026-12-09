@@ -1,4 +1,3 @@
-// 工作区挂载失败发生在后台轮次启动前：退避、清理和各入口必须共用 hub 状态。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -14,9 +13,16 @@ import { cleanupDir } from '../helpers/cleanup.js'
 const MINUTE = 60_000
 const OWNER = '10000001'
 const BOT = '20000002'
-const ownerChat = { kind: 'private', chatId: `private:${OWNER}#qq/adapter-onebot`, userId: OWNER, nickname: '主人' }
+const ownerChat = {
+  kind: 'private',
+  chatId: `private:${OWNER}#qq/adapter-onebot`,
+  userId: OWNER,
+  nickname: '主人',
+}
 const content = [{ type: 'text', text: '你好' }]
-const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(setImmediate) }
+const settle = async () => {
+  for (let i = 0; i < 20; i++) await new Promise(setImmediate)
+}
 
 function setup(t) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: new Date(2026, 5, 10, 12).getTime() })
@@ -24,17 +30,42 @@ function setup(t) {
   const oldDir = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = join(root, 'v2')
   const fake = createFakeDsh({ brain: async () => '' })
-  const cfg = normalize({ enabled: true, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
-    workspaceDir: join(root, 'workspace'), merge: { enabled: false }, voice: { enabled: false },
-    stickers: { autoChance: 0, reactChance: 0 }, inboundAccess: { limitGroups: true, groups: [{platform:'qq', botId:'adapter-onebot', id:'777'}] },
-    bili: { enabled: true, autoBrowse: true, keywords: ['猫'], maxRunsPerDay: 10, intervalHours: 1, reply: true },
+  const cfg = normalize({
+    enabled: true,
+    setupDone: true,
+    owners: [{ platform: 'qq', userId: String(OWNER) }],
+    workspaceDir: join(root, 'workspace'),
+    merge: { enabled: false },
+    voice: { enabled: false },
+    stickers: { autoChance: 0, reactChance: 0 },
+    inboundAccess: {
+      limitGroups: true,
+      groups: [{ platform: 'qq', botId: 'adapter-onebot', id: '777' }],
+    },
+    bili: {
+      enabled: true,
+      autoBrowse: true,
+      keywords: ['猫'],
+      maxRunsPerDay: 10,
+      intervalHours: 1,
+      reply: true,
+    },
     speakUp: { awakeFrom: 0, awakeTo: 24, nudge: false },
     ext: { purpose: { enabled: true, minMaterials: 0 } },
   })
   const logs = { info: [], warn: [], error: [], debug: [] }
-  const log = Object.fromEntries(Object.keys(logs).map((level) => [level, (...args) => logs[level].push(args.join(' '))]))
-  const hub = createHub({ dsh: fake.ctx, getConfig: () => cfg, log,
-    onebot: { async call() { return { message_id: 1 } } },
+  const log = Object.fromEntries(
+    Object.keys(logs).map((level) => [level, (...args) => logs[level].push(args.join(' '))]),
+  )
+  const hub = createHub({
+    dsh: fake.ctx,
+    getConfig: () => cfg,
+    log,
+    onebot: {
+      async call() {
+        return { message_id: 1 }
+      },
+    },
   })
   fake.ctx.effect(() => fake.ctx.on('session/event', hub.onSessionEvent))
   const c = fake.ctx.services.sessionController
@@ -49,7 +80,9 @@ function setup(t) {
     const sid = `orphan-${calls.length}`
     orphans.push(sid)
     if (errorFactory) throw errorFactory(args, sid)
-    throw new Error(`session "${sid}" was created but could not attach to workspace "${args.workspaceId}": cwd mismatch`)
+    throw new Error(
+      `session "${sid}" was created but could not attach to workspace "${args.workspaceId}": cwd mismatch`,
+    )
   }
   t.after(() => {
     hub.dispose()
@@ -58,24 +91,46 @@ function setup(t) {
     else process.env.AURABOT_DATA_DIR = oldDir
     cleanupDir(root)
   })
-  return { hub, fake, cfg, log, logs, c, calls, orphans, root,
-    mode: (value) => { mode = value },
-    error: (factory) => { errorFactory = factory },
+  return {
+    hub,
+    fake,
+    cfg,
+    log,
+    logs,
+    c,
+    calls,
+    orphans,
+    root,
+    mode: (value) => {
+      mode = value
+    },
+    error: (factory) => {
+      errorFactory = factory
+    },
     run: (options = {}) => hub.runSystemTurn('probe', '测试后台', '想一想', options),
   }
 }
 
 async function failed(promise, minutes) {
-  const error = await promise.then(() => assert.fail('应该失败'), (error) => error)
+  const error = await promise.then(
+    () => assert.fail('应该失败'),
+    (error) => error,
+  )
   assert.equal(isSessionBackoff(error), true)
   assert.equal(error.retryAt - Date.now(), minutes * MINUTE)
   assert.match(error.message, /会话冷却中/)
   return error
 }
 
-const event = (text, id) => ({ post_type: 'message', message_type: 'private', sub_type: 'friend',
-  self_id: Number(BOT), user_id: Number(OWNER), message_id: id,
-  sender: { user_id: Number(OWNER), nickname: '主人' }, message: [{ type: 'text', data: { text } }],
+const event = (text, id) => ({
+  post_type: 'message',
+  message_type: 'private',
+  sub_type: 'friend',
+  self_id: Number(BOT),
+  user_id: Number(OWNER),
+  message_id: id,
+  sender: { user_id: Number(OWNER), nickname: '主人' },
+  message: [{ type: 'text', data: { text } }],
 })
 
 test('同一个后台 key 按 1、5、15、30、60 分钟退避；冷却中不调用宿主，warn 只记首次和升级', async (t) => {
@@ -117,30 +172,40 @@ test('建会话成功一次清零，之后再失败从一分钟开始', async (t
   assert.equal(await s.run(), '')
   assert.deepEqual(s.hub.sessionHealth(), [])
   assert.equal(s.hub.systemSessionCooldown('probe'), null)
-  // 改权限要求新会话，用真实入口验证清零，而非直接改内部 Map。
+
   s.mode('attach')
   await failed(s.run({ noTools: true }), 1)
   assert.equal(s.logs.warn.length, 3)
 })
 
-for (const method of ['delete', 'close']) test(`只清理明确新建的孤儿：调用 sessionController.${method} 并保留 this`, async (t) => {
-  const s = setup(t)
-  const removed = []
-  s.c[method] = async function (request) { assert.equal(this, s.c); removed.push(request); return { ok: true } }
-  await failed(s.run(), 1)
-  assert.deepEqual(removed, [{ sessionId: 'orphan-1' }])
-  assert.deepEqual(s.hub.sessions(), {})
-  await failed(s.run(), 1)
-  assert.equal(removed.length, 1, '冷却不应再调用清理')
-})
+for (const method of ['delete', 'close'])
+  test(`只清理明确新建的孤儿：调用 sessionController.${method} 并保留 this`, async (t) => {
+    const s = setup(t)
+    const removed = []
+    s.c[method] = async function (request) {
+      assert.equal(this, s.c)
+      removed.push(request)
+      return { ok: true }
+    }
+    await failed(s.run(), 1)
+    assert.deepEqual(removed, [{ sessionId: 'orphan-1' }])
+    assert.deepEqual(s.hub.sessions(), {})
+    await failed(s.run(), 1)
+    assert.equal(removed.length, 1, '冷却不应再调用清理')
+  })
 
 test('宿主结构化挂载错误也会退避和清理', async (t) => {
   const s = setup(t)
   const removed = []
-  s.c.delete = async (request) => { removed.push(request) }
-  s.error((args, sessionId) => Object.assign(new Error('workspace attach failed'), {
-    code: 'session/workspace-attach-failed', data: { sessionId, workspaceId: args.workspaceId },
-  }))
+  s.c.delete = async (request) => {
+    removed.push(request)
+  }
+  s.error((args, sessionId) =>
+    Object.assign(new Error('workspace attach failed'), {
+      code: 'session/workspace-attach-failed',
+      data: { sessionId, workspaceId: args.workspaceId },
+    }),
+  )
   await failed(s.run(), 1)
   assert.deepEqual(removed, [{ sessionId: 'orphan-1' }])
 })
@@ -151,7 +216,9 @@ test('没有清理入口、清理失败都只记 debug，原始挂载故障和�
   assert.match(first.cause.message, /cwd mismatch/)
   assert.ok(s.logs.debug.some((line) => /没有删除或关闭接口/.test(line)))
   t.mock.timers.tick(MINUTE)
-  s.c.delete = async () => { throw new Error('删除被拒绝') }
+  s.c.delete = async () => {
+    throw new Error('删除被拒绝')
+  }
   await failed(s.run(), 5)
   assert.ok(s.logs.debug.some((line) => /清理失败.*删除被拒绝/.test(line)))
   assert.equal(s.logs.warn.length, 2)
@@ -163,13 +230,25 @@ test('不清理已映射的正常会话或其他工作区的会话', async (t) =
   await s.hub.pushToSession(ownerChat, content, OWNER)
   const normal = s.hub.sessions()[ownerChat.chatId].sessionId
   const removed = []
-  s.c.delete = async (request) => { removed.push(request) }
+  s.c.delete = async (request) => {
+    removed.push(request)
+  }
   s.mode('attach')
-  s.error((args) => new Error(`session "${normal}" was created but could not attach to workspace "${args.workspaceId}"`))
+  s.error(
+    (args) =>
+      new Error(
+        `session "${normal}" was created but could not attach to workspace "${args.workspaceId}"`,
+      ),
+  )
   await failed(s.run(), 1)
   assert.deepEqual(removed, [])
   assert.equal(s.hub.sessions()[ownerChat.chatId].sessionId, normal)
-  s.error(() => new Error('session "unrelated" was created but could not attach to workspace "another-workspace"'))
+  s.error(
+    () =>
+      new Error(
+        'session "unrelated" was created but could not attach to workspace "another-workspace"',
+      ),
+  )
   await failed(s.run({ key: 'other' }), 1)
   assert.deepEqual(removed, [])
 })
@@ -179,14 +258,21 @@ test('宿主工作区里已有的会话也不当成孤儿删除', async (t) => {
   const workspace = await s.hub.ensureWorkspace()
   workspace.sessionIds.push('orphan-1')
   const removed = []
-  s.c.delete = async (request) => { removed.push(request) }
+  s.c.delete = async (request) => {
+    removed.push(request)
+  }
   await failed(s.run(), 1)
   assert.deepEqual(removed, [])
 })
 
 test('主人私聊和群聊被 @ 的建会话退避最多五分钟', async (t) => {
   const s = setup(t)
-  const group = { kind: 'group', chatId: 'group:777#qq/adapter-onebot', groupId: '777', mentioned: true }
+  const group = {
+    kind: 'group',
+    chatId: 'group:777#qq/adapter-onebot',
+    groupId: '777',
+    mentioned: true,
+  }
   for (const minutes of [1, 5, 5, 5, 5]) {
     await failed(s.hub.pushToSession(ownerChat, content, OWNER), minutes)
     await failed(s.hub.pushToSession(group, content, OWNER), minutes)
@@ -204,12 +290,15 @@ test('QQ 新建失败后保留消息，冷却中不刷错误；下次消息触�
   t.mock.timers.tick(15_001)
   await settle()
   assert.equal(s.calls.length, 1)
-  assert.ok(s.logs.warn.some(entry => /消息已保留/.test(entry)), JSON.stringify(s.logs.warn))
+  assert.ok(
+    s.logs.warn.some((entry) => /消息已保留/.test(entry)),
+    JSON.stringify(s.logs.warn),
+  )
   await s.hub.onMessage(event('冷却时来的第二条', 2))
   t.mock.timers.tick(15_001)
   await settle()
   assert.equal(s.calls.length, 1)
-  assert.equal(s.logs.warn.filter(entry => /消息已保留/.test(entry)).length, 1)
+  assert.equal(s.logs.warn.filter((entry) => /消息已保留/.test(entry)).length, 1)
   assert.deepEqual(s.logs.error, [])
   t.mock.timers.tick(MINUTE)
   s.mode('success')
@@ -227,8 +316,14 @@ test('QQ 新建失败后保留消息，冷却中不刷错误；下次消息触�
 
 test('群聊被 @ 后挂载失败，后续重试仍保留已被 groupPrompt 标记为 fed 的原消息', async (t) => {
   const s = setup(t)
-  const groupEvent = (text, id) => ({ ...event(text, id), message_type: 'group', group_id: 777,
-    message: [{ type: 'at', data: { qq: BOT } }, { type: 'text', data: { text } }],
+  const groupEvent = (text, id) => ({
+    ...event(text, id),
+    message_type: 'group',
+    group_id: 777,
+    message: [
+      { type: 'at', data: { qq: BOT } },
+      { type: 'text', data: { text } },
+    ],
   })
   await s.hub.onMessage(groupEvent('群里第一条不能丢', 11))
   t.mock.timers.tick(15_001)
@@ -256,7 +351,8 @@ test('群聊被 @ 后挂载失败，后续重试仍保留已被 groupPrompt 标�
 test('QQ 并发创建也只调一次宿主', async (t) => {
   const s = setup(t)
   const results = await Promise.allSettled([
-    s.hub.pushToSession(ownerChat, content, OWNER), s.hub.pushToSession(ownerChat, content, OWNER),
+    s.hub.pushToSession(ownerChat, content, OWNER),
+    s.hub.pushToSession(ownerChat, content, OWNER),
   ])
   assert.ok(results.every((r) => r.status === 'rejected' && isSessionBackoff(r.reason)))
   assert.equal(s.calls.length, 1)
@@ -265,9 +361,14 @@ test('QQ 并发创建也只调一次宿主', async (t) => {
 
 test('目的引擎首次挂载失败撤销预占次数，冷却跳过且不记自己的失败或日志', async (t) => {
   const s = setup(t)
-  const purpose = createPurpose({ getConfig: () => s.cfg, hub: s.hub, log: s.log,
+  const purpose = createPurpose({
+    getConfig: () => s.cfg,
+    hub: s.hub,
+    log: s.log,
     personaText: () => '喜欢游戏，想和主人分享有趣的见闻。',
-    memory: () => ({ list: () => [{ id: 'm1', text: '主人喜欢玩游戏', importance: 0.8, at: Date.now() }] }),
+    memory: () => ({
+      list: () => [{ id: 'm1', text: '主人喜欢玩游戏', importance: 0.8, at: Date.now() }],
+    }),
   })
   assert.equal((await purpose.fire()).outcome, 'skipped-cooldown')
   assert.equal(s.calls.length, 1)
@@ -305,7 +406,9 @@ test('其他创建错误保持原样，不退避、不清理；已有正常 QQ �
   const normal = s.hub.sessions()[ownerChat.chatId].sessionId
   const unrelated = Object.assign(new Error('模型配置不存在'), { code: 'session/preset-not-found' })
   const removed = []
-  s.c.delete = async (request) => { removed.push(request) }
+  s.c.delete = async (request) => {
+    removed.push(request)
+  }
   s.mode('attach')
   s.error(() => unrelated)
   for (let i = 0; i < 2; i++) await assert.rejects(s.run(), (error) => error === unrelated)

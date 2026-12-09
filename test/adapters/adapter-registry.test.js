@@ -1,4 +1,3 @@
-// 适配器注册表：面板「机器人列表」看到的应该和真实在线状态一致。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { BotRegistry } from '../../src/core/bot/instance/registry.ts'
@@ -48,7 +47,9 @@ test('start 之后列表里有它，dispose 之后消失', async () => {
   const { spec, bot } = fakeSpec('discord', 'dc-1')
 
   const handle = await registry.start(spec, { token: 'x' })
-  assert.deepEqual(registry.list(), [{ platform: 'discord', name: 'discord 测试号', id: 'dc-1', selfId: 'dc-1', status: 'online' }])
+  assert.deepEqual(registry.list(), [
+    { platform: 'discord', name: 'discord 测试号', id: 'dc-1', selfId: 'dc-1', status: 'online' },
+  ])
   assert.equal(bots.get('dc-1'), handle.bot)
   assert.equal(handle.bot.selfId, bot.selfId)
 
@@ -112,11 +113,14 @@ test('宿主停止后才完成的连接被释放，早到事件不再投递', as
   const { bots, registry } = makeRegistry()
   const spec = fakeSpec('discord', '42')
   const ready = Promise.withResolvers()
-  const pending = registry.start({ ...spec.spec, async connect(config, runtime) {
-    runtime.emitMessage({ content: 'hello' })
-    await ready.promise
-    return spec.bot
-  } })
+  const pending = registry.start({
+    ...spec.spec,
+    async connect(config, runtime) {
+      runtime.emitMessage({ content: 'hello' })
+      await ready.promise
+      return spec.bot
+    },
+  })
   await registry.stopAll()
   ready.resolve()
   await assert.rejects(pending, /已停止/)
@@ -142,7 +146,11 @@ test('每次增删都通知监听者', async () => {
 test('connect() 返回前投递的消息不会丢，连上之后补投', async () => {
   const bots = new BotRegistry()
   const got = []
-  const registry = new AdapterRegistry({ bots, log: () => {}, onMessage: (bot, message) => got.push([bot.id, message]) })
+  const registry = new AdapterRegistry({
+    bots,
+    log: () => {},
+    onMessage: (bot, message) => got.push([bot.id, message]),
+  })
   const bot = fakeBot('discord', 'dc-buf')
   const spec = {
     platform: 'discord',
@@ -160,25 +168,35 @@ test('connect() 返回前投递的消息不会丢，连上之后补投', async (
 test('被顶替的旧实例再收到事件，不会重复进管线', async () => {
   const bots = new BotRegistry()
   const got = []
-  const registry = new AdapterRegistry({ bots, log: () => {}, onMessage: (_bot, message) => got.push(message) })
+  const registry = new AdapterRegistry({
+    bots,
+    log: () => {},
+    onMessage: (_bot, message) => got.push(message),
+  })
   let first = null
   let second = null
-  await registry.start({
-    platform: 'telegram',
-    name: '旧',
-    async connect(_config, runtime) {
-      first = runtime
-      return fakeBot('telegram', 'tg-dup')
+  await registry.start(
+    {
+      platform: 'telegram',
+      name: '旧',
+      async connect(_config, runtime) {
+        first = runtime
+        return fakeBot('telegram', 'tg-dup')
+      },
     },
-  }, {})
-  const handle = await registry.start({
-    platform: 'telegram',
-    name: '新',
-    async connect(_config, runtime) {
-      second = runtime
-      return fakeBot('telegram', 'tg-dup')
+    {},
+  )
+  const handle = await registry.start(
+    {
+      platform: 'telegram',
+      name: '新',
+      async connect(_config, runtime) {
+        second = runtime
+        return fakeBot('telegram', 'tg-dup')
+      },
     },
-  }, {})
+    {},
+  )
 
   first.emitMessage({ content: '旧实例' })
   assert.deepEqual(got, [])
@@ -193,8 +211,13 @@ test('接入状态按安装实例跟踪握手、失败和重试，错误详情�
   const scope = new AbortController()
   const instance = 'adapter-satori@home'
   const { spec } = fakeSpec('matrix', 'robot')
-  const connecting = registry.start({ ...spec, connect: () => gate.promise }, {}, scope.signal, instance)
-  const statuses = () => registry.connections().map(row => [row.instance, row.status, row.selfId])
+  const connecting = registry.start(
+    { ...spec, connect: () => gate.promise },
+    {},
+    scope.signal,
+    instance,
+  )
+  const statuses = () => registry.connections().map((row) => [row.instance, row.status, row.selfId])
   assert.deepEqual(statuses(), [[instance, 'connecting', '']])
   gate.reject(new Error('private detail'))
   await assert.rejects(connecting, /private detail/)

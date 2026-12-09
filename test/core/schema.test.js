@@ -1,7 +1,13 @@
-// S2 契约：一份 Schema 同时产出默认值、面板字段和校验结果。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Schema, isSchema, schemaDefaults, schemaToField, schemaToSettings, validateSchema } from '../../src/core/config/shape/schema.ts'
+import {
+  Schema,
+  isSchema,
+  schemaDefaults,
+  schemaToField,
+  schemaToSettings,
+  validateSchema,
+} from '../../src/core/config/shape/schema.ts'
 
 const config = Schema.object({
   enabled: Schema.boolean().default(true).description('总开关'),
@@ -28,7 +34,10 @@ test('面板字段：secret 走 password，union 走 select，标记位带过去
   assert.equal(fields.enabled.type, 'boolean')
   assert.equal(fields.apiKey.type, 'password')
   assert.equal(fields.source.type, 'select')
-  assert.deepEqual(fields.source.options.map((o) => o.value), ['both', 'bilibili', 'netease'])
+  assert.deepEqual(
+    fields.source.options.map((o) => o.value),
+    ['both', 'bilibili', 'netease'],
+  )
   assert.equal(fields.maxMinutes.type, 'number')
   assert.equal(fields.maxMinutes.min, 4)
   assert.equal(fields.maxMinutes.max, 30)
@@ -81,21 +90,29 @@ test('isSchema 只认自家节点', () => {
 
 test('表格字段描述元素类型，复合密码组不暴露默认凭据', () => {
   const area = schemaToField(Schema.string().role('textarea', { rows: [2, 4] }), 'prompt')
-  assert.deepEqual(area.rows, [2, 4]); assert.equal(area.type, 'textarea')
+  assert.deepEqual(area.rows, [2, 4])
+  assert.equal(area.type, 'textarea')
   assert.equal(schemaToField(Schema.array(Schema.object({})).role('table'), 'rules').role, 'table')
-  const table = Schema.array(Schema.object({
-    platform: Schema.union(['qq', 'sandbox']),
-    age: Schema.natural().min(1).max(5),
-  })).default([])
-  const hidden = Schema.object({ token: Schema.string().role('secret').default('fixture-credential') })
+  const table = Schema.array(
+    Schema.object({
+      platform: Schema.union(['qq', 'sandbox']),
+      age: Schema.natural().min(1).max(5),
+    }),
+  ).default([])
+  const hidden = Schema.object({
+    token: Schema.string().role('secret').default('fixture-credential'),
+  })
   const [targets, access] = schemaToSettings(Schema.object({ targets: table, access: hidden }))
   assert.equal(targets.type, 'array')
   assert.equal(targets.item.type, 'object')
-  assert.deepEqual(targets.item.fields.map(f => f.type), ['select', 'number'])
+  assert.deepEqual(
+    targets.item.fields.map((f) => f.type),
+    ['select', 'number'],
+  )
   assert.equal(targets.item.fields[1].step, 1)
   assert.equal(access.type, 'password')
   assert(!JSON.stringify(access).includes('fixture-credential'))
-  assert.equal(validateSchema(table, [{platform:'sandbox',age:6}]).ok,false)
+  assert.equal(validateSchema(table, [{ platform: 'sandbox', age: 6 }]).ok, false)
 })
 
 test('必填字段未填写不会推导出有效配置', () => {

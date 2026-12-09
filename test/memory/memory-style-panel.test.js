@@ -13,27 +13,46 @@ function harness(initial) {
   const source = clientBundleText()
   let loader
   new Script(injectExports(source, '{ styleTest: Mood }')).runInNewContext({
-    window: { __ModuleLoader__: { load: value => { loader = value } } },
+    window: {
+      __ModuleLoader__: {
+        load: (value) => {
+          loader = value
+        },
+      },
+    },
   })
   const React = {
-    createContext: value => ({ value }), useContext: context => context.value,
-    Component: class {}, Fragment: 'fragment',
+    createContext: (value) => ({ value }),
+    useContext: (context) => context.value,
+    Component: class {},
+    Fragment: 'fragment',
     createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
-    useState: init => [typeof init === 'function' ? init() : init, () => {}],
-    useRef: init => ({ current: init }), useEffect() {}, useCallback: fn => fn, useMemo: fn => fn(),
+    useState: (init) => [typeof init === 'function' ? init() : init, () => {}],
+    useRef: (init) => ({ current: init }),
+    useEffect() {},
+    useCallback: (fn) => fn,
+    useMemo: (fn) => fn(),
   }
   const Mood = loader.factory(() => React).styleTest
   let draft = normalize(initial)
   const find = (node, predicate) => {
     if (!node || typeof node !== 'object') return null
-    if (Array.isArray(node)) return node.map(n => find(n, predicate)).find(Boolean)
+    if (Array.isArray(node)) return node.map((n) => find(n, predicate)).find(Boolean)
     return predicate(node) ? node : find(node.children, predicate)
   }
-  const render = () => Mood({ st: { modules: [{ id: 'memory', running: true }] }, draft, setDraft: next => { draft = next }, toast() {} })
+  const render = () =>
+    Mood({
+      st: { modules: [{ id: 'memory', running: true }] },
+      draft,
+      setDraft: (next) => {
+        draft = next
+      },
+      toast() {},
+    })
   return {
     draft: () => JSON.parse(JSON.stringify(draft)),
-    toggle: () => find(render(), node => node.props.title === label),
-    row: () => find(render(), node => node.props.label === label),
+    toggle: () => find(render(), (node) => node.props.title === label),
+    row: () => find(render(), (node) => node.props.label === label),
   }
 }
 
@@ -51,7 +70,7 @@ test('语气开关显示现有配置，明确全局范围及存档继续；切�
   assert.deepEqual(ui.draft(), before)
 })
 
-test('面板保存并重新读取，开启和关闭均保留，其他记忆设置不变', t => {
+test('面板保存并重新读取，开启和关闭均保留，其他记忆设置不变', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-style-panel-'))
   const previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir

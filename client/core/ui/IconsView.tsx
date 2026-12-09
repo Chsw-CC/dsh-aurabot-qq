@@ -1,6 +1,5 @@
 import React from './react.ts'
 
-// ---------------- 图标 ----------------
 function WhaleIcon({ size }) {
   const s = size || 16
   return (
@@ -54,10 +53,5 @@ function PinIcon({ filled }) {
     </svg>
   )
 }
-
-/**
- * 语音接口选择：默认只露前 4 个；常用接口可置顶（最多 4 个），
- * 其余接口点「更多」再显示。置顶状态存本地，不跟设置草稿走。
- */
 
 export { WhaleIcon, navIcon, PinIcon }

@@ -10,13 +10,23 @@ import { schemaDefaults } from '../../src/core/config/shape/schema.ts'
 test('出站正文、链接和附件名在实际投递前过滤，修改规则后立即生效', async () => {
   const settings = schemaDefaults(config)
   const warnings = []
-  const events = createModuleEvents((owner, event, error) => { throw error })
+  const events = createModuleEvents((owner, event, error) => {
+    throw error
+  })
   events.subscribe('observer', 'before-send', () => true)
-  apply({ config: settings, logger: { warn: warning => warnings.push(warning) }, on: (name, fn) => events.subscribe('filter', name, fn) })
+  apply({
+    config: settings,
+    logger: { warn: (warning) => warnings.push(warning) },
+    on: (name, fn) => events.subscribe('filter', name, fn),
+  })
   const sent = []
-  const deliver = createSendEvents(events.claim, name => sent.push(name))
-  const send = (...elements) => deliver({ id: 'one', platform: 'test' }, 'private', 'recipient', elements, async () => { sent.push('transport'); return 'receipt' })
-  const text = content => ({ type: 'text', attrs: { content } })
+  const deliver = createSendEvents(events.claim, (name) => sent.push(name))
+  const send = (...elements) =>
+    deliver({ id: 'one', platform: 'test' }, 'private', 'recipient', elements, async () => {
+      sent.push('transport')
+      return 'receipt'
+    })
+  const text = (content) => ({ type: 'text', attrs: { content } })
   const blocked = async (...elements) => {
     const old = sent.length
     assert.deepEqual(await send(...elements), { ok: false, cancelled: true })
@@ -29,28 +39,42 @@ test('出站正文、链接和附件名在实际投递前过滤，修改规则�
   await blocked(text('SK-APIKEY'))
   await blocked(text('sk-1234567890abcdef'))
   await blocked({ type: 'file', attrs: { name: 'sk-apikey.txt' } })
-  await blocked(text('-----BEGIN '), { type: 'strong', attrs: {}, children: [text('PRIVATE KEY-----')] })
-  await blocked({ type: 'image', attrs: { src: 'file:///private/photo.jpg', title: 'api_key=' + secret } })
-  await blocked({ type: 'image', attrs: { src: 'https://example.org/photo?access_token=' + secret } })
+  await blocked(text('-----BEGIN '), {
+    type: 'strong',
+    attrs: {},
+    children: [text('PRIVATE KEY-----')],
+  })
+  await blocked({
+    type: 'image',
+    attrs: { src: 'file:///private/photo.jpg', title: 'api_key=' + secret },
+  })
+  await blocked({
+    type: 'image',
+    attrs: { src: 'https://example.org/photo?access_token=' + secret },
+  })
   await blocked({ type: 'a', attrs: { href: 'https://example.org/?api_key=' + secret } })
   assert.equal(await send(text('公开网页 https://example.org/home/docs')), 'receipt')
-  assert.equal(await send({ type: 'image', attrs: { src: 'file:///private/photo.jpg', name: 'photo.jpg' } }), 'receipt')
+  assert.equal(
+    await send({ type: 'image', attrs: { src: 'file:///private/photo.jpg', name: 'photo.jpg' } }),
+    'receipt',
+  )
   assert.deepEqual(sent, ['transport', 'send', 'transport', 'send'])
   assert.equal(await send(text('仅讨论 sk- 前缀和 apiKey 字段')), 'receipt')
   settings.patterns = ['[']
   await blocked(text('等待修正规则'))
   await blocked(text('仍在等待'))
-  assert.equal(warnings.filter(line => line.includes('格式无效')).length, 1)
+  assert.equal(warnings.filter((line) => line.includes('格式无效')).length, 1)
   settings.patterns = ['EXAMPLE']
   await blocked(text('example'))
   assert.equal(await send(text('可以发送')), 'receipt')
-  assert.ok(warnings.every(line => !line.includes(secret)))
+  assert.ok(warnings.every((line) => !line.includes(secret)))
 })
 
 test('原样保存的旧默认规则升级，自定义和空规则保留', () => {
   const legacy = [...schemaDefaults(config).patterns]
   legacy[2] = String.raw`\b(?:sk-[\w-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16})\b`
-  const rules = patterns => normalize({ ext: { 'outbound-filter': { patterns } } }).ext['outbound-filter'].patterns
+  const rules = (patterns) =>
+    normalize({ ext: { 'outbound-filter': { patterns } } }).ext['outbound-filter'].patterns
   assert.equal(rules(legacy), undefined)
   assert.deepEqual(rules([...legacy, '自定义']), [...legacy, '自定义'])
   assert.deepEqual(rules([]), [])

@@ -32,7 +32,9 @@ export function SatoriAccount({ settings, change, instance = '', platform = sett
       setError(result.message)
       return
     }
-    const bots = result.logins.filter((bot) => platform !== 'qq' || ['qq', 'onebot'].includes(bot.platform))
+    const bots = result.logins.filter(
+      (bot) => platform !== 'qq' || ['qq', 'onebot'].includes(bot.platform),
+    )
     setList(bots)
     if (!bots.length) setError('服务端未返回此平台的机器人，请检查服务端登录状态。')
   }
@@ -40,7 +42,9 @@ export function SatoriAccount({ settings, change, instance = '', platform = sett
   const value = settings.selfId ? key(settings.loginPlatform, settings.selfId) : ''
   const options = (list || []).map((bot) => ({
     value: key(bot.platform, bot.selfId),
-    label: [bot.name, bot.platform, bot.selfId, bot.online ? '在线' : '离线'].filter(Boolean).join(' · '),
+    label: [bot.name, bot.platform, bot.selfId, bot.online ? '在线' : '离线']
+      .filter(Boolean)
+      .join(' · '),
   }))
   if (value && !options.some((o) => o.value === value))
     options.unshift({

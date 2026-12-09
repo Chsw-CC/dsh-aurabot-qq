@@ -1,6 +1,3 @@
-// Bot：一个已上线的机器人实例。
-// 契约本身在 src/types/adapter/bot.ts；这里只留运行时行为（状态校验、目标构造）。
-
 import type {
   BotLike,
   BotStatus,
@@ -20,7 +17,6 @@ import type { MessageEncoder } from '../message/element/encoder.ts'
 import type { ElementSource } from '../../types/core/element.ts'
 import type { Target } from '../../types/core/target.ts'
 
-// 老代码一直从 core/bot.ts 取这些类型，这里原样转发，别让调用方跟着改 import 路径。
 export type {
   BotLike,
   BotEvents,
@@ -66,10 +62,6 @@ export class UnsupportedApiError extends Error {
   }
 }
 
-/**
- * 平台资源 API 的默认实现：不支持的接口一律抛错。
- * 适配器继承 `Bot`，只覆盖自己真能实现的那些。
- */
 export abstract class Bot implements BotLike {
   declare readonly replyElements?: ReplyElements
   declare readonly replyConstraints?: string
@@ -86,9 +78,17 @@ export abstract class Bot implements BotLike {
   async sendMessage(channelId: string, content: unknown, options?: SendOptions): Promise<unknown> {
     return this.createMessageEncoder(channelId, options).send(content as ElementSource)
   }
-  abstract sendPrivateMessage(userId: string, content: unknown, options?: SendOptions): Promise<unknown>
+  abstract sendPrivateMessage(
+    userId: string,
+    content: unknown,
+    options?: SendOptions,
+  ): Promise<unknown>
 
-  async internal<T = any>(action: string, params?: Record<string, unknown>, options?: { timeoutMs?: number }): Promise<T> {
+  async internal<T = any>(
+    action: string,
+    params?: Record<string, unknown>,
+    options?: { timeoutMs?: number },
+  ): Promise<T> {
     void params
     void options
     throw new UnsupportedApiError(this, `internal(${action})`)
@@ -146,7 +146,8 @@ export abstract class Bot implements BotLike {
   }
 
   async getMessageList(channelId: string, query?: MessageQuery): Promise<Message[]> {
-    if (this.getMessagePage !== Bot.prototype.getMessagePage) return (await this.getMessagePage(channelId, query)).data
+    if (this.getMessagePage !== Bot.prototype.getMessagePage)
+      return (await this.getMessagePage(channelId, query)).data
     throw new UnsupportedApiError(this, 'getMessageList')
   }
 
@@ -182,25 +183,30 @@ export abstract class Bot implements BotLike {
     void type
   }
 
-  async getFileUrl(channelId: string, file: FileRef, type?: Message['channelType']): Promise<string> {
+  async getFileUrl(
+    channelId: string,
+    file: FileRef,
+    type?: Message['channelType'],
+  ): Promise<string> {
     void channelId
     void type
     return file.url || ''
   }
 }
 
-// Published adapters may extend a separately bundled copy of Bot.
 const baseMethod = Symbol.for('@aurabot/plugin-api/base-bot-method')
 for (const [name, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(Bot.prototype))) {
-  if (name !== 'constructor' && typeof descriptor.value === 'function') Object.defineProperty(descriptor.value, baseMethod, { value: true })
+  if (name !== 'constructor' && typeof descriptor.value === 'function')
+    Object.defineProperty(descriptor.value, baseMethod, { value: true })
 }
 
 export function isBaseBotMethod(value: unknown): boolean {
   return typeof value === 'function' && Object.hasOwn(value, baseMethod)
 }
 
-/** 测试桩 / 调试用：补齐资源 API，调用即抛错，只有 getSelf 返回 id。 */
-export function botApiStubs(id = ''): Pick<
+export function botApiStubs(
+  id = '',
+): Pick<
   BotLike,
   | 'getSelfId'
   | 'getSelf'

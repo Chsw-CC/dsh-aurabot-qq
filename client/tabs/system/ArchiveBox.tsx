@@ -17,7 +17,16 @@ import { Btn, Card } from '../../core/ui/ui.ts'
 const UNARCHIVE_ICON =
   'M3.5 4h17a.5.5 0 0 1 .5.5v3H3v-3a.5.5 0 0 1 .5-.5zM4.5 7.5h15l-1 11.5a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19L4.5 7.5zM12 16v-5M9.5 13.5 12 11l2.5 2.5'
 
-const WORKBENCH_IDS = new Set(['overview', 'global', 'archive', 'page:/sandbox', 'database', 'logs', 'appearance', 'about'])
+const WORKBENCH_IDS = new Set([
+  'overview',
+  'global',
+  'archive',
+  'page:/sandbox',
+  'database',
+  'logs',
+  'appearance',
+  'about',
+])
 
 export function ArchiveBox({ navTabs = [], go, markTab, toast }: any) {
   const [archived, setArchived] = useState(readArchived)
@@ -79,7 +88,9 @@ export function ArchiveBox({ navTabs = [], go, markTab, toast }: any) {
   }
 
   const toggleGroup = (group: string) => {
-    setFolded((prev) => (prev.includes(group) ? prev.filter((item) => item !== group) : [...prev, group]))
+    setFolded((prev) =>
+      prev.includes(group) ? prev.filter((item) => item !== group) : [...prev, group],
+    )
   }
 
   return (
@@ -139,8 +150,17 @@ export function ArchiveBox({ navTabs = [], go, markTab, toast }: any) {
                               title="移出收纳箱（放回原分组底部）"
                               onClick={() => unarchive(group, id)}
                             >
-                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                                <span style={{ width: 13, height: 13, display: 'inline-grid', placeItems: 'center' }}>
+                              <span
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                              >
+                                <span
+                                  style={{
+                                    width: 13,
+                                    height: 13,
+                                    display: 'inline-grid',
+                                    placeItems: 'center',
+                                  }}
+                                >
                                   {navIcon(UNARCHIVE_ICON)}
                                 </span>
                                 移出

@@ -1,5 +1,3 @@
-// hub 已按职责拆成 packages/modules/chat/ 下的多个文件：断言源码的测试统一从这里取全文，
-// 免得每次拆分都要改一遍路径。
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -15,5 +13,7 @@ function walk(dir) {
 }
 
 export function hubSource() {
-  return walk(DIR).map((file) => readFileSync(file, 'utf8')).join('\n')
+  return walk(DIR)
+    .map((file) => readFileSync(file, 'utf8'))
+    .join('\n')
 }

@@ -1,5 +1,12 @@
 import { isOwnerOf, isOwnerRoom } from '../../../../src/core/config/owners.ts'
-import { roomOf, isSharedRoom, isPrivateRoom, sameRoomAccount, sameRoomKind, userOf } from '../../../../src/core/bot/room.ts'
+import {
+  roomOf,
+  isSharedRoom,
+  isPrivateRoom,
+  sameRoomAccount,
+  sameRoomKind,
+  userOf,
+} from '../../../../src/core/bot/room.ts'
 import { join } from 'node:path'
 import { dataDir, writeJson } from '../../../../src/core/store/index.ts'
 import { existsSync, readFileSync } from 'node:fs'
@@ -14,11 +21,23 @@ import { personaNow } from '../../../../src/persona/personas.ts'
 
 let forgetRevision = 0
 
-export function createTimeline({ database, scope, logIdentity, getConfig, log, store, hooks, saidElsewhere, proactiveLogAt, cleaningFor }) {
+export function createTimeline({
+  database,
+  scope,
+  logIdentity,
+  getConfig,
+  log,
+  store,
+  hooks,
+  saidElsewhere,
+  proactiveLogAt,
+  cleaningFor,
+}) {
   const { isBeforeMemoryReset, memoryCutoffs, chatDir, chatMemoryCutoff } = store
 
-  const ownerOf = (pid?:string) => chatDir(pid) === dataDir('chatlog') ? '' : pid ?? personaNow(getConfig())
-  function openLog(pid?:string) {
+  const ownerOf = (pid?: string) =>
+    chatDir(pid) === dataDir('chatlog') ? '' : (pid ?? personaNow(getConfig()))
+  function openLog(pid?: string) {
     const db = database()
     if (!db) throw Error('数据库服务未启用')
     const directory = chatDir(pid)
@@ -26,7 +45,9 @@ export function createTimeline({ database, scope, logIdentity, getConfig, log, s
     return messageLogOf(db, owner, directory)
   }
   const archives = new Map<string, ReturnType<typeof createConversationArchive>>()
-  const evidence = bindDatabaseStore(database, db => openEvidenceStore(db, dataDir('conversation-context')))
+  const evidence = bindDatabaseStore(database, (db) =>
+    openEvidenceStore(db, dataDir('conversation-context')),
+  )
   let closed = false
 
   let forgottenRules = null
@@ -36,11 +57,18 @@ export function createTimeline({ database, scope, logIdentity, getConfig, log, s
 
   function conversationRules() {
     if (forgottenRules === null || rulesRevision !== forgetRevision) {
-      const rules = existsSync(forgottenFile()) ? JSON.parse(readFileSync(forgottenFile(), 'utf8')) : []
+      const rules = existsSync(forgottenFile())
+        ? JSON.parse(readFileSync(forgottenFile(), 'utf8'))
+        : []
       if (
         !Array.isArray(rules) ||
         rules.some(
-          (r) => !r || typeof r.qq !== 'string' || typeof r.query !== 'string' || (r.room !== undefined && !sameRoomKind(r.room, 'private', r.qq)) || !Number.isFinite(r.at),
+          (r) =>
+            !r ||
+            typeof r.qq !== 'string' ||
+            typeof r.query !== 'string' ||
+            (r.room !== undefined && !sameRoomKind(r.room, 'private', r.qq)) ||
+            !Number.isFinite(r.at),
         )
       )
         throw new Error('Conversation forget rules are corrupt; refusing recall')
@@ -54,7 +82,8 @@ export function createTimeline({ database, scope, logIdentity, getConfig, log, s
     !isBeforeMemoryReset(chatId, message.role === 'user' ? message.speakerId : '', message.at) &&
     !conversationRules().some(
       (r) =>
-        (message.contextAt ?? message.at) <= r.at && (!r.room || sameRoomAccount(chatId, r.room)) &&
+        (message.contextAt ?? message.at) <= r.at &&
+        (!r.room || sameRoomAccount(chatId, r.room)) &&
         (sameRoomKind(chatId, 'private', r.qq) ||
           (isSharedRoom(chatId) && message.role === 'user' && message.speakerId === r.qq)) &&
         (!r.query || matchesMemoryKeyword(message.text, r.query)),
@@ -70,7 +99,8 @@ export function createTimeline({ database, scope, logIdentity, getConfig, log, s
           namespace,
           store: evidence,
           visible: conversationVisible,
-          visibleKey: () => conversationRules().length + '|' + JSON.stringify(memoryCutoffs(namespace)),
+          visibleKey: () =>
+            conversationRules().length + '|' + JSON.stringify(memoryCutoffs(namespace)),
         }),
       )
     return archives.get(namespace)
@@ -86,11 +116,16 @@ export function createTimeline({ database, scope, logIdentity, getConfig, log, s
 
   const chatLog = createChatLog({
     openLog,
-    forgottenAt: row => conversationRules().find(rule =>
-      row.t <= rule.at && (!rule.room || sameRoomAccount(row.chatId,rule.room)) &&
-      (sameRoomKind(row.chatId,'private',rule.qq) || (isSharedRoom(row.chatId) && row.uid === rule.qq)) &&
-      (!rule.query || matchesMemoryKeyword(row.text,rule.query)))?.at,
-    snapshot: pid => journalSnapshot(database(),ownerOf(pid)),
+    forgottenAt: (row) =>
+      conversationRules().find(
+        (rule) =>
+          row.t <= rule.at &&
+          (!rule.room || sameRoomAccount(row.chatId, rule.room)) &&
+          (sameRoomKind(row.chatId, 'private', rule.qq) ||
+            (isSharedRoom(row.chatId) && row.uid === rule.qq)) &&
+          (!rule.query || matchesMemoryKeyword(row.text, rule.query)),
+      )?.at,
+    snapshot: (pid) => journalSnapshot(database(), ownerOf(pid)),
     logIdentity,
     getConfig,
     log,
@@ -103,8 +138,15 @@ export function createTimeline({ database, scope, logIdentity, getConfig, log, s
     cleaningFor,
   })
 
-  const { logChat, noteSaid, noteProactive, chatLogDays, deleteChatLog, chatLogOf, proactiveFromChatLog } =
-    chatLog
+  const {
+    logChat,
+    noteSaid,
+    noteProactive,
+    chatLogDays,
+    deleteChatLog,
+    chatLogOf,
+    proactiveFromChatLog,
+  } = chatLog
 
   function restoreProactiveFromChatLog() {
     const cfg = getConfig()
@@ -112,13 +154,20 @@ export function createTimeline({ database, scope, logIdentity, getConfig, log, s
       for (const row of chatLogOf(day)) {
         const room = roomOf(row.chatId)
         if (closed) return
-        if (room?.kind !== 'private' || room.platform !== scope.platform || room.botId !== scope.botId || row.forgottenAt) continue
+        if (
+          room?.kind !== 'private' ||
+          room.platform !== scope.platform ||
+          room.botId !== scope.botId ||
+          row.forgottenAt
+        )
+          continue
         const at = Number(row.t)
         if (!Number.isFinite(at) || at <= 0) continue
         activity.lastPrivateAt.set(room.id, Math.max(at, activity.lastPrivateAt.get(room.id) || 0))
         if (!isOwnerOf(cfg, room.id, room.platform, room.botId)) continue
         if (row.who === 'bot') {
-          if (at > activity.lastBotToOwner.at) activity.lastBotToOwner = { at, text: String(row.text || '') }
+          if (at > activity.lastBotToOwner.at)
+            activity.lastBotToOwner = { at, text: String(row.text || '') }
         } else {
           activity.lastOwnerChatAt = Math.max(activity.lastOwnerChatAt, at)
         }
@@ -127,8 +176,12 @@ export function createTimeline({ database, scope, logIdentity, getConfig, log, s
   }
 
   async function forgetChatLog(qq, query = '', room?: string) {
-    if (room !== undefined && !sameRoomKind(room, 'private', qq)) throw new Error('忘记请求的用户与私聊会话不匹配')
-    const rules = [...conversationRules(), { qq: String(qq), query: String(query), at: Date.now(), ...(room && { room }) }]
+    if (room !== undefined && !sameRoomKind(room, 'private', qq))
+      throw new Error('忘记请求的用户与私聊会话不匹配')
+    const rules = [
+      ...conversationRules(),
+      { qq: String(qq), query: String(query), at: Date.now(), ...(room && { room }) },
+    ]
     writeJson(forgottenFile(), rules)
     rulesRevision = ++forgetRevision
     forgottenRules = rules
@@ -140,7 +193,14 @@ export function createTimeline({ database, scope, logIdentity, getConfig, log, s
           const own =
             sameRoomKind(row.chatId, 'private', qq) ||
             (isSharedRoom(row.chatId) && String(row.uid || '') === String(qq))
-          if (row.t > rules.at(-1).at || !own || (room && !sameRoomAccount(room, row.chatId)) || row.forgottenAt || (query && !matchesMemoryKeyword(row.text, query))) return
+          if (
+            row.t > rules.at(-1).at ||
+            !own ||
+            (room && !sameRoomAccount(room, row.chatId)) ||
+            row.forgottenAt ||
+            (query && !matchesMemoryKeyword(row.text, query))
+          )
+            return
           return { ...row, forgottenAt: Date.now() }
         })
       }
@@ -150,7 +210,6 @@ export function createTimeline({ database, scope, logIdentity, getConfig, log, s
     if (marked) chatLog.bumpRevision()
     return marked
   }
-  // chatId → 群里最近一段最后说话的人
 
   function noteTurnActivity(chatId, sentItems) {
     activity.lastChatAt = Date.now()
@@ -166,8 +225,11 @@ export function createTimeline({ database, scope, logIdentity, getConfig, log, s
     }
   }
   restoreProactiveFromChatLog()
-  // 启动时异步预热当日及历史聊天流水快照，避免刚启动就点「现在整理一次」时 snapshot 为空。
-  void Promise.resolve().then(() => openLog()).then(() => restoreProactiveFromChatLog()).catch(() => {})
+
+  void Promise.resolve()
+    .then(() => openLog())
+    .then(() => restoreProactiveFromChatLog())
+    .catch(() => {})
   function closeLogs() {
     if (closed) return
     closed = true

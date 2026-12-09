@@ -21,19 +21,37 @@ export function isFieldValueEmpty(
   }
   if (field.item) return !Array.isArray(value) || value.length === 0
   if (field.type === 'dict') {
-    return !value || typeof value !== 'object' || Object.keys(value as Record<string, unknown>).length === 0
+    return (
+      !value ||
+      typeof value !== 'object' ||
+      Object.keys(value as Record<string, unknown>).length === 0
+    )
   }
   if (field.type === 'number') {
     return value === undefined || value === null || value === '' || Number.isNaN(Number(value))
   }
-  if (field.type === 'boolean' || field.type === 'switch' || field.type === 'constant' || field.type === 'bitset') {
+  if (
+    field.type === 'boolean' ||
+    field.type === 'switch' ||
+    field.type === 'constant' ||
+    field.type === 'bitset'
+  ) {
     return false
   }
   return value === undefined || value === null || String(value).trim() === ''
 }
 
 export function findMissingRequiredFields(
-  fields: Array<{ key: string; label?: string; type?: string; item?: unknown; required?: boolean; hidden?: boolean; visibleWhen?: string; when?: Record<string, unknown> }> = [],
+  fields: Array<{
+    key: string
+    label?: string
+    type?: string
+    item?: unknown
+    required?: boolean
+    hidden?: boolean
+    visibleWhen?: string
+    when?: Record<string, unknown>
+  }> = [],
   values: Record<string, unknown> = {},
   savedFlags?: Record<string, unknown>,
 ): Array<{ key: string; label: string }> {

@@ -1,4 +1,3 @@
-// 读 JSON 的健壮性：瞬时失败（占用 / 空文件 / 写一半）重试，文件不存在直接回落。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync } from 'node:fs'
@@ -29,7 +28,10 @@ test('文件不存在：直接回落，不重试也不等待', () => {
 
 test('空文件：重试后回落，fallback 是函数时照常调用', () => {
   writeFileSync(file('empty.json'), '')
-  assert.deepEqual(readJson(file('empty.json'), () => ({ d: 1 })), { d: 1 })
+  assert.deepEqual(
+    readJson(file('empty.json'), () => ({ d: 1 })),
+    { d: 1 },
+  )
 })
 
 test('只写了一半的 JSON：重试后回落，不抛错', () => {

@@ -3,7 +3,6 @@ import { useState, useEffect } from '../../../../client/core/ui/react.ts'
 import { get } from '../../../../client/core/api/api.ts'
 import { Card, Row, useField } from '../../../../client/core/ui/ui.ts'
 
-// 音调存的是 '+20Hz' 这种字符串，滑条要数字；合法范围 ±80Hz（再往上 edge-tts 服务端会夹）
 const pitchNum = (s) => {
   const m = /^([+-]?\d+)Hz$/i.exec(String(s || ''))
   return m ? Math.max(-80, Math.min(80, Number(m[1]))) : 0
@@ -11,12 +10,7 @@ const pitchNum = (s) => {
 
 const pitchText = (n) => (n < 0 ? '-' : '+') + Math.abs(n) + 'Hz'
 
-const pitchLabel = (n) =>
-  n === 0 ? '正常（+0Hz）' : (n > 0 ? '+' : '') + n + ' Hz'
-
-/** 语音条变声：用「翻唱」页导入的 RVC 音色模型（TTS 后接一层 RVC）。
- *  flat=true 时不再自带卡片外框（由外层的折叠卡提供），避免卡片套卡片。
- *  get('/voice/song-voices') 只在本组件挂载时发一次，所以外层折叠卡收起时不挂载 = 不发请求。 */
+const pitchLabel = (n) => (n === 0 ? '正常（+0Hz）' : (n > 0 ? '+' : '') + n + ' Hz')
 
 function VoiceSongModel({ draft, setDraft, flat }) {
   const [s, setS] = useState(null)
@@ -49,11 +43,7 @@ function VoiceSongModel({ draft, setDraft, flat }) {
         { width: 280 },
       )}
     </Row>,
-    <Row
-      key="p"
-      label="变调"
-      hint="男声转女声可先试 +12 个半音，保留原调选 0。"
-    >
+    <Row key="p" label="变调" hint="男声转女声可先试 +12 个半音，保留原调选 0。">
       {f.num('voice.songPitch', { min: -24, max: 24 })}
       <span className="ab-muted">{' 半音'}</span>
     </Row>,
@@ -62,8 +52,7 @@ function VoiceSongModel({ draft, setDraft, flat }) {
         ? '正在查翻唱音色…'
         : s.available
           ? '变声要跑一次 RVC，会比普通语音慢几秒；单次变声失败会自动用原声。'
-          : s.message ||
-            '翻唱环境还没装好（面板「翻唱」页一键安装、导入音色后才能给语音条变声）'}
+          : s.message || '翻唱环境还没装好（面板「翻唱」页一键安装、导入音色后才能给语音条变声）'}
     </div>,
   ]
   if (flat) return <div>{rows}</div>

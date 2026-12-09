@@ -8,14 +8,22 @@ export function describeReplyDifferences(bot: BotLike | undefined, type: TargetT
   const parts = []
   if (missing.length === standardMessageElements.length) {
     parts.push('当前会话不支持标准 Satori 消息元素。')
-  } else if (missing.length === standardMessageElements.length - 1 && missing.every(([cap]) => cap !== 'text')) {
+  } else if (
+    missing.length === standardMessageElements.length - 1 &&
+    missing.every(([cap]) => cap !== 'text')
+  ) {
     parts.push('当前会话的标准 Satori 元素仅支持纯文本。请在 <message> 中直接写文字。')
   } else if (missing.length) {
-    parts.push('当前会话不支持以下 Satori 元素的原生效果：' + missing.map(([, tag]) => '<' + tag + '>').join('、') + '。')
+    parts.push(
+      '当前会话不支持以下 Satori 元素的原生效果：' +
+        missing.map(([, tag]) => '<' + tag + '>').join('、') +
+        '。',
+    )
   }
   for (const [tag, spec] of Object.entries(bot.replyElements ?? {})) {
     const lines = [`<${tag}> ${spec.description}`]
-    for (const [name, detail] of Object.entries(spec.attributes ?? {})) lines.push(`  ${name} — ${detail}`)
+    for (const [name, detail] of Object.entries(spec.attributes ?? {}))
+      lines.push(`  ${name} — ${detail}`)
     if (spec.body) lines.push(spec.body)
     lines.push(spec.example)
     parts.push(lines.join('\n'))

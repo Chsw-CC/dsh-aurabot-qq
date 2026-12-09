@@ -13,17 +13,37 @@ import {
 import { resetModuleBase } from './module-defaults.ts'
 import { isChannelId } from '../../../../src/core/bot/id.ts'
 import { configRevision, mergeFromPanel } from '../../../../src/core/config/index.ts'
-import { allowNewOwnerChats, validInboundAccess } from '../../../../src/chat/inbound/filter/global-access.ts'
+import {
+  allowNewOwnerChats,
+  validInboundAccess,
+} from '../../../../src/chat/inbound/filter/global-access.ts'
 import { isDeepStrictEqual } from 'node:util'
 import { clearReasoningCache, clearVisionCache } from '../../../../src/core/llm/index.ts'
 
-export function registerConfigRoutes({ listener = undefined, bootId, resetError = '', archiveSessions, resumeSessions, restart = undefined, http, waitPlugins = async () => {}, getConfig, setConfig, mods, log, hub, overview, connections }) {
+export function registerConfigRoutes({
+  listener = undefined,
+  bootId,
+  resetError = '',
+  archiveSessions,
+  resumeSessions,
+  restart = undefined,
+  http,
+  waitPlugins = async () => {},
+  getConfig,
+  setConfig,
+  mods,
+  log,
+  hub,
+  overview,
+  connections,
+}) {
   const { route, readBody } = http
 
   let archiving = false
   let restarting = false
   route('/data/reset', async (req, res) => {
-    if (req.method === 'GET') return { ok: true, bootId, pending: resetPending(), restarting, resetError }
+    if (req.method === 'GET')
+      return { ok: true, bootId, pending: resetPending(), restarting, resetError }
     if (req.method !== 'POST') return { ok: false, message: '请使用 POST' }
     const body = await readBody(req)
     if (restarting) return { ok: true, bootId, pending: true, restarting }
@@ -42,7 +62,9 @@ export function registerConfigRoutes({ listener = undefined, bootId, resetError 
       } catch (error) {
         if (!resetPending()) resumeSessions()
         return { ok: false, message: '重置前准备失败：' + error.message }
-      } finally { archiving = false }
+      } finally {
+        archiving = false
+      }
       resetError = ''
       if (restart) {
         restarting = true
@@ -50,11 +72,13 @@ export function registerConfigRoutes({ listener = undefined, bootId, resetError 
         const run = () => {
           if (started) return
           started = true
-          Promise.resolve().then(restart).catch(error => {
-            restarting = false
-            resetError = String(error?.message || error)
-            log.error('重载 AuraBot 失败：' + resetError)
-          })
+          Promise.resolve()
+            .then(restart)
+            .catch((error) => {
+              restarting = false
+              resetError = String(error?.message || error)
+              log.error('重载 AuraBot 失败：' + resetError)
+            })
         }
         res.once('finish', run)
         res.once('close', run)
@@ -101,34 +125,42 @@ export function registerConfigRoutes({ listener = undefined, bootId, resetError 
       const run = () => {
         if (started) return
         started = true
-        Promise.resolve().then(restart).catch((error) => {
-          restarting = false
-          resetError = String(error?.message || error)
-          log.error('历史回滚重载 AuraBot 失败：' + resetError)
-        })
+        Promise.resolve()
+          .then(restart)
+          .catch((error) => {
+            restarting = false
+            resetError = String(error?.message || error)
+            log.error('历史回滚重载 AuraBot 失败：' + resetError)
+          })
       }
       res.once('finish', run)
       res.once('close', run)
     }
-    log.info(restarting ? `已确认回滚到 ${snapshotId}，正在重新加载 AuraBot` : `已预约回滚到 ${snapshotId}`)
+    log.info(
+      restarting
+        ? `已确认回滚到 ${snapshotId}，正在重新加载 AuraBot`
+        : `已预约回滚到 ${snapshotId}`,
+    )
     return { ok: true, bootId, pending: rollbackPending(), restarting }
   })
-  // JSON Pointer（RFC 6901）小工具：保存回执按 /voice/enabled 这类路径逐字段确认（方案 §2.2）。
+
   const pointerGet = (obj, pointer) =>
     String(pointer || '')
       .split('/')
       .slice(1)
       .map((s) => s.replace(/~1/g, '/').replace(/~0/g, '~'))
       .reduce((o, k) => (o && typeof o === 'object' ? o[k] : undefined), obj)
-  // 面板提交体 → 提交字段路径：对象逐层展开；数组按整字段确认（不拆下标）；空对象也算整字段。
+
   const pointerPaths = (v, prefix = '') => {
     if (prefix && (Array.isArray(v) || v === null || typeof v !== 'object')) return [prefix]
     if (!v || typeof v !== 'object' || Array.isArray(v)) return prefix ? [prefix] : []
     const keys = Object.keys(v)
     if (!keys.length) return prefix ? [prefix] : []
-    return keys.flatMap((k) => pointerPaths(v[k], prefix + '/' + k.replace(/~/g, '~0').replace(/\//g, '~1')))
+    return keys.flatMap((k) =>
+      pointerPaths(v[k], prefix + '/' + k.replace(/~/g, '~0').replace(/\//g, '~1')),
+    )
   }
-  // 校验失败的回执：没有发生任何提交，committed/unchanged 都是空、版本取当前值（原返回形状不变，只多字段）。
+
   const saveEnvelope = (body) => ({
     bootId,
     configRevision: configRevision(),
@@ -138,13 +170,16 @@ export function registerConfigRoutes({ listener = undefined, bootId, resetError 
   })
 
   route('/panel/console-addresses', () => ({ ...listener?.status() }))
-  route('/panel/lan-console', async req => ({ entry: await listener?.detect(req) ?? null }))
-  route('/panel/pocket-installation', async () => ({ pocket: await listener?.pocketInstallation() ?? null }))
-  route('/panel/pocket-enable', req => listener.enablePocket(req))
+  route('/panel/lan-console', async (req) => ({ entry: (await listener?.detect(req)) ?? null }))
+  route('/panel/pocket-installation', async () => ({
+    pocket: (await listener?.pocketInstallation()) ?? null,
+  }))
+  route('/panel/pocket-enable', (req) => listener.enablePocket(req))
   route('/save', async (req) => {
     const body = await readBody(req)
     if (Object.hasOwn(body, '_assistantRevision')) {
-      if (body._assistantRevision !== configRevision()) return saveEnvelope({ ok:false, message:'配置已变更，请重新询问以取得当前设置。' })
+      if (body._assistantRevision !== configRevision())
+        return saveEnvelope({ ok: false, message: '配置已变更，请重新询问以取得当前设置。' })
       delete body._assistantRevision
     }
     try {
@@ -152,38 +187,60 @@ export function registerConfigRoutes({ listener = undefined, bootId, resetError 
         ...Object.keys(body.ext || {}),
         ...Object.keys(body.modules || {}),
         ...Object.keys(body.botOverrides || {}),
-      ]) pluginPackage(id)
+      ])
+        pluginPackage(id)
     } catch (error) {
       return saveEnvelope({ ok: false, code: 'invalid_plugin_name', message: error.message })
     }
     if (body.modules) {
       const statuses = mods.status()
       for (const [id, patch] of Object.entries<any>(body.modules)) {
-        const mod = statuses.find(m => m.id === id)
-        if ((mod?.locked || mods.isCoreModule?.(id)) && (patch?.enabled === false || patch?.removed === true)) {
-          return saveEnvelope({ ok: false, code: 'core_module_locked', message: `${mod?.name || id} 是主框架内置核心模块，不允许关闭。` })
+        const mod = statuses.find((m) => m.id === id)
+        if (
+          (mod?.locked || mods.isCoreModule?.(id)) &&
+          (patch?.enabled === false || patch?.removed === true)
+        ) {
+          return saveEnvelope({
+            ok: false,
+            code: 'core_module_locked',
+            message: `${mod?.name || id} 是主框架内置核心模块，不允许关闭。`,
+          })
         }
       }
-      const drivers = statuses.filter(m => m.databaseBackend)
-      const active = drivers.find(m => m.running)
-      if (active && drivers.some(m => m.id !== active.id && body.modules[m.id]?.enabled === true && !m.running)) {
-        return saveEnvelope({ok:false,message:'请从目标数据库插件确认迁移并切换驱动。'})
+      const drivers = statuses.filter((m) => m.databaseBackend)
+      const active = drivers.find((m) => m.running)
+      if (
+        active &&
+        drivers.some(
+          (m) => m.id !== active.id && body.modules[m.id]?.enabled === true && !m.running,
+        )
+      ) {
+        return saveEnvelope({ ok: false, message: '请从目标数据库插件确认迁移并切换驱动。' })
       }
     }
     if (Array.isArray(body?.owners)) {
       const known = getConfig().owners
       for (const row of body.owners) {
-        if (!row?.userId?.trim?.() || !row.platform) return saveEnvelope({ ok: false, message: '请选择机器人并填写主人 ID' })
-        const bound = known.find(old => old.platform === row.platform && old.botId === row.botId && old.userId === row.userId)
+        if (!row?.userId?.trim?.() || !row.platform)
+          return saveEnvelope({ ok: false, message: '请选择机器人并填写主人 ID' })
+        const bound = known.find(
+          (old) =>
+            old.platform === row.platform && old.botId === row.botId && old.userId === row.userId,
+        )
         if (!bound || (row.role != null && row.role !== bound.role))
-          return saveEnvelope({ ok: false, message: '请在机器人页面生成验证码，并使用对应账号私聊绑定。' })
+          return saveEnvelope({
+            ok: false,
+            message: '请在机器人页面生成验证码，并使用对应账号私聊绑定。',
+          })
         row.role = bound.role
       }
     }
     if (body.consoleNetwork?.host && body.consoleNetwork.host !== '127.0.0.1')
-      return saveEnvelope({ ok: false, message: 'AuraBot 插件服务固定监听 127.0.0.1，请刷新设置页面。' })
-    // 面板草稿可能早于 QQ 的 /quiet /chatty；拒绝覆盖期间改过的群设置。
-    // 只检查新版面板显式附带的基线，旧版和模块的局部保存维持原约定。
+      return saveEnvelope({
+        ok: false,
+        message: 'AuraBot 插件服务固定监听 127.0.0.1，请刷新设置页面。',
+      })
+
     if (body?.memory && Object.hasOwn(body.memory, 'passiveGroups')) {
       const raw = body.memory.passiveGroups
       const ids = Array.isArray(raw)
@@ -209,58 +266,97 @@ export function registerConfigRoutes({ listener = undefined, bootId, resetError 
           message: '请填写有效的群或频道 ID。',
         })
     }
-    if (body && Object.hasOwn(body, 'memberFilter')) return saveEnvelope({ ok: false, code: 'obsolete_member_filter', message: '请在会话限制的「平台黑名单」中修改不回应名单。' })
+    if (body && Object.hasOwn(body, 'memberFilter'))
+      return saveEnvelope({
+        ok: false,
+        code: 'obsolete_member_filter',
+        message: '请在会话限制的「平台黑名单」中修改不回应名单。',
+      })
     if (body && Object.hasOwn(body, 'inboundAccess') && !validInboundAccess(body.inboundAccess))
-      return saveEnvelope({ ok: false, code: 'invalid_inbound_access', message: '请为每条消息过滤规则填写有效的平台、机器人和目标 ID。' })
+      return saveEnvelope({
+        ok: false,
+        code: 'invalid_inbound_access',
+        message: '请为每条消息过滤规则填写有效的平台、机器人和目标 ID。',
+      })
     const directory = body?.security?.lanFileDirectory
-    if (directory !== undefined && (typeof directory !== 'string' || (directory.trim() && !lanFileDirectory(directory.trim()))))
-      return saveEnvelope({ ok: false, message: '请填写内网静态文件目录的完整 URL，包含内网 IP、端口（如有）和目录名。' })
+    if (
+      directory !== undefined &&
+      (typeof directory !== 'string' || (directory.trim() && !lanFileDirectory(directory.trim())))
+    )
+      return saveEnvelope({
+        ok: false,
+        message: '请填写内网静态文件目录的完整 URL，包含内网 IP、端口（如有）和目录名。',
+      })
     const expected = body?._groupSettingsBase
     if (body) delete body._groupSettingsBase
-    if (body?.inboundAccess && expected && Object.hasOwn(expected, 'inboundAccess') && !isDeepStrictEqual(expected.inboundAccess, getConfig().inboundAccess))
-      return saveEnvelope({ ok: false, code: 'group_settings_conflict', message: '会话名单已在别处更新。请先读取最新设置，再应用本次修改。' })
+    if (
+      body?.inboundAccess &&
+      expected &&
+      Object.hasOwn(expected, 'inboundAccess') &&
+      !isDeepStrictEqual(expected.inboundAccess, getConfig().inboundAccess)
+    )
+      return saveEnvelope({
+        ok: false,
+        code: 'group_settings_conflict',
+        message: '会话名单已在别处更新。请先读取最新设置，再应用本次修改。',
+      })
     if (
       expected &&
-      ((Object.hasOwn(expected, 'chatRooms') && !isDeepStrictEqual(expected.chatRooms, getConfig().chatRooms)) ||
-        (Object.hasOwn(expected, 'groups') && !isDeepStrictEqual(expected.groups, getConfig().allow.groups)) ||
-        (Object.hasOwn(expected, 'group') && !isDeepStrictEqual(expected.group, getConfig().group)) ||
+      ((Object.hasOwn(expected, 'chatRooms') &&
+        !isDeepStrictEqual(expected.chatRooms, getConfig().chatRooms)) ||
+        (Object.hasOwn(expected, 'groups') &&
+          !isDeepStrictEqual(expected.groups, getConfig().allow.groups)) ||
+        (Object.hasOwn(expected, 'group') &&
+          !isDeepStrictEqual(expected.group, getConfig().group)) ||
         (Object.hasOwn(expected, 'passiveGroups') &&
           !isDeepStrictEqual(expected.passiveGroups, getConfig().memory.passiveGroups)))
     )
       return saveEnvelope({
         ok: false,
         code: 'group_settings_conflict',
-        message: '群设置已在别处修改，本次没有保存。请记下要保留的改动，再点「读取最新设置」放弃草稿。',
+        message:
+          '群设置已在别处修改，本次没有保存。请记下要保留的改动，再点「读取最新设置」放弃草稿。',
       })
     const before = getConfig()
-    // ---- 保存回执（方案 §2.2）：按提交前后（归一化后）的实际结果逐字段确认。 ----
-    // 提交字段路径先收集，分类在下面 setConfig 之后做（提交前 cfg===before，分类会全落 unchanged）。
+
     let base = before
     if (body._resetModules !== undefined) {
-      if (!Array.isArray(body._resetModules)) return saveEnvelope({ ok: false, message: '插件列表无效' })
+      if (!Array.isArray(body._resetModules))
+        return saveEnvelope({ ok: false, message: '插件列表无效' })
       const modules = mods.status()
       for (const id of body._resetModules) {
-        const mod = modules.find(m => m.id === id)
+        const mod = modules.find((m) => m.id === id)
         if (!mod) return saveEnvelope({ ok: false, message: '找不到要恢复的插件' })
         base = resetModuleBase(base, mod)
       }
       delete body._resetModules
     }
-    const submittedPaths = pointerPaths(body).filter(p => !p.startsWith('/chatRooms/'))
-    if (Object.hasOwn(body, 'chatRooms') && !submittedPaths.includes('/chatRooms')) submittedPaths.push('/chatRooms')
+    const submittedPaths = pointerPaths(body).filter((p) => !p.startsWith('/chatRooms/'))
+    if (Object.hasOwn(body, 'chatRooms') && !submittedPaths.includes('/chatRooms'))
+      submittedPaths.push('/chatRooms')
     const next = mergeFromPanel(base, body, mods?.fields)
-    if (Object.hasOwn(body, 'owners')) next.inboundAccess = allowNewOwnerChats(next.inboundAccess, next.owners, base.owners)
+    if (Object.hasOwn(body, 'owners'))
+      next.inboundAccess = allowNewOwnerChats(next.inboundAccess, next.owners, base.owners)
     try {
       mods.normalizeSettings?.(base.ext, next.ext, body?.ext, next.botOverrides, body?.botOverrides)
     } catch (error) {
-      return saveEnvelope({ ok: false, code: 'invalid_plugin_settings', message: String(error.message || error) })
+      return saveEnvelope({
+        ok: false,
+        code: 'invalid_plugin_settings',
+        message: String(error.message || error),
+      })
     }
     if (body.modules && mods.missingRequired) {
       const statuses = mods.status()
       for (const [id, patch] of Object.entries<any>(body.modules)) {
         if (patch?.enabled !== true) continue
-        const mod = statuses.find(m => m.id === id)
-        if (mod?.kind === 'adapter' && Array.isArray(next.ext?.[id]?.instances) && next.ext[id].instances.length > 0) continue
+        const mod = statuses.find((m) => m.id === id)
+        if (
+          mod?.kind === 'adapter' &&
+          Array.isArray(next.ext?.[id]?.instances) &&
+          next.ext[id].instances.length > 0
+        )
+          continue
         const missing = mods.missingRequired(id, next.ext?.[id] ?? {})
         if (missing.length) {
           return saveEnvelope({
@@ -268,7 +364,7 @@ export function registerConfigRoutes({ listener = undefined, bootId, resetError 
             code: 'missing_required_config',
             moduleId: id,
             missingFields: missing,
-            message: `插件启动失败：必填配置项「${missing.map(f => f.label).join('」「')}」未填写，无法启动。`,
+            message: `插件启动失败：必填配置项「${missing.map((f) => f.label).join('」「')}」未填写，无法启动。`,
           })
         }
       }
@@ -281,7 +377,7 @@ export function registerConfigRoutes({ listener = undefined, bootId, resetError 
         for (const inst of nextInstances) {
           const instId = inst?.id ?? inst?.name
           if (!instId || inst.enabled === false) continue
-          const prev = prevInstances.find(row => (row?.id ?? row?.name) === instId)
+          const prev = prevInstances.find((row) => (row?.id ?? row?.name) === instId)
           if (prev && prev.enabled !== false) continue
           const missing = mods.missingRequired(id, next.ext?.[id] ?? {}, String(instId))
           if (missing.length) {
@@ -291,7 +387,7 @@ export function registerConfigRoutes({ listener = undefined, bootId, resetError 
               moduleId: id,
               instance: String(instId),
               missingFields: missing,
-              message: `插件启动失败：必填配置项「${missing.map(f => f.label).join('」「')}」未填写，无法启动。`,
+              message: `插件启动失败：必填配置项「${missing.map((f) => f.label).join('」「')}」未填写，无法启动。`,
             })
           }
         }
@@ -299,22 +395,25 @@ export function registerConfigRoutes({ listener = undefined, bootId, resetError 
     }
     setConfig(next)
     const committed = getConfig()
-    // committed/unchanged 分类必须在提交之后：commitConfig 返回新的归一化对象（变化时），
-    // 逐字段对比 before（提交前）与 cfg（提交后）——真写了的进 committedPaths，
-    // 显式提交但值相同（含 mergeFromPanel 归一化后等值）的进 unchangedPaths（草稿别一直标脏）。
+
     const committedPaths = []
     const unchangedPaths = []
     for (const p of submittedPaths) {
-      if (isDeepStrictEqual(pointerGet(getConfig(), p), pointerGet(before, p))) unchangedPaths.push(p)
+      if (isDeepStrictEqual(pointerGet(getConfig(), p), pointerGet(before, p)))
+        unchangedPaths.push(p)
       else committedPaths.push(p)
     }
-    // 本次请求的回执（定义在提交之后、使用之前）：
-    // 版本 = 本次请求触发的全部同步提交后的最高版本；
-    // 异步回执不得借用别的请求版本，所以在这里闭包当场取值。
-    const saveReceipt = () => ({ bootId, configRevision: configRevision(), committedPaths, unchangedPaths })
-    // 换了模型：思考强度和「能不能看图」的探测结果都得重来，不然要等 10 分钟缓存过期
+
+    const saveReceipt = () => ({
+      bootId,
+      configRevision: configRevision(),
+      committedPaths,
+      unchangedPaths,
+    })
+
     const changedModel =
-      before.model.provider !== getConfig().model.provider || before.model.model !== getConfig().model.model
+      before.model.provider !== getConfig().model.provider ||
+      before.model.model !== getConfig().model.model
     if (changedModel) {
       clearReasoningCache()
       clearVisionCache()
@@ -325,7 +424,7 @@ export function registerConfigRoutes({ listener = undefined, bootId, resetError 
     await waitPlugins()
     await mods.sync().catch(() => {})
     mods.testEnabledServices?.(before, committed)
-    // 模块启停 / 生图开关变化后工具清单可能变了：已挂载的会话重新挂一遍
+
     try {
       hub.remountAll?.('设置已保存')
     } catch (error) {
@@ -340,6 +439,17 @@ export function registerConfigRoutes({ listener = undefined, bootId, resetError 
         log.debug('建调试会话失败：', error.message)
       }
     }
-    return { ...(await overview()), ...saveReceipt(), ...(body.modules && { navigation: { ...mods.summarizeModules?.(), pages: mods.pages(), themes: registeredThemes(mods.services) } }), message: '保存好了' + debugNote }
+    return {
+      ...(await overview()),
+      ...saveReceipt(),
+      ...(body.modules && {
+        navigation: {
+          ...mods.summarizeModules?.(),
+          pages: mods.pages(),
+          themes: registeredThemes(mods.services),
+        },
+      }),
+      message: '保存好了' + debugNote,
+    }
   })
 }

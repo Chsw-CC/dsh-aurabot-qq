@@ -1,7 +1,5 @@
 import { tempV2Dir } from '../../helpers/v2-data.js'
-// 她的小闹钟（P2b 迁 purpose）：设定、上限、到点触发、失败重试、手动关闭。
-// 方案 docs/SPEAKUP-INTO-PURPOSE-PLAN.md §2.2-A / §7.1 P2b；场景照旧 speakup-reminder.test.js 改写为 purpose 入口。
-// 落盘测试 AURABOT_DATA_DIR 隔离；不引入新依赖。
+
 import { test, before, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
@@ -55,12 +53,19 @@ function setup({ remind = {}, extPurpose = {}, onTurnEnd = () => ({ ok: true }) 
       pushed.push({ chat, text })
       return onTurnEnd()
     },
-    async runSystemTurn() { return '嗯' },
-    async deliver(chatId, text, opts = {}) { pushed.push({ chatId, text }); return { missedAt: [], failed: 0, errors: [], sent: text } },
+    async runSystemTurn() {
+      return '嗯'
+    },
+    async deliver(chatId, text, opts = {}) {
+      pushed.push({ chatId, text })
+      return { missedAt: [], failed: 0, errors: [], sent: text }
+    },
   }
   const p = createPurpose({
     getConfig: () => cfg,
-    setConfig: (next) => { Object.assign(cfg, next) },
+    setConfig: (next) => {
+      Object.assign(cfg, next)
+    },
     hub,
     log: { info() {}, warn() {} },
     isMuted: () => false,
@@ -73,7 +78,6 @@ function setup({ remind = {}, extPurpose = {}, onTurnEnd = () => ({ ok: true }) 
   return { p, cfg, pushed }
 }
 
-/** 造一条已到点的闹钟：先正常设定，再把文件里的时间拨到过去。 */
 async function makeDue(p, note = '问主人晚饭吃了没', file = remindersPath()) {
   const at = Date.now() + 3600_000
   const r = p.addReminder(textOf(at), note, 'wake')
@@ -130,7 +134,7 @@ test('到点触发系统提醒（purpose.tick），成功后从列表删除', as
   assert.match(pushed[0].text, /系统提醒/)
   assert.match(pushed[0].text, /问主人晚饭吃了没/)
   assert.equal(p.state().reminders.length, 0)
-  // 新数据落在 purpose/reminders.json
+
   assert.ok(existsSync(remindersPath()), '迁移后新写 purpose/reminders.json')
 })
 
@@ -159,4 +163,3 @@ test('可以手动关闭指定提醒', () => {
   assert.equal(p.state().reminders.length, 0)
   assert.equal(p.closeReminder('missing').ok, false)
 })
-

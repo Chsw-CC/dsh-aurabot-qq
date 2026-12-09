@@ -1,4 +1,3 @@
-// 三处小修：系统会话标题不重复拼「QQ · 」；被归档的会话先解归档接着用；人格规则改成「一条两三句」。
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs'
@@ -16,33 +15,45 @@ before(async () => {
   process.env.AURABOT_DATA_DIR = dataDir
   process.env.AURABOT_WORKSPACE = join(dataDir, 'ws')
   mkdirSync(join(dataDir, 'ws'), { recursive: true })
-  writeFileSync(join(dataDir, 'config.json'), JSON.stringify({
-    enabled: true,
-    setupDone: true,
-    owners: [{ platform: 'qq', userId: '10000001' }],
-    allow: { private: ['10000001'], groups: [] },
-    onebot: {},
-    voice: { autoChance: 0 },
-    stickers: { autoChance: 0 },
-  }))
+  writeFileSync(
+    join(dataDir, 'config.json'),
+    JSON.stringify({
+      enabled: true,
+      setupDone: true,
+      owners: [{ platform: 'qq', userId: '10000001' }],
+      allow: { private: ['10000001'], groups: [] },
+      onebot: {},
+      voice: { autoChance: 0 },
+      stickers: { autoChance: 0 },
+    }),
+  )
   fake = createFakeDsh({ brain: async () => '嗯' })
   const ctl = fake.ctx.services.sessionController
   const origRename = ctl.rename.bind(ctl)
-  ctl.rename = async (arg) => { renamed.push(arg.title); return origRename(arg) }
+  ctl.rename = async (arg) => {
+    renamed.push(arg.title)
+    return origRename(arg)
+  }
   const host = await import('../../packages/app/index.ts')
   api = host.apply(fake.ctx)
   await api.ready
-  for (let i = 0; i < 100 && !api.bots.list().some(bot => bot.status === 'online'); i++) await new Promise(resolve => setTimeout(resolve, 20))
+  for (let i = 0; i < 100 && !api.bots.list().some((bot) => bot.status === 'online'); i++)
+    await new Promise((resolve) => setTimeout(resolve, 20))
 })
 
-after(() => { fake?.dispose() })
+after(() => {
+  fake?.dispose()
+})
 
 test('系统会话标题：模块自带「QQ · 」前缀时不再拼第二次', async () => {
   await api.hub.runSystemTurn('p5-title', 'QQ · 主动搭话（测试）', '嗯', { timeoutMs: 8000 })
-  const prefix = renamed.find(t => t.endsWith(' · 主动搭话（测试）'))?.split(' · 主动搭话')[0]
+  const prefix = renamed.find((t) => t.endsWith(' · 主动搭话（测试）'))?.split(' · 主动搭话')[0]
   assert.ok(prefix, JSON.stringify(renamed))
-  assert.ok(!renamed.some((t) => typeof t === 'string' && t.startsWith('QQ · QQ · ')), '不能出现双前缀')
-  // 没带前缀的照旧拼上
+  assert.ok(
+    !renamed.some((t) => typeof t === 'string' && t.startsWith('QQ · QQ · ')),
+    '不能出现双前缀',
+  )
+
   await api.hub.runSystemTurn('p5-title2', '每日自审', '嗯', { timeoutMs: 8000 })
   assert.ok(renamed.includes(prefix + ' · 每日自审'))
 })

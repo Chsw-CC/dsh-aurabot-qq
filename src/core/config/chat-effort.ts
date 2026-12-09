@@ -11,8 +11,11 @@ export function normalizeChatEfforts(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
   const chats: Record<string, any> = {}
   for (const [chatId, models] of Object.entries(raw)) {
-    if (!chatKey.test(chatId) || !models || typeof models !== 'object' || Array.isArray(models)) continue
-    const entries = Object.entries(models).filter(([key, value]) => key.startsWith('["') && effortId(value))
+    if (!chatKey.test(chatId) || !models || typeof models !== 'object' || Array.isArray(models))
+      continue
+    const entries = Object.entries(models).filter(
+      ([key, value]) => key.startsWith('["') && effortId(value),
+    )
     if (entries.length) chats[chatId] = Object.fromEntries(entries)
   }
   return chats

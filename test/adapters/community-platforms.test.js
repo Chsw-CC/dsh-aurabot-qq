@@ -44,7 +44,14 @@ test('Yunhu webhook dispatches private and group messages and encodes A2UI audio
       query: (req) => req.query,
     },
     async adapter(spec) {
-      bot = await spec.connect({}, { signal: stop.signal, emitMessage: (m) => incoming.push(m), emitEvent: (...args) => events.push(args) })
+      bot = await spec.connect(
+        {},
+        {
+          signal: stop.signal,
+          emitMessage: (m) => incoming.push(m),
+          emitEvent: (...args) => events.push(args),
+        },
+      )
     },
   }
   await apply(ctx, {
@@ -81,14 +88,34 @@ test('Yunhu webhook dispatches private and group messages and encodes A2UI audio
   assert.equal(outgoing[0].recvType, 'user')
   assert.equal(outgoing[0].contentType, 'a2ui')
   assert.match(outgoing[0].content.text, /AudioPlayer/)
-  await handler({ query: { key: 'test' }, body: { header: { eventType: 'message.receive.normal' }, event: {
-    sender: { senderId: 'user' }, message: { chatType: 'bot', msgId: 'pic', content: { imageUrl: 'https://chat-img.jwznb.com/photo.jpg', imageKey: 'native-image' } },
-  } } })
+  await handler({
+    query: { key: 'test' },
+    body: {
+      header: { eventType: 'message.receive.normal' },
+      event: {
+        sender: { senderId: 'user' },
+        message: {
+          chatType: 'bot',
+          msgId: 'pic',
+          content: { imageUrl: 'https://chat-img.jwznb.com/photo.jpg', imageKey: 'native-image' },
+        },
+      },
+    },
+  })
   const image = incoming.at(-1).elements[0]
-  assert.equal(new URL(image.attrs.url).searchParams.get('url'), 'https://chat-img.jwznb.com/photo.jpg')
+  assert.equal(
+    new URL(image.attrs.url).searchParams.get('url'),
+    'https://chat-img.jwznb.com/photo.jpg',
+  )
   await bot.sendPrivateMessage('user', [image])
   assert.deepEqual(outgoing.at(-1).content, { imageKey: 'native-image' })
-  await handler({ query: {key: 'test'}, body: { header: {eventType: 'bot.shortcut.menu'}, event: { chatType: 'group', chatId: 'g', senderId: 'u', menuId: 'menu' } } })
+  await handler({
+    query: { key: 'test' },
+    body: {
+      header: { eventType: 'bot.shortcut.menu' },
+      event: { chatType: 'group', chatId: 'g', senderId: 'u', menuId: 'menu' },
+    },
+  })
   assert.equal(events[0][0], 'interaction/button')
   assert.equal(events[0][1].button.id, 'menu')
   await bot.sendMessage('group:g', h('yunhu:markdown', {}, [h.text('**hello**')]))
@@ -117,7 +144,8 @@ test('IIROSE native room and private messages map to separate targets', async (t
     }
     send(data) {
       const text = Buffer.from(data).toString()
-      if (text.startsWith('*')) queueMicrotask(() => this.onmessage({ data: Buffer.from('%*"welcome') }))
+      if (text.startsWith('*'))
+        queueMicrotask(() => this.onmessage({ data: Buffer.from('%*"welcome') }))
       else sent.push(text.startsWith('{') ? JSON.parse(text) : text)
     }
     close() {
@@ -127,12 +155,21 @@ test('IIROSE native room and private messages map to separate targets', async (t
   }
   const original = globalThis.WebSocket
   globalThis.WebSocket = MockSocket
-  t.after(() => { globalThis.WebSocket = original })
+  t.after(() => {
+    globalThis.WebSocket = original
+  })
   const ctx = {
     instanceId: 'instance',
     on() {},
     async adapter(spec) {
-      bot = await spec.connect({}, { signal: stop.signal, emitMessage: (m) => incoming.push(m), log: line => logs.push(line) })
+      bot = await spec.connect(
+        {},
+        {
+          signal: stop.signal,
+          emitMessage: (m) => incoming.push(m),
+          log: (line) => logs.push(line),
+        },
+      )
     },
   }
   await apply(ctx, {
@@ -158,12 +195,22 @@ test('IIROSE native room and private messages map to separate targets', async (t
     ],
   )
   assert.equal((await bot.getMessage('bob', '11')).content, 'private')
-  receive(Buffer.concat([Buffer.from([1]), gzipSync('"2>avatar>U>A&amp;B [https://example.test/a.png#e]>4>5>6>7>alice>9>9123456789012345678')]))
+  receive(
+    Buffer.concat([
+      Buffer.from([1]),
+      gzipSync(
+        '"2>avatar>U>A&amp;B [https://example.test/a.png#e]>4>5>6>7>alice>9>9123456789012345678',
+      ),
+    ]),
+  )
   receive('"1>avatar>U>history>4>5>6>7>alice>9>90<1>avatar>U>earlier>4>5>6>7>alice>9>91')
   await new Promise(setImmediate)
   assert.equal(incoming.length, 3)
   assert.equal(incoming[2].messageId, '9123456789012345678')
-  assert.deepEqual(incoming[2].elements.map(e => e.type), ['text', 'image'])
+  assert.deepEqual(
+    incoming[2].elements.map((e) => e.type),
+    ['text', 'image'],
+  )
   assert.equal(incoming[2].elements[0].attrs.content, 'A&B ')
   assert.equal(incoming[2].elements[1].attrs.sticker, true)
   assert.equal((await bot.getMessage('room', '90')).content, 'history')
@@ -173,7 +220,8 @@ test('IIROSE native room and private messages map to separate targets', async (t
   fields[14] = 'self'
   receive('$?1"' + fields.join('"'))
   assert.equal((await profile).uid, 'self')
-  const first = bot.internal('getRoomMaxUsers'), second = bot.internal('getRoomMaxUsers')
+  const first = bot.internal('getRoomMaxUsers'),
+    second = bot.internal('getRoomMaxUsers')
   receive('am6120')
   receive('am6140')
   assert.deepEqual(await Promise.all([first, second]), [120, 140])
@@ -181,14 +229,19 @@ test('IIROSE native room and private messages map to separate targets', async (t
   assert.equal(sent.at(-1), '!h6["0"]')
   receive('am6')
   assert.equal(await unlimited, null)
-  assert.ok(!logs.some(line => line.includes('上限未知')))
+  assert.ok(!logs.some((line) => line.includes('上限未知')))
   assert.equal(await bot.internal('getRoomMaxUsers'), null)
-  assert.ok(logs.some(line => line.includes('未收到 am6 回执，上限未知')))
+  assert.ok(logs.some((line) => line.includes('未收到 am6 回执，上限未知')))
   assert.equal(incoming.length, 3)
   const now = Math.floor(Date.now() / 1000)
-  receive('"' + now + '>avatar>U>live>4>5>6>7>alice>9>93<' + now + '>avatar>U>first>4>5>6>7>alice>9>92')
+  receive(
+    '"' + now + '>avatar>U>live>4>5>6>7>alice>9>93<' + now + '>avatar>U>first>4>5>6>7>alice>9>92',
+  )
   await new Promise(setImmediate)
-  assert.deepEqual(incoming.slice(3).map(m => m.content), ['first', 'live'])
+  assert.deepEqual(
+    incoming.slice(3).map((m) => m.content),
+    ['first', 'live'],
+  )
   sent.length = 0
   assert.equal(bot.supports('iirose:markdown'), true)
   assert.equal(bot.supports('sharp'), true)
@@ -211,7 +264,7 @@ test('IIROSE native room and private messages map to separate targets', async (t
   await assert.rejects(bot.getMessage('bob', '11'))
   receive('"3>avatar>U>http://127.0.0.1/a.png https://example.test/b.png>4>5>6>7>alice>9>999')
   await new Promise(setImmediate)
-  assert.ok(incoming.at(-1).elements.every(e => e.type === 'text'))
+  assert.ok(incoming.at(-1).elements.every((e) => e.type === 'text'))
 })
 
 test('native channel IDs survive session storage and outbound delivery', async () => {
@@ -239,7 +292,10 @@ test('Bilibili QR session delivers credentials only to the matching server-side 
   t.mock.method(globalThis, 'fetch', async (url) =>
     String(url).endsWith('generate')
       ? result({ url: 'https://example.com/scan', qrcode_key: 'ticket' })
-      : result({ code: 0, url: 'https://example.com/?DedeUserID=42&SESSDATA=a%252Cb&bili_jct=csrf' }),
+      : result({
+          code: 0,
+          url: 'https://example.com/?DedeUserID=42&SESSDATA=a%252Cb&bili_jct=csrf',
+        }),
   )
   const scans = qqScanSessions(startBiliQr)
   t.after(() => scans.dispose())
@@ -255,24 +311,38 @@ test('Bilibili QR session delivers credentials only to the matching server-side 
   assert.doesNotMatch(JSON.stringify(scans.status(id)), /SESSDATA|bili_jct|csrf/)
 })
 
-test('Bilibili QR confirmation reads Set-Cookie even when the redirect contains no credentials', async t => {
+test('Bilibili QR confirmation reads Set-Cookie even when the redirect contains no credentials', async (t) => {
   const headers = new Headers()
-  for (const value of ['SESSDATA=a%2Cb==; Path=/; HttpOnly', 'bili_jct=csrf; Path=/', 'DedeUserID=42; Path=/', 'ignored=ignored; Path=/'])
+  for (const value of [
+    'SESSDATA=a%2Cb==; Path=/; HttpOnly',
+    'bili_jct=csrf; Path=/',
+    'DedeUserID=42; Path=/',
+    'ignored=ignored; Path=/',
+  ])
     headers.append('set-cookie', value)
-  t.mock.method(globalThis, 'fetch', async url => String(url).endsWith('generate')
-    ? Response.json({ code: 0, data: { url: 'https://example.com/scan', qrcode_key: 'test' } })
-    : Response.json({ code: 0, data: { code: 0, url: '' } }, { headers }))
+  t.mock.method(globalThis, 'fetch', async (url) =>
+    String(url).endsWith('generate')
+      ? Response.json({ code: 0, data: { url: 'https://example.com/scan', qrcode_key: 'test' } })
+      : Response.json({ code: 0, data: { code: 0, url: '' } }, { headers }),
+  )
   const login = await new Promise((resolve, reject) => {
     const stop = startBiliQr({ onSuccess: resolve, onFailure: reject })
     t.after(stop)
   })
-  assert.deepEqual(login, [{ appId: '42', appSecret: 'SESSDATA=a%2Cb==; bili_jct=csrf; DedeUserID=42' }])
+  assert.deepEqual(login, [
+    { appId: '42', appSecret: 'SESSDATA=a%2Cb==; bili_jct=csrf; DedeUserID=42' },
+  ])
 })
 
-test('Bilibili wizard reports incomplete authorization without echoing a credential', async t => {
-  t.mock.method(globalThis, 'fetch', async url => String(url).endsWith('generate')
-    ? Response.json({ code: 0, data: { url: 'https://example.com/scan', qrcode_key: 'test' } })
-    : Response.json({ code: 0, data: { code: 0, url: '' } }, { headers: { 'set-cookie': 'SESSDATA=private-token' } }))
+test('Bilibili wizard reports incomplete authorization without echoing a credential', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (url) =>
+    String(url).endsWith('generate')
+      ? Response.json({ code: 0, data: { url: 'https://example.com/scan', qrcode_key: 'test' } })
+      : Response.json(
+          { code: 0, data: { code: 0, url: '' } },
+          { headers: { 'set-cookie': 'SESSDATA=private-token' } },
+        ),
+  )
   const scans = qqScanSessions(startBiliQr, biliQrFailureMessage)
   t.after(() => scans.dispose())
   const id = scans.start('b'.repeat(32), () => assert.fail())
@@ -286,15 +356,29 @@ test('Bilibili DMs page by exact sparse sequence numbers and retain only eligibl
   const rows = seq.map((msg_seqno, i) => ({ msg_seqno, timestamp: i < 2 ? 1 : 3 }))
   const session = { ack_seqno: seq[0], max_seqno: seq[3], unread_count: 3 }
   for (const [cursor, ignoreOffline, expected] of [
-    [0n, false, seq.slice(1)], [0n, true, seq.slice(2)], [BigInt(seq[2]), false, seq.slice(3)],
+    [0n, false, seq.slice(1)],
+    [0n, true, seq.slice(2)],
+    [BigInt(seq[2]), false, seq.slice(3)],
   ]) {
     const bounds = []
-    const pending = await unreadDirectMessages(session, cursor, 2, ignoreOffline, async before => {
-      bounds.push(before)
-      const messages = rows.filter(row => BigInt(row.msg_seqno) < before).reverse().slice(0, 2)
-      return { messages, has_more: 1 }
-    })
-    assert.deepEqual(pending.map(row => row.msg_seqno), expected)
+    const pending = await unreadDirectMessages(
+      session,
+      cursor,
+      2,
+      ignoreOffline,
+      async (before) => {
+        bounds.push(before)
+        const messages = rows
+          .filter((row) => BigInt(row.msg_seqno) < before)
+          .reverse()
+          .slice(0, 2)
+        return { messages, has_more: 1 }
+      },
+    )
+    assert.deepEqual(
+      pending.map((row) => row.msg_seqno),
+      expected,
+    )
     assert.deepEqual(bounds, cursor ? [BigInt(seq[3]) + 1n] : [BigInt(seq[3]) + 1n, BigInt(seq[2])])
   }
 })
@@ -316,14 +400,21 @@ test('Bilibili DM polling, filtering and sending work while comment feeds are ra
         uname: '测试',
         wbi_img: { img_url: 'https://img/a.png', sub_url: 'https://img/b.png' },
       })
-    if (url.pathname.startsWith('/x/msgfeed/')) return new Response('', { status: 429, headers: { 'retry-after': '60' } })
+    if (url.pathname.startsWith('/x/msgfeed/'))
+      return new Response('', { status: 429, headers: { 'retry-after': '60' } })
     if (url.pathname.endsWith('/new_sessions'))
       return ok({
         session_list: [
           { session_type: 1, talker_id: 777, unread_count: 1, max_seqno: 1 },
           { session_type: 2, talker_id: 555, unread_count: 1, max_seqno: 1 },
-          { session_type: 1, talker_id: 123, unread_count: 0, ack_seqno: 2694436475633680,
-            max_seqno: 2694436475633680, session_ts: Date.now() * 1000 },
+          {
+            session_type: 1,
+            talker_id: 123,
+            unread_count: 0,
+            ack_seqno: 2694436475633680,
+            max_seqno: 2694436475633680,
+            session_ts: Date.now() * 1000,
+          },
         ],
       })
     if (url.pathname.endsWith('/fetch_session_msgs')) {

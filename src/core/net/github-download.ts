@@ -1,13 +1,25 @@
 import { GITHUB_MIRRORS, proxyOptions, type GithubMirrorOptions } from '../config/github-mirrors.ts'
 
 export type DownloadFetch = (url: string, init: RequestInit) => Promise<Response>
-export interface DownloadTransport { fetcher: DownloadFetch; mirrors: GithubMirrorOptions }
+export interface DownloadTransport {
+  fetcher: DownloadFetch
+  mirrors: GithubMirrorOptions
+}
 
 function publicFile(url: URL, init: RequestInit) {
-  if (url.protocol !== 'https:' || url.port || url.username || url.password ||
-    (init.method || 'GET').toUpperCase() !== 'GET' || init.body != null || init.credentials === 'include' ||
-    (init.redirect && init.redirect !== 'follow') || init.referrer) return false
-  // 未知标头和签名查询可能带私有凭据，只交给原站。
+  if (
+    url.protocol !== 'https:' ||
+    url.port ||
+    url.username ||
+    url.password ||
+    (init.method || 'GET').toUpperCase() !== 'GET' ||
+    init.body != null ||
+    init.credentials === 'include' ||
+    (init.redirect && init.redirect !== 'follow') ||
+    init.referrer
+  )
+    return false
+
   for (const [key] of new Headers(init.headers)) {
     if (!['accept', 'cache-control'].includes(key)) return false
   }
@@ -15,18 +27,29 @@ function publicFile(url: URL, init: RequestInit) {
     if (!['download', 'raw'].includes(key) || !['1', 'true'].includes(value)) return false
   }
   switch (url.hostname) {
-    case 'raw.githubusercontent.com': return /^\/[^/]+\/[^/]+\/[^/]+\/.+/.test(url.pathname)
-    case 'gist.githubusercontent.com': return /^\/[^/]+\/[^/]+\/raw(?:\/|$)/.test(url.pathname)
-    case 'codeload.github.com': return /^\/[^/]+\/[^/]+\/(?:zip|tar\.gz|legacy\.tar\.gz|legacy\.zip)\/.+/.test(url.pathname)
+    case 'raw.githubusercontent.com':
+      return /^\/[^/]+\/[^/]+\/[^/]+\/.+/.test(url.pathname)
+    case 'gist.githubusercontent.com':
+      return /^\/[^/]+\/[^/]+\/raw(?:\/|$)/.test(url.pathname)
+    case 'codeload.github.com':
+      return /^\/[^/]+\/[^/]+\/(?:zip|tar\.gz|legacy\.tar\.gz|legacy\.zip)\/.+/.test(url.pathname)
     case 'github.com':
-      return /^\/[^/]+\/[^/]+\/(?:raw\/|archive\/|releases\/(?:download\/[^/]+|latest\/download)\/).+/.test(url.pathname) ||
-        (/^\/[^/]+\/[^/]+\/blob\/[^/]+\/.+/.test(url.pathname) && ['true', '1'].includes(url.searchParams.get('raw') || ''))
-    default: return false
+      return (
+        /^\/[^/]+\/[^/]+\/(?:raw\/|archive\/|releases\/(?:download\/[^/]+|latest\/download)\/).+/.test(
+          url.pathname,
+        ) ||
+        (/^\/[^/]+\/[^/]+\/blob\/[^/]+\/.+/.test(url.pathname) &&
+          ['true', '1'].includes(url.searchParams.get('raw') || ''))
+      )
+    default:
+      return false
   }
 }
 
 export async function githubDownload<T>(
-  { fetcher, mirrors }: DownloadTransport, url: string, init: RequestInit,
+  { fetcher, mirrors }: DownloadTransport,
+  url: string,
+  init: RequestInit,
   accept: (response: Response, mirrored: boolean, racing: boolean) => Promise<T>,
   directUrl = url,
 ): Promise<T> {
@@ -53,7 +76,7 @@ export async function githubDownload<T>(
     }
   }
   const tasks = [attempt(directUrl, init, false)]
-  for (const mirror of GITHUB_MIRRORS.filter(row => selected.proxies.includes(row.id))) {
+  for (const mirror of GITHUB_MIRRORS.filter((row) => selected.proxies.includes(row.id))) {
     const headers = new Headers(init.headers)
     if (mirror.id === 'apifox') {
       headers.set('api-u', target.href)
@@ -73,4 +96,3 @@ export async function githubDownload<T>(
     for (const stop of stops) if (stop !== winner) stop.abort()
   }
 }
-

@@ -24,28 +24,41 @@ const replyElements = {
   'sandbox:markdown': {
     description: '在聊天沙盒中发送排版后的标题、列表、表格或代码。',
     body: '填写 Markdown 原文，段落和代码围栏使用真实换行。语音、视频等附件作为同一条消息的兄弟元素放在块外。',
-    example: '<message><sandbox:markdown>## 今日安排\n\n- 读书\n- 散步</sandbox:markdown></message>',
+    example:
+      '<message><sandbox:markdown>## 今日安排\n\n- 读书\n- 散步</sandbox:markdown></message>',
   },
 } satisfies ReplyElements
 
-export function sandboxAdapter(prepareMedia: (content: string) => Promise<string>, readAsset?: (url: string, limit: number) => Promise<Buffer | undefined>) {
-  const satori = satoriAdapter(prepareMedia, LocalWebSocket as unknown as typeof WebSocket, replyElements,
-    ['text', 'at', 'br', 'image', 'voice', 'video', 'file', 'quote'])
+export function sandboxAdapter(
+  prepareMedia: (content: string) => Promise<string>,
+  readAsset?: (url: string, limit: number) => Promise<Buffer | undefined>,
+) {
+  const satori = satoriAdapter(
+    prepareMedia,
+    LocalWebSocket as unknown as typeof WebSocket,
+    replyElements,
+    ['text', 'at', 'br', 'image', 'voice', 'video', 'file', 'quote'],
+  )
   return {
     ...satori,
     async connect(...args: Parameters<typeof satori.connect>) {
       return Object.assign(await satori.connect(...args), { readAsset })
     },
-    name: '聊天沙盒', platform: 'sandbox', resolvePlatform: () => 'sandbox',
+    name: '聊天沙盒',
+    platform: 'sandbox',
+    resolvePlatform: () => 'sandbox',
   }
 }
 
-export function apply(ctx: PluginContext, settings: SandboxServerOptions & { autoConnect: boolean }) {
+export function apply(
+  ctx: PluginContext,
+  settings: SandboxServerOptions & { autoConnect: boolean },
+) {
   const platform = 'sandbox'
   const server = createSandboxServer({
     ...settings,
     themes: () => registeredThemes(ctx.services),
-    // The former sandbox plugin uses this import marker and scope for both chat history and attachments.
+
     database: join(pluginDataDir('sandbox'), 'chat.sqlite'),
     storage: ctx.database,
     storeScope: 'sandbox',
@@ -61,15 +74,24 @@ export function apply(ctx: PluginContext, settings: SandboxServerOptions & { aut
       const authority = permissions.read(scope, actor)
       if (!authority) return []
       const session = new Session({ ...actor, bot, content: '', authority })
-      return ctx.commands(session).flatMap(({ name, aliases, description }) =>
-        [...new Set([name, ...(aliases || [])])].map(name => ({ name, description })))
+      return ctx
+        .commands(session)
+        .flatMap(({ name, aliases, description }) =>
+          [...new Set([name, ...(aliases || [])])].map((name) => ({ name, description })),
+        )
     },
-    publish: listener => ctx.page({
-      path: '/sandbox', name: '聊天沙盒', icon, order: 40, localOnly: true, createServer: () => listener,
-    }),
+    publish: (listener) =>
+      ctx.page({
+        path: '/sandbox',
+        name: '聊天沙盒',
+        icon,
+        order: 40,
+        localOnly: true,
+        createServer: () => listener,
+      }),
     host: '127.0.0.1',
-    log: message => ctx.logger.info(message),
-    warn: message => ctx.logger.warn(message),
+    log: (message) => ctx.logger.info(message),
+    warn: (message) => ctx.logger.warn(message),
   })
   let adapter: AdapterHandle | undefined
   let disposed = false
@@ -78,21 +100,32 @@ export function apply(ctx: PluginContext, settings: SandboxServerOptions & { aut
     await server.start()
     if (disposed) return
     if (!settings.autoConnect) return
-    adapter = await ctx.adapter(sandboxAdapter(server.prepareMedia, server.readAsset), { endpoint: server.url, token: settings.token, platform })
+    adapter = await ctx.adapter(sandboxAdapter(server.prepareMedia, server.readAsset), {
+      endpoint: server.url,
+      token: settings.token,
+      platform,
+    })
     if (disposed) await adapter.dispose()
   }
 
-  const ready = start().catch(cause => {
+  const ready = start().catch((cause) => {
     if (disposed) return
     error = cause instanceof Error ? cause.message : String(cause)
     ctx.logger.warn('沙盒启动失败', error)
   })
   ctx.server.get('/sandbox/status', () => ({
-    ok: !error, error, running: server.running, url: server.url, endpoint: server.url, platform,
-    connected: adapter?.bot.status === 'online', botId: adapter?.bot.id,
+    ok: !error,
+    error,
+    running: server.running,
+    url: server.url,
+    endpoint: server.url,
+    platform,
+    connected: adapter?.bot.status === 'online',
+    botId: adapter?.bot.id,
   }))
   return {
-    server, ready,
+    server,
+    ready,
     async dispose() {
       disposed = true
       await Promise.all([server.close(), adapter?.dispose(), ready])

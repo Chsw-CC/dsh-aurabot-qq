@@ -10,22 +10,44 @@ function lanHost(host: string) {
 
 export function lanFileDirectory(value: string): URL | undefined {
   const base = URL.parse(value)
-  if (!base || !['http:', 'https:'].includes(base.protocol) || !lanHost(base.hostname) ||
-      base.username || base.password || base.search || base.hash || base.pathname === '/' ||
-      !/^\/(?:[\w-]+\/)*[\w-]+\/?$/.test(base.pathname)) return
+  if (
+    !base ||
+    !['http:', 'https:'].includes(base.protocol) ||
+    !lanHost(base.hostname) ||
+    base.username ||
+    base.password ||
+    base.search ||
+    base.hash ||
+    base.pathname === '/' ||
+    !/^\/(?:[\w-]+\/)*[\w-]+\/?$/.test(base.pathname)
+  )
+    return
   if (!base.pathname.endsWith('/')) base.pathname += '/'
   return base
 }
 
-// Only a dedicated static subtree configured by the deployer may be contacted.
 export function isLanFile(url: URL, directory: string) {
   const base = directory && lanFileDirectory(directory)
-  if (!base || url.origin !== base.origin || !url.pathname.startsWith(base.pathname) ||
-      url.username || url.password || url.search || url.hash) return false
-  return url.pathname.slice(base.pathname.length).split('/').every(segment => {
-    try { return /^[\p{L}\p{N}_-][\p{L}\p{N}_. -]*$/u.test(decodeURIComponent(segment)) }
-    catch { return false }
-  })
+  if (
+    !base ||
+    url.origin !== base.origin ||
+    !url.pathname.startsWith(base.pathname) ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  )
+    return false
+  return url.pathname
+    .slice(base.pathname.length)
+    .split('/')
+    .every((segment) => {
+      try {
+        return /^[\p{L}\p{N}_-][\p{L}\p{N}_. -]*$/u.test(decodeURIComponent(segment))
+      } catch {
+        return false
+      }
+    })
 }
 
 export function lanFileType(buf: Buffer): string[] {
@@ -35,7 +57,8 @@ export function lanFileType(buf: Buffer): string[] {
   if (buf[0] === 255 && buf[1] === 216 && buf[2] === 255) return ['image/jpeg']
   if (/^GIF8[79]a/.test(start)) return ['image/gif']
   if (start.startsWith('RIFF') && start.slice(8) === 'WEBP') return ['image/webp']
-  if (start.startsWith('RIFF') && start.slice(8) === 'WAVE') return ['audio/wav', 'audio/x-wav', 'audio/wave']
+  if (start.startsWith('RIFF') && start.slice(8) === 'WAVE')
+    return ['audio/wav', 'audio/x-wav', 'audio/wave']
   if (start.startsWith('OggS')) return ['audio/ogg', 'video/ogg', 'application/ogg']
   if (start.startsWith('fLaC')) return ['audio/flac', 'audio/x-flac']
   if (start.startsWith('ID3') || (buf[0] === 255 && (buf[1] & 0xe6) === 0xe2)) return ['audio/mpeg']

@@ -1,7 +1,11 @@
 import type { BotLike, SendOptions } from '../../../types/adapter/bot.ts'
 import type { createSendEvents } from '../send-events.ts'
 import { isElement, normalize } from '../../message/element/element.ts'
-import { needsVoiceResolve, resolveVoice, type VoiceResolver } from '../../message/element/voice-element.ts'
+import {
+  needsVoiceResolve,
+  resolveVoice,
+  type VoiceResolver,
+} from '../../message/element/voice-element.ts'
 
 import type { AdapterBot, ConnectedBot } from '../../../types/adapter/protocol.ts'
 import { botUser, protocolMethods } from './protocol.ts'
@@ -11,9 +15,12 @@ export interface WrapAdapterBotOptions {
   inboundEvents?: readonly string[]
   allowed: () => boolean
   log: (message: string) => void
-  error?: (message:string)=>void
+  error?: (message: string) => void
   events?: ReturnType<typeof createSendEvents>
-  transform?: (nodes: import('../../../types/core/element.ts').Element[], bot: BotLike) => Promise<import('../../../types/core/element.ts').Element[]>
+  transform?: (
+    nodes: import('../../../types/core/element.ts').Element[],
+    bot: BotLike,
+  ) => Promise<import('../../../types/core/element.ts').Element[]>
   speak?: VoiceResolver
 }
 
@@ -22,7 +29,12 @@ export function wrapAdapterBot(bot: AdapterBot, options: WrapAdapterBotOptions):
 
   const prepareElements = async (content: unknown): Promise<unknown> => {
     if (typeof content === 'string' && !/[<&]/.test(content)) return content
-    if (typeof content !== 'string' && !isElement(content) && !(Array.isArray(content) && content.every(isElement))) return content
+    if (
+      typeof content !== 'string' &&
+      !isElement(content) &&
+      !(Array.isArray(content) && content.every(isElement))
+    )
+      return content
     let elements = normalize(content)
     if (options.transform) elements = await options.transform(elements, wrapped)
     return elements
@@ -30,12 +42,18 @@ export function wrapAdapterBot(bot: AdapterBot, options: WrapAdapterBotOptions):
 
   const finalizeVoice = async (content: unknown): Promise<unknown> => {
     if (!options.speak || !supports('voice')) return content
-    if (typeof content !== 'string' && !isElement(content) && !(Array.isArray(content) && content.every(isElement))) return content
+    if (
+      typeof content !== 'string' &&
+      !isElement(content) &&
+      !(Array.isArray(content) && content.every(isElement))
+    )
+      return content
     if (!needsVoiceResolve(content)) return content
     return resolveVoice(content, options.speak)
   }
 
-  const prepare = async (content: unknown): Promise<unknown> => finalizeVoice(await prepareElements(content))
+  const prepare = async (content: unknown): Promise<unknown> =>
+    finalizeVoice(await prepareElements(content))
 
   const send = async (
     method: 'sendMessage' | 'sendPrivateMessage',
@@ -48,32 +66,63 @@ export function wrapAdapterBot(bot: AdapterBot, options: WrapAdapterBotOptions):
       return { ok: false, simulated: true }
     }
     const prepared = await prepareElements(content)
-    if (prepared === '' || (Array.isArray(prepared) && !prepared.length)) return { ok: false, skipped: true }
-    const transmit = async (nextElements?: import('../../../types/core/element.ts').Element[], changed?: boolean) => {
+    if (prepared === '' || (Array.isArray(prepared) && !prepared.length))
+      return { ok: false, skipped: true }
+    const transmit = async (
+      nextElements?: import('../../../types/core/element.ts').Element[],
+      changed?: boolean,
+    ) => {
       if (!options.allowed()) return { ok: false, skipped: true }
-      let payload: unknown = changed && nextElements
-        ? (typeof prepared === 'string' && nextElements.every(el => el.type === 'text')
-            ? nextElements.map(el => String(el.attrs?.content ?? '')).join('')
-            : nextElements)
-        : prepared
+      let payload: unknown =
+        changed && nextElements
+          ? typeof prepared === 'string' && nextElements.every((el) => el.type === 'text')
+            ? nextElements.map((el) => String(el.attrs?.content ?? '')).join('')
+            : nextElements
+          : prepared
       payload = await finalizeVoice(payload)
       if (!options.allowed()) return { ok: false, skipped: true }
-      return method === 'sendMessage' ? bot.sendMessage(targetId, payload, sendOptions) : bot.sendPrivateMessage(targetId, payload, sendOptions)
+      return method === 'sendMessage'
+        ? bot.sendMessage(targetId, payload, sendOptions)
+        : bot.sendPrivateMessage(targetId, payload, sendOptions)
     }
     if (!options.events) return transmit()
-    const elements = typeof prepared === 'string' || isElement(prepared) || Array.isArray(prepared) && prepared.every(isElement)
-      ? normalize(prepared) : []
-    return options.events(wrapped, method === 'sendPrivateMessage' ? 'private' : 'channel', targetId, elements, transmit)
+    const elements =
+      typeof prepared === 'string' ||
+      isElement(prepared) ||
+      (Array.isArray(prepared) && prepared.every(isElement))
+        ? normalize(prepared)
+        : []
+    return options.events(
+      wrapped,
+      method === 'sendPrivateMessage' ? 'private' : 'channel',
+      targetId,
+      elements,
+      transmit,
+    )
   }
 
   const overrides = {
-    get sid() { return `${bot.platform}:${bot.selfId}` as const },
-    get userId() { return bot.selfId },
-    get user() { return botUser(wrapped, bot) },
-    get name() { return this.user.name },
-    get nick() { return this.user.nick },
-    get avatar() { return this.user.avatar },
-    get isActive() { return bot.status === 'connecting' || bot.status === 'online' },
+    get sid() {
+      return `${bot.platform}:${bot.selfId}` as const
+    },
+    get userId() {
+      return bot.selfId
+    },
+    get user() {
+      return botUser(wrapped, bot)
+    },
+    get name() {
+      return this.user.name
+    },
+    get nick() {
+      return this.user.nick
+    },
+    get avatar() {
+      return this.user.avatar
+    },
+    get isActive() {
+      return bot.status === 'connecting' || bot.status === 'online'
+    },
     ...(options.instanceId && { id: options.instanceId }),
     supports,
     supportsEvent: (event: string) => {
@@ -86,13 +135,18 @@ export function wrapAdapterBot(bot: AdapterBot, options: WrapAdapterBotOptions):
       send('sendPrivateMessage', userId, content, sendOptions),
   }
 
-  // 资源 API（getUser / getChannel / getMessage……）不逐个转发：
-  // 代理把一切未覆盖的成员绑回原实例，适配器以后新增接口不会在这里漏掉。
-  const protocol = protocolMethods(bot, () => wrapped, options.allowed, options.error ?? options.log, prepare)
+  const protocol = protocolMethods(
+    bot,
+    () => wrapped,
+    options.allowed,
+    options.error ?? options.log,
+    prepare,
+  )
   const wrapped = new Proxy(bot, {
     get(target, prop) {
       if (typeof prop === 'string' && protocol.has(prop)) return protocol.get(prop)
-      if (Object.hasOwn(overrides,prop)) return (overrides as Record<string | symbol, unknown>)[prop]
+      if (Object.hasOwn(overrides, prop))
+        return (overrides as Record<string | symbol, unknown>)[prop]
       const value = Reflect.get(target, prop, target)
       return typeof value === 'function' ? value.bind(target) : value
     },

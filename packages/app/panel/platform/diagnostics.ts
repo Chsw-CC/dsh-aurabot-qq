@@ -22,42 +22,71 @@ export function registerDiagnostics({ http, getConfig, connections, mods, hub })
     if (req.method !== 'POST') return { ok: false, message: '请使用 POST' }
     if (!getConfig().enabled) return { ok: false, message: connectionProblem() }
     const { instance } = await readBody(req)
-    if (!instance || !connections().some(row => row.instance === instance)) return { ok: false, message: '请选择要重连的机器人' }
+    if (!instance || !connections().some((row) => row.instance === instance))
+      return { ok: false, message: '请选择要重连的机器人' }
     const id = moduleOf(instance)
-    if (getConfig().modules?.[id]?.enabled === false) return { ok: false, message: '该适配器已停用' }
+    if (getConfig().modules?.[id]?.enabled === false)
+      return { ok: false, message: '该适配器已停用' }
     await mods.reload(instance)
-    const ready = () => connections().some(row => row.instance === instance && READY.has(row.status))
-    for (let i = 0; i < 16 && !ready(); i++) await new Promise((resolve) => setTimeout(resolve, 500))
-    return ready() ? { ok: true, message: '连上了' } : { ok: false, message: '没连上：' + (connectionProblem() || '机器人还在连接中') }
+    const ready = () =>
+      connections().some((row) => row.instance === instance && READY.has(row.status))
+    for (let i = 0; i < 16 && !ready(); i++)
+      await new Promise((resolve) => setTimeout(resolve, 500))
+    return ready()
+      ? { ok: true, message: '连上了' }
+      : { ok: false, message: '没连上：' + (connectionProblem() || '机器人还在连接中') }
   })
 
-  route('/test-send', async req => {
+  route('/test-send', async (req) => {
     if (req.method !== 'POST') return { ok: false, message: '请使用 POST' }
     const { target } = await readBody(req)
     const cfg = getConfig()
     if (!cfg.enabled) return { ok: false, message: '先打开总开关' }
     if (cfg.debug) return { ok: false, message: '调试模式下不会发送自测消息' }
     const accounts = connections()
-    const destination = onlineOwnerTargets(cfg.owners, accounts).find(row => target?.type === 'private' &&
-      row.platform === target.platform && row.botId === target.botId && row.id === target.id)
+    const destination = onlineOwnerTargets(cfg.owners, accounts).find(
+      (row) =>
+        target?.type === 'private' &&
+        row.platform === target.platform &&
+        row.botId === target.botId &&
+        row.id === target.id,
+    )
     if (!destination) return { ok: false, message: '请选择在线机器人已绑定的主人私聊' }
-    const selfId = accounts.find(row => row.platform === destination.platform && row.id === destination.botId)?.selfId
-    if (!selfId || selfId !== target.selfId) return { ok: false, message: '登录账号已变化，请重新选择机器人' }
+    const selfId = accounts.find(
+      (row) => row.platform === destination.platform && row.id === destination.botId,
+    )?.selfId
+    if (!selfId || selfId !== target.selfId)
+      return { ok: false, message: '登录账号已变化，请重新选择机器人' }
     const isCurrent = () => {
       const current = getConfig()
-      const account = connections().find(row => row.platform === destination.platform && row.id === destination.botId)
-      return current.enabled && !current.debug && account?.selfId === selfId && account?.status === 'online' &&
+      const account = connections().find(
+        (row) => row.platform === destination.platform && row.id === destination.botId,
+      )
+      return (
+        current.enabled &&
+        !current.debug &&
+        account?.selfId === selfId &&
+        account?.status === 'online' &&
         isOwnerOf(current, destination.id, destination.platform, destination.botId)
+      )
     }
-    const sent = await hub.sendText(roomKey(destination), '【AuraBot 自测】这条消息来自你选中的机器人。',
-      undefined, undefined, undefined, { isCurrent, queue: false })
-    return reallySent(sent) ? { ok: true, message: '自测消息已发给 ' + destination.id } : { ok: false, message: '未确认消息送达，请查看日志' }
+    const sent = await hub.sendText(
+      roomKey(destination),
+      '【AuraBot 自测】这条消息来自你选中的机器人。',
+      undefined,
+      undefined,
+      undefined,
+      { isCurrent, queue: false },
+    )
+    return reallySent(sent)
+      ? { ok: true, message: '自测消息已发给 ' + destination.id }
+      : { ok: false, message: '未确认消息送达，请查看日志' }
   })
 
-  route('/sessions/reset', async req => {
+  route('/sessions/reset', async (req) => {
     if (req.method !== 'POST') return { ok: false, message: '请使用 POST' }
     const { platform, botId, selfId } = await readBody(req)
-    const bot = connections().find(row => row.platform === platform && row.id === botId)
+    const bot = connections().find((row) => row.platform === platform && row.id === botId)
     if (!platform || !botId || !bot || (selfId && selfId !== bot.selfId)) {
       return { ok: false, message: '请选择一个已接入的机器人账号' }
     }

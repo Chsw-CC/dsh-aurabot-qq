@@ -33,7 +33,9 @@ export function personCardPath(cardsDir: string, id: string): string {
 }
 
 function yamlStr(value: unknown): string {
-  const s = String(value ?? '').replace(/[\r\n]+/g, ' ').trim()
+  const s = String(value ?? '')
+    .replace(/[\r\n]+/g, ' ')
+    .trim()
   return JSON.stringify(s)
 }
 
@@ -63,7 +65,9 @@ export function renderPersonCardMarkdown(data: PersonCardData): string {
   const name = String(data.name || '').trim()
   const alias = String(data.alias || '').trim()
   const displayName = alias || name || id
-  const tags = Array.isArray(data.tags) ? data.tags.map((t) => String(t).trim()).filter(Boolean) : []
+  const tags = Array.isArray(data.tags)
+    ? data.tags.map((t) => String(t).trim()).filter(Boolean)
+    : []
   const score = clampAffinity(data.affinity, DEFAULT_AFFINITY)
   const label = affinityLabel(score)
   const events = Array.isArray(data.affinityEvents) ? data.affinityEvents.slice(-50).reverse() : []
@@ -83,7 +87,11 @@ export function renderPersonCardMarkdown(data: PersonCardData): string {
     '---',
   ].join('\n')
 
-  const sections: string[] = [frontMatter, '', `# ${displayName}${displayName !== id ? ` (${id})` : ''}`]
+  const sections: string[] = [
+    frontMatter,
+    '',
+    `# ${displayName}${displayName !== id ? ` (${id})` : ''}`,
+  ]
 
   sections.push('', '## 整体印象', '', String(data.text || '').trim() || '（暂无整体印象）')
 
@@ -111,7 +119,12 @@ export function renderPersonCardMarkdown(data: PersonCardData): string {
   sections.push('', '## 好感度变化记录', '', affinityLines.join('\n'))
 
   if (relations.length) {
-    sections.push('', '## 人物关系', '', ...relations.map((r) => `- ${String(r.text || '').trim()}`))
+    sections.push(
+      '',
+      '## 人物关系',
+      '',
+      ...relations.map((r) => `- ${String(r.text || '').trim()}`),
+    )
   }
 
   if (notes.length) {
@@ -119,14 +132,21 @@ export function renderPersonCardMarkdown(data: PersonCardData): string {
       '',
       '## 相关记忆摘要',
       '',
-      ...notes.map((m) => `- [${formatRowTime(m.saidAt || m.at)}] ${String(m.displayText || m.text || '').trim()}`),
+      ...notes.map(
+        (m) =>
+          `- [${formatRowTime(m.saidAt || m.at)}] ${String(m.displayText || m.text || '').trim()}`,
+      ),
     )
   }
 
   return sections.join('\n') + '\n'
 }
 
-export function syncPersonCard(cardsDir: string | undefined | null, id: string, data: PersonCardData): string | null {
+export function syncPersonCard(
+  cardsDir: string | undefined | null,
+  id: string,
+  data: PersonCardData,
+): string | null {
   if (!cardsDir || !id) return null
   mkdirSync(cardsDir, { recursive: true })
   const file = personCardPath(cardsDir, id)

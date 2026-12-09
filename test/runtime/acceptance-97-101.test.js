@@ -3,8 +3,17 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { buildCrossSessionBackdrop, isHighSalienceFact, isSmallTalkLine } from '../../packages/modules/memory/engine/cross-session.ts'
-import { DEFAULT_VOXCPM_REF_AUDIO, DEFAULT_VOXCPM_TRANSCRIPT, resolveVoxcpmReferencePath, voxcpmSynth } from '../../packages/modules/voice/tts/voxcpm.ts'
+import {
+  buildCrossSessionBackdrop,
+  isHighSalienceFact,
+  isSmallTalkLine,
+} from '../../packages/modules/memory/engine/cross-session.ts'
+import {
+  DEFAULT_VOXCPM_REF_AUDIO,
+  DEFAULT_VOXCPM_TRANSCRIPT,
+  resolveVoxcpmReferencePath,
+  voxcpmSynth,
+} from '../../packages/modules/voice/tts/voxcpm.ts'
 import { normalize } from '../../src/core/config/index.ts'
 import { appendToBottom, emptyOrder, ordered } from '../../client/core/nav-order.ts'
 import { loadPanel as load, find, text } from '../helpers/panel-render.js'
@@ -19,12 +28,16 @@ test('#97 跨会话三层按需记忆：保留高显著度密码原话，压缩�
     { chatId: 'group:A#qq/bot1', t: now - 60_000, who: '小明', text: '早安' },
     { chatId: 'group:A#qq/bot1', t: now - 55_000, who: '阿花', text: '早安呀' },
     { chatId: 'group:A#qq/bot1', t: now - 50_000, who: '小红', text: '哈哈哈' },
-    { chatId: 'group:A#qq/bot1', t: now - 40_000, who: '小明', text: '今日三角洲大门钥匙密码是 123456' },
+    {
+      chatId: 'group:A#qq/bot1',
+      t: now - 40_000,
+      who: '小明',
+      text: '今日三角洲大门钥匙密码是 123456',
+    },
     { chatId: 'group:A#qq/bot1', t: now - 30_000, who: '阿花', text: '收到' },
     { chatId: 'group:C#qq/bot1', t: now - 20_000, who: '老王', text: '今天天气不错准备去公园遛狗' },
   ]
 
-  // 按需召回：没提「群」，问「三角洲密码是多少？」命中 A 群密码原话，不拉取无关 C 群和打招呼
   const onDemand = buildCrossSessionBackdrop(rows, '三角洲密码是多少？', 12)
   assert.equal(onDemand.mode, 'on-demand')
   assert.match(onDemand.text, /今日三角洲大门钥匙密码是 123456/)
@@ -32,13 +45,11 @@ test('#97 跨会话三层按需记忆：保留高显著度密码原话，压缩�
   assert.doesNotMatch(onDemand.text, /公园遛狗/)
   assert.doesNotMatch(onDemand.text, /早安/)
 
-  // 明确问「群里在聊什么」：关键信息原样保真，普通打招呼折叠为闲聊概览
   const explicit = buildCrossSessionBackdrop(rows, '群里在聊什么', 12)
   assert.equal(explicit.mode, 'explicit')
   assert.match(explicit.text, /\[关键信息\] 小明：今日三角洲大门钥匙密码是 123456/)
   assert.match(explicit.text, /\[闲聊概览\]/)
 
-  // 无关问题不注入
   const unrelated = buildCrossSessionBackdrop(rows, '晚上吃红烧肉怎么样', 12)
   assert.equal(unrelated.text, '')
 })
@@ -53,7 +64,12 @@ test('#98 内置 VoxCPM 零配置默认大肥鱼音色与字幕，且可走自�
   assert.ok(refPath.replace(/\\/g, '/').endsWith(DEFAULT_VOXCPM_REF_AUDIO))
   assert.equal(existsSync(refPath), true, '内置大肥鱼参考音频必须存在')
 
-  const fakeWav = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WAVEfmt '), Buffer.alloc(64)])
+  const fakeWav = Buffer.concat([
+    Buffer.from('RIFF'),
+    Buffer.alloc(4),
+    Buffer.from('WAVEfmt '),
+    Buffer.alloc(64),
+  ])
   const outDir = mkdtempSync(join(tmpdir(), 'aurabot-voxcpm-'))
   t.after(() => rmSync(outDir, { recursive: true, force: true }))
 
@@ -64,10 +80,15 @@ test('#98 内置 VoxCPM 零配置默认大肥鱼音色与字幕，且可走自�
     fetchFn: async (url) => {
       const u = String(url)
       calls.push(u)
-      if (u.includes('/upload')) return new Response(JSON.stringify(['/tmp/ref.wav']), { status: 200 })
-      if (u.endsWith('/call/generate')) return new Response(JSON.stringify({ event_id: 'evt-1' }), { status: 200 })
+      if (u.includes('/upload'))
+        return new Response(JSON.stringify(['/tmp/ref.wav']), { status: 200 })
+      if (u.endsWith('/call/generate'))
+        return new Response(JSON.stringify({ event_id: 'evt-1' }), { status: 200 })
       if (u.includes('/call/generate/evt-1')) {
-        return new Response('event: complete\ndata: [{"url":"https://mock.voxcpm.example/gradio_api/file=/tmp/out.wav"}]\n\n', { status: 200 })
+        return new Response(
+          'event: complete\ndata: [{"url":"https://mock.voxcpm.example/gradio_api/file=/tmp/out.wav"}]\n\n',
+          { status: 200 },
+        )
       }
       if (u.includes('file=/tmp/out.wav')) return new Response(fakeWav, { status: 200 })
       return new Response('not found', { status: 404 })
@@ -82,7 +103,10 @@ test('#99 & #100 翻唱停用不卡加载中、生图选择自定义接口直接
   const p = load(['Song', 'ImageGen'])
   p.setReply({ ok: false, message: '未启动' })
   const songProps = {
-    st: { config: { song: { maxVoiceSec: 60 }, ext: {} }, modules: [{ id: 'song', running: false }] },
+    st: {
+      config: { song: { maxVoiceSec: 60 }, ext: {} },
+      modules: [{ id: 'song', running: false }],
+    },
     draft: { song: { maxVoiceSec: 60 }, ext: {} },
     setDraft() {},
     toast() {},
@@ -104,14 +128,26 @@ test('#99 & #100 翻唱停用不卡加载中、生图选择自定义接口直接
     reload() {},
     go: (tab) => navigated.push(tab),
   })
-  const seg = find(imgRaw, (n) => Array.isArray(n.props?.options) && n.props.options.some((o) => o.value === 'custom'))
+  const seg = find(
+    imgRaw,
+    (n) => Array.isArray(n.props?.options) && n.props.options.some((o) => o.value === 'custom'),
+  )
   assert.ok(seg, '生图页存在接口格式切换控件')
   seg.props.onChange('custom')
   assert.deepEqual(navigated, ['local'], '点击自定义接口直接跳转到自定义服务')
 })
 
 test('#101 侧栏收纳箱：移出后将条目置底，不影响其他分组', () => {
-  const defaults = ['browser', 'ext:ffmpeg', 'voice', 'ext:asr', 'imagegen', 'video', 'song', 'local']
+  const defaults = [
+    'browser',
+    'ext:ffmpeg',
+    'voice',
+    'ext:asr',
+    'imagegen',
+    'video',
+    'song',
+    'local',
+  ]
   let state = emptyOrder()
   state = appendToBottom(state, '服务', 'voice', defaults)
   const after = ordered(state, '服务', defaults)

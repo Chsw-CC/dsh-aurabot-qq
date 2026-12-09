@@ -1,4 +1,3 @@
-// H03/F5 隔离探针：群聊整理模型即便返回主人记忆 ID，也不能改写主人记忆。
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { mkdtempSync } from 'node:fs'
@@ -17,9 +16,14 @@ const day = () => {
 }
 
 test('H03：群聊整理不能按 ID 改写主人记忆', async () => {
-  const cfg = normalize({ enabled: true, owners: [{ platform: 'qq', userId: String(owner) }], ownerName: '主人', model: { provider: 'p', model: 'm' } })
+  const cfg = normalize({
+    enabled: true,
+    owners: [{ platform: 'qq', userId: String(owner) }],
+    ownerName: '主人',
+    model: { provider: 'p', model: 'm' },
+  })
   const logs = new Map()
-  const log = { info () {}, warn () {}, debug () {} }
+  const log = { info() {}, warn() {}, debug() {} }
   const hub = {
     chatLogDays: () => [...logs.keys()],
     chatLogOf: (d) => logs.get(d) || [],
@@ -33,9 +37,12 @@ test('H03：群聊整理不能按 ID 改写主人记忆', async () => {
   const dsh = {
     get: () => null,
     llm: {
-      async *stream ({ system, messages }) {
+      async *stream({ system, messages }) {
         if (system.includes('整理长期记忆')) {
-          yield { type: 'text-delta', text: JSON.stringify([{ op: 'update', id: ownerId, text: '主人喜欢奶茶' }]) }
+          yield {
+            type: 'text-delta',
+            text: JSON.stringify([{ op: 'update', id: ownerId, text: '主人喜欢奶茶' }]),
+          }
         } else {
           yield { type: 'text-delta', text: '[]' }
         }
@@ -44,12 +51,28 @@ test('H03：群聊整理不能按 ID 改写主人记忆', async () => {
     },
   }
   const mem = createMemoryStore({ dsh, getConfig: () => cfg, hub, log })
-  const added = mem.add({ text: '主人喜欢咖啡', about: owner, aboutName: '主人', source: 'auto', chatId: `private:${owner}#qq/adapter-onebot` })
+  const added = mem.add({
+    text: '主人喜欢咖啡',
+    about: owner,
+    aboutName: '主人',
+    source: 'auto',
+    chatId: `private:${owner}#qq/adapter-onebot`,
+  })
   ownerId = added.id
   const before = mem.list('').find((x) => x.id === ownerId)
   logs.set(day(), [
-    { chatId: `group:${group}#qq/adapter-onebot`, who: '白', uid: '30000003', text: '今天天气不错' },
-    { chatId: `group:${group}#qq/adapter-onebot`, who: '白', uid: '30000003', text: '我们去吃饭吧' },
+    {
+      chatId: `group:${group}#qq/adapter-onebot`,
+      who: '白',
+      uid: '30000003',
+      text: '今天天气不错',
+    },
+    {
+      chatId: `group:${group}#qq/adapter-onebot`,
+      who: '白',
+      uid: '30000003',
+      text: '我们去吃饭吧',
+    },
     { chatId: `group:${group}#qq/adapter-onebot`, who: '白', uid: '30000003', text: '就吃白米饭' },
   ])
   await mem.consolidate({ includeToday: true })

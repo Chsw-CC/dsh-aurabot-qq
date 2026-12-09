@@ -1,4 +1,3 @@
-// 浏览器探测：环境变量优先、不存在的路径要被过滤掉。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
@@ -35,7 +34,10 @@ test('环境变量指向不存在的文件：忽略，不发脾气', () => {
   process.env.AURABOT_BROWSER = join(tmpdir(), 'aurabot-not-a-real-chrome.exe')
   try {
     const list = findBrowsers(true)
-    assert.equal(list.some((item) => item.path === process.env.AURABOT_BROWSER), false)
+    assert.equal(
+      list.some((item) => item.path === process.env.AURABOT_BROWSER),
+      false,
+    )
   } finally {
     if (old === undefined) delete process.env.AURABOT_BROWSER
     else process.env.AURABOT_BROWSER = old
@@ -67,7 +69,7 @@ test('FFmpeg 使用目标平台的 PATH、可执行文件名和目录分隔符',
     ['darwin', '/usr/bin', '/opt/homebrew/bin/ffmpeg'],
   ]
   for (const [platform, pathEnv, expected] of rows) {
-    const exists = path => path === expected
+    const exists = (path) => path === expected
     assert.equal(findFfmpeg('', { platform, pathEnv, exists }), expected)
     assert.equal(findFfmpeg('explicit', { platform, pathEnv, exists: () => true }), 'explicit')
     assert.equal(findFfmpeg('', { platform, pathEnv, exists: () => false }), '')

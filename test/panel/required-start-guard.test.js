@@ -4,7 +4,10 @@ import { Schema, schemaToSettings } from '../../src/core/config/shape/schema.ts'
 import { DEFAULTS } from '../../src/core/config/index.ts'
 import { missingRequiredFields } from '../../src/core/module/kernel/settings.ts'
 import { registerConfigRoutes } from '../../packages/app/panel/system/config.ts'
-import { findMissingRequiredFields, isFieldValueEmpty } from '../../client/tabs/system/required-fields.ts'
+import {
+  findMissingRequiredFields,
+  isFieldValueEmpty,
+} from '../../client/tabs/system/required-fields.ts'
 import { platformHomepage } from '../../client/core/ui/platform-links.ts'
 
 test('平台官网链接映射覆盖常用聊天平台', () => {
@@ -19,19 +22,29 @@ test('平台官网链接映射覆盖常用聊天平台', () => {
 
 test('必填配置项空值判定与缺失检测（VoxCPM 参考音色场景）', () => {
   const config = Schema.object({
-    referenceAudio: Schema.path({ filters: ['.wav', '.mp3'] }).required().title('参考音频'),
+    referenceAudio: Schema.path({ filters: ['.wav', '.mp3'] })
+      .required()
+      .title('参考音频'),
     transcript: Schema.string().role('textarea').required().title('录音逐字稿（必填）'),
     optionalNote: Schema.string().default('').title('备注'),
   })
   const fields = schemaToSettings(config)
-  const def = { id: 'tts-voxcpm-modelbest', name: 'VoxCPM', config, settings: fields, defaults: { optionalNote: '' } }
+  const def = {
+    id: 'tts-voxcpm-modelbest',
+    name: 'VoxCPM',
+    config,
+    settings: fields,
+    defaults: { optionalNote: '' },
+  }
 
   assert.deepEqual(
-    missingRequiredFields(def, {}).map(f => f.key),
+    missingRequiredFields(def, {}).map((f) => f.key),
     ['referenceAudio', 'transcript'],
   )
   assert.deepEqual(
-    missingRequiredFields(def, { referenceAudio: 'data/files/ref.wav', transcript: '   ' }).map(f => f.key),
+    missingRequiredFields(def, { referenceAudio: 'data/files/ref.wav', transcript: '   ' }).map(
+      (f) => f.key,
+    ),
     ['transcript'],
   )
   assert.deepEqual(
@@ -44,7 +57,7 @@ test('必填配置项空值判定与缺失检测（VoxCPM 参考音色场景）'
   assert.equal(isFieldValueEmpty({ type: 'password' }, '', true), false)
   assert.equal(isFieldValueEmpty({ type: 'password' }, null, true), true)
   assert.deepEqual(
-    findMissingRequiredFields(fields, { referenceAudio: '', transcript: '已填' }).map(f => f.key),
+    findMissingRequiredFields(fields, { referenceAudio: '', transcript: '已填' }).map((f) => f.key),
     ['referenceAudio'],
   )
 })
@@ -65,7 +78,12 @@ test('后端 /save 在必填配置项未填写时直接拦截启用，不修改�
       transcript: Schema.string().required().title('录音逐字稿（必填）'),
     }),
   )
-  const def = { id: 'tts-voxcpm-modelbest', name: 'VoxCPM 参考音色语音', settings: fields, defaults: {} }
+  const def = {
+    id: 'tts-voxcpm-modelbest',
+    name: 'VoxCPM 参考音色语音',
+    settings: fields,
+    defaults: {},
+  }
 
   registerConfigRoutes({
     bootId: 'boot-test',
@@ -73,17 +91,18 @@ test('后端 /save 在必填配置项未填写时直接拦截启用，不修改�
     resumeSessions: () => {},
     http: {
       route: (path, handler) => routes.set(path, handler),
-      readBody: async req => req.body,
+      readBody: async (req) => req.body,
     },
     getConfig: () => currentConfig,
-    setConfig: next => {
+    setConfig: (next) => {
       savedCount++
       currentConfig = next
     },
     mods: {
       status: () => [{ id: def.id, name: def.name, kind: 'module' }],
       fields: new Map([[def.id, fields]]),
-      missingRequired: (id, input) => (id === def.id ? missingRequiredFields(def, input || {}) : []),
+      missingRequired: (id, input) =>
+        id === def.id ? missingRequiredFields(def, input || {}) : [],
       sync: async () => {
         syncCount++
       },
@@ -100,7 +119,10 @@ test('后端 /save 在必填配置项未填写时直接拦截启用，不修改�
   const blocked = await save({ body: { modules: { 'tts-voxcpm-modelbest': { enabled: true } } } })
   assert.equal(blocked.ok, false)
   assert.equal(blocked.code, 'missing_required_config')
-  assert.deepEqual(blocked.missingFields.map(f => f.key), ['referenceAudio', 'transcript'])
+  assert.deepEqual(
+    blocked.missingFields.map((f) => f.key),
+    ['referenceAudio', 'transcript'],
+  )
   assert.match(blocked.message, /参考音频/)
   assert.match(blocked.message, /录音逐字稿/)
   assert.equal(savedCount, 0, '被拦截时不得写入配置')

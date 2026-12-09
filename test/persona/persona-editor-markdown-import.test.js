@@ -50,7 +50,12 @@ function mountPersonaPanel(props, respond) {
       const inst = active
       const i = inst.cursor++
       if (!(i in inst.cells)) inst.cells[i] = typeof initial === 'function' ? initial() : initial
-      return [inst.cells[i], (value) => { inst.cells[i] = typeof value === 'function' ? value(inst.cells[i]) : value }]
+      return [
+        inst.cells[i],
+        (value) => {
+          inst.cells[i] = typeof value === 'function' ? value(inst.cells[i]) : value
+        },
+      ]
     },
     useRef(initial) {
       const inst = active
@@ -78,7 +83,13 @@ function mountPersonaPanel(props, respond) {
   }
   const source = injectExports(clientBundleText(), '{ panelTest: { Persona } }')
   new Script(source).runInNewContext({
-    window: { __ModuleLoader__: { load: (value) => { loader = value } } },
+    window: {
+      __ModuleLoader__: {
+        load: (value) => {
+          loader = value
+        },
+      },
+    },
     localStorage: {
       getItem: (key) => (storage.has(key) ? storage.get(key) : null),
       setItem: (key, value) => storage.set(key, String(value)),
@@ -152,7 +163,6 @@ function text(node) {
 }
 
 test('parseImportedPersonaMarkdown 与 serializePersonaFrontMatter：字段顺序固定、无头回退与错误明细', () => {
-  // 固定顺序：name -> description -> tags -> wakeWords -> 空行 -> 正文
   const serialized = serializePersonaFrontMatter({
     id: 'miko',
     name: '星野巫女',
@@ -175,7 +185,6 @@ test('parseImportedPersonaMarkdown 与 serializePersonaFrontMatter：字段顺�
   assert.deepEqual(okFull.wakeWords, ['星野', '巫女', '小星'])
   assert.match(okFull.body, /^你是星野。/)
 
-  // 缺少 front matter：用文件名做默认姓名，其他留空，全文作正文
   const okNoFm = parseImportedPersonaMarkdown('小猫咪.md', '你是一只爱打盹的小猫咪。')
   assert.equal(okNoFm.ok, true)
   assert.equal(okNoFm.name, '小猫咪')
@@ -184,7 +193,6 @@ test('parseImportedPersonaMarkdown 与 serializePersonaFrontMatter：字段顺�
   assert.deepEqual(okNoFm.wakeWords, [])
   assert.equal(okNoFm.body, '你是一只爱打盹的小猫咪。')
 
-  // 失败原因明确：文件为空 / 正文为空 / 格式错误
   const emptyRes = parseImportedPersonaMarkdown('empty.md', '   \n  ')
   assert.equal(emptyRes.ok, false)
   assert.match(emptyRes.error, /文件为空/)
@@ -193,15 +201,24 @@ test('parseImportedPersonaMarkdown 与 serializePersonaFrontMatter：字段顺�
   assert.equal(noCloseRes.ok, false)
   assert.match(noCloseRes.error, /格式错误/)
 
-  const badLineRes = parseImportedPersonaMarkdown('bad2.md', '---\nname: 坏行\n这不是键值对\n---\n\n正文')
+  const badLineRes = parseImportedPersonaMarkdown(
+    'bad2.md',
+    '---\nname: 坏行\n这不是键值对\n---\n\n正文',
+  )
   assert.equal(badLineRes.ok, false)
   assert.match(badLineRes.error, /格式错误/)
 
-  const badBracketRes = parseImportedPersonaMarkdown('bad3.md', '---\nname: 坏括号\nwakeWords: [未闭合\n---\n\n正文')
+  const badBracketRes = parseImportedPersonaMarkdown(
+    'bad3.md',
+    '---\nname: 坏括号\nwakeWords: [未闭合\n---\n\n正文',
+  )
   assert.equal(badBracketRes.ok, false)
   assert.match(badBracketRes.error, /格式错误/)
 
-  const emptyBodyRes = parseImportedPersonaMarkdown('nobody.md', '---\nname: 空正文\nwakeWords: [词]\n---\n\n   ')
+  const emptyBodyRes = parseImportedPersonaMarkdown(
+    'nobody.md',
+    '---\nname: 空正文\nwakeWords: [词]\n---\n\n   ',
+  )
   assert.equal(emptyBodyRes.ok, false)
   assert.match(emptyBodyRes.error, /正文为空/)
 })
@@ -237,7 +254,6 @@ test('后端 /persona/save 在 createOnly 模式下拒绝覆盖已有 ID，新�
     community: {},
   })
 
-  // 同 ID createOnly 被拒绝，原文件不受影响
   const conflict = await routes.get('/persona/save')(
     {
       method: 'POST',
@@ -254,7 +270,6 @@ test('后端 /persona/save 在 createOnly 模式下拒绝覆盖已有 ID，新�
   assert.equal(conflict.code, 'PERSONA_EXISTS')
   assert.equal(readPersona('dafeiyu').body, '原版正文。')
 
-  // 换新 ID 保存成功，且磁盘 Markdown 顺序固定为 name/description/tags/wakeWords
   const created = await routes.get('/persona/save')(
     {
       method: 'POST',
@@ -296,7 +311,15 @@ test('人格编辑器：唤醒词与草稿恢复、导入完整/无头/冲突/�
     {
       st: {
         config: { persona: { current: 'dafeiyu' } },
-        personas: [{ id: 'dafeiyu', name: '大肥鱼', tags: ['可爱'], wakeWords: ['大肥鱼', '肥鱼'], chars: 15 }],
+        personas: [
+          {
+            id: 'dafeiyu',
+            name: '大肥鱼',
+            tags: ['可爱'],
+            wakeWords: ['大肥鱼', '肥鱼'],
+            chars: 15,
+          },
+        ],
         persona: { current: 'dafeiyu', dataOwner: 'dafeiyu', claimPending: false },
         modules: [],
       },
@@ -326,7 +349,11 @@ test('人格编辑器：唤醒词与草稿恢复、导入完整/无头/冲突/�
       }
       if (call.path === '/persona/save') {
         if (call.body.createOnly && personas[call.body.id]) {
-          return { ok: false, code: 'PERSONA_EXISTS', message: '本机已有这个 ID 的人格，请修改人格 ID 后再保存' }
+          return {
+            ok: false,
+            code: 'PERSONA_EXISTS',
+            message: '本机已有这个 ID 的人格，请修改人格 ID 后再保存',
+          }
         }
         personas[call.body.id] = {
           id: call.body.id,
@@ -336,13 +363,17 @@ test('人格编辑器：唤醒词与草稿恢复、导入完整/无头/冲突/�
           wakeWords: call.body.wakeWords || [],
           body: call.body.body,
         }
-        return { ok: true, persona: personas[call.body.id], look: { appearance: '' }, message: '人格已保存' }
+        return {
+          ok: true,
+          persona: personas[call.body.id],
+          look: { appearance: '' },
+          message: '人格已保存',
+        }
       }
       return { ok: true }
     },
   )
 
-  // 1) 初始加载现有 dafeiyu：字段顺序为 名字 -> 人格简介 -> 标签 -> 唤醒词，并回填 wakeWords
   ui.render()
   await flush()
   let tree = ui.render()
@@ -350,16 +381,17 @@ test('人格编辑器：唤醒词与草稿恢复、导入完整/无头/冲突/�
   assert.ok(content.indexOf('名字') < content.indexOf('人格简介'))
   assert.ok(content.indexOf('人格简介') < content.indexOf('标签'))
   assert.ok(content.indexOf('标签') < content.indexOf('唤醒词'))
-  const wakeInput = findAll(tree, (n) => n.type === 'input' && n.props.placeholder?.includes('大肥鱼'))[0]
+  const wakeInput = findAll(
+    tree,
+    (n) => n.type === 'input' && n.props.placeholder?.includes('大肥鱼'),
+  )[0]
   assert.equal(wakeInput.props.value, '大肥鱼，肥鱼')
 
-  // 修改唤醒词 -> 写入草稿包含 wakeWords
   wakeInput.props.onChange({ target: { value: '大肥鱼，肥鱼，小鱼干' } })
   tree = ui.render()
   const draftSaved = JSON.parse(ui.storage.get('aurabot.persona.draft.dafeiyu'))
   assert.equal(draftSaved.wakeWords, '大肥鱼，肥鱼，小鱼干')
 
-  // 2) 导入失败（空文件）：给出明确失败原因，不破坏当前编辑内容
   const fileInput = findAll(tree, (n) => n.type === 'input' && n.props.type === 'file')[0]
   assert.ok(fileInput, '应存在导入 Markdown 的文件选择器')
   await fileInput.props.onChange({
@@ -368,7 +400,6 @@ test('人格编辑器：唤醒词与草稿恢复、导入完整/无头/冲突/�
   tree = ui.render()
   assert.match(text(tree), /导入失败：Markdown 文件为空/)
 
-  // 3) 导入冲突 ID（dafeiyu.md）：作为新人格填入编辑器，但提示冲突并禁用保存，不覆盖现有人格
   const importedMd = [
     '---',
     'name: 导入版大肥鱼',
@@ -386,16 +417,25 @@ test('人格编辑器：唤醒词与草稿恢复、导入完整/无头/冲突/�
   assert.match(text(tree), /人格 ID「dafeiyu」已存在/)
   const idInput = findAll(tree, (n) => n.type === 'input' && n.props['aria-label'] === '人格 ID')[0]
   assert.equal(idInput.props.value, 'dafeiyu')
-  const wakeAfterImport = findAll(tree, (n) => n.type === 'input' && n.props.placeholder?.includes('大肥鱼'))[0]
+  const wakeAfterImport = findAll(
+    tree,
+    (n) => n.type === 'input' && n.props.placeholder?.includes('大肥鱼'),
+  )[0]
   assert.equal(wakeAfterImport.props.value, '海鱼，小海鱼')
   const saveBtnConflict = findAll(tree, (n) => n.type === 'button' && text(n) === '保存人格')[0]
   assert.equal(saveBtnConflict.props.disabled, true, 'ID 冲突时禁止保存')
-  assert.match(text(tree), /请先保存新人格，再上传人设图/, '冲突导入仍按未保存新人格处理，不能操作现有人格的人设图')
-  // 确认 dafeiyu 原有草稿和原数据未被覆盖
-  assert.equal(personas.dafeiyu.name, '大肥鱼')
-  assert.equal(JSON.parse(ui.storage.get('aurabot.persona.draft.dafeiyu')).wakeWords, '大肥鱼，肥鱼，小鱼干')
+  assert.match(
+    text(tree),
+    /请先保存新人格，再上传人设图/,
+    '冲突导入仍按未保存新人格处理，不能操作现有人格的人设图',
+  )
 
-  // 修改人格 ID 为不冲突的 dafeiyu-import 后可正常保存（带 createOnly: true）
+  assert.equal(personas.dafeiyu.name, '大肥鱼')
+  assert.equal(
+    JSON.parse(ui.storage.get('aurabot.persona.draft.dafeiyu')).wakeWords,
+    '大肥鱼，肥鱼，小鱼干',
+  )
+
   idInput.props.onChange({ target: { value: 'dafeiyu-import' } })
   tree = ui.render()
   const saveBtnReady = findAll(tree, (n) => n.type === 'button' && text(n) === '保存人格')[0]
@@ -412,28 +452,40 @@ test('人格编辑器：唤醒词与草稿恢复、导入完整/无头/冲突/�
   assert.equal(personas.dafeiyu.name, '大肥鱼', '原有人格未被覆盖')
   assert.equal(personas['dafeiyu-import'].name, '导入版大肥鱼')
 
-  // 4) 导入缺少 front matter 的 Markdown：文件名作默认姓名，其他留空
   tree = ui.render()
   const fileInput2 = findAll(tree, (n) => n.type === 'input' && n.props.type === 'file')[0]
   await fileInput2.props.onChange({
-    target: { files: [{ name: '星辰少女.md', text: async () => '你是星辰少女。' }], value: '星辰少女.md' },
+    target: {
+      files: [{ name: '星辰少女.md', text: async () => '你是星辰少女。' }],
+      value: '星辰少女.md',
+    },
   })
   tree = ui.render()
   const inputs = findAll(tree, (n) => n.type === 'input' && n.props.type !== 'file')
-  // 顺序：人格 ID、名字、人格简介、标签、唤醒词
+
   assert.equal(inputs[1].props.value, '星辰少女')
   assert.equal(inputs[2].props.value, '')
   assert.equal(inputs[3].props.value, '')
   assert.equal(inputs[4].props.value, '')
   const textareas = findAll(tree, (n) => n.type === 'textarea')
-  assert.ok(textareas.some((n) => n.props.value === '你是星辰少女。'), '导入的无头 Markdown 正文应填入分节开场文本框')
+  assert.ok(
+    textareas.some((n) => n.props.value === '你是星辰少女。'),
+    '导入的无头 Markdown 正文应填入分节开场文本框',
+  )
 
-  // 5) 重新挂载并加载 dafeiyu：发现未保存草稿，点「恢复」能正确恢复 wakeWords
   const ui2 = mountPersonaPanel(
     {
       st: {
         config: { persona: { current: 'dafeiyu' } },
-        personas: [{ id: 'dafeiyu', name: '大肥鱼', tags: ['可爱'], wakeWords: ['大肥鱼', '肥鱼'], chars: 15 }],
+        personas: [
+          {
+            id: 'dafeiyu',
+            name: '大肥鱼',
+            tags: ['可爱'],
+            wakeWords: ['大肥鱼', '肥鱼'],
+            chars: 15,
+          },
+        ],
         persona: { current: 'dafeiyu', dataOwner: 'dafeiyu', claimPending: false },
         modules: [],
       },
@@ -456,6 +508,9 @@ test('人格编辑器：唤醒词与草稿恢复、导入完整/无头/冲突/�
   assert.ok(restoreBtn, '重新进入应提示恢复含 wakeWords 的未保存草稿')
   restoreBtn.props.onClick()
   tree2 = ui2.render()
-  const restoredWake = findAll(tree2, (n) => n.type === 'input' && n.props.placeholder?.includes('大肥鱼'))[0]
+  const restoredWake = findAll(
+    tree2,
+    (n) => n.type === 'input' && n.props.placeholder?.includes('大肥鱼'),
+  )[0]
   assert.equal(restoredWake.props.value, '大肥鱼，肥鱼，小鱼干')
 })

@@ -17,13 +17,24 @@ before(async () => {
   process.env.AURABOT_DATA_DIR = dataDir
   process.env.AURABOT_WORKSPACE = join(dataDir, 'ws')
   mock = await startMockOneBot({ selfId: BOT })
-  writeFileSync(join(dataDir, 'config.json'), JSON.stringify({
-    enabled: true,
-    setupDone: true,
-    owners: [{ platform: 'qq', userId: '10000001' }],
-    modules: { 'adapter-onebot': { enabled: true, instanceBotIds: ['adapter-onebot'] } },
-    ext: { 'adapter-onebot': { httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token, selfId: BOT } },
-  }))
+  writeFileSync(
+    join(dataDir, 'config.json'),
+    JSON.stringify({
+      enabled: true,
+      setupDone: true,
+      owners: [{ platform: 'qq', userId: '10000001' }],
+      modules: { 'adapter-onebot': { enabled: true, instanceBotIds: ['adapter-onebot'] } },
+      ext: {
+        'adapter-onebot': {
+          httpUrl: mock.httpUrl,
+          wsUrl: mock.wsUrl,
+          httpToken: mock.token,
+          wsToken: mock.token,
+          selfId: BOT,
+        },
+      },
+    }),
+  )
   fake = createFakeDsh({ brain: async () => '嗯' })
   const host = await import('../../packages/app/index.ts')
   await host.apply(fake.ctx).ready
@@ -39,7 +50,10 @@ after(async () => {
 
 test('宿主连接快照只有通用字段，OneBot 细节在适配器自己的接口里', async () => {
   const { adapters } = (await fake.call('/panel/adapters')).json()
-  assert.deepEqual(adapters.filter(adapter => adapter.id.includes('onebot')).map(adapter => adapter.id), ['adapter-onebot'])
+  assert.deepEqual(
+    adapters.filter((adapter) => adapter.id.includes('onebot')).map((adapter) => adapter.id),
+    ['adapter-onebot'],
+  )
   const { connections } = (await fake.call('/panel/connections')).json()
   const row = connections.find((c) => c.platform === 'qq')
   assert.equal(row.status, 'online')

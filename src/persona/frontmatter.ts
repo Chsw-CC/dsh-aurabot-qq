@@ -59,14 +59,14 @@ function stripQuotes(value: string): string {
   const trimmed = value.trim()
   if (
     trimmed.length >= 2 &&
-    ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'")))
+    ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("'") && trimmed.endsWith("'")))
   ) {
     return trimmed.slice(1, -1).trim()
   }
   return trimmed
 }
 
-/** 规范化标签 / 唤醒词列表：去首尾空格、过滤空项、按原顺序去重。 */
 export function normalizePersonaList(raw: unknown): string[] {
   let items: string[] = []
   if (Array.isArray(raw)) {
@@ -87,7 +87,6 @@ export function normalizePersonaList(raw: unknown): string[] {
 
 export const MAX_REFERENCE_IMAGES = 8
 
-/** 规范化人设参考图 URL 列表：支持 JSON 字符串数组、YAML 列表或逗号/换行分隔，仅保留有效 http(s) URL，去重并限制最多 8 张。 */
 export function normalizeReferenceImages(raw: unknown): string[] {
   let items: string[] = []
   if (Array.isArray(raw)) {
@@ -157,7 +156,6 @@ export function normalizeActiveWindowSec(raw: unknown): number | undefined {
   return Math.max(30, Math.min(86400, Math.round(num)))
 }
 
-/** 解析人格卡 Markdown front matter 与正文（前后端共用纯函数）。 */
 export function parsePersonaFrontMatter(id: string, raw: string): PersonaFrontMatter {
   let text = String(raw || '').replace(/^\uFEFF/, '')
   const meta: Omit<PersonaFrontMatter, 'body'> = {
@@ -195,13 +193,21 @@ export function parsePersonaFrontMatter(id: string, raw: string): PersonaFrontMa
         meta.name = stripQuotes(rawValue) || id
       } else if (key === 'description') {
         meta.description = stripQuotes(rawValue)
-      } else if (key === 'tags' || key === 'wakeWords' || key === 'interests' || key === 'referenceImages') {
+      } else if (
+        key === 'tags' ||
+        key === 'wakeWords' ||
+        key === 'interests' ||
+        key === 'referenceImages'
+      ) {
         const trimmed = rawValue.trim()
         if (!trimmed) {
           listField = key
           collected[key] = []
         } else {
-          collected[key] = key === 'referenceImages' ? normalizeReferenceImages(trimmed) : normalizePersonaList(trimmed)
+          collected[key] =
+            key === 'referenceImages'
+              ? normalizeReferenceImages(trimmed)
+              : normalizePersonaList(trimmed)
         }
       } else if (key === 'minRelevance') {
         const parsed = normalizeMinRelevance(rawValue)
@@ -223,7 +229,6 @@ export function parsePersonaFrontMatter(id: string, raw: string): PersonaFrontMa
   return { ...meta, body: text.trim() }
 }
 
-/** 将人格卡元数据与正文序列化为标准 Markdown（前后端共用纯函数）。 */
 export function serializePersonaFrontMatter({
   id = '',
   name,
@@ -237,8 +242,13 @@ export function serializePersonaFrontMatter({
   activeWindowSec,
   body,
 }: SerializePersonaInput): string {
-  const safeName = String(name || id).replace(/[\r\n]+/g, ' ').trim() || id
-  const safeDesc = String(description || '').replace(/[\r\n]+/g, ' ').trim()
+  const safeName =
+    String(name || id)
+      .replace(/[\r\n]+/g, ' ')
+      .trim() || id
+  const safeDesc = String(description || '')
+    .replace(/[\r\n]+/g, ' ')
+    .trim()
   const cleanTags = normalizePersonaList(tags)
   const cleanWakeWords = normalizePersonaList(wakeWords)
   const cleanInterests = normalizePersonaList(interests)
@@ -252,10 +262,13 @@ export function serializePersonaFrontMatter({
   if (cleanWakeWords.length) lines.push(`wakeWords: [${cleanWakeWords.join(', ')}]`)
   if (cleanInterests.length) lines.push(`interests: [${cleanInterests.join(', ')}]`)
   if (cleanMinRelevance !== undefined) lines.push(`minRelevance: ${cleanMinRelevance}`)
-  if (cleanMinRecentMessages !== undefined) lines.push(`minRecentMessages: ${cleanMinRecentMessages}`)
+  if (cleanMinRecentMessages !== undefined)
+    lines.push(`minRecentMessages: ${cleanMinRecentMessages}`)
   if (cleanActiveWindowSec !== undefined) lines.push(`activeWindowSec: ${cleanActiveWindowSec}`)
   if (cleanReferenceImages.length) {
-    lines.push(`referenceImages: [${cleanReferenceImages.map((url) => JSON.stringify(url)).join(', ')}]`)
+    lines.push(
+      `referenceImages: [${cleanReferenceImages.map((url) => JSON.stringify(url)).join(', ')}]`,
+    )
   }
   return `---\n${lines.join('\n')}\n---\n\n${String(body || '').trim()}\n`
 }
@@ -289,7 +302,10 @@ function validateFrontMatterBlock(block: string): string | null {
       return `导入失败：front matter 格式错误（第 ${index + 1} 行无法解析）`
     }
     const rawValue = kv[2].trim()
-    if ((rawValue.startsWith('[') && !rawValue.endsWith(']')) || (!rawValue.startsWith('[') && rawValue.endsWith(']'))) {
+    if (
+      (rawValue.startsWith('[') && !rawValue.endsWith(']')) ||
+      (!rawValue.startsWith('[') && rawValue.endsWith(']'))
+    ) {
       return `导入失败：front matter 格式错误（第 ${index + 1} 行方括号未闭合）`
     }
     inList = rawValue === ''
@@ -297,8 +313,10 @@ function validateFrontMatterBlock(block: string): string | null {
   return null
 }
 
-/** 解析导入的 Markdown 人格卡，包含空文件、空正文与 front matter 格式校验（前后端共用纯函数）。 */
-export function parseImportedPersonaMarkdown(fileName: string, rawText: string): ImportPersonaResult {
+export function parseImportedPersonaMarkdown(
+  fileName: string,
+  rawText: string,
+): ImportPersonaResult {
   const text = String(rawText ?? '').replace(/^\uFEFF/, '')
   if (!text.trim()) {
     return { ok: false, error: '导入失败：Markdown 文件为空' }
@@ -340,9 +358,15 @@ export function parseImportedPersonaMarkdown(fileName: string, rawText: string):
     wakeWords: hasFrontMatter ? parsed.wakeWords : [],
     interests: hasFrontMatter ? parsed.interests : [],
     referenceImages: hasFrontMatter ? parsed.referenceImages : [],
-    ...(hasFrontMatter && parsed.minRelevance !== undefined ? { minRelevance: parsed.minRelevance } : {}),
-    ...(hasFrontMatter && parsed.minRecentMessages !== undefined ? { minRecentMessages: parsed.minRecentMessages } : {}),
-    ...(hasFrontMatter && parsed.activeWindowSec !== undefined ? { activeWindowSec: parsed.activeWindowSec } : {}),
+    ...(hasFrontMatter && parsed.minRelevance !== undefined
+      ? { minRelevance: parsed.minRelevance }
+      : {}),
+    ...(hasFrontMatter && parsed.minRecentMessages !== undefined
+      ? { minRecentMessages: parsed.minRecentMessages }
+      : {}),
+    ...(hasFrontMatter && parsed.activeWindowSec !== undefined
+      ? { activeWindowSec: parsed.activeWindowSec }
+      : {}),
     body: parsed.body,
     hasFrontMatter,
   }

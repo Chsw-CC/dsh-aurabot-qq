@@ -1,10 +1,17 @@
-// 自驱引擎 v5 · 词表归一回归（原 P1「好奇判分」已被 v5 推翻——打分器整层删除，D1 裁决）。
-// 本文件现在守的是：tag 封闭词表唯一来源（tags.js）与决策环词表解析的一致性（§3.3，
-// 集成裁决 2026-11-17：plan.js 的词表从 tags.js 解析，不许两份名单漂移）。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { DEFAULT_TAGS, mergeTags, isValidTag } from '../../packages/modules/autotelic/impl/feedback/tags.ts'
-import { TAG_VOCAB, TAG_SET, makeTagVocab, parseIntents, buildTicket } from '../../packages/modules/autotelic/impl/plan/index.ts'
+import {
+  DEFAULT_TAGS,
+  mergeTags,
+  isValidTag,
+} from '../../packages/modules/autotelic/impl/feedback/tags.ts'
+import {
+  TAG_VOCAB,
+  TAG_SET,
+  makeTagVocab,
+  parseIntents,
+  buildTicket,
+} from '../../packages/modules/autotelic/impl/plan/index.ts'
 
 const OBS = [
   { id: 'obs:1', at: 1000, source: 'chat', text: '主人提过想整理相册' },
@@ -14,7 +21,11 @@ const OBS = [
 
 test('词表唯一来源：决策环 TAG_VOCAB 与 tags.js DEFAULT_TAGS 一一对应，无漂移', () => {
   assert.equal(TAG_VOCAB.length, DEFAULT_TAGS.length, '词表条数必须一致（以 tags.js 为准）')
-  assert.deepEqual(TAG_VOCAB.map((x) => x.tag), DEFAULT_TAGS, '词表名单与 tags.js 完全一致且保序')
+  assert.deepEqual(
+    TAG_VOCAB.map((x) => x.tag),
+    DEFAULT_TAGS,
+    '词表名单与 tags.js 完全一致且保序',
+  )
   assert.equal(TAG_SET.size, DEFAULT_TAGS.length, '无重复')
 })
 
@@ -22,9 +33,23 @@ test('词表规模与 owner 分类（§3.3 ≤20；touch-owner 类只有 分享/
   assert.ok(TAG_VOCAB.length <= 20, `词表超限：${TAG_VOCAB.length}`)
   const owners = TAG_VOCAB.filter((x) => x.owner).map((x) => x.tag)
   assert.deepEqual([...owners].sort(), ['分享', '问候', '陪伴'].sort())
-  const tk = buildTicket({ candidate: { title: '把今天的一角讲给主人听', tag: '分享', reason: '因为今天学会了新东西', evidence: ['obs:1', 'obs:2'] } })
+  const tk = buildTicket({
+    candidate: {
+      title: '把今天的一角讲给主人听',
+      tag: '分享',
+      reason: '因为今天学会了新东西',
+      evidence: ['obs:1', 'obs:2'],
+    },
+  })
   assert.equal(tk.ownerSide, true, 'owner 类 tag → ownerSide=true，执行侧据此走硬闸')
-  const tk2 = buildTicket({ candidate: { title: '读一遍那个 README', tag: '学习', reason: '因为好奇', evidence: ['obs:1', 'obs:3'] } })
+  const tk2 = buildTicket({
+    candidate: {
+      title: '读一遍那个 README',
+      tag: '学习',
+      reason: '因为好奇',
+      evidence: ['obs:1', 'obs:3'],
+    },
+  })
   assert.equal(tk2.ownerSide, false)
 })
 
@@ -51,9 +76,17 @@ test('isValidTag：默认按内置词表判；传入词表按传入判', () => {
 })
 
 test('决策环出处硬验收：候选 tag 出词表即作废（防换词绕过抑制表）', () => {
-  const good = { title: '把主人提过的相册整理一遍', tag: '整理', reason: '因为主人那天随口提过它', evidence: ['obs:1', 'obs:2'] }
+  const good = {
+    title: '把主人提过的相册整理一遍',
+    tag: '整理',
+    reason: '因为主人那天随口提过它',
+    evidence: ['obs:1', 'obs:2'],
+  }
   const bad = { ...good, tag: '刷KPI' }
   const r = parseIntents(JSON.stringify([good, bad]), { observations: OBS })
   assert.equal(r.candidates.length, 1, '只有词表内的候选活下来')
-  assert.ok(r.deadReasons.some((s) => /词表/.test(s)), '作废原因写明词表')
+  assert.ok(
+    r.deadReasons.some((s) => /词表/.test(s)),
+    '作废原因写明词表',
+  )
 })

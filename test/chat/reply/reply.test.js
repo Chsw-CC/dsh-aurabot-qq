@@ -1,5 +1,3 @@
-// 上下文插件给历史消息带的消息编号（m00896b 这种）偶尔会被模型抄进正文，
-// 得在解析入口剥掉，不然编号会当成正文发到 QQ。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { parseReply } from '../../../src/chat/reply/index.ts'
@@ -15,7 +13,9 @@ test('编号 + [沉默]：只留下沉默判定，一条都不发', () => {
 })
 
 test('编号在行首：剥掉编号，正文照发', () => {
-  assert.deepEqual(texts(parseReply('m00879b，两个 512 加起来本来就 1T')), ['两个 512 加起来本来就 1T'])
+  assert.deepEqual(texts(parseReply('m00879b，两个 512 加起来本来就 1T')), [
+    '两个 512 加起来本来就 1T',
+  ])
   assert.deepEqual(texts(parseReply('m00884b 1T 玩游戏确实紧')), ['1T 玩游戏确实紧'])
 })
 
@@ -42,7 +42,9 @@ test('4 位的打印机型号不是编号，不能误伤', () => {
 })
 
 test('普通英文词不能误伤', () => {
-  assert.deepEqual(texts(parseReply('markdown 和 mysql 还有 m416')), ['markdown 和 mysql 还有 m416'])
+  assert.deepEqual(texts(parseReply('markdown 和 mysql 还有 m416')), [
+    'markdown 和 mysql 还有 m416',
+  ])
 })
 
 test('写坏的 <reply:编号> 引用标签本来就会被去掉，别把后面的正文一起吃掉', () => {
@@ -56,7 +58,10 @@ test('合法的 <reply:4> 引用编号照旧生效', () => {
 })
 
 test('模型漏出工具调用的收尾标记：整段只有标记时不发', () => {
-  assert.deepEqual(parseReply('</｜｜DSML｜｜ invoke> </｜｜DSML｜｜ calls>'), { silent: true, items: [] })
+  assert.deepEqual(parseReply('</｜｜DSML｜｜ invoke> </｜｜DSML｜｜ calls>'), {
+    silent: true,
+    items: [],
+  })
 })
 
 test('收尾标记跟着正文一起漏出来：只留正文', () => {
@@ -73,7 +78,17 @@ test('半角竖线的特殊 token 也认，普通尖括号文本不能误伤', (
 
 test('isSilence：沉默标记重复/带空白/带标点仍算沉默，正文里出现“沉默”不误伤', async () => {
   const { isSilence } = await import('../../../src/chat/reply/index.ts')
-  for (const s of ['[沉默]', '[沉默][沉默]', '[沉默] [沉默]', '[沉默]\n[沉默]', '（沉默）', '', '  \n\t', '[沉默]。', '[沉默]……']) {
+  for (const s of [
+    '[沉默]',
+    '[沉默][沉默]',
+    '[沉默] [沉默]',
+    '[沉默]\n[沉默]',
+    '（沉默）',
+    '',
+    '  \n\t',
+    '[沉默]。',
+    '[沉默]……',
+  ]) {
     assert.equal(isSilence(s), true, `应判沉默: ${JSON.stringify(s)}`)
   }
   for (const s of ['[沉默]刚看视频呢', '好的', '我刚才[沉默]了', '沉默是今晚的康桥']) {
@@ -92,9 +107,11 @@ test('普通方括号（[图片] 之类）不受影响', () => {
 })
 
 test('贴两张已有图片与只给来源网页走不同的回复类型', () => {
-  const a = 'https://example.org/scene.jpg?size=2&v=4', b = 'https://example.org/cover.png'
+  const a = 'https://example.org/scene.jpg?size=2&v=4',
+    b = 'https://example.org/cover.png'
   assert.deepEqual(parseReply(`![街景](${a})\n![封面](${b})`).items, [
-    { kind: 'image', value: a }, { kind: 'image', value: b },
+    { kind: 'image', value: a },
+    { kind: 'image', value: b },
   ])
   const page = 'https://example.org/gallery'
   assert.deepEqual(parseReply(page).items, [{ kind: 'text', value: page }])

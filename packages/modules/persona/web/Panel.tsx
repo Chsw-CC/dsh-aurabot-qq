@@ -6,7 +6,17 @@ import { useState, useEffect, useRef } from '../../../../client/core/ui/react.ts
 import { API, get, post } from '../../../../client/core/api/api.ts'
 import { setPath } from '../../../../client/core/ui/format.ts'
 import { navIcon } from '../../../../client/core/ui/icons.ts'
-import { Btn, Card, Empty, Range, Row, Seg, Select, Switch, cx } from '../../../../client/core/ui/ui.ts'
+import {
+  Btn,
+  Card,
+  Empty,
+  Range,
+  Row,
+  Seg,
+  Select,
+  Switch,
+  cx,
+} from '../../../../client/core/ui/ui.ts'
 import { DEFAULT_GROUP_POLICY } from '../../../../src/chat/policy/rules/group.ts'
 import {
   isValidPersonaId,
@@ -14,13 +24,18 @@ import {
   parseImportedPersonaMarkdown,
 } from '../../../../src/persona/frontmatter.ts'
 
-// 人格按【标题】分节：面板里拆开逐节编辑，保存时按原来的写法拼回一整段（文件格式不变）
 const PSEC_HEAD = /^【([^】\n]{1,30})】\s*$/
 
-const PSEC_SUGGEST = ['你的样子', '性格', '打字习惯', '情绪是活的', '你的生活', '和主人的关系', '绝对禁止']
+const PSEC_SUGGEST = [
+  '你的样子',
+  '性格',
+  '打字习惯',
+  '情绪是活的',
+  '你的生活',
+  '和主人的关系',
+  '绝对禁止',
+]
 
-// 每节一个颜色（跟着这一节走，挪位置颜色不变）。低饱和的雾色系，相邻的冷暖交替，深浅两种主题下都不刺眼：
-// 青瓷、雾紫、琥珀、雾蓝、藕粉、苔绿、黛蓝、赭石、橄榄、紫藤
 const PSEC_COLORS = [
   '#4f9a8c',
   '#8a7bc0',
@@ -49,7 +64,6 @@ const splitPersona = (body) => {
   for (const line of String(body || '')
     .replace(/\r\n/g, '\n')
     .split('\n')) {
-    // 复制粘贴来的人设常带看不见的零宽字符（行首一个 U+200B），认标题时不算它
     const m = PSEC_HEAD.exec(line.replace(/[​-‍﻿]/g, '').trim())
     if (m) {
       flush()
@@ -72,8 +86,6 @@ const joinPersona = (secs) =>
     .join('\n\n')
 
 const autoRows = (text) => Math.min(22, Math.max(3, String(text || '').split('\n').length + 1))
-
-/** 一节设定：标题、正文、上下移、删除、AI 润色。润色后原版和润色版只显示一个，按钮来回切，选定一个另一个就丢掉。 */
 
 function PersonaSection({
   sec,
@@ -151,7 +163,9 @@ function PersonaSection({
         value={showing}
         rows={autoRows(showing)}
         readOnly={!!pending}
-        placeholder={lead ? '你是「…」，一个真实存在的人，正在用手机和对面聊天。' : '- 一条一行，短句就好'}
+        placeholder={
+          lead ? '你是「…」，一个真实存在的人，正在用手机和对面聊天。' : '- 一条一行，短句就好'
+        }
         onChange={(e) => onChange({ text: e.target.value })}
       />
       {pending ? (
@@ -243,7 +257,8 @@ function PersonaImageSettings({ image, disabled, onSave }) {
           disabled={disabled || note === (image.note || '')}
           onClick={async () => {
             const result = await onSave({ note })
-            if (result?.images) setNote(result.images.find((item) => item.id === image.id)?.note || '')
+            if (result?.images)
+              setNote(result.images.find((item) => item.id === image.id)?.note || '')
           }}
         >
           保存备注
@@ -570,7 +585,6 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
     }
   }
 
-  // 记住上次编辑的人格：切走标签页再回来还编辑同一个，而不是跳回正在用的那个
   const [sel, setSel] = useState(() => {
     try {
       return localStorage.getItem('aurabot.persona.sel') || st.config.persona.current
@@ -578,9 +592,9 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
       return st.config.persona.current
     }
   })
-  const [edit, setEdit] = useState(null) // { id, name, tags, secs }
+  const [edit, setEdit] = useState(null)
   const [dirty, setDirty] = useState(false)
-  const [pending, setPending] = useState({}) // 节的 k → { text, view: 'new' | 'old' } AI 润色还没选定的
+  const [pending, setPending] = useState({})
   const [whole, setWhole] = useState(() => {
     try {
       return localStorage.getItem('aurabot.persona.whole') === '1'
@@ -588,7 +602,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
       return false
     }
   })
-  // 上次没保存的草稿：进来时只提示「要不要恢复」，不自动覆盖当前内容
+
   const [restore, setRestore] = useState(null)
   const [look, setLook] = useState({})
   const [saving, setSaving] = useState(false)
@@ -673,7 +687,8 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
             (d.wakeWords !== undefined && d.wakeWords !== server.wakeWords) ||
             (d.interests !== undefined && d.interests !== server.interests) ||
             (d.minRelevance !== undefined && d.minRelevance !== server.minRelevance) ||
-            (d.minRecentMessages !== undefined && d.minRecentMessages !== server.minRecentMessages) ||
+            (d.minRecentMessages !== undefined &&
+              d.minRecentMessages !== server.minRecentMessages) ||
             (d.activeWindowSec !== undefined && d.activeWindowSec !== server.activeWindowSec) ||
             (typeof d.appearance === 'string' && d.appearance !== server.appearance))
         )
@@ -697,7 +712,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
       loadSeq.current++
     }
   }, [sel])
-  // 编辑中的草稿只写 localStorage（不动磁盘）；切标签/刷新后在下次进来时提示是否恢复
+
   useEffect(() => {
     if (!edit || !dirty || edit.isNew) return
     try {
@@ -776,7 +791,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
     const fallbackId = nextList.some((p) => p.id === sel)
       ? sel
       : nextList.some((p) => p.id === (r?.current || current))
-        ? (r?.current || current)
+        ? r?.current || current
         : nextList[0]?.id || sel
     if (fallbackId && fallbackId !== sel) {
       setSel(fallbackId)
@@ -788,7 +803,9 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
   const waiting = Object.keys(pending).length
   const trimmedEditId = String(edit?.id || '').trim()
   const idInvalid = Boolean(edit?.isNew && !isValidPersonaId(trimmedEditId))
-  const idConflict = Boolean(edit?.isNew && trimmedEditId && list.some((p) => p.id === trimmedEditId))
+  const idConflict = Boolean(
+    edit?.isNew && trimmedEditId && list.some((p) => p.id === trimmedEditId),
+  )
   const save = async () => {
     if (saving) return
     if (edit.isNew) {
@@ -836,7 +853,9 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
           importedFrom: undefined,
           wakeWords: (r.persona?.wakeWords || []).join('，'),
           interests: (r.persona?.interests || []).join('\n'),
-          referenceImages: Array.isArray(r.persona?.referenceImages) ? r.persona.referenceImages : previous.referenceImages || [],
+          referenceImages: Array.isArray(r.persona?.referenceImages)
+            ? r.persona.referenceImages
+            : previous.referenceImages || [],
           minRelevance: r.persona?.minRelevance ?? previous.minRelevance,
           minRecentMessages: r.persona?.minRecentMessages ?? previous.minRecentMessages,
           activeWindowSec: r.persona?.activeWindowSec ?? previous.activeWindowSec,
@@ -849,7 +868,9 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
         setLook((previous) => {
           if (!r.look) return previous
           if (r.lookImport?.imported || !previous?.hasImage) return r.look
-          return previous.imageHash === r.look.imageHash ? { ...previous, stale: r.look.stale } : previous
+          return previous.imageHash === r.look.imageHash
+            ? { ...previous, stale: r.look.stale }
+            : previous
         })
         try {
           localStorage.removeItem(personaDraftKey(savedId))
@@ -935,7 +956,8 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
     setSecs(n)
   }
   const delSec = async (s) => {
-    if (s.text.trim() && !(await confirmAction('删掉「' + (s.title || '未命名') + '」这一节？'))) return
+    if (s.text.trim() && !(await confirmAction('删掉「' + (s.title || '未命名') + '」这一节？')))
+      return
     setSecs(edit.secs.filter((x) => x.k !== s.k))
   }
   const addSec = (title) => setSecs([...edit.secs, psec(title, '')])
@@ -944,7 +966,9 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
       name: edit.name,
       title: s.title === null ? '' : s.title,
       text: s.text,
-      others: edit.secs.filter((x) => x.k !== s.k).map((x) => (x.title === null ? '开场' : x.title)),
+      others: edit.secs
+        .filter((x) => x.k !== s.k)
+        .map((x) => (x.title === null ? '开场' : x.title)),
     })
     if (!r.ok) {
       toast(r.message || '润色没成功', 'err')
@@ -964,7 +988,10 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
     if (view === 'new') updSec(s.k, { text: pending[s.k].text })
   }
   const flip = (s) =>
-    setPending({ ...pending, [s.k]: { ...pending[s.k], view: pending[s.k].view === 'new' ? 'old' : 'new' } })
+    setPending({
+      ...pending,
+      [s.k]: { ...pending[s.k], view: pending[s.k].view === 'new' ? 'old' : 'new' },
+    })
   const setMode = (w) => {
     if (w && waiting) {
       toast('先把 AI 润色的那几节选定一版', 'err')
@@ -1060,10 +1087,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
         >
           ＋ 新建人格
         </Btn>
-        <Btn
-          kind="ghost"
-          onClick={() => importInputRef.current?.click?.()}
-        >
+        <Btn kind="ghost" onClick={() => importInputRef.current?.click?.()}>
           导入 Markdown
         </Btn>
         <Btn
@@ -1082,7 +1106,12 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
         />
       </div>
       {showBindings ? (
-        <PersonaBindings key="bindings" st={{ ...st, personas: list }} toast={toast} reload={refreshConfig} />
+        <PersonaBindings
+          key="bindings"
+          st={{ ...st, personas: list }}
+          toast={toast}
+          reload={refreshConfig}
+        />
       ) : edit ? (
         <Card
           title="编辑人格"
@@ -1095,7 +1124,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
                   kind="danger"
                   onClick={async () => {
                     if (!(await confirmAction('删掉这个人格？'))) return
-                    // 有自己目录的人格（不是根目录那个，也不在待认领）才有单独的记忆和会话可删
+
                     const own = !st.persona?.claimPending && edit.id !== st.persona?.dataOwner
                     const withData =
                       own &&
@@ -1175,15 +1204,31 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
             </Row>
           ) : null}
           <Row label="名字">
-            <input className="ab-input" value={edit.name} onChange={(e) => patch({ name: e.target.value })} />
+            <input
+              className="ab-input"
+              value={edit.name}
+              onChange={(e) => patch({ name: e.target.value })}
+            />
           </Row>
           <Row label="人格简介">
-            <input className="ab-input" maxLength={240} value={edit.description || ''} onChange={e => patch({ description: e.target.value })} />
+            <input
+              className="ab-input"
+              maxLength={240}
+              value={edit.description || ''}
+              onChange={(e) => patch({ description: e.target.value })}
+            />
           </Row>
           <Row label="标签" hint="用逗号隔开">
-            <input className="ab-input" value={edit.tags} onChange={(e) => patch({ tags: e.target.value })} />
+            <input
+              className="ab-input"
+              value={edit.tags}
+              onChange={(e) => patch({ tags: e.target.value })}
+            />
           </Row>
-          <Row label="唤醒词" hint="用逗号隔开，群聊里叫到这些词会唤醒当前人格；留空则仅通过 @ 或引用唤醒">
+          <Row
+            label="唤醒词"
+            hint="用逗号隔开，群聊里叫到这些词会唤醒当前人格；留空则仅通过 @ 或引用唤醒"
+          >
             <input
               className="ab-input"
               placeholder="例如：大肥鱼，肥鱼，鱼鱼"
@@ -1204,10 +1249,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
               onChange={(e) => patch({ interests: e.target.value })}
             />
           </Row>
-          <Row
-            label="话题相关度门槛"
-            hint="和ta关系不大的话题就不插话；拉到 0 = 不看话题、纯随机"
-          >
+          <Row label="话题相关度门槛" hint="和ta关系不大的话题就不插话；拉到 0 = 不看话题、纯随机">
             <Range
               value={edit.minRelevance ?? DEFAULT_GROUP_POLICY.minRelevance}
               min={0}
@@ -1217,10 +1259,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
               onChange={(v) => patch({ minRelevance: v })}
             />
           </Row>
-          <Row
-            label="群冷清时不插话"
-            hint="最近几分钟内消息少于这个数就不插"
-          >
+          <Row label="群冷清时不插话" hint="最近几分钟内消息少于这个数就不插">
             <span className="ab-quantity">
               <input
                 className="ab-input sm"
@@ -1228,7 +1267,9 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
                 min={0}
                 aria-label="群冷清最少消息数"
                 value={edit.minRecentMessages ?? DEFAULT_GROUP_POLICY.minRecentMessages}
-                onChange={(e) => patch({ minRecentMessages: Math.max(0, Math.round(Number(e.target.value) || 0)) })}
+                onChange={(e) =>
+                  patch({ minRecentMessages: Math.max(0, Math.round(Number(e.target.value) || 0)) })
+                }
               />
               条
             </span>
@@ -1240,7 +1281,9 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
                 min={30}
                 aria-label="群活跃度统计窗口秒数"
                 value={edit.activeWindowSec ?? DEFAULT_GROUP_POLICY.activeWindowSec}
-                onChange={(e) => patch({ activeWindowSec: Math.max(30, Math.round(Number(e.target.value) || 30)) })}
+                onChange={(e) =>
+                  patch({ activeWindowSec: Math.max(30, Math.round(Number(e.target.value) || 30)) })
+                }
               />
               秒
             </span>
@@ -1267,7 +1310,9 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
               ]}
             />
             <div className="ab-spacer" />
-            <span className="ab-muted ab-small">{edit.secs.length - 1 + ' 节 · ' + body.length + ' 字'}</span>
+            <span className="ab-muted ab-small">
+              {edit.secs.length - 1 + ' 节 · ' + body.length + ' 字'}
+            </span>
           </div>
           {whole ? (
             <textarea
@@ -1309,10 +1354,16 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
           )}
           <div className="ab-flex" style={{ marginTop: 14 }}>
             {waiting ? (
-              <span className="ab-muted ab-small">{'还有 ' + waiting + ' 节 AI 润色没选定，选好再保存'}</span>
+              <span className="ab-muted ab-small">
+                {'还有 ' + waiting + ' 节 AI 润色没选定，选好再保存'}
+              </span>
             ) : null}
             <div className="ab-spacer" />
-            <Btn kind="primary" disabled={!dirty || !!waiting || saving || idConflict || idInvalid} onClick={save}>
+            <Btn
+              kind="primary"
+              disabled={!dirty || !!waiting || saving || idConflict || idInvalid}
+              onClick={save}
+            >
               {saving ? '保存中…' : dirty ? '保存人格' : '已保存'}
             </Btn>
           </div>
@@ -1332,11 +1383,6 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
     </div>
   )
 }
-
-/**
- * 按工作区控制「审批 / 提问」要不要上报给主人。
- * 工作区是 DSH 动态登记的，所以单独拉接口，不走配置表单的 draft。
- */
 
 function NoticeWorkspaces({ toast }) {
   const [info, setInfo] = useState(null)
@@ -1375,7 +1421,9 @@ function NoticeWorkspaces({ toast }) {
       desc="哪个工作区的活卡在授权或提问上，就把那条消息私聊发给主人。只通知，不代答；改动立即生效。"
     >
       {list.length === 0 ? (
-        <div className="ab-muted ab-small">{info ? '这个 DSH 里还没登记过工作区。' : '读取中…'}</div>
+        <div className="ab-muted ab-small">
+          {info ? '这个 DSH 里还没登记过工作区。' : '读取中…'}
+        </div>
       ) : (
         rows
       )}

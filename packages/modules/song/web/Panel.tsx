@@ -1,26 +1,9 @@
 import styles from './panel.css'
 import { confirmAction } from '../../../../client/core/ui/dialog.ts'
-import React, {
-  useState,
-  useEffect,
-  Fragment,
-} from '../../../../client/core/ui/react.ts'
+import React, { useState, useEffect, Fragment } from '../../../../client/core/ui/react.ts'
 import { API, get, post } from '../../../../client/core/api/api.ts'
-import {
-  fmtBytes,
-  fmtDur,
-  setPath,
-  timeAgo,
-} from '../../../../client/core/ui/format.ts'
-import {
-  Btn,
-  Card,
-  Empty,
-  Row,
-  Select,
-  cx,
-  useField,
-} from '../../../../client/core/ui/ui.ts'
+import { fmtBytes, fmtDur, setPath, timeAgo } from '../../../../client/core/ui/format.ts'
+import { Btn, Card, Empty, Row, Select, cx, useField } from '../../../../client/core/ui/ui.ts'
 
 const FALLBACK_SONG_STATUS = {
   offline: true,
@@ -65,8 +48,7 @@ function RootPicker({ draft, setDraft, s }) {
     )
     return () => clearTimeout(t)
   }, [cur, s.offline])
-  const pick = (root) =>
-    setDraft(setPath(draft, 'song.root', root === s.defaultRoot ? '' : root))
+  const pick = (root) => setDraft(setPath(draft, 'song.root', root === s.defaultRoot ? '' : root))
   return (
     <div className="song-path">
       <div className="ab-drives">
@@ -90,9 +72,7 @@ function RootPicker({ draft, setDraft, s }) {
             onClick={() => pick(d.root)}
           >
             <b>{d.drive + ' 盘'}</b>
-            <small>
-              {'剩 ' + d.freeGB + ' GB / 共 ' + Math.round(d.totalGB) + ' GB'}
-            </small>
+            <small>{'剩 ' + d.freeGB + ' GB / 共 ' + Math.round(d.totalGB) + ' GB'}</small>
             <span className="bar">
               <i
                 style={{
@@ -111,10 +91,7 @@ function RootPicker({ draft, setDraft, s }) {
         onChange={(e) => setDraft(setPath(draft, 'song.root', e.target.value))}
       />
       {chk ? (
-        <div
-          className="ab-small"
-          data-path-status={!chk.ok || chk.warn ? 'warn' : 'ready'}
-        >
+        <div className="ab-small" data-path-status={!chk.ok || chk.warn ? 'warn' : 'ready'}>
           {!chk.ok
             ? chk.message
             : [
@@ -135,8 +112,6 @@ function RootPicker({ draft, setDraft, s }) {
   )
 }
 
-/** 安装进度：步骤条 + 当前这一步的用时、预计、下载量和网速，一看就知道没卡住。 */
-
 function InstallProgress({ inst }) {
   const pr = inst.progress
   const now = Date.now()
@@ -147,11 +122,7 @@ function InstallProgress({ inst }) {
         {steps.map((name, i) => (
           <div
             key={i}
-            className={cx(
-              'st',
-              i < inst.stepIndex && 'done',
-              i === inst.stepIndex && 'on',
-            )}
+            className={cx('st', i < inst.stepIndex && 'done', i === inst.stepIndex && 'on')}
             title={name}
           >
             <i>{i < inst.stepIndex ? '✓' : i + 1}</i>
@@ -161,26 +132,14 @@ function InstallProgress({ inst }) {
       </div>
       <div className="ab-flex song-step">
         <i className="ab-spin" />
-        <b>
-          {'第 ' +
-            (inst.stepIndex + 1) +
-            ' / ' +
-            steps.length +
-            ' 步：' +
-            inst.step}
-        </b>
+        <b>{'第 ' + (inst.stepIndex + 1) + ' / ' + steps.length + ' 步：' + inst.step}</b>
         <div className="ab-spacer" />
         <span className="ab-muted ab-small">
-          {'这一步 ' +
-            fmtDur(now - inst.stepAt) +
-            ' · 总共 ' +
-            fmtDur(now - inst.startedAt)}
+          {'这一步 ' + fmtDur(now - inst.stepAt) + ' · 总共 ' + fmtDur(now - inst.startedAt)}
         </span>
       </div>
       {inst.stepHint ? (
-        <div className="ab-muted ab-small song-caption">
-          {'预计：' + inst.stepHint}
-        </div>
+        <div className="ab-muted ab-small song-caption">{'预计：' + inst.stepHint}</div>
       ) : null}
       {pr && pr.kind === 'download' ? (
         <div className="ab-install-dl">
@@ -190,9 +149,7 @@ function InstallProgress({ inst }) {
           </div>
           <div>
             <small>当前网速</small>
-            <b data-slow={pr.speed < 20 * 1024 || undefined}>
-              {fmtBytes(pr.speed) + '/s'}
-            </b>
+            <b data-slow={pr.speed < 20 * 1024 || undefined}>{fmtBytes(pr.speed) + '/s'}</b>
           </div>
           {pr.speed < 20 * 1024 ? (
             <div className="ab-small song-warning">
@@ -216,9 +173,7 @@ function InstallProgress({ inst }) {
             </span>
           </div>
           <div className="ab-mood song-detail">
-            <i
-              style={{ width: Math.round((pr.done / pr.total) * 100) + '%' }}
-            />
+            <i style={{ width: Math.round((pr.done / pr.total) * 100) + '%' }} />
           </div>
         </div>
       ) : null}
@@ -243,9 +198,7 @@ function PartRow({ name, description, ready, pending = '待安装' }) {
         <b>{name}</b>
         <small>{description}</small>
       </div>
-      <span className={cx('ab-part-state', ready && 'ready')}>
-        {ready ? '✓ 已就绪' : pending}
-      </span>
+      <span className={cx('ab-part-state', ready && 'ready')}>{ready ? '✓ 已就绪' : pending}</span>
     </li>
   )
 }
@@ -309,7 +262,7 @@ function Song({ st, draft: rootDraft, setDraft: saveDraft, toast, go }) {
         )
       })
       .finally(() => setLoading(false))
-  // 安装中 / 正在唱的时候每 3 秒刷新一次进度
+
   useEffect(() => {
     load()
     const busy = s && !s.offline && (s.install?.running || s.current || s.queue?.length)
@@ -393,9 +346,7 @@ function Song({ st, draft: rootDraft, setDraft: saveDraft, toast, go }) {
           <PartRow
             name="音色模型"
             description={
-              status.voices.length
-                ? status.voices.map((v) => v.id).join('、')
-                : '可在下方导入音色'
+              status.voices.length ? status.voices.map((v) => v.id).join('、') : '可在下方导入音色'
             }
             ready={status.voices.length > 0}
             pending="待导入"
@@ -403,10 +354,7 @@ function Song({ st, draft: rootDraft, setDraft: saveDraft, toast, go }) {
         </ul>
         {status.install?.running ? null : (
           <div className="song-step">
-            <Row
-              label="装到哪里"
-              hint="装完约 8 GB，音色模型也放这里。改了要先保存设置再点安装"
-            >
+            <Row label="装到哪里" hint="装完约 8 GB，音色模型也放这里。改了要先保存设置再点安装">
               <RootPicker draft={draft} setDraft={setDraft} s={status} />
             </Row>
             <Row
@@ -446,7 +394,8 @@ function Song({ st, draft: rootDraft, setDraft: saveDraft, toast, go }) {
                 <i className="ab-spin" />
                 {' 正在安装…'}
               </Fragment>
-            ) : Object.keys(status.parts || {}).length && Object.values(status.parts).every(Boolean) ? (
+            ) : Object.keys(status.parts || {}).length &&
+              Object.values(status.parts).every(Boolean) ? (
               '重新检查 / 修复安装'
             ) : (
               '一键安装'
@@ -469,9 +418,7 @@ function Song({ st, draft: rootDraft, setDraft: saveDraft, toast, go }) {
         ) : null}
         {status.install?.log?.length ? (
           <details className="song-options">
-            <summary className="ab-muted ab-small song-clickable">
-              详细日志
-            </summary>
+            <summary className="ab-muted ab-small song-clickable">详细日志</summary>
             <div className="ab-logs song-install-log">
               {status.install.log.slice(-20).join('\n')}
             </div>
@@ -544,17 +491,8 @@ function Song({ st, draft: rootDraft, setDraft: saveDraft, toast, go }) {
             { value: 'male', label: '男声' },
           ])}
         </Row>
-        <Row
-          label="默认变调"
-          hint="自动定变调关着、或者测不出原唱音高时用；面板试唱也按这个"
-        >
-          {f.range(
-            'song.pitch',
-            -12,
-            12,
-            1,
-            (v) => (v > 0 ? '+' : '') + v + ' 半音',
-          )}
+        <Row label="默认变调" hint="自动定变调关着、或者测不出原唱音高时用；面板试唱也按这个">
+          {f.range('song.pitch', -12, 12, 1, (v) => (v > 0 ? '+' : '') + v + ' 半音')}
         </Row>
         <Row label="语音条最长" hint="歌比这个长就截一段">
           {f.range('song.maxVoiceSec', 30, 300, 10, (v) => v + ' 秒')}
@@ -570,34 +508,16 @@ function Song({ st, draft: rootDraft, setDraft: saveDraft, toast, go }) {
           ])}
         </Row>
         <Row label="人声音量">
-          {f.range(
-            'song.vocalVolume',
-            0.2,
-            2,
-            0.05,
-            (v) => Math.round(v * 100) + '%',
-          )}
+          {f.range('song.vocalVolume', 0.2, 2, 0.05, (v) => Math.round(v * 100) + '%')}
         </Row>
         <Row label="伴奏音量">
-          {f.range(
-            'song.instVolume',
-            0.1,
-            2,
-            0.05,
-            (v) => Math.round(v * 100) + '%',
-          )}
+          {f.range('song.instVolume', 0.1, 2, 0.05, (v) => Math.round(v * 100) + '%')}
         </Row>
-        <Row
-          label="限制点歌权限"
-          hint="开启时主人和权限页授权的私聊对象可以点歌。"
-        >
+        <Row label="限制点歌权限" hint="开启时主人和权限页授权的私聊对象可以点歌。">
           {f.sw('song.ownerOnly')}
         </Row>
       </Card>
-      <Card
-        title="网易云"
-        desc="不登录也能唱免费歌；会员歌、版权歌要填网易云的 Cookie。"
-      >
+      <Card title="网易云" desc="不登录也能唱免费歌；会员歌、版权歌要填网易云的 Cookie。">
         <Row
           label="Cookie（MUSIC_U）"
           hint="电脑浏览器登录 music.163.com → F12 → 应用 / 存储 → Cookie → 复制 MUSIC_U 的值。"
@@ -619,10 +539,7 @@ function Song({ st, draft: rootDraft, setDraft: saveDraft, toast, go }) {
             检查登录
           </Btn>
           {acct ? (
-            <span
-              className="ab-small"
-              data-account-status={acct.ok ? 'ready' : 'warn'}
-            >
+            <span className="ab-small" data-account-status={acct.ok ? 'ready' : 'warn'}>
               {acct.ok
                 ? '已登录：' +
                   acct.nickname +
@@ -714,9 +631,7 @@ function Song({ st, draft: rootDraft, setDraft: saveDraft, toast, go }) {
                 <tr key={x.id}>
                   <td>
                     {x.name}
-                    {x.vip ? (
-                      <span className="ab-badge song-inline-note">会员</span>
-                    ) : null}
+                    {x.vip ? <span className="ab-badge song-inline-note">会员</span> : null}
                   </td>
                   <td className="ab-muted">{x.artists}</td>
                   <td className="ab-muted">
@@ -728,9 +643,7 @@ function Song({ st, draft: rootDraft, setDraft: saveDraft, toast, go }) {
                     <Btn
                       small
                       kind="primary"
-                      disabled={
-                        !status.ready || !draft.song.enabled || !validSegment
-                      }
+                      disabled={!status.ready || !draft.song.enabled || !validSegment}
                       onClick={() => sing(x)}
                     >
                       唱给我听
@@ -742,9 +655,7 @@ function Song({ st, draft: rootDraft, setDraft: saveDraft, toast, go }) {
           </table>
         )}
         {!draft.song.enabled ? (
-          <div className="ab-muted ab-small song-options">
-            先打开上面的「翻唱」开关并保存。
-          </div>
+          <div className="ab-muted ab-small song-options">先打开上面的「翻唱」开关并保存。</div>
         ) : null}
         {status.current ? (
           <div className="ab-note song-section">
@@ -768,11 +679,7 @@ function Song({ st, draft: rootDraft, setDraft: saveDraft, toast, go }) {
                   {(x.ok ? '✓ ' : '✗ ') +
                     x.title +
                     (x.voice
-                      ? ' · ' +
-                        x.voice +
-                        (x.pitch
-                          ? ' ' + (x.pitch > 0 ? '+' : '') + x.pitch
-                          : '')
+                      ? ' · ' + x.voice + (x.pitch ? ' ' + (x.pitch > 0 ? '+' : '') + x.pitch : '')
                       : '')}
                   <div className="ab-muted ab-small">
                     {(x.clip
@@ -789,8 +696,6 @@ function Song({ st, draft: rootDraft, setDraft: saveDraft, toast, go }) {
   )
 }
 
-/** 本地接口：数据目录 local/ 里的脚本接管语音合成、生图、翻唱换声、语音识别。 */
-
 function VoiceImport({ s, toast, onChange, go }) {
   const [over, setOver] = useState(false)
   const [busy, setBusy] = useState('')
@@ -800,17 +705,11 @@ function VoiceImport({ s, toast, onChange, go }) {
         toast('「' + file.name + '」不是 .zip / .pth / .index / .ckpt', 'err')
         continue
       }
-      setBusy(
-        '正在导入「' +
-          file.name +
-          '」（' +
-          Math.round(file.size / 1024 / 1024) +
-          'MB）…',
-      )
-      const r = await fetch(
-        API + '/song/import?name=' + encodeURIComponent(file.name),
-        { method: 'POST', body: file },
-      )
+      setBusy('正在导入「' + file.name + '」（' + Math.round(file.size / 1024 / 1024) + 'MB）…')
+      const r = await fetch(API + '/song/import?name=' + encodeURIComponent(file.name), {
+        method: 'POST',
+        body: file,
+      })
         .then((x) => x.json())
         .catch((e) => ({ ok: false, message: '上传失败：' + e.message }))
       toast(r.message, r.ok ? 'ok' : 'err')
@@ -900,16 +799,13 @@ function VoiceImport({ s, toast, onChange, go }) {
             <div key={v.id} className="ab-li">
               <div className="body">
                 <b>{v.id}</b>
-                {v.hasIndex ? (
-                  <span className="ab-muted ab-small">{' · 带 index'}</span>
-                ) : null}
+                {v.hasIndex ? <span className="ab-muted ab-small">{' · 带 index'}</span> : null}
               </div>
               <Btn
                 small
                 kind="ghost"
                 onClick={async () => {
-                  if (!(await confirmAction('删掉音色「' + v.id + '」？')))
-                    return
+                  if (!(await confirmAction('删掉音色「' + v.id + '」？'))) return
                   const r = await post('/song/voice/delete', { id: v.id })
                   toast(r.message, r.ok ? 'ok' : 'err')
                   onChange()

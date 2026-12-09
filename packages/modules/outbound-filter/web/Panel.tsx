@@ -32,9 +32,7 @@ export function RegexTools({
   }, [sample, JSON.stringify(patterns)])
   const test = () => {
     cancel()
-    const url = URL.createObjectURL(
-      new Blob([workerSource], { type: 'text/javascript' }),
-    )
+    const url = URL.createObjectURL(new Blob([workerSource], { type: 'text/javascript' }))
     const proc = new Worker(url)
     const finish = (note) => {
       cancel()

@@ -62,7 +62,6 @@ test('#92 & #93: <affinity> 标签提取与外发剥离（忽略代码块），�
   assert.equal(affinityLabel(-5), '反感')
   assert.equal(affinityLabel(-95), '极度排斥')
 
-  // 中段线性，高段与极端负段明显阻尼
   assert.equal(asymptoticFactor(60), 1)
   assert.ok(asymptoticFactor(80) < 1 && asymptoticFactor(80) > 0.25)
   assert.ok(asymptoticFactor(95) < 0.1)
@@ -77,21 +76,20 @@ test('#92 & #93: <affinity> 标签提取与外发剥离（忽略代码块），�
   const low = applyAffinityDelta(-92, -10)
   assert.ok(low.to < -92 && low.to > -94.5, `-100~-90 区间应极难逼近，实际 ${low.to}`)
 
-  // 朝 0 方向回落无极端阻尼
   const back = applyAffinityDelta(95, -5)
   assert.equal(back.to, 90)
 
-  const raw = '<message>谢谢你帮我修好了！</message>\n<affinity userId="guest-lily" delta="+4" reason="帮忙解决难题" />'
+  const raw =
+    '<message>谢谢你帮我修好了！</message>\n<affinity userId="guest-lily" delta="+4" reason="帮忙解决难题" />'
   const tags = parseAffinityTags(raw)
   assert.deepEqual(tags, [{ userId: 'guest-lily', delta: 4, reason: '帮忙解决难题' }])
   assert.doesNotMatch(stripAffinityTags(raw), /<affinity/)
 
-  // 代码块中的字面量不提取也不误删
-  const withCode = '```\n<affinity userId="x" delta="+3" reason="示例" />\n```\n<message>好呀</message>'
+  const withCode =
+    '```\n<affinity userId="x" delta="+3" reason="示例" />\n```\n<message>好呀</message>'
   assert.deepEqual(parseAffinityTags(withCode), [])
   assert.match(stripAffinityTags(withCode), /<affinity/)
 
-  // parseReply 自动剥离 <affinity> 不发给对方
   const parsed = parseReply(raw)
   assert.deepEqual(parsed.items, [{ kind: 'text', value: '谢谢你帮我修好了！' }])
 })
@@ -164,8 +162,12 @@ test('#94: 人物卡 Markdown 同步、好感度事件持久化、删除清理�
   assert.equal(cons.ok, true)
   assert.match(cons.message || '', /没有新的未整理聊天记录/)
 
-  // 纯函数渲染校验
-  const sample = renderPersonCardMarkdown({ id: 'u1', name: '小明', affinity: -20, affinityEvents: [] })
+  const sample = renderPersonCardMarkdown({
+    id: 'u1',
+    name: '小明',
+    affinity: -20,
+    affinityEvents: [],
+  })
   assert.match(sample, /affinity: -20/)
   assert.match(sample, /反感/)
   syncPersonCard(cardsDir, 'u1', { id: 'u1', name: '小明' })
@@ -189,7 +191,12 @@ test('#91 & #95: aurabot / aurabot-tool 工作区拆分，以及重置前归档�
         { id: 'w1', title: 'aurabot', path: workspaceDirOf(cfgA), sessionIds: ['s1', 's2'] },
         { id: 'w2', title: 'aurabot-tool', path: toolWorkspaceDirOf(cfgA), sessionIds: ['s3'] },
         { id: 'w3', title: 'Aurabot', path: join(tmpdir(), 'legacy'), sessionIds: ['s4'] },
-        { id: 'w4', title: 'other-project', path: join(tmpdir(), 'other'), sessionIds: ['s-other'] },
+        {
+          id: 'w4',
+          title: 'other-project',
+          path: join(tmpdir(), 'other'),
+          sessionIds: ['s-other'],
+        },
       ]
     },
     async archiveSession(sid) {
@@ -203,8 +210,8 @@ test('#91 & #95: aurabot / aurabot-tool 工作区拆分，以及重置前归档�
   process.env.AURABOT_DATA_DIR = tempRoot
   try {
     await archiveMappedSessions(registry, undefined, {
-    workspaceDirs: [workspaceDirOf(cfgA), toolWorkspaceDirOf(cfgA)],
-    workspaceTitles: [WORKSPACE_TITLE, TOOL_WORKSPACE_TITLE, 'Aurabot'],
+      workspaceDirs: [workspaceDirOf(cfgA), toolWorkspaceDirOf(cfgA)],
+      workspaceTitles: [WORKSPACE_TITLE, TOOL_WORKSPACE_TITLE, 'Aurabot'],
     })
   } finally {
     if (prevDataDir === undefined) delete process.env.AURABOT_DATA_DIR
@@ -215,9 +222,9 @@ test('#91 & #95: aurabot / aurabot-tool 工作区拆分，以及重置前归档�
 })
 
 test('#96: 群聊默认策略参数已适度调高活跃度', () => {
-  assert.equal(DEFAULT_GROUP_POLICY.interjectChance, 0.28)
-  assert.equal(DEFAULT_GROUP_POLICY.cooldownSec, 45)
-  assert.equal(DEFAULT_GROUP_POLICY.maxPerHour, 12)
+  assert.equal(DEFAULT_GROUP_POLICY.interjectChance, 0.22)
+  assert.equal(DEFAULT_GROUP_POLICY.cooldownSec, 60)
+  assert.equal(DEFAULT_GROUP_POLICY.maxPerHour, 10)
   assert.equal(DEFAULT_GROUP_POLICY.minRecentMessages, 2)
-  assert.equal(DEFAULT_GROUP_POLICY.minRelevance, 0.15)
+  assert.equal(DEFAULT_GROUP_POLICY.minRelevance, 0.18)
 })

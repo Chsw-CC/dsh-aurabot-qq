@@ -20,7 +20,10 @@ for (const kind of ['social', 'private', 'group-owner']) {
 test('关闭的表情能力仍不向模型教授发送标签', () => {
   const cfg = normalize({ stickers: { enabled: false, faces: false } })
   assert.doesNotMatch(rulesText('social', cfg), /<face\b|<sticker\b/)
-  assert.doesNotMatch(rulesText('social', normalize({}), { off: new Set(['stickers']) }), /<sticker\b/)
+  assert.doesNotMatch(
+    rulesText('social', normalize({}), { off: new Set(['stickers']) }),
+    /<sticker\b/,
+  )
 })
 
 test('普通 emoji 和图片表情包可以发送', () => {

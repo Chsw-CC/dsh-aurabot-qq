@@ -1,8 +1,13 @@
-// 一轮多段正文的两个补法：每段都发（chat.everyStep）、从思考里捞定稿（chat.rescueFromThinking）。
-// 两个开关都默认关，所以这里只测「打开以后按什么规则工作」。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { takeInterim, reasoningOf, rescueFromThinking, everyStepMode, mergeStepText, similarText } from '../../packages/modules/chat/turn/steps.ts'
+import {
+  takeInterim,
+  reasoningOf,
+  rescueFromThinking,
+  everyStepMode,
+  mergeStepText,
+  similarText,
+} from '../../packages/modules/chat/turn/steps.ts'
 
 const blank = () => ({ interimTurn: -1, interimText: '', interimStep: -1 })
 
@@ -16,7 +21,10 @@ test('每段都发：第一段没有上一段可发', () => {
 test('每段都发：第二步时把上一段交出来', () => {
   const st = blank()
   takeInterim(st, { turn: 125, step: 1, text: '能接，而且不用动 ASR 主体：librosa 只负责算特征…' })
-  assert.equal(takeInterim(st, { turn: 125, step: 2, text: '哦，原来夸的是「两条语音都读对了」' }), '能接，而且不用动 ASR 主体：librosa 只负责算特征…')
+  assert.equal(
+    takeInterim(st, { turn: 125, step: 2, text: '哦，原来夸的是「两条语音都读对了」' }),
+    '能接，而且不用动 ASR 主体：librosa 只负责算特征…',
+  )
 })
 
 test('每段都发：三个 step 依次把前两段发出去，最后一段留给 turn/end', () => {
@@ -62,7 +70,12 @@ test('每段都发：没有 step 号（老事件）不发', () => {
 })
 
 test('思考：只取 reasoning 块，不混正文', () => {
-  const message = { content: [{ type: 'reasoning', text: '先想一下' }, { type: 'text', text: '要说的话' }] }
+  const message = {
+    content: [
+      { type: 'reasoning', text: '先想一下' },
+      { type: 'text', text: '要说的话' },
+    ],
+  }
   assert.equal(reasoningOf(message), '先想一下')
   assert.equal(reasoningOf({ content: [{ type: 'text', text: '只有正文' }] }), '')
   assert.equal(reasoningOf(null), '')
@@ -119,7 +132,7 @@ test("每段都发='auto'：纯对话轮照常分条（本轮没有工具调用�
 test("每段都发='auto'：这一轮调过工具就不分条（过程话并进最终回复）", () => {
   const st = { sawToolCall: true }
   assert.equal(everyStepMode('auto', st), false)
-  // 老事件里没有这个字段时按「没调过工具」处理
+
   assert.equal(everyStepMode('auto', {}), true)
 })
 
@@ -142,12 +155,18 @@ test('不分条时的攒段：两段都留下，用空行分开（工具轮丢�
 test('不分条时的攒段：重复段不重复拼', () => {
   assert.equal(mergeStepText('A 段', 'A 段'), 'A 段')
   assert.equal(mergeStepText('前一句。后一句。', '后一句。'), '前一句。后一句。')
-  assert.equal(mergeStepText('短的旧稿', '长的旧稿短的旧稿'), '长的旧稿短的旧稿', '后一段已包含前一段时取后一段')
+  assert.equal(
+    mergeStepText('短的旧稿', '长的旧稿短的旧稿'),
+    '长的旧稿短的旧稿',
+    '后一段已包含前一段时取后一段',
+  )
 })
 
 test('近似判定：同一份结果复述两遍 → 高相似，真补充 → 低相似', () => {
-  const a = '核完了：四篇里一共 117 条能核对的事实，对上 103 条，部分对 8 条，对不上 4 条，本机查不到 2 条。'
-  const b = '核对完了，报告在报告.md。一共核了 117 条，对上 103 条，部分对 8 条，对不上 4 条，本机查不到 2 条。'
+  const a =
+    '核完了：四篇里一共 117 条能核对的事实，对上 103 条，部分对 8 条，对不上 4 条，本机查不到 2 条。'
+  const b =
+    '核对完了，报告在报告.md。一共核了 117 条，对上 103 条，部分对 8 条，对不上 4 条，本机查不到 2 条。'
   const c = '另外还有一条我拿不准：8.18 那天日记里写的天气和你说的对不上。'
   assert.ok(similarText(a, b) >= 0.45, `复述应高相似，实际 ${similarText(a, b).toFixed(2)}`)
   assert.ok(similarText(a, c) < 0.45, `补充应低相似，实际 ${similarText(a, c).toFixed(2)}`)

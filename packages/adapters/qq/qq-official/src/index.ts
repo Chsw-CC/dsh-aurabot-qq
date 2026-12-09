@@ -1,10 +1,8 @@
-/**
- * QQ 官方机器人适配器（QQ 开放平台 · 群机器人 / 单聊机器人）。
- *
- * 与频道机器人共用网关和 AccessToken，只是 intents 与事件名不同。
- */
-
-import type { AdapterRuntime, AdapterSpec, InboundMessage } from '../../../../../src/types/adapter/adapter.ts'
+import type {
+  AdapterRuntime,
+  AdapterSpec,
+  InboundMessage,
+} from '../../../../../src/types/adapter/adapter.ts'
 import type { BotLike } from '../../../../../src/types/adapter/bot.ts'
 import { AccessTokenProvider } from './common/access-token.ts'
 import { QQGateway, type GatewaySocket } from './common/gateway.ts'
@@ -21,7 +19,7 @@ export interface QQOfficialBotSpecOptions {
   voiceAvailable?: () => boolean
   appId?: string
   clientSecret?: string
-  /** 默认 GROUP_AND_C2C_EVENT（1 << 25）。 */
+
   intents?: number
   name?: string
   wsUrl?: string
@@ -31,7 +29,6 @@ export interface QQOfficialBotSpecOptions {
   socketFactory?: (url: string) => GatewaySocket
 }
 
-/** GROUP_AND_C2C_EVENT：群 @ 机器人与单聊消息都在这个 intent 下。 */
 export const QQ_OFFICIAL_DEFAULT_INTENTS = 1 << 25
 
 const disconnectOf = new WeakMap<BotLike, () => void>()
@@ -39,7 +36,12 @@ const disconnectOf = new WeakMap<BotLike, () => void>()
 export function createQQOfficialBotSpec(defaults: QQOfficialBotSpecOptions = {}): AdapterSpec {
   return {
     platform: 'qq',
-    events: ['message-created', 'guild-member-added', 'guild-member-updated', 'guild-member-removed'],
+    events: [
+      'message-created',
+      'guild-member-added',
+      'guild-member-updated',
+      'guild-member-removed',
+    ],
     name: defaults.name || 'QQ 官方机器人',
 
     async connect(rawConfig, runtime: AdapterRuntime): Promise<BotLike> {
@@ -69,7 +71,8 @@ export function createQQOfficialBotSpec(defaults: QQOfficialBotSpecOptions = {})
       })
 
       const gatewayUrl = config.wsUrl ?? (await api.request<{ url: string }>('GET', '/gateway')).url
-      if (!gatewayUrl || new URL(gatewayUrl).protocol !== 'wss:') throw new Error('QQ 开放平台未返回有效的 WSS 网关')
+      if (!gatewayUrl || new URL(gatewayUrl).protocol !== 'wss:')
+        throw new Error('QQ 开放平台未返回有效的 WSS 网关')
       const gateway = new QQGateway({
         url: gatewayUrl,
         intents: config.intents ?? QQ_OFFICIAL_DEFAULT_INTENTS,
@@ -102,12 +105,23 @@ export function createQQOfficialBotSpec(defaults: QQOfficialBotSpecOptions = {})
             bot.dispatch(message, () => runtime.emitMessage({ ...message, sn }))
             return
           }
-          const memberEvents = { GUILD_MEMBER_ADD: 'guild-member-added', GUILD_MEMBER_UPDATE: 'guild-member-updated', GUILD_MEMBER_REMOVE: 'guild-member-removed' }
+          const memberEvents = {
+            GUILD_MEMBER_ADD: 'guild-member-added',
+            GUILD_MEMBER_UPDATE: 'guild-member-updated',
+            GUILD_MEMBER_REMOVE: 'guild-member-removed',
+          }
           const event = memberEvents[type]
           if (event && data.guild_id && data.user?.id) {
             const user = { id: String(data.user.id), name: data.user.username }
-            runtime.emitEvent?.(event, { type: event, sn, timestamp: Date.now(), guild: { id: String(data.guild_id) },
-              user, member: { user, nick: data.nick }, operator: data.op_user_id ? { id: String(data.op_user_id) } : undefined })
+            runtime.emitEvent?.(event, {
+              type: event,
+              sn,
+              timestamp: Date.now(),
+              guild: { id: String(data.guild_id) },
+              user,
+              member: { user, nick: data.nick },
+              operator: data.op_user_id ? { id: String(data.op_user_id) } : undefined,
+            })
           }
           runtime.emitEvent?.(type, data)
         },
@@ -144,17 +158,17 @@ export function createQQOfficialBotSpec(defaults: QQOfficialBotSpecOptions = {})
   }
 }
 
-/**
- * 官方机器人事件 → InboundMessage。
- *
- * - 群：`GROUP_AT_MESSAGE_CREATE`，会话 id 是 `group_openid`
- * - 单聊：`C2C_MESSAGE_CREATE`，会话 id 是 `author.user_openid`
- */
 export function inboundOf(type: string, data: Record<string, any>): InboundMessage | null {
   if (type !== 'GROUP_AT_MESSAGE_CREATE' && type !== 'C2C_MESSAGE_CREATE') return null
-  const author = (data.author ?? {}) as { id?: string; member_openid?: string; user_openid?: string }
+  const author = (data.author ?? {}) as {
+    id?: string
+    member_openid?: string
+    user_openid?: string
+  }
   const group = type === 'GROUP_AT_MESSAGE_CREATE'
-  const userId = String(group ? author.member_openid ?? author.id ?? '' : author.user_openid ?? author.id ?? '')
+  const userId = String(
+    group ? (author.member_openid ?? author.id ?? '') : (author.user_openid ?? author.id ?? ''),
+  )
   const channelId = group ? String(data.group_openid ?? '') : userId
   if (!userId || !channelId) return null
   return {

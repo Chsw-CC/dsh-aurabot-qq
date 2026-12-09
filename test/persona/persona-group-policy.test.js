@@ -86,7 +86,13 @@ function makeIncomingHarness(getConfig) {
   return { onMessage, enqueued, groups }
 }
 
-function makeGroupSession({ botId = 'bot-a', selfId = '10001', groupId = '9001', userId = 'u1', text }) {
+function makeGroupSession({
+  botId = 'bot-a',
+  selfId = '10001',
+  groupId = '9001',
+  userId = 'u1',
+  text,
+}) {
   const bot = { platform: 'qq', id: botId, selfId }
   const target = targetOfBot(bot, 'group', groupId)
   return {
@@ -220,18 +226,18 @@ test('群聊运行时按当前/绑定人格 Markdown 中的话题与群活跃度
 
   const { onMessage, enqueued } = makeIncomingHarness(() => cfg)
 
-  // 第 1 条消息：群冷清（recent=1 < minRecentMessages=2），即使命中「望远镜」也不插话
   await onMessage(makeGroupSession({ text: '今晚想买个望远镜看星星' }))
   assert.equal(enqueued.length, 0)
 
-  // 第 2 条消息：无关话题，但 recent=2 且前一条刚提过望远镜 -> 命中观星者兴趣，触发插话
   await onMessage(makeGroupSession({ text: '刚看到彗星新闻了' }))
   assert.equal(enqueued.length, 1)
   assert.equal(enqueued[0].mode, 'interject')
 
-  // 切换到拉面师傅人格，开启新群：聊望远镜与彗星相关度为 0，不插话；聊拉面才插话
   cfg = { ...cfg, persona: { ...cfg.persona, current: 'chef' } }
-  const sessionPol = sessionGroupPolicy(cfg, targetOfBot({ platform: 'qq', id: 'bot-a', selfId: '10001' }, 'group', 'g2'))
+  const sessionPol = sessionGroupPolicy(
+    cfg,
+    targetOfBot({ platform: 'qq', id: 'bot-a', selfId: '10001' }, 'group', 'g2'),
+  )
   assert.deepEqual(sessionPol.interests, ['拉面', '豚骨'])
 
   const h2 = makeIncomingHarness(() => cfg)

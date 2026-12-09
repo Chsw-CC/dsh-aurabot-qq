@@ -5,7 +5,10 @@ export type SchemaField<T = any> = Schemastery<any, T, any>
 export type SchemaFactory = typeof Schemastery
 
 export interface SwitchValue<T> {
-  $switch: { branches: Array<{ case: { $eq: [{ $: string }, string | number | boolean] }; then: T }>; default: T }
+  $switch: {
+    branches: Array<{ case: { $eq: [{ $: string }, string | number | boolean] }; then: T }>
+    default: T
+  }
 }
 
 export interface ValidateResult<T> {
@@ -19,7 +22,10 @@ export declare const Schema: SchemaFactory
 export declare function isSchema(value: unknown): value is SchemaField
 export declare function schemaDefaultValue(schema: SchemaField): unknown
 export declare function schemaDefaults(schema: SchemaField): Record<string, unknown>
-export declare function schemaToSettings(schema: SchemaField, prefix?: string): Record<string, unknown>[]
+export declare function schemaToSettings(
+  schema: SchemaField,
+  prefix?: string,
+): Record<string, unknown>[]
 export declare function schemaToField(schema: SchemaField, key: string): Record<string, unknown>
 export declare function schemaToJSONSchema(schema: SchemaField): Record<string, any>
 export declare function validateSchema<T = unknown>(
@@ -52,11 +58,15 @@ declare global {
       >
     }
   }
-  interface Schemastery<S = any, T = S, Mode extends 'plain' | 'defined' | 'volatile' | 'volatile-defined' = 'plain'> {
+  interface Schemastery<
+    S = any,
+    T = S,
+    Mode extends 'plain' | 'defined' | 'volatile' | 'volatile-defined' = 'plain',
+  > {
     title(label: string): Schemastery<S, T, Mode>
     visibleWhen(key: string): Schemastery<S, T, Mode>
   }
   const Schema: SchemaFactory
-  /** 宿主注入的消息元素工厂，无需导入。 */
+
   const h: ElementFactory
 }

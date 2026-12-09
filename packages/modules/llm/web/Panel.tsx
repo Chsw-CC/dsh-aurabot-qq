@@ -2,14 +2,19 @@ import { sandboxAdapterId } from '../../../../src/core/bot/sandbox.ts'
 import * as React from 'react'
 import styles from './panel.css'
 import { botAccountKey } from '../../../../src/core/bot/account-key.ts'
-import {
-  accountName,
-  isAccountEnabled,
-} from '../../../../client/core/ui/bot-account.ts'
+import { accountName, isAccountEnabled } from '../../../../client/core/ui/bot-account.ts'
 import { useState, useEffect } from '../../../../client/core/ui/react.ts'
 import { getCached, post } from '../../../../client/core/api/api.ts'
 import { setPath } from '../../../../client/core/ui/format.ts'
-import { BoundField, Btn, Card, FieldSaved, Row, Seg, Select } from '../../../../client/core/ui/ui.ts'
+import {
+  BoundField,
+  Btn,
+  Card,
+  FieldSaved,
+  Row,
+  Seg,
+  Select,
+} from '../../../../client/core/ui/ui.ts'
 
 function ChatModels({ draft, setDraft, list, connections = [] }) {
   const cm = draft.chatModels || {
@@ -24,17 +29,14 @@ function ChatModels({ draft, setDraft, list, connections = [] }) {
   const [open, setOpen] = useState(false)
   const [add, setAdd] = useState({ kind: 'private', id: '', sel: '' })
   const key = (m) => m.provider + '::' + m.model
-  const val = (s) =>
-    s && s.provider && s.model ? s.provider + '::' + s.model : ''
+  const val = (s) => (s && s.provider && s.model ? s.provider + '::' + s.model : '')
   const toSel = (v) => {
     const [p, ...m] = v.split('::')
     return v
       ? { provider: p, model: m.join('::'), reasoningEffort: '' }
       : { provider: '', model: '', reasoningEffort: '' }
   }
-  const base = [
-    { value: '', label: '跟随全局模型', desc: '使用全局设置中的模型' },
-  ].concat(
+  const base = [{ value: '', label: '跟随全局模型', desc: '使用全局设置中的模型' }].concat(
     (list || []).map((m) => ({
       value: key(m),
       label: m.name,
@@ -52,14 +54,11 @@ function ChatModels({ draft, setDraft, list, connections = [] }) {
           },
         ])
       : base
-  const setCm = (patch) =>
-    setDraft(setPath(draft, 'chatModels', { ...cm, ...patch }))
+  const setCm = (patch) => setDraft(setPath(draft, 'chatModels', { ...cm, ...patch }))
   const rows = [
     ['private', cm.privates || {}],
     ['group', cm.groups || {}],
-  ].flatMap(([kind, m]) =>
-    Object.entries(m).map(([id, sel]) => ({ kind, id, sel })),
-  )
+  ].flatMap(([kind, m]) => Object.entries(m).map(([id, sel]) => ({ kind, id, sel })))
   const label = (sel) => {
     const v = val(sel)
     const hit = (list || []).find((m) => key(m) === v)
@@ -77,7 +76,7 @@ function ChatModels({ draft, setDraft, list, connections = [] }) {
     delete n[id]
     setCm({ [field]: n })
   }
-  // 思考强度：beta 的 chatEfforts 按「聊天 + 当前模型」各存一份，键是 JSON.stringify([provider, model])。
+
   const globalModel = draft.model || {}
   const EFFORTS = [
     { value: '', label: '跟随默认' },
@@ -93,9 +92,8 @@ function ChatModels({ draft, setDraft, list, connections = [] }) {
     const m = modelOf(sel)
     if (!m.provider || !m.model) return ''
     return (
-      ((draft.chatEfforts || {})[`${kind}:${id}`] || {})[
-        JSON.stringify([m.provider, m.model])
-      ] || ''
+      ((draft.chatEfforts || {})[`${kind}:${id}`] || {})[JSON.stringify([m.provider, m.model])] ||
+      ''
     )
   }
   const setEffort = (kind, id, sel, eff) => {
@@ -168,18 +166,13 @@ function ChatModels({ draft, setDraft, list, connections = [] }) {
           aria-expanded={open}
           onClick={() => setOpen(!open)}
         >
-          {(open ? '收起' : '展开') +
-            '单个用户 / 群的例外（' +
-            rows.length +
-            '）'}
+          {(open ? '收起' : '展开') + '单个用户 / 群的例外（' + rows.length + '）'}
         </button>
       </div>
       {open ? (
         <div className="model-exceptions">
           {rows.length === 0 ? (
-            <div className="ab-muted model-empty">
-              还没有单独设置的用户或群。
-            </div>
+            <div className="ab-muted model-empty">还没有单独设置的用户或群。</div>
           ) : (
             rows.map((r) => (
               <Row
@@ -187,9 +180,9 @@ function ChatModels({ draft, setDraft, list, connections = [] }) {
                 label={(r.kind === 'private' ? '私聊 ' : '群 ') + r.id}
                 dirty={
                   effortOf(r.kind, r.id, r.sel) !==
-                    (((savedEfforts || {})[`${r.kind}:${r.id}`] || {})[
-                      JSON.stringify([modelOf(r.sel).provider, modelOf(r.sel).model])
-                    ] || '')
+                  (((savedEfforts || {})[`${r.kind}:${r.id}`] || {})[
+                    JSON.stringify([modelOf(r.sel).provider, modelOf(r.sel).model])
+                  ] || '')
                 }
               >
                 <span className="ab-muted">{label(r.sel)}</span>
@@ -242,9 +235,7 @@ export function GlobalModel({ st, draft, setDraft, toast, save, go }) {
   const savedRoot = React.useContext(FieldSaved) as Record<string, any>
   const savedModel = savedRoot?.model || {}
   const savedCur =
-    savedModel.provider && savedModel.model
-      ? savedModel.provider + '::' + savedModel.model
-      : ''
+    savedModel.provider && savedModel.model ? savedModel.provider + '::' + savedModel.model : ''
   const [list, setList] = useState(null)
   const [ping, setPing] = useState({})
   useEffect(() => {
@@ -252,11 +243,9 @@ export function GlobalModel({ st, draft, setDraft, toast, save, go }) {
   }, [])
   const key = (m) => m.provider + '::' + m.model
   const cur =
-    draft.model.provider && draft.model.model
-      ? draft.model.provider + '::' + draft.model.model
-      : ''
+    draft.model.provider && draft.model.model ? draft.model.provider + '::' + draft.model.model : ''
   const curModel = cur && list ? list.find((m) => key(m) === cur) : null
-  // reasoning === null 表示 DSH 明确说这个模型不支持思考强度（本地 Ollama 之类）
+
   const noReasoning = Boolean(curModel && curModel.reasoning === null)
   const test = async (m) => {
     setPing({ ...ping, [key(m)]: '测速中…' })
@@ -266,9 +255,7 @@ export function GlobalModel({ st, draft, setDraft, toast, save, go }) {
     })
     setPing((p) => ({
       ...p,
-      [key(m)]: r.ok
-        ? (r.ms / 1000).toFixed(1) + ' 秒'
-        : '失败：' + (r.message || ''),
+      [key(m)]: r.ok ? (r.ms / 1000).toFixed(1) + ' 秒' : '失败：' + (r.message || ''),
     }))
   }
   return (
@@ -279,19 +266,13 @@ export function GlobalModel({ st, draft, setDraft, toast, save, go }) {
       >
         <Row
           label="思考强度"
-          hint={
-            noReasoning
-              ? '这个模型不支持思考强度，会自动忽略'
-              : '聊天建议「低」，回得快'
-          }
+          hint={noReasoning ? '这个模型不支持思考强度，会自动忽略' : '聊天建议「低」，回得快'}
         >
           <BoundField path="model.reasoningEffort" draft={draft} setDraft={setDraft}>
             <Seg
               value={draft.model.reasoningEffort || 'low'}
               disabled={noReasoning}
-              onChange={(v) =>
-                setDraft(setPath(draft, 'model.reasoningEffort', v))
-              }
+              onChange={(v) => setDraft(setPath(draft, 'model.reasoningEffort', v))}
               options={[
                 { value: 'low', label: '低' },
                 { value: 'high', label: '高' },
@@ -342,9 +323,7 @@ export function GlobalModel({ st, draft, setDraft, toast, save, go }) {
               测速
             </Btn>
           ) : null}
-          {cur && ping[cur] ? (
-            <span className="ab-muted ab-small">{ping[cur]}</span>
-          ) : null}
+          {cur && ping[cur] ? <span className="ab-muted ab-small">{ping[cur]}</span> : null}
         </Row>
       </Card>
       {!st?.config?.modelConfirmed &&
@@ -372,12 +351,7 @@ function Model({ draft, setDraft, st }) {
     getCached('/models').then((r) => setList(r.list || []))
   }, [])
   return (
-    <ChatModels
-      draft={draft}
-      setDraft={setDraft}
-      list={list}
-      connections={st?.connections || []}
-    />
+    <ChatModels draft={draft} setDraft={setDraft} list={list} connections={st?.connections || []} />
   )
 }
 

@@ -1,17 +1,10 @@
-/**
- * QQ 开放平台的 AccessToken。
- *
- * 在腾讯的凭据服务用 AppID 和 AppSecret 换取 AccessToken。
- * 传 AppID + AppSecret，换一个两小时左右的 token。同一份凭据缓存复用，过期前主动刷新。
- */
-
 export interface AccessTokenOptions {
   appId: string
   clientSecret: string
-  /** 默认官方地址；测试里换成假地址。 */
+
   endpoint?: string
   fetchImpl?: typeof fetch
-  /** 提前多少毫秒算过期，默认 60 秒。 */
+
   skewMs?: number
 }
 
@@ -69,7 +62,10 @@ export class AccessTokenProvider {
     }
     const ttlMs = (Number(body.expires_in) || 7200) * 1000
     const skew = this.options.skewMs ?? 60_000
-    this.cached = { token: body.access_token, expiresAt: Date.now() + Math.max(30_000, ttlMs - skew) }
+    this.cached = {
+      token: body.access_token,
+      expiresAt: Date.now() + Math.max(30_000, ttlMs - skew),
+    }
     return body.access_token
   }
 }

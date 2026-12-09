@@ -5,20 +5,9 @@ import { get, post } from '../../../../client/core/api/api.ts'
 import { Btn, Card, Seg, Select } from '../../../../client/core/ui/ui.ts'
 
 const api = '/database/'
-const rank = [
-  '黑名单',
-  '普通成员',
-  '二级成员',
-  '控制台成员',
-  '管理员',
-  '拥有者',
-]
+const rank = ['黑名单', '普通成员', '二级成员', '控制台成员', '管理员', '拥有者']
 const asText = (value) =>
-  value == null
-    ? ''
-    : typeof value === 'object'
-      ? JSON.stringify(value)
-      : String(value)
+  value == null ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value)
 
 interface Account {
   platform: string
@@ -42,11 +31,7 @@ interface CellEdit {
   value: string
 }
 
-export function DatabasePage({
-  toast,
-}: {
-  toast(message: string, kind?: string): void
-}) {
+export function DatabasePage({ toast }: { toast(message: string, kind?: string): void }) {
   const [view, setView] = useState('tables')
   const identities = view === 'identities'
   const [selectedTable, setTable] = useState('user'),
@@ -74,10 +59,7 @@ export function DatabasePage({
         setQuery(
           new URLSearchParams([
             ['q', filter.trim()],
-            ...Object.entries(columns).map(([key, value]) => [
-              'field.' + key,
-              String(value),
-            ]),
+            ...Object.entries(columns).map(([key, value]) => ['field.' + key, String(value)]),
           ]).toString(),
         ),
       150,
@@ -169,9 +151,7 @@ export function DatabasePage({
       )
     async function save(raw) {
       const finish = () =>
-        setEdit((current) =>
-          current?.key === key && current?.column === column ? null : current,
-        )
+        setEdit((current) => (current?.key === key && current?.column === column ? null : current))
       if (raw === asText(value)) {
         finish()
         return
@@ -203,9 +183,7 @@ export function DatabasePage({
       'aria-label': '编辑 ' + column,
       value: edit.value,
       'data-empty': !edit.value || undefined,
-      onKeyDown: (
-        e: React.KeyboardEvent<HTMLInputElement | HTMLSelectElement>,
-      ) => {
+      onKeyDown: (e: React.KeyboardEvent<HTMLInputElement | HTMLSelectElement>) => {
         if (e.key === 'Escape') {
           e.preventDefault()
           cancelBlur.current = true
@@ -317,8 +295,7 @@ export function DatabasePage({
               small
               disabled={busy || !label.trim()}
               onClick={async () => {
-                if (await write('groups', { action: 'create', name: label }))
-                  setLabel('')
+                if (await write('groups', { action: 'create', name: label })) setLabel('')
               }}
             >
               新建
@@ -391,19 +368,12 @@ export function DatabasePage({
             />
           </div>
           {data?.table === table && (
-            <div
-              className="ab-db-table"
-              role="region"
-              aria-label="记录"
-              tabIndex={0}
-            >
+            <div className="ab-db-table" role="region" aria-label="记录" tabIndex={0}>
               <table
                 className="ab-table"
                 style={{
                   minWidth:
-                    (Object.keys(data.fields).length +
-                      (identities && selected ? 1 : 0)) *
-                      8 +
+                    (Object.keys(data.fields).length + (identities && selected ? 1 : 0)) * 8 +
                     'rem',
                 }}
               >
@@ -463,9 +433,7 @@ export function DatabasePage({
               </table>
             </div>
           )}
-          {data?.table === table && !data.rows.length && (
-            <p className="ab-muted">没有匹配的记录</p>
-          )}
+          {data?.table === table && !data.rows.length && <p className="ab-muted">没有匹配的记录</p>}
           <div className="ab-db-pager">
             <Btn small disabled={!page} onClick={() => setPage(page - 1)}>
               上一页

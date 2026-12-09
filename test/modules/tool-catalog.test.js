@@ -5,10 +5,22 @@ import { createContributions } from '../../src/core/module/kernel/contributions.
 test('工具目录按当前加载实例显示真实声明，支持按频道生成的工具', () => {
   const input = { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }
   const output = { type: 'object', properties: { count: { type: 'integer' } } }
-  const tool = { name: 'items', description: '查询条目', parameters: input, outputSchema: output, execute: assert.fail }
-  const builder = where => where.target.id === 'allowed' ? [tool] : []
+  const tool = {
+    name: 'items',
+    description: '查询条目',
+    parameters: input,
+    outputSchema: output,
+    execute: assert.fail,
+  }
+  const builder = (where) => (where.target.id === 'allowed' ? [tool] : [])
   builder.declaredNames = ['items']
-  const record = { key: 'example@one', moduleId: 'example', def: { name: '示例' }, tools: [builder], source: 'user' }
+  const record = {
+    key: 'example@one',
+    moduleId: 'example',
+    def: { name: '示例' },
+    tools: [builder],
+    source: 'user',
+  }
   const live = new Map([[record.key, record]])
   const registry = createContributions(live, () => ({}), assert.fail, assert.fail)
   registry.validateTools(record)
@@ -25,28 +37,63 @@ test('工具目录按当前加载实例显示真实声明，支持按频道生�
 })
 
 test('面板首次打开即展示已上线平台提供的工具，无需预先接收消息', () => {
-  const accounts = [{ platform: 'custom', id: 'work', status: 'online' }, { platform: 'custom', id: 'other', status: 'offline' }]
-  const builder = ({ target }) => target.platform === 'custom' ? [{
-    name: 'tool_' + target.botId, description: '按账号提供的工具', execute: assert.fail,
-  }] : []
-  const record = { key: 'example', moduleId: 'example', def: { platforms: ['custom'] }, tools: [builder] }
-  const registry = createContributions(new Map([[record.key, record]]), () => ({}), assert.fail, assert.fail)
-  const names = registry.toolCatalog(accounts).map(tool => tool.name)
+  const accounts = [
+    { platform: 'custom', id: 'work', status: 'online' },
+    { platform: 'custom', id: 'other', status: 'offline' },
+  ]
+  const builder = ({ target }) =>
+    target.platform === 'custom'
+      ? [
+          {
+            name: 'tool_' + target.botId,
+            description: '按账号提供的工具',
+            execute: assert.fail,
+          },
+        ]
+      : []
+  const record = {
+    key: 'example',
+    moduleId: 'example',
+    def: { platforms: ['custom'] },
+    tools: [builder],
+  }
+  const registry = createContributions(
+    new Map([[record.key, record]]),
+    () => ({}),
+    assert.fail,
+    assert.fail,
+  )
+  const names = registry.toolCatalog(accounts).map((tool) => tool.name)
   assert.deepEqual(names, ['aura-tool-tool_work'])
 })
 
 test('动态函数型 declaredNames 能在配置切换后即时反映工具目录与冲突校验', () => {
   let includeSearch = true
   const builder = Object.assign(() => [], {
-    declaredNames: () => includeSearch
-      ? ['aura-tool-browser_open', 'aura-tool-browser_search_bing']
-      : ['aura-tool-browser_open'],
+    declaredNames: () =>
+      includeSearch
+        ? ['aura-tool-browser_open', 'aura-tool-browser_search_bing']
+        : ['aura-tool-browser_open'],
   })
-  const record = { key: 'browser', moduleId: 'browser', def: { name: '浏览器' }, tools: [builder], source: 'builtin' }
-  const registry = createContributions(new Map([[record.key, record]]), () => ({}), assert.fail, assert.fail)
+  const record = {
+    key: 'browser',
+    moduleId: 'browser',
+    def: { name: '浏览器' },
+    tools: [builder],
+    source: 'builtin',
+  }
+  const registry = createContributions(
+    new Map([[record.key, record]]),
+    () => ({}),
+    assert.fail,
+    assert.fail,
+  )
   registry.validateTools(record)
   assert.deepEqual(
-    registry.toolCatalog().map(item => item.name).sort(),
+    registry
+      .toolCatalog()
+      .map((item) => item.name)
+      .sort(),
     ['aura-tool-browser_open', 'aura-tool-browser_search_bing'],
   )
   includeSearch = false

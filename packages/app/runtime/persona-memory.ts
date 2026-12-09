@@ -8,12 +8,9 @@ import { PERSONA_MEMORY_MODULE } from '../../../src/core/module/privileged.ts'
 const capabilities = Object.freeze(['native-memory-view', 'confirmed-delivery'])
 const maxRecentReceipts = 4096
 
-const sameScope = (a, b) => Boolean(a && b && a.chatId === b.chatId && a.personaId === b.personaId && a.selfId === b.selfId)
+const sameScope = (a, b) =>
+  Boolean(a && b && a.chatId === b.chatId && a.personaId === b.personaId && a.selfId === b.selfId)
 
-/**
- * Beta preview for the currently selected persona and the owner's exact private chat.
- * The host keeps the transport side of this object. Modules get only forModule().
- */
 export function createPersonaMemoryRuntime({ getConfig, selfIdOf }) {
   let subscription = null
   let nativePreview = null
@@ -22,7 +19,8 @@ export function createPersonaMemoryRuntime({ getConfig, selfIdOf }) {
     const cfg = getConfig()
     const personaId = safeId(cfg.persona?.current)
     const selfId = String(selfIdOf(chatId) || '')
-    if (cfg.safeMode || cfg.debug || !dataOwner(cfg) || !personaId || !isOwnerRoom(cfg, chatId)) return null
+    if (cfg.safeMode || cfg.debug || !dataOwner(cfg) || !personaId || !isOwnerRoom(cfg, chatId))
+      return null
     return { chatId, personaId, selfId }
   }
 
@@ -48,7 +46,9 @@ export function createPersonaMemoryRuntime({ getConfig, selfIdOf }) {
       return Object.freeze({
         api: 1,
         state: 'preview',
-        get capabilities() { return active() ? capabilities : [] },
+        get capabilities() {
+          return active() ? capabilities : []
+        },
         readNativeMemory(chatId, page) {
           const allowed = requireScope(chatId)
           return nativePreview?.(allowed, page) ?? null
@@ -73,15 +73,23 @@ export function createPersonaMemoryRuntime({ getConfig, selfIdOf }) {
       return Object.freeze({ ...from, subscriptionId: subscription.id })
     },
     confirmDelivery(chatId, messageId, from) {
-      if (!validSubscription() || !from || subscription.id !== from.subscriptionId ||
-          !sameScope(subscription.scope, from) || from.chatId !== chatId) return
+      if (
+        !validSubscription() ||
+        !from ||
+        subscription.id !== from.subscriptionId ||
+        !sameScope(subscription.scope, from) ||
+        from.chatId !== chatId
+      )
+        return
       const receipt = confirmedChatDelivery(chatId, messageId, from.selfId)
       const { listener, seen } = subscription
       if (!receipt || seen.has(receipt.originId)) return
       seen.add(receipt.originId)
       if (seen.size > maxRecentReceipts) seen.delete(seen.values().next().value)
-      // A consumer must never affect the result of an already-sent message.
-      try { Promise.resolve(listener(receipt)).catch(() => {}) } catch {}
+
+      try {
+        Promise.resolve(listener(receipt)).catch(() => {})
+      } catch {}
     },
   }
 }

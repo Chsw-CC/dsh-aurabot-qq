@@ -66,13 +66,6 @@ function collectInlineText(nodes: Element[] | undefined): string {
   return out
 }
 
-/**
- * 从待发送元素树中仅提取需要语言风格化改写的目标：
- * - `text`（含紧邻的 `br` 换行片段）
- * - 未合成音频的 `voice` 语音正文（无 `url`/`file`）
- * - `forward` 合并转发（及内部 `message` 容器）中的 `text` 与 `voice` 正文
- * `quote`、`at`、`author`、`image`、`file`、`video`、`sticker`、`face` 等元素与已合成语音原样跳过。
- */
 export function collectReviewTargets(elements: Element[] | undefined): ReviewTarget[] {
   if (!Array.isArray(elements) || !elements.length) return []
   const targets: ReviewTarget[] = []
@@ -95,13 +88,13 @@ export function collectReviewTargets(elements: Element[] | undefined): ReviewTar
         }
         const slice = list.slice(index, end)
         const raw = slice
-          .map(node => (node.type === 'br' ? '\n' : String(node.attrs?.content ?? '')))
+          .map((node) => (node.type === 'br' ? '\n' : String(node.attrs?.content ?? '')))
           .join('')
         const trimmed = raw.trim()
         if (trimmed) {
           const leading = raw.match(/^\s*/)?.[0] ?? ''
           const trailing = raw.match(/\s*$/)?.[0] ?? ''
-          const hasBr = slice.some(node => node.type === 'br')
+          const hasBr = slice.some((node) => node.type === 'br')
           const firstNode = slice[0]
           const count = slice.length
           targets.push({
@@ -119,7 +112,8 @@ export function collectReviewTargets(elements: Element[] | undefined): ReviewTar
               const replacement: Element[] = []
               for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
                 if (lineIndex > 0) replacement.push({ type: 'br', attrs: {} })
-                if (lines[lineIndex]) replacement.push({ type: 'text', attrs: { content: lines[lineIndex] } })
+                if (lines[lineIndex])
+                  replacement.push({ type: 'text', attrs: { content: lines[lineIndex] } })
               }
               list.splice(pos, count, ...replacement)
             },
@@ -175,14 +169,25 @@ export function collectReviewTargets(elements: Element[] | undefined): ReviewTar
   return targets
 }
 
-export function resolvePersonaBrief(cfg: Record<string, any> | undefined, target?: SendEvent['target'], userId = ''): PersonaBrief {
-  const personaId = target ? boundPersona(cfg || {}, target, userId) : String(cfg?.persona?.current || '')
+export function resolvePersonaBrief(
+  cfg: Record<string, any> | undefined,
+  target?: SendEvent['target'],
+  userId = '',
+): PersonaBrief {
+  const personaId = target
+    ? boundPersona(cfg || {}, target, userId)
+    : String(cfg?.persona?.current || '')
   const persona = currentPersona(personaId)
   if (!persona) {
     return { id: personaId || 'default', name: '默认人格', summary: FALLBACK_SUMMARY }
   }
-  const desc = String(persona.description || '').replace(/\s+/g, ' ').trim()
-  const fallbackBody = String(persona.body || '').replace(/\s+/g, ' ').trim().slice(0, 240)
+  const desc = String(persona.description || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  const fallbackBody = String(persona.body || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 240)
   return {
     id: persona.id || personaId || 'default',
     name: String(persona.name || persona.id || '默认人格').trim(),
@@ -196,7 +201,9 @@ export function isApprovalReply(raw: string): boolean {
     .replace(/^`+|`+$/g, '')
     .trim()
   if (!cleaned) return false
-  return /^(?:true|yes|ok|pass|approved|是|符合|通过|无需修改|不用修改|不用改)[。！!.,，\s]*$/i.test(cleaned)
+  return /^(?:true|yes|ok|pass|approved|是|符合|通过|无需修改|不用修改|不用改)[。！!.,，\s]*$/i.test(
+    cleaned,
+  )
 }
 
 function cleanRewrittenText(raw: string): string {
@@ -214,13 +221,14 @@ export function buildReviewSystem(settings: ToneSettings): string {
     normal: '中度润色：更贴近真实手机聊天短句和人格口吻，去掉套话与多余总结。',
     max: '深度润色：充分贴合人格说话习惯，可适当拆句与加入自然口语停顿，但不要过度做作。',
   }[settings.strength]
-  const marksDesc = settings.marks === 'off'
-    ? '尽量少加额外语气词。'
-    : {
-        light: '可偶尔保留或点缀少量自然语气词。',
-        normal: '可适度使用符合人格的口语语气词。',
-        max: '可按人格特点更自然地使用口语语气词，但别每句堆砌。',
-      }[settings.marks]
+  const marksDesc =
+    settings.marks === 'off'
+      ? '尽量少加额外语气词。'
+      : {
+          light: '可偶尔保留或点缀少量自然语气词。',
+          normal: '可适度使用符合人格的口语语气词。',
+          max: '可按人格特点更自然地使用口语语气词，但别每句堆砌。',
+        }[settings.marks]
   const grammarDesc = settings.grammar
     ? '顺手修正明显的错别字或别扭语病。'
     : '除非严重不通顺，不刻意纠偏原本的口语习惯。'
@@ -236,7 +244,11 @@ export function buildReviewSystem(settings: ToneSettings): string {
   ].join('\n')
 }
 
-export function formatFirstTurn(persona: PersonaBrief, text: string, kind: ReviewTargetKind = 'text'): string {
+export function formatFirstTurn(
+  persona: PersonaBrief,
+  text: string,
+  kind: ReviewTargetKind = 'text',
+): string {
   const label = kind === 'voice' ? '【待发送语音内容】' : '【待发送内容】'
   return `【人格简述】\n名称：${persona.name}\n简述：${persona.summary}\n\n${label}\n${text}`
 }
@@ -274,7 +286,7 @@ export function createStyleReviewer(options: {
     try {
       return await Promise.race([
         task,
-        new Promise<null>(resolve => {
+        new Promise<null>((resolve) => {
           timer = setTimeout(() => resolve(null), timeoutMs)
         }),
       ])
@@ -325,7 +337,9 @@ export function createStyleReviewer(options: {
       }
 
       const isFirstTurn = session.history.length === 0
-      const userTurn = isFirstTurn ? formatFirstTurn(persona, text, kind) : formatFollowupTurn(text, kind)
+      const userTurn = isFirstTurn
+        ? formatFirstTurn(persona, text, kind)
+        : formatFollowupTurn(text, kind)
       const system = buildReviewSystem(settings)
       const maxTokens = Math.min(1200, Math.max(256, text.length * 3))
 
@@ -342,27 +356,63 @@ export function createStyleReviewer(options: {
         )
         if (raw === null) {
           logger?.warn?.('输出风格审核超时，按原文发送')
-          return { approved: true, changed: false, text, turn: session.turns, persona, skipped: true }
+          return {
+            approved: true,
+            changed: false,
+            text,
+            turn: session.turns,
+            persona,
+            skipped: true,
+          }
         }
         const trimmed = String(raw || '').trim()
         if (!trimmed) {
-          return { approved: true, changed: false, text, turn: session.turns, persona, skipped: true }
+          return {
+            approved: true,
+            changed: false,
+            text,
+            turn: session.turns,
+            persona,
+            skipped: true,
+          }
         }
         session.lastUsedAt = now()
         if (isApprovalReply(trimmed)) {
-          session.history.push({ role: 'user', text: userTurn }, { role: 'assistant', text: 'true' })
+          session.history.push(
+            { role: 'user', text: userTurn },
+            { role: 'assistant', text: 'true' },
+          )
           session.turns += 1
           return { approved: true, changed: false, text, turn: session.turns, persona }
         }
         const rewritten = cleanRewrittenText(trimmed)
         if (!rewritten) {
-          return { approved: true, changed: false, text, turn: session.turns, persona, skipped: true }
+          return {
+            approved: true,
+            changed: false,
+            text,
+            turn: session.turns,
+            persona,
+            skipped: true,
+          }
         }
-        session.history.push({ role: 'user', text: userTurn }, { role: 'assistant', text: rewritten })
+        session.history.push(
+          { role: 'user', text: userTurn },
+          { role: 'assistant', text: rewritten },
+        )
         session.turns += 1
-        return { approved: false, changed: rewritten !== text, text: rewritten, turn: session.turns, persona }
+        return {
+          approved: false,
+          changed: rewritten !== text,
+          text: rewritten,
+          turn: session.turns,
+          persona,
+        }
       } catch (error) {
-        logger?.warn?.('输出风格审核失败，按原文发送：', error instanceof Error ? error.message : String(error))
+        logger?.warn?.(
+          '输出风格审核失败，按原文发送：',
+          error instanceof Error ? error.message : String(error),
+        )
         return { approved: true, changed: false, text, turn: session.turns, persona, skipped: true }
       }
     }
@@ -370,7 +420,10 @@ export function createStyleReviewer(options: {
     if (ephemeral) return execute()
     const previous = queues.get(key) ?? Promise.resolve()
     const next = previous.then(execute, execute)
-    const settled = next.then(() => {}, () => {})
+    const settled = next.then(
+      () => {},
+      () => {},
+    )
     queues.set(key, settled)
     void settled.finally(() => {
       if (queues.get(key) === settled) queues.delete(key)
@@ -394,14 +447,22 @@ export async function reviewBeforeSend(
     settings: ToneSettings
     cfg?: Record<string, any>
     reviewer: ReturnType<typeof createStyleReviewer>
-    resolvePersona?: (cfg: Record<string, any> | undefined, target?: SendEvent['target'], userId?: string) => PersonaBrief
+    resolvePersona?: (
+      cfg: Record<string, any> | undefined,
+      target?: SendEvent['target'],
+      userId?: string,
+    ) => PersonaBrief
   },
 ): Promise<ReviewResult | null> {
   if (!deps.settings.toneEnabled) return null
   const targets = collectReviewTargets(event.elements)
   if (!targets.length) return null
   const resolve = deps.resolvePersona ?? resolvePersonaBrief
-  const persona = resolve(deps.cfg, event.target, event.type === 'private' ? event.userId || event.target?.id || '' : '')
+  const persona = resolve(
+    deps.cfg,
+    event.target,
+    event.type === 'private' ? event.userId || event.target?.id || '' : '',
+  )
   const key = `${event.platform || 'unknown'}:${event.botId || 'default'}:${persona.id}`
   let lastResult: ReviewResult | null = null
   let anyChanged = false

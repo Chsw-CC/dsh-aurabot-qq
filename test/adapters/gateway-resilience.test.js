@@ -1,18 +1,20 @@
-// 发送层重试与去重（OneBot 客户端）
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { startMockOneBot } from '../helpers/mock-onebot.js'
 
-const { createOneBotClient, OneBotError, messageDedupeKey } = await import('../../packages/adapters/qq/onebot-v11/src/client.ts')
+const { createOneBotClient, OneBotError, messageDedupeKey } = await import(
+  '../../packages/adapters/qq/onebot-v11/src/client.ts'
+)
 
-const silent = { info () {}, warn () {}, debug () {}, error () {} }
-
-// ---------- B. 发送层重试 ----------
+const silent = { info() {}, warn() {}, debug() {}, error() {} }
 
 function client(fetchImpl, opts = {}) {
   const calls = []
   const orig = globalThis.fetch
-  globalThis.fetch = async (url, init) => { calls.push({ url, init }); return fetchImpl(url, init) }
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, init })
+    return fetchImpl(url, init)
+  }
   const c = createOneBotClient({
     endpoint: () => ({ httpUrl: 'http://127.0.0.1:3000', httpToken: '', wsUrl: '', wsToken: '' }),
     onEvent: () => {},
@@ -21,43 +23,72 @@ function client(fetchImpl, opts = {}) {
     retryDelays: [10, 10],
     ...opts,
   })
-  return { c, calls, restore: () => { globalThis.fetch = orig } }
+  return {
+    c,
+    calls,
+    restore: () => {
+      globalThis.fetch = orig
+    },
+  }
 }
 
 test('网络层失败会重试，成功后正常返回', async () => {
   let n = 0
   const h = client(async () => {
     n++
-    if (n < 3) throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } })
+    if (n < 3)
+      throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } })
     return new Response(JSON.stringify({ status: 'ok', data: { message_id: 7 } }), { status: 200 })
   })
   try {
     const data = await h.c.call('send_private_msg', { user_id: 1, message: 'hi' })
     assert.equal(data.message_id, 7)
     assert.equal(h.calls.length, 3, '失败两次后第三次成功')
-  } finally { h.restore() }
+  } finally {
+    h.restore()
+  }
 })
 
 test('重试用完还失败：报错里写清楚连不上网关（不像原来只说 fetch failed）', async () => {
-  const h = client(async () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }) })
+  const h = client(async () => {
+    throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } })
+  })
   try {
-    await assert.rejects(() => h.c.call('send_private_msg', {}), (err) => {
-      assert.ok(err instanceof OneBotError)
-      assert.match(err.message, /连不上 QQ 网关/)
-      assert.match(err.message, /ECONNREFUSED/)
-      assert.equal(h.calls.length, 3, '一共试 3 次（初始 + 2 次重试）')
-      return true
-    })
-  } finally { h.restore() }
+    await assert.rejects(
+      () => h.c.call('send_private_msg', {}),
+      (err) => {
+        assert.ok(err instanceof OneBotError)
+        assert.match(err.message, /连不上 QQ 网关/)
+        assert.match(err.message, /ECONNREFUSED/)
+        assert.equal(h.calls.length, 3, '一共试 3 次（初始 + 2 次重试）')
+        return true
+      },
+    )
+  } finally {
+    h.restore()
+  }
 })
 
 test('stop 立即结束所有重试等待，重启后旧请求也不能继续', async () => {
-  let waits = 0, ready
-  const waiting = new Promise((resolve) => { ready = resolve })
-  const h = client(async () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }) }, {
-    retryDelays: [10_000],
-    log: { ...silent, warn() { if (++waits === 2) ready() } },
+  let waits = 0,
+    ready
+  const waiting = new Promise((resolve) => {
+    ready = resolve
   })
+  const h = client(
+    async () => {
+      throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } })
+    },
+    {
+      retryDelays: [10_000],
+      log: {
+        ...silent,
+        warn() {
+          if (++waits === 2) ready()
+        },
+      },
+    },
+  )
   try {
     const first = h.c.call('send_private_msg', {}).catch((error) => error)
     const second = h.c.call('send_group_msg', {}).catch((error) => error)
@@ -69,29 +100,52 @@ test('stop 立即结束所有重试等待，重启后旧请求也不能继续', 
     let timer
     const result = await Promise.race([
       Promise.all([first, second]),
-      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('重试等待没有立即结束')), 500) }),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('重试等待没有立即结束')), 500)
+      }),
     ]).finally(() => clearTimeout(timer))
     assert.ok(result.every((error) => error instanceof OneBotError && /已停止/.test(error.message)))
     assert.equal(h.calls.length, 2)
-  } finally { h.c.stop(); h.restore() }
+  } finally {
+    h.c.stop()
+    h.restore()
+  }
 })
 
 test('重试日志触发 stop 时不会留下新的等待', async () => {
   let h
-  h = client(async () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }) }, {
-    retryDelays: [10_000], log: { ...silent, warn() { h.c.stop() } },
-  })
+  h = client(
+    async () => {
+      throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } })
+    },
+    {
+      retryDelays: [10_000],
+      log: {
+        ...silent,
+        warn() {
+          h.c.stop()
+        },
+      },
+    },
+  )
   try {
     const error = await h.c.call('send_private_msg', {}).catch((error) => error)
     assert.match(error.message, /已停止/)
     assert.equal(h.calls.length, 1)
-  } finally { h.c.stop(); h.restore() }
+  } finally {
+    h.c.stop()
+    h.restore()
+  }
 })
 
 test('请求在途时 stop，连接失败后不再重试', async () => {
   let enter, release
-  const entered = new Promise((resolve) => { enter = resolve })
-  const gate = new Promise((resolve) => { release = resolve })
+  const entered = new Promise((resolve) => {
+    enter = resolve
+  })
+  const gate = new Promise((resolve) => {
+    release = resolve
+  })
   const h = client(async () => {
     enter()
     await gate
@@ -105,69 +159,107 @@ test('请求在途时 stop，连接失败后不再重试', async () => {
     const error = await work
     assert.match(error.message, /已停止/)
     assert.equal(h.calls.length, 1)
-  } finally { release(); h.c.stop(); h.restore() }
+  } finally {
+    release()
+    h.c.stop()
+    h.restore()
+  }
 })
 
 test('业务错误不重试（retcode 不为 0 直接抛）', async () => {
-  const h = client(async () => new Response(JSON.stringify({ status: 'failed', retcode: 1404, message: '没权限' }), { status: 200 }))
+  const h = client(
+    async () =>
+      new Response(JSON.stringify({ status: 'failed', retcode: 1404, message: '没权限' }), {
+        status: 200,
+      }),
+  )
   try {
     await assert.rejects(() => h.c.call('send_private_msg', {}), /没权限/)
     assert.equal(h.calls.length, 1, '业务错误只调一次')
-  } finally { h.restore() }
+  } finally {
+    h.restore()
+  }
 })
 
 test('超时不重试（可能已经发出去了，重试会重复）', async () => {
-  const h = client(async () => { throw Object.assign(new Error('aborted'), { name: 'AbortError' }) })
+  const h = client(async () => {
+    throw Object.assign(new Error('aborted'), { name: 'AbortError' })
+  })
   try {
     await assert.rejects(() => h.c.call('send_private_msg', {}), /超时/)
     assert.equal(h.calls.length, 1, '超时只调一次')
-  } finally { h.restore() }
+  } finally {
+    h.restore()
+  }
 })
 
 test('读取 HTTP 回执时超时仍然报告超时，不按业务失败处理', async () => {
-  const h = client(async () => ({ status: 200, json: async () => { throw Object.assign(new Error('aborted'), { name: 'AbortError' }) } }))
+  const h = client(async () => ({
+    status: 200,
+    json: async () => {
+      throw Object.assign(new Error('aborted'), { name: 'AbortError' })
+    },
+  }))
   try {
-    await assert.rejects(() => h.c.call('send_private_msg', {}), (err) => {
-      assert.equal(err.uncertain, true)
-      assert.match(err.message, /超时/)
-      return true
-    })
+    await assert.rejects(
+      () => h.c.call('send_private_msg', {}),
+      (err) => {
+        assert.equal(err.uncertain, true)
+        assert.match(err.message, /超时/)
+        return true
+      },
+    )
     assert.equal(h.calls.length, 1)
-  } finally { h.restore() }
+  } finally {
+    h.restore()
+  }
 })
 
 test('连接建立后断开或回执无法解析：结果不确定，不自动重试', async () => {
   for (const fetchImpl of [
-    async () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } }) },
+    async () => {
+      throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } })
+    },
     async () => new Response('不是 JSON', { status: 200 }),
   ]) {
     const h = client(fetchImpl)
     try {
-      await assert.rejects(() => h.c.call('send_private_msg', {}), (err) => {
-        assert.equal(err.uncertain, true)
-        assert.equal(err.transport, false)
-        return true
-      })
+      await assert.rejects(
+        () => h.c.call('send_private_msg', {}),
+        (err) => {
+          assert.equal(err.uncertain, true)
+          assert.equal(err.transport, false)
+          return true
+        },
+      )
       assert.equal(h.calls.length, 1)
-    } finally { h.restore() }
+    } finally {
+      h.restore()
+    }
   }
 })
-
-
-// ---------- C. 事件投递：重连/重复投递不能让一条命令执行两次 ----------
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const until = async (fn, ms = 5000) => {
   const t = Date.now()
-  while (Date.now() - t < ms) { if (await fn()) return true; await sleep(20) }
+  while (Date.now() - t < ms) {
+    if (await fn()) return true
+    await sleep(20)
+  }
   return false
 }
-const wsClient = (mock, events) => createOneBotClient({
-  endpoint: () => ({ httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token }),
-  onEvent: (ev) => events.push(ev),
-  onState: () => {},
-  log: silent,
-})
+const wsClient = (mock, events) =>
+  createOneBotClient({
+    endpoint: () => ({
+      httpUrl: mock.httpUrl,
+      wsUrl: mock.wsUrl,
+      httpToken: mock.token,
+      wsToken: mock.token,
+    }),
+    onEvent: (ev) => events.push(ev),
+    onState: () => {},
+    log: silent,
+  })
 
 test('messageDedupeKey：只在有真实 message_id 时按聊天去重', () => {
   const priv = { post_type: 'message', message_type: 'private', user_id: 10001, message_id: 42 }
@@ -187,29 +279,63 @@ test('restart 后只保留一条 WS 连接：同一事件不会投递两遍', { 
     c.start()
     assert.equal(await until(() => mock.connected() === 1), true, '第一次应该连上一条 WS')
     c.restart()
-    // 旧连接关闭是异步的：旧实现会在 2 秒后再排一次 connect，挂出第二条 WS
+
     await sleep(2600)
     assert.equal(mock.connected(), 1, 'restart 后只能有一条 WS 连接')
-    mock.push({ message_type: 'private', user_id: 10001, message_id: 101, message: [{ type: 'text', data: { text: '/help' } }], sender: { user_id: 10001, nickname: '主人' } })
+    mock.push({
+      message_type: 'private',
+      user_id: 10001,
+      message_id: 101,
+      message: [{ type: 'text', data: { text: '/help' } }],
+      sender: { user_id: 10001, nickname: '主人' },
+    })
     await sleep(300)
-    assert.equal(events.filter((e) => e.message_id === 101).length, 1, '同一条命令只应该交给上层一次')
-  } finally { c.stop(); await mock.close() }
+    assert.equal(
+      events.filter((e) => e.message_id === 101).length,
+      1,
+      '同一条命令只应该交给上层一次',
+    )
+  } finally {
+    c.stop()
+    await mock.close()
+  }
 })
 
-test('同一 message_id 重复投递只处理一次；不同聊天的同号消息互不影响', { timeout: 10000 }, async () => {
-  const mock = await startMockOneBot({ selfId: '20000002' })
-  const events = []
-  const c = wsClient(mock, events)
-  try {
-    c.start()
-    assert.equal(await until(() => mock.connected() === 1), true)
-    const priv = { message_type: 'private', user_id: 10001, message_id: 202, message: [{ type: 'text', data: { text: '/help' } }], sender: { user_id: 10001, nickname: '主人' } }
-    mock.push(priv)
-    mock.push(priv)
-    await sleep(300)
-    assert.equal(events.filter((e) => e.message_id === 202).length, 1, '重复投递的 message_id 只算一次')
-    mock.push({ ...priv, message_type: 'group', group_id: 555, user_id: 10002 })
-    await sleep(300)
-    assert.equal(events.filter((e) => e.message_id === 202).length, 2, '不同聊天同号消息不能被误去重')
-  } finally { c.stop(); await mock.close() }
-})
+test(
+  '同一 message_id 重复投递只处理一次；不同聊天的同号消息互不影响',
+  { timeout: 10000 },
+  async () => {
+    const mock = await startMockOneBot({ selfId: '20000002' })
+    const events = []
+    const c = wsClient(mock, events)
+    try {
+      c.start()
+      assert.equal(await until(() => mock.connected() === 1), true)
+      const priv = {
+        message_type: 'private',
+        user_id: 10001,
+        message_id: 202,
+        message: [{ type: 'text', data: { text: '/help' } }],
+        sender: { user_id: 10001, nickname: '主人' },
+      }
+      mock.push(priv)
+      mock.push(priv)
+      await sleep(300)
+      assert.equal(
+        events.filter((e) => e.message_id === 202).length,
+        1,
+        '重复投递的 message_id 只算一次',
+      )
+      mock.push({ ...priv, message_type: 'group', group_id: 555, user_id: 10002 })
+      await sleep(300)
+      assert.equal(
+        events.filter((e) => e.message_id === 202).length,
+        2,
+        '不同聊天同号消息不能被误去重',
+      )
+    } finally {
+      c.stop()
+      await mock.close()
+    }
+  },
+)

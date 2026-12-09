@@ -51,7 +51,9 @@ export function AdapterScopePicker({
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={disabled}
-        title={active ? `当前配置仅作用于：${active.label}` : '当前配置作用于所有适配器（默认配置）'}
+        title={
+          active ? `当前配置仅作用于：${active.label}` : '当前配置作用于所有适配器（默认配置）'
+        }
         onClick={() => setOpen((prev) => !prev)}
       >
         <span className="ab-scope-trigger-text">
@@ -81,7 +83,10 @@ export function AdapterScopePicker({
             )}
           </button>
           {configuredScopes.map((opt) => (
-            <div key={opt.key} className={'ab-scope-row' + (selectedKey === opt.key ? ' is-active' : '')}>
+            <div
+              key={opt.key}
+              className={'ab-scope-row' + (selectedKey === opt.key ? ' is-active' : '')}
+            >
               <button
                 type="button"
                 role="menuitemradio"
@@ -257,7 +262,9 @@ export function AdapterScopeStrip({
                     setAddOpen(false)
                   }}
                 >
-                  <span className="ab-scope-plus" aria-hidden>+</span>
+                  <span className="ab-scope-plus" aria-hidden>
+                    +
+                  </span>
                   <span className="ab-scope-item-label">{opt.label}</span>
                 </button>
               ))}
@@ -322,8 +329,14 @@ export function BotScopeBar({
 }) {
   if (!options.length) return null
   return (
-    <div className="ab-flex" style={{ alignItems: 'center', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
-      <label className="ab-small ab-muted" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+    <div
+      className="ab-flex"
+      style={{ alignItems: 'center', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}
+    >
+      <label
+        className="ab-small ab-muted"
+        style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+      >
         配置作用域
         <select
           className="ab-input"

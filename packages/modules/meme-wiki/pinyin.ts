@@ -1,17 +1,29 @@
-/**
- * 纯 JS 轻量拼音首字母与模糊匹配工具（零原生编译依赖）。
- * 利用 V8 / ICU 内置 zh-CN 拼音排序规则将汉字映射到拼音首字母，
- * 并结合字符二元组 Dice 相似度与编辑距离容忍错别字、同音词与缩写。
- */
-
 const zhCollator = new Intl.Collator('zh-CN', { sensitivity: 'base' })
 
 const INITIAL_BOUNDS: ReadonlyArray<readonly [string, string]> = [
-  ['a', '阿'], ['b', '八'], ['c', '擦'], ['d', '搭'], ['e', '蛾'],
-  ['f', '发'], ['g', '噶'], ['h', '哈'], ['j', '击'], ['k', '喀'],
-  ['l', '拉'], ['m', '妈'], ['n', '拿'], ['o', '哦'], ['p', '啪'],
-  ['q', '期'], ['r', '然'], ['s', '撒'], ['t', '塌'], ['w', '挖'],
-  ['x', '昔'], ['y', '压'], ['z', '匝'],
+  ['a', '阿'],
+  ['b', '八'],
+  ['c', '擦'],
+  ['d', '搭'],
+  ['e', '蛾'],
+  ['f', '发'],
+  ['g', '噶'],
+  ['h', '哈'],
+  ['j', '击'],
+  ['k', '喀'],
+  ['l', '拉'],
+  ['m', '妈'],
+  ['n', '拿'],
+  ['o', '哦'],
+  ['p', '啪'],
+  ['q', '期'],
+  ['r', '然'],
+  ['s', '撒'],
+  ['t', '塌'],
+  ['w', '挖'],
+  ['x', '昔'],
+  ['y', '压'],
+  ['z', '匝'],
 ]
 
 const initialCache = new Map<string, string>()
@@ -48,7 +60,6 @@ function charInitial(ch: string): string {
   return out
 }
 
-/** 提取中英文混合词条的拼音首字母串（例：「电子榨菜」→「dzzc」，「CCB笑传」→「ccbxc」）。 */
 export function toPinyinInitials(text: string): string {
   const normalized = compactTerm(text)
   if (!normalized) return ''
@@ -67,7 +78,6 @@ function bigrams(text: string): Set<string> {
   return set
 }
 
-/** 二元组 Dice 相似度（0..1）。 */
 export function diceSimilarity(left: string, right: string): number {
   if (!left || !right) return 0
   if (left === right) return 1
@@ -78,7 +88,6 @@ export function diceSimilarity(left: string, right: string): number {
   return (2 * overlap) / (a.size + b.size)
 }
 
-/** 轻量受限编辑距离（短词错别字匹配）。 */
 export function editDistance(left: string, right: string, limit = 3): number {
   if (left === right) return 0
   if (Math.abs(left.length - right.length) > limit) return limit + 1
@@ -116,10 +125,6 @@ export function indexKey(term: string): IndexedKey {
   return { raw, compact, initials: toPinyinInitials(compact) }
 }
 
-/**
- * 计算查询词与单个索引键的综合相关性得分（0 表示不命中）。
- * 支持：精确匹配 > 包含匹配 > 拼音首字母匹配（含同音错字/缩写）> 模糊编辑距离/二元组匹配。
- */
 export function scoreKeyMatch(query: IndexedKey, key: IndexedKey): number {
   if (!query.compact || !key.compact) return 0
   if (key.compact === query.compact) return 10000
@@ -131,7 +136,12 @@ export function scoreKeyMatch(query: IndexedKey, key: IndexedKey): number {
   }
   if (query.initials.length >= 2 && key.initials.length >= 2) {
     if (key.initials === query.initials) {
-      const lenBonus = 1 - Math.min(Math.abs(query.compact.length - key.compact.length) / Math.max(key.compact.length, 1), 1)
+      const lenBonus =
+        1 -
+        Math.min(
+          Math.abs(query.compact.length - key.compact.length) / Math.max(key.compact.length, 1),
+          1,
+        )
       return Math.round(1800 + lenBonus * 400)
     }
     if (query.initials.length >= 3 && key.initials.includes(query.initials)) {

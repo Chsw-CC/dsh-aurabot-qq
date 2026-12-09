@@ -28,7 +28,8 @@ function readValue(value: any, type: string) {
   if (['timestamp', 'time', 'date'].includes(type)) return new Date(Number(value))
   if (type === 'bigint') return BigInt(value)
   if (typeof value === 'bigint') {
-    if (!Number.isSafeInteger(Number(value))) throw Error('整数精度超出字段范围，请将字段注册为 bigint')
+    if (!Number.isSafeInteger(Number(value)))
+      throw Error('整数精度超出字段范围，请将字段注册为 bigint')
     return Number(value)
   }
   return value
@@ -49,7 +50,9 @@ function sqlExport(db: DatabaseSync, models: Record<string, any> = {}): TableDat
       catalog.set(String(row.name), JSON.parse(String(row.definition)))
   const tables: TableData[] = []
   for (const obj of db
-    .prepare("SELECT name,type,sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' AND sql IS NOT NULL")
+    .prepare(
+      "SELECT name,type,sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' AND sql IS NOT NULL",
+    )
     .all()) {
     if (obj.type === 'index') continue
     if (obj.type !== 'table') throw Error('无法迁移数据库专属对象：' + obj.name)
@@ -110,7 +113,8 @@ function sqlExport(db: DatabaseSync, models: Record<string, any> = {}): TableDat
       if (!Object.hasOwn(t.fields, key))
         t.fields[key] = {
           type:
-            { INTEGER: 'integer', REAL: 'double', BLOB: 'binary' }[String(c.type).toUpperCase()] || 'text',
+            { INTEGER: 'integer', REAL: 'double', BLOB: 'binary' }[String(c.type).toUpperCase()] ||
+            'text',
         }
     }
     if (isIdentity(name)) {
@@ -126,14 +130,18 @@ function sqlExport(db: DatabaseSync, models: Record<string, any> = {}): TableDat
       )
     }
     if (autoInc)
-      t.sequence = Number(db.prepare('SELECT seq FROM sqlite_sequence WHERE name=?').get(table)?.seq || 0)
+      t.sequence = Number(
+        db.prepare('SELECT seq FROM sqlite_sequence WHERE name=?').get(table)?.seq || 0,
+      )
     const stmt = db.prepare('SELECT * FROM ' + ident(table))
     stmt.setReadBigInts(true)
     const builtinFields = isIdentity(name) ? identityFieldsFor(name) : null
     t.rows = stmt.all().map((row) =>
       Object.fromEntries(
         Object.entries(row)
-          .filter(([k]) => !builtinFields || primary.includes(k) || !Object.hasOwn(builtinFields, k))
+          .filter(
+            ([k]) => !builtinFields || primary.includes(k) || !Object.hasOwn(builtinFields, k),
+          )
           .map(([k, v]) => [k, pack(readValue(v, t.fields[k].type))]),
       ),
     )
@@ -147,11 +155,9 @@ async function importSql(
   identityPath: string,
   directory: IdentityDirectory,
 ) {
-  // Record drivers can omit unset properties. Materialize their declared SQL
-  // defaults before inserting AND verifying, without synthesizing identity view columns.
-  tables = tables.map(t => ({
+  tables = tables.map((t) => ({
     ...t,
-    rows: t.rows.map(row => {
+    rows: t.rows.map((row) => {
       const stored = { ...row }
       const builtinFields = isIdentity(t.name) ? identityFieldsFor(t.name) : null
       for (const [key, field] of Object.entries(t.fields)) {
@@ -163,7 +169,7 @@ async function importSql(
       return stored
     }),
   }))
-  // Build and verify in a separate connection before replacing the offline target atomically.
+
   const stage = await startDatabase({ path: ':memory:' }, identityPath, directory, false)
   try {
     const db = stage.driver.db
@@ -179,7 +185,13 @@ async function importSql(
         const row = unpack(encoded)
         const keys = Object.keys(row)
         db.prepare(
-          'INSERT INTO ' + ident(table) + ' (' + keys.map(ident) + ') VALUES (' + keys.map(() => '?') + ')',
+          'INSERT INTO ' +
+            ident(table) +
+            ' (' +
+            keys.map(ident) +
+            ') VALUES (' +
+            keys.map(() => '?') +
+            ')',
         ).run(...keys.map((k) => storageValue(row[k], t.fields[k].type)))
       }
       if (t.config.autoInc && t.sequence) {
@@ -203,7 +215,6 @@ function importLegacy(backend: RecordBackend) {
   const bytes = readFileSync(backend.legacyJournal)
   const db = new DatabaseSync(':memory:')
   try {
-    // Retired format contained SQL. Replay it only inside this disposable conversion database.
     for (const line of bytes
       .subarray(0, bytes.lastIndexOf(10) + 1)
       .toString('utf8')
@@ -248,7 +259,8 @@ export async function openDatabase(
     } else if (records(target)) {
       target.replace(tables)
       verifyTables(tables, target.load())
-    } else if (target.path !== ':memory:') await importSql(tables, target.path, identityPath, directory)
+    } else if (target.path !== ':memory:')
+      await importSql(tables, target.path, identityPath, directory)
     else throw Error('请先更新旧版 JSONL 插件，再迁移数据库。')
   }
   if ('kind' in backend) {
@@ -265,7 +277,10 @@ export async function openDatabase(
     const detach = records(backend) ? undefined : await directory.attach(engine.service)
     return {
       ...engine,
-      async close() { detach?.(); await engine.close() },
+      async close() {
+        detach?.()
+        await engine.close()
+      },
       async migrate(target: DatabaseBackend) {
         const unlock = await engine.freeze()
         try {

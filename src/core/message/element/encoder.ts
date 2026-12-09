@@ -1,6 +1,5 @@
 import { normalize, type Element, type ElementSource } from './element.ts'
 
-/** One encoder per send. The adapter owns its buffer, element handlers and flush boundaries. */
 export abstract class MessageEncoder<Result = unknown> {
   async send(content: ElementSource): Promise<Result> {
     await this.prepare()

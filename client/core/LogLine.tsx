@@ -14,6 +14,4 @@ function LogLine({ e }) {
   )
 }
 
-/** 控制台密码状态：插件自动管理；登不上时给「重置为自动密码」。 */
-
 export { LogLine }

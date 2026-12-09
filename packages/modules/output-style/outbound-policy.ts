@@ -3,18 +3,11 @@ import { outboundPanelView } from './outbound-view.ts'
 export function registerOutboundPolicyRoutes({ http, getConfig, setConfig, outbound, log }) {
   const { route, readBody } = http
 
-  // ---------- 面板：主动发言出站策略 ----------
-  // 契约要求的两个精确路径：GET /panel/outbound-policy（读）与 POST /panel/outbound-policy（写）。
-  // route 是精确路径匹配（AGENTS.md §4-4），所以读写各注册一条，不做前缀/通配。
-  //
-  // 读：档位、策略源四态与原因、「尚未纳管」提示、分类统计、账本概览。
   route('/panel/outbound-policy', async (req) => {
-    // 带 body 的 POST 走下面的写分支；DSH 的 route 只按路径分发，这里按方法区分读写。
     if (String(req?.method || 'GET').toUpperCase() === 'POST') return saveOutboundPolicy(req)
     return outboundView()
   })
-  // 写：档位（pass/gate/broker）与活跃策略源选择（auto/purpose）。
-  // 注意 ：面板只暴露当前真实能力，档位切换不改写已有账本条目。
+
   function saveOutboundPolicy(req) {
     return readBody(req).then((b) => {
       const patch: Record<string, any> = {}
@@ -29,8 +22,12 @@ export function registerOutboundPolicyRoutes({ http, getConfig, setConfig, outbo
         }
       const now = getConfig()
       const cur = (now.ext && now.ext.outboundPolicy) || {}
-      setConfig({ ...now,
-        ...(patch.tier && now.outboundPolicy?.tier != null && { outboundPolicy: { ...now.outboundPolicy, tier: patch.tier } }),
+      setConfig({
+        ...now,
+        ...(patch.tier &&
+          now.outboundPolicy?.tier != null && {
+            outboundPolicy: { ...now.outboundPolicy, tier: patch.tier },
+          }),
         ext: { ...now.ext, outboundPolicy: { ...cur, ...patch } },
       })
       if (patch.activePolicy) outbound?.setActivePolicy?.(patch.activePolicy)
@@ -42,7 +39,7 @@ export function registerOutboundPolicyRoutes({ http, getConfig, setConfig, outbo
       return outboundView()
     })
   }
-  /** 面板统一返回体：服务没装配时 outbound 为 null（面板显示「尚未纳管」引导）。 */
+
   function outboundView() {
     let status = null
     try {

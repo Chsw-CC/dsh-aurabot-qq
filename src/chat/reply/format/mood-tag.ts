@@ -19,10 +19,6 @@ function parseAttrs(raw: string): Record<string, string> {
   return attrs
 }
 
-/**
- * 从主模型原始回复中提取最后一个有效 `<mood ... />` 内联标记（忽略代码块内的字面量）。
- * 支持示例：`<mood delta="+4" mood="happy" reason="被夸开心" />`
- */
 export function parseMoodTag(raw: string): ParsedMoodTag | null {
   const text = String(raw || '')
   if (!/<mood\b/i.test(text)) return null
@@ -38,14 +34,15 @@ export function parseMoodTag(raw: string): ParsedMoodTag | null {
       ? Math.max(-15, Math.min(15, Math.round(parsedDelta)))
       : 0
     const mood = String(attrs.mood ?? attrs.emotion ?? attrs.state ?? '').trim()
-    const reason = String(attrs.reason ?? attrs.note ?? '').trim().slice(0, 40)
+    const reason = String(attrs.reason ?? attrs.note ?? '')
+      .trim()
+      .slice(0, 40)
     if (delta === 0 && !mood && !reason) continue
     last = { delta, mood, reason }
   }
   return last
 }
 
-/** 剥离正文里的 `<mood ... />` 内部标记，防止泄露给聊天平台（保留代码块内字面量）。 */
 export function stripMoodTags(raw: string): string {
   const text = String(raw || '')
   if (!/<mood\b/i.test(text)) return text

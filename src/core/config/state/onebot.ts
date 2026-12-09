@@ -3,7 +3,6 @@ import { isObj, type RawConfig } from './shared.ts'
 export const legacyOneBot = 'adapter-qq-onebot-v11'
 export const oneBotModule = 'adapter-onebot'
 
-// Module routes can change. Conversation, owner and sticker keys identify the original bot.
 export function oneBotAccountId(instance: string, legacyInstances?: string[]) {
   if (instance.split('@')[0] === oneBotModule && legacyInstances?.includes(instance))
     return legacyOneBot + instance.slice(oneBotModule.length)
@@ -26,8 +25,12 @@ export function migrateOneBot(config: RawConfig) {
       if (typeof id === 'string' && id) instances.add(oneBotModule + '@' + id)
     }
   }
-  const rename = (key: string) => key.split('@')[0] === legacyOneBot ? oneBotModule + key.slice(legacyOneBot.length) : key
-  if (Array.isArray(state.instanceBotIds)) state.instanceBotIds = state.instanceBotIds.filter((key): key is string => typeof key === 'string').map(rename)
+  const rename = (key: string) =>
+    key.split('@')[0] === legacyOneBot ? oneBotModule + key.slice(legacyOneBot.length) : key
+  if (Array.isArray(state.instanceBotIds))
+    state.instanceBotIds = state.instanceBotIds
+      .filter((key): key is string => typeof key === 'string')
+      .map(rename)
   state.legacyOneBotInstances = [...instances]
   modules[oneBotModule] = state
   if (settings !== undefined) ext[oneBotModule] = settings
@@ -36,10 +39,11 @@ export function migrateOneBot(config: RawConfig) {
   config.modules = modules
   config.ext = ext
   const pending = isObj(config.chatModels) ? config.chatModels.pendingBots : undefined
-  if (isObj(pending)) for (const key of Object.keys(pending)) {
-    if (rename(key) === key) continue
-    pending[rename(key)] ??= pending[key]
-    delete pending[key]
-  }
+  if (isObj(pending))
+    for (const key of Object.keys(pending)) {
+      if (rename(key) === key) continue
+      pending[rename(key)] ??= pending[key]
+      delete pending[key]
+    }
   return true
 }

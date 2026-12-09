@@ -1,4 +1,3 @@
-// 模块配置的 Schema：基于 @deepseek-ai/schemastery，一份声明同时产出默认值、校验、JSON Schema 和面板表单。
 import Schemastery from '@deepseek-ai/schemastery'
 
 function cloneValue<T>(value: T): T {
@@ -77,7 +76,10 @@ export interface ValidateResult<T> {
 }
 
 export interface SwitchValue<T> {
-  $switch: { branches: Array<{ case: { $eq: [{ $: string }, string | number | boolean] }; then: T }>; default: T }
+  $switch: {
+    branches: Array<{ case: { $eq: [{ $: string }, string | number | boolean] }; then: T }>
+    default: T
+  }
 }
 
 export type PathChecker = (path: string, options: PathOptions) => void
@@ -107,7 +109,11 @@ declare global {
     }
   }
 
-  interface Schemastery<S = any, T = S, Mode extends 'plain' | 'defined' | 'volatile' | 'volatile-defined' = 'plain'> {
+  interface Schemastery<
+    S = any,
+    T = S,
+    Mode extends 'plain' | 'defined' | 'volatile' | 'volatile-defined' = 'plain',
+  > {
     title(label: string): Schemastery<S, T, Mode>
     visibleWhen(key: string): Schemastery<S, T, Mode>
   }
@@ -129,7 +135,8 @@ function descOf(schema: AnySchema): string {
 }
 
 function isDateSchema(schema: AnySchema): boolean {
-  if (schema.type !== 'union' || !Array.isArray(schema.list) || schema.list.length !== 2) return false
+  if (schema.type !== 'union' || !Array.isArray(schema.list) || schema.list.length !== 2)
+    return false
   const [first, second] = schema.list
   return (
     first?.type === 'is' &&
@@ -149,7 +156,9 @@ function containsSecret(schema: AnySchema): boolean {
 }
 
 function hasBadge(schema: AnySchema, text: string): boolean {
-  return Array.isArray(schema.meta?.badges) && schema.meta.badges.some((badge) => badge?.text === text)
+  return (
+    Array.isArray(schema.meta?.badges) && schema.meta.badges.some((badge) => badge?.text === text)
+  )
 }
 
 function installExtensions() {
@@ -202,7 +211,10 @@ function installExtensions() {
   Schemastery.computed = function computed<X>(inner: X) {
     const item = Schemastery.from(inner)
     const condition = Schemastery.object({
-      $eq: Schemastery.tuple([Schemastery.object({ $: String }), Schemastery.union([Number, Boolean, String])]),
+      $eq: Schemastery.tuple([
+        Schemastery.object({ $: String }),
+        Schemastery.union([Number, Boolean, String]),
+      ]),
     })
     const rule = Schemastery.object({
       $switch: Schemastery.object({
@@ -223,7 +235,10 @@ export function resolveComputed<T>(value: T | SwitchValue<T>, session: object): 
   const config = (value as unknown as SwitchValue<T>).$switch
   for (const branch of config.branches) {
     const [field, expected] = branch.case.$eq
-    if (Object.hasOwn(session, field.$) && (session as Record<string, unknown>)[field.$] === expected) {
+    if (
+      Object.hasOwn(session, field.$) &&
+      (session as Record<string, unknown>)[field.$] === expected
+    ) {
       return branch.then
     }
   }
@@ -231,15 +246,28 @@ export function resolveComputed<T>(value: T | SwitchValue<T>, session: object): 
 }
 
 export function isSchema(value: unknown): value is AnySchema {
-  return Boolean(value && (typeof value === 'function' || typeof value === 'object') && (value as any)[kSchema] === true)
+  return Boolean(
+    value &&
+      (typeof value === 'function' || typeof value === 'object') &&
+      (value as any)[kSchema] === true,
+  )
 }
 
 function hasExplicitDefault(schema: AnySchema): boolean {
-  if (!Object.hasOwn(schema.meta || {}, 'default') || schema.meta.default === undefined) return false
-  if ((schema.type === 'object' || schema.type === 'dict') && isPlainObject(schema.meta.default) && !Object.keys(schema.meta.default).length) {
+  if (!Object.hasOwn(schema.meta || {}, 'default') || schema.meta.default === undefined)
+    return false
+  if (
+    (schema.type === 'object' || schema.type === 'dict') &&
+    isPlainObject(schema.meta.default) &&
+    !Object.keys(schema.meta.default).length
+  ) {
     return false
   }
-  if ((schema.type === 'array' || schema.type === 'tuple') && Array.isArray(schema.meta.default) && !schema.meta.default.length) {
+  if (
+    (schema.type === 'array' || schema.type === 'tuple') &&
+    Array.isArray(schema.meta.default) &&
+    !schema.meta.default.length
+  ) {
     return false
   }
   if (schema.type === 'bitset' && schema.meta.default === 0) return false
@@ -346,9 +374,7 @@ export function schemaToSettings(schema: AnySchema, prefix = ''): SettingsField[
           fields.filter((f) => f.type === 'constant').map((f) => [f.key, f.literal]),
         )
         const section = descOf(branch) || branch.meta?.title || undefined
-        return fields
-          .filter((f) => f.type !== 'constant')
-          .map((f) => ({ ...f, when, section }))
+        return fields.filter((f) => f.type !== 'constant').map((f) => ({ ...f, when, section }))
       })
     })
   }
@@ -368,7 +394,8 @@ export function schemaToField(schema: AnySchema, key: string): SettingsField {
     label: schema.meta?.title || desc || key,
     type,
   }
-  if (hasExplicitDefault(schema) && !containsSecret(schema)) field.default = cloneValue(schema.meta.default)
+  if (hasExplicitDefault(schema) && !containsSecret(schema))
+    field.default = cloneValue(schema.meta.default)
   if (schema.meta?.dynamic) field.dynamic = { ...schema.meta.dynamic }
   if (schema.meta?.collapse) field.collapsed = true
   if (schema.meta?.disabled) field.disabled = true
@@ -390,7 +417,8 @@ export function schemaToField(schema: AnySchema, key: string): SettingsField {
         .map((n) => schemaToField(n, ''))
     }
   }
-  if (schema.type === 'object' || schema.type === 'intersect') field.fields = schemaToSettings(schema)
+  if (schema.type === 'object' || schema.type === 'intersect')
+    field.fields = schemaToSettings(schema)
   if (schema.meta?.role) field.role = schema.meta.role
   if (schema.meta?.role === 'textarea' && Array.isArray(schema.meta?.extra?.rows)) {
     const [min, max] = schema.meta.extra.rows
@@ -446,7 +474,9 @@ export function schemaToJSONSchema(schema: AnySchema): Record<string, any> {
   }
   if (schema.type === 'object') {
     const fields = Object.entries(schema.dict || {})
-    out.properties = Object.fromEntries(fields.map(([name, node]) => [name, schemaToJSONSchema(node)]))
+    out.properties = Object.fromEntries(
+      fields.map(([name, node]) => [name, schemaToJSONSchema(node)]),
+    )
     out.required = fields
       .filter(([, node]) => Boolean(node.meta?.required) && !hasExplicitDefault(node))
       .map(([name]) => name)
@@ -511,7 +541,9 @@ export function validateSchema<T = unknown>(
       }
     }
     case 'const': {
-      return input === schema.value ? { ok: true, value: input as T } : { ok: false, error: '值不匹配' }
+      return input === schema.value
+        ? { ok: true, value: input as T }
+        : { ok: false, error: '值不匹配' }
     }
     case 'bitset': {
       const flags = schema.bits || {}
@@ -551,7 +583,8 @@ export function validateSchema<T = unknown>(
       if (!isPlainObject(input)) return { ok: false, error: '要字典' }
       const entries: Array<[string, unknown]> = []
       for (const [key, value] of Object.entries(input)) {
-        if (['__proto__', 'constructor', 'prototype'].includes(key)) return { ok: false, error: '无效字典键' }
+        if (['__proto__', 'constructor', 'prototype'].includes(key))
+          return { ok: false, error: '无效字典键' }
         const r = validateSchema(schema.inner!, value, checkPath, mode)
         if (!r.ok) return { ok: false, error: `${key}：${r.error}` }
         entries.push([key, r.value])
@@ -560,7 +593,8 @@ export function validateSchema<T = unknown>(
     }
     case 'tuple': {
       const list = schema.list || []
-      if (!Array.isArray(input) || input.length !== list.length) return { ok: false, error: '元组长度不符' }
+      if (!Array.isArray(input) || input.length !== list.length)
+        return { ok: false, error: '元组长度不符' }
       const out: unknown[] = []
       for (let i = 0; i < list.length; i++) {
         const r = validateSchema(list[i], input[i], checkPath, mode)
@@ -623,8 +657,10 @@ export function validateSchema<T = unknown>(
       const num = typeof input === 'number' ? input : Number(input)
       if (!Number.isFinite(num)) return { ok: false, error: '要数字' }
       if (schema.meta?.step === 1 && !Number.isInteger(num)) return { ok: false, error: '要整数' }
-      if (schema.meta?.min !== undefined && num < schema.meta.min) return { ok: false, error: `不能小于 ${schema.meta.min}` }
-      if (schema.meta?.max !== undefined && num > schema.meta.max) return { ok: false, error: `不能大于 ${schema.meta.max}` }
+      if (schema.meta?.min !== undefined && num < schema.meta.min)
+        return { ok: false, error: `不能小于 ${schema.meta.min}` }
+      if (schema.meta?.max !== undefined && num > schema.meta.max)
+        return { ok: false, error: `不能大于 ${schema.meta.max}` }
       return { ok: true, value: num as T }
     }
     case 'string': {

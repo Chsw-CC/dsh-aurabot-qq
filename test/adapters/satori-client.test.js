@@ -1,4 +1,3 @@
-// S7：Satori Client 的连接/鉴权/重连，以及事件 → InboundMessage 的翻译。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { SatoriClient, satoriEndpoints } from '../../packages/adapters/satori/src/client.ts'
@@ -91,7 +90,7 @@ test('掉线后自动重连，并带上一次收到的 sn 做会话恢复', asyn
   first.receive({ op: 0, body: { sn: 77, type: 'message-created' } })
 
   first.close(1006, 'network')
-  // 退避下限是 1 秒（避免网络抖动时把对端打爆），所以这里要等过 1 秒
+
   await new Promise((resolve) => setTimeout(resolve, 1200))
 
   const second = FakeSocket.instances[1]
@@ -104,26 +103,32 @@ test('事件翻成 InboundMessage：私聊、群聊、元素树都对', () => {
   const direct = []
   const bot = { rememberDirect: (userId, channelId) => direct.push([userId, channelId]) }
 
-  const privateMessage = inboundOf({
-    type: 'message-created',
-    timestamp: 1_700_000_000_000,
-    message: { id: 'm1', content: '<text>你好</text><img src="https://example.com/a.png"/>' },
-    channel: { id: 'direct-1', type: 1 },
-    user: { id: '7', name: '小明' },
-  }, bot)
+  const privateMessage = inboundOf(
+    {
+      type: 'message-created',
+      timestamp: 1_700_000_000_000,
+      message: { id: 'm1', content: '<text>你好</text><img src="https://example.com/a.png"/>' },
+      channel: { id: 'direct-1', type: 1 },
+      user: { id: '7', name: '小明' },
+    },
+    bot,
+  )
   assert.equal(privateMessage.type, 'private')
   assert.equal(privateMessage.channelId, 'direct-1')
   assert.equal(privateMessage.content, '你好')
   assert.equal(privateMessage.elements.length, 2)
   assert.deepEqual(direct, [['7', 'direct-1']])
 
-  const groupMessage = inboundOf({
-    type: 'message-created',
-    message: { id: 'm2', content: '<text>在吗</text>' },
-    channel: { id: 'channel-9', type: 0 },
-    guild: { id: 'guild-1' },
-    user: { id: '8', nick: '小红' },
-  }, bot)
+  const groupMessage = inboundOf(
+    {
+      type: 'message-created',
+      message: { id: 'm2', content: '<text>在吗</text>' },
+      channel: { id: 'channel-9', type: 0 },
+      guild: { id: 'guild-1' },
+      user: { id: '8', nick: '小红' },
+    },
+    bot,
+  )
   assert.equal(groupMessage.type, 'group')
   assert.equal(groupMessage.guildId, 'guild-1')
   assert.equal(groupMessage.userName, '小红')

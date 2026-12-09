@@ -1,17 +1,67 @@
 import { isChatId } from '../../../../src/core/bot/id.ts'
 import { isOwnerRoom, ownersForRoom, ownerId } from '../../../../src/core/config/owners.ts'
-import { roomId, roomOf, roomKey, userOf, scopeOfRoom, isSharedRoom, sameRoomKind, sameRoomAccount } from '../../../../src/core/bot/room.ts'
+import {
+  roomId,
+  roomOf,
+  roomKey,
+  userOf,
+  scopeOfRoom,
+  isSharedRoom,
+  sameRoomKind,
+  sameRoomAccount,
+} from '../../../../src/core/bot/room.ts'
 import { DEFAULT_AFFINITY, normalizeAffinity } from './affinity.ts'
-// 面板视图：人物墙、关系、群印象、梗概、时间线与推荐。只读或只改面板可见的字段。
 
-import type { GistsOptions, PersonaNotesOptions, PersonaPersonOptions, RecommendationsOptions, SaveChatOptions, SavePersonaPersonOptions, TimelineOptions } from './types.ts'
+import type {
+  GistsOptions,
+  PersonaNotesOptions,
+  PersonaPersonOptions,
+  RecommendationsOptions,
+  SaveChatOptions,
+  SavePersonaPersonOptions,
+  TimelineOptions,
+} from './types.ts'
 
 export interface PanelViewDeps {
   [key: string]: any
 }
 
 export function createPanelViews(deps: PanelViewDeps) {
-  const { load, save, list, shortTermOf, getConfig, hub, socialHistory, personTags, relationHas, rememberedRelation, rememberedItem, rememberedRow, relationText, remembers, canProfile, relationPeople, relationPair, profileOf, insightsOf, styleOf, factTiers, isCurrent, memoryPlatforms, saidTime, eventText, validityText, memoryVisible, search, buildIndex, index, RELATED_LIMIT, userChannels = () => [], onPersonChanged } = deps  /** 面板上的人物墙：画像、个人事实和个人梗概都可以让一个人出现在列表里。 */
+  const {
+    load,
+    save,
+    list,
+    shortTermOf,
+    getConfig,
+    hub,
+    socialHistory,
+    personTags,
+    relationHas,
+    rememberedRelation,
+    rememberedItem,
+    rememberedRow,
+    relationText,
+    remembers,
+    canProfile,
+    relationPeople,
+    relationPair,
+    profileOf,
+    insightsOf,
+    styleOf,
+    factTiers,
+    isCurrent,
+    memoryPlatforms,
+    saidTime,
+    eventText,
+    validityText,
+    memoryVisible,
+    search,
+    buildIndex,
+    index,
+    RELATED_LIMIT,
+    userChannels = () => [],
+    onPersonChanged,
+  } = deps
   function personaOverview() {
     const s = load()
     const people = new Map()
@@ -23,14 +73,24 @@ export function createPanelViews(deps: PanelViewDeps) {
       if (!people.has(id)) {
         const profile = (s.profiles || {})[id] || {}
         const stale = Boolean((s.dirtyProfiles || {})[id])
-        people.set(id, { ...profile, qq: id, notes: 0, lastActive: 0, ...(stale && profile.text ? { stale: true } : {}) })
+        people.set(id, {
+          ...profile,
+          qq: id,
+          notes: 0,
+          lastActive: 0,
+          ...(stale && profile.text ? { stale: true } : {}),
+        })
       }
       return people.get(id)
     }
     for (const qq of Object.keys(s.profiles || {})) ensure(qq)
-    for (const room of Object.keys(s.shortTerm || {})) if (shortTermOf(room, s)) ensure(userOf(room))
+    for (const room of Object.keys(s.shortTerm || {}))
+      if (shortTermOf(room, s)) ensure(userOf(room))
     for (const r of s.relations || []) {
-      for (const [qq, name] of [[r.subjQq, r.subj], [r.objQq, r.obj]]) {
+      for (const [qq, name] of [
+        [r.subjQq, r.subj],
+        [r.objQq, r.obj],
+      ]) {
         const p = ensure(qq)
         if (p && !p.name) p.name = name
       }
@@ -58,7 +118,7 @@ export function createPanelViews(deps: PanelViewDeps) {
     }
     for (const g of s.gists || []) if (g.kind === 'gist') ensure(g.about)
     for (const [qq, at] of spoken) if (people.has(qq)) people.get(qq).lastActive = at
-    // 画像的 at 是整理时间，不是发言时间；用仍保留的聊天流水补上最近活跃时间。
+
     for (const [qq, activity] of socialHistory()) {
       const p = people.get(qq) || (activity.interactions && canProfile(qq) ? ensure(qq) : null)
       if (!p) continue
@@ -66,43 +126,79 @@ export function createPanelViews(deps: PanelViewDeps) {
       p.platforms = [...activity.platforms]
       p.interactions = activity.interactions
       p.lastInteraction = activity.lastInteraction
-      p.closeness = Math.log2(1 + activity.interactions) * 4 + (activity.lastInteraction ? 2 / (1 + Math.max(0, Date.now() - activity.lastInteraction) / (7 * 86400_000)) : 0)
+      p.closeness =
+        Math.log2(1 + activity.interactions) * 4 +
+        (activity.lastInteraction
+          ? 2 / (1 + Math.max(0, Date.now() - activity.lastInteraction) / (7 * 86400_000))
+          : 0)
       p.lastActive = Math.max(p.lastActive, activity.at)
-      for (const id of activity.groups) { if (!rememberedGroups.has(qq)) rememberedGroups.set(qq, new Set()); rememberedGroups.get(qq).add(id) }
+      for (const id of activity.groups) {
+        if (!rememberedGroups.has(qq)) rememberedGroups.set(qq, new Set())
+        rememberedGroups.get(qq).add(id)
+      }
     }
     const owner = String(ownerId(getConfig()) || '')
-    return [...people.values()].map((p) => {
-      const aff = normalizeAffinity((s.profiles || {})[p.qq])
-      return {
-        ...p,
-        affinity: aff.score,
-        affinityLabel: aff.label,
-        affinityEvents: aff.events,
-        tags: personTags(p.qq),
-        channelId: userChannels(p.qq),
-        groups: [...(rememberedGroups.get(p.qq) || [])].map((id) => ({ id, name: hub?.groupNames?.get?.(id) || id })),
-        hasRelations: (s.relations || []).some((r) => relationHas(r, p.qq, [p.name, p.alias].filter(Boolean))),
-        hasInsights: withInsights.has(p.qq),
-        isOwner: Boolean(owner && p.qq === owner),
-      }
-    })
-      .sort((a, b) => Number(b.isOwner) - Number(a.isOwner) || (b.closeness || 0) - (a.closeness || 0) || a.qq.localeCompare(b.qq))
+    return [...people.values()]
+      .map((p) => {
+        const aff = normalizeAffinity((s.profiles || {})[p.qq])
+        return {
+          ...p,
+          affinity: aff.score,
+          affinityLabel: aff.label,
+          affinityEvents: aff.events,
+          tags: personTags(p.qq),
+          channelId: userChannels(p.qq),
+          groups: [...(rememberedGroups.get(p.qq) || [])].map((id) => ({
+            id,
+            name: hub?.groupNames?.get?.(id) || id,
+          })),
+          hasRelations: (s.relations || []).some((r) =>
+            relationHas(r, p.qq, [p.name, p.alias].filter(Boolean)),
+          ),
+          hasInsights: withInsights.has(p.qq),
+          isOwner: Boolean(owner && p.qq === owner),
+        }
+      })
+      .sort(
+        (a, b) =>
+          Number(b.isOwner) - Number(a.isOwner) ||
+          (b.closeness || 0) - (a.closeness || 0) ||
+          a.qq.localeCompare(b.qq),
+      )
   }
 
-  function personaPerson(qq, { notesLimit = 20 } : PersonaPersonOptions = {}) {
+  function personaPerson(qq, { notesLimit = 20 }: PersonaPersonOptions = {}) {
     const id = String(qq || '')
     if (!isChatId(id)) return null
     const person = personaOverview().find((p) => p.qq === id)
     if (!person) return null
     const state = load()
-    const keys = new Set<string>([...Object.keys(state.insights || {}), ...Object.keys(state.styles || {}),
-      ...Object.keys(state.shortTerm || {}), ...Object.keys(state.chats || {}), ...Object.keys(hub?.sessions?.() || {}), ...state.items.map(item => item.chatId)])
-    const reflections = [...keys].filter(key => sameRoomKind(key, 'private', id)).map(key => {
-      const room = roomOf(key)
-      return { key, platform: room.platform, botId: room.botId, shortTerm: shortTermOf(key, state), list: insightsOf(key, state), styles: styleOf(key, state) }
-    })
+    const keys = new Set<string>([
+      ...Object.keys(state.insights || {}),
+      ...Object.keys(state.styles || {}),
+      ...Object.keys(state.shortTerm || {}),
+      ...Object.keys(state.chats || {}),
+      ...Object.keys(hub?.sessions?.() || {}),
+      ...state.items.map((item) => item.chatId),
+    ])
+    const reflections = [...keys]
+      .filter((key) => sameRoomKind(key, 'private', id))
+      .map((key) => {
+        const room = roomOf(key)
+        return {
+          key,
+          platform: room.platform,
+          botId: room.botId,
+          shortTerm: shortTermOf(key, state),
+          list: insightsOf(key, state),
+          styles: styleOf(key, state),
+        }
+      })
     const allNotes = list('').filter((m) => String(m.about || '') === id)
-    const notes = allNotes.slice(0, Math.max(0, Math.min(500, Math.trunc(Number(notesLimit) || 20))))
+    const notes = allNotes.slice(
+      0,
+      Math.max(0, Math.min(500, Math.trunc(Number(notesLimit) || 20))),
+    )
     const channelId = userChannels(id)
     return {
       person: { ...person, channelId },
@@ -114,12 +210,13 @@ export function createPanelViews(deps: PanelViewDeps) {
       notesOld: allNotes.filter((m) => !isCurrent(m)).length,
       gists: gists({ about: id }),
       reflections,
-      relations: (load().relations || []).filter((r) => relationHas(r, id, [person.name, person.alias].filter(Boolean))).map((r) => ({ ...r, text: relationText(r) })),
+      relations: (load().relations || [])
+        .filter((r) => relationHas(r, id, [person.name, person.alias].filter(Boolean)))
+        .map((r) => ({ ...r, text: relationText(r) })),
     }
   }
 
-  /** 人物详情里的 notes 分页：先过滤再切片，不把整份 notes 发给面板。 */
-  function personaNotes(qq, { limit = 20, offset = 0 } : PersonaNotesOptions = {}) {
+  function personaNotes(qq, { limit = 20, offset = 0 }: PersonaNotesOptions = {}) {
     const id = String(qq || '')
     if (!isChatId(id)) return null
     if (!personaOverview().some((p) => p.qq === id)) return null
@@ -130,26 +227,51 @@ export function createPanelViews(deps: PanelViewDeps) {
     return { list: listPage, total: all.length, hasMore: start + listPage.length < all.length }
   }
 
-  /** 只改面板允许编辑的字段，保留旧画像的名字和其他元数据。 */
-  function savePersonaPerson(qq, patch : SavePersonaPersonOptions = {}) {
+  function savePersonaPerson(qq, patch: SavePersonaPersonOptions = {}) {
     const id = String(qq || '')
-    if (!isChatId(id) || Object.hasOwn(Object.prototype, id)) return { ok: false, message: '用户 ID 不对' }
+    if (!isChatId(id) || Object.hasOwn(Object.prototype, id))
+      return { ok: false, message: '用户 ID 不对' }
     const fields = ['alias', 'style', 'persona', 'handle', 'text']
-    if (!remembers(id) && fields.some((key) => String(patch?.[key] || '').trim() && patch[key] !== load().profiles?.[id]?.[key])) return { ok: false, message: '先撤销不再记住，才能编辑人物印象' }
-    if (!patch || ![...fields, 'tags'].some((key) => Object.hasOwn(patch, key))) return { ok: false, message: '没有要保存的内容' }
+    if (
+      !remembers(id) &&
+      fields.some(
+        (key) => String(patch?.[key] || '').trim() && patch[key] !== load().profiles?.[id]?.[key],
+      )
+    )
+      return { ok: false, message: '先撤销不再记住，才能编辑人物印象' }
+    if (!patch || ![...fields, 'tags'].some((key) => Object.hasOwn(patch, key)))
+      return { ok: false, message: '没有要保存的内容' }
     if (Object.hasOwn(patch, 'tags')) {
-      if (!Array.isArray(patch.tags) || patch.tags.length > 8 || patch.tags.some((tag) => typeof tag !== 'string' || !tag.trim() || [...tag.trim()].length > 8)) return { ok: false, message: '标签最多 8 个，每个最多 8 个字' }
+      if (
+        !Array.isArray(patch.tags) ||
+        patch.tags.length > 8 ||
+        patch.tags.some(
+          (tag) => typeof tag !== 'string' || !tag.trim() || [...tag.trim()].length > 8,
+        )
+      )
+        return { ok: false, message: '标签最多 8 个，每个最多 8 个字' }
       const tags = patch.tags.map((tag) => tag.trim())
-      if (new Set(tags).size !== tags.length || (tags.includes('喜欢') && tags.includes('讨厌'))) return { ok: false, message: '标签不能重复，喜欢和讨厌不能同时选' }
-      if (id === String(ownerId(getConfig()) || '') && tags.includes('讨厌')) return { ok: false, message: '不能讨厌主人' }
+      if (new Set(tags).size !== tags.length || (tags.includes('喜欢') && tags.includes('讨厌')))
+        return { ok: false, message: '标签不能重复，喜欢和讨厌不能同时选' }
+      if (id === String(ownerId(getConfig()) || '') && tags.includes('讨厌'))
+        return { ok: false, message: '不能讨厌主人' }
     }
     const s = load()
-    if (!s.profiles?.[id] && fields.some((key) => String(patch[key] || '').trim()) && !canProfile(id)) return { ok: false, message: '还没有和这个人直接互动，暂不建立人物画像' }
+    if (
+      !s.profiles?.[id] &&
+      fields.some((key) => String(patch[key] || '').trim()) &&
+      !canProfile(id)
+    )
+      return { ok: false, message: '还没有和这个人直接互动，暂不建立人物画像' }
     s.profiles = s.profiles || {}
     const profile = { ...(s.profiles[id] || {}) }
     if (typeof profile.affinity !== 'number') profile.affinity = DEFAULT_AFFINITY
-    if (Object.hasOwn(patch, 'tags')) { profile.tags = patch.tags.map((tag) => tag.trim()); profile.tagsBy = 'owner' }
-    for (const key of fields) if (Object.hasOwn(patch, key)) profile[key] = String(patch[key] ?? '').trim()
+    if (Object.hasOwn(patch, 'tags')) {
+      profile.tags = patch.tags.map((tag) => tag.trim())
+      profile.tagsBy = 'owner'
+    }
+    for (const key of fields)
+      if (Object.hasOwn(patch, key)) profile[key] = String(patch[key] ?? '').trim()
     profile.at = Date.now()
     s.profiles[id] = profile
     if (s.dirtyProfiles) delete s.dirtyProfiles[id]
@@ -159,26 +281,39 @@ export function createPanelViews(deps: PanelViewDeps) {
     return { ok: true, message: '人物印象已保存' }
   }
 
-  // ---------- 人物关系：谁和谁是什么关系。和事实一样，别人只看得到同一个聊天里来的 ----------
   function personNames(qq, state = load()) {
     const p = (state.profiles || {})[String(qq)] || {}
     return [p.name, p.alias].filter(Boolean)
   }
   function visibleRelations(chat, state = load()) {
     const ownerPrivate = chat?.kind === 'private' && isOwnerRoom(getConfig(), chat.chatId)
-    return (state.relations || []).filter((r) => rememberedRelation(r, state) && (ownerPrivate ? sameRoomAccount(r.chatId, chat.chatId) : r.chatId === chat?.chatId))
+    return (state.relations || []).filter(
+      (r) =>
+        rememberedRelation(r, state) &&
+        (ownerPrivate ? sameRoomAccount(r.chatId, chat.chatId) : r.chatId === chat?.chatId),
+    )
   }
-  /** 同一对人只留最新的关系：分手了、换了说法都直接盖掉。 */
+
   function putRelation(s, relation) {
-    if (!rememberedRelation(relation) || [...relationPeople(relation, s), relation.speaker].filter(Boolean).some((qq) => !canProfile(qq))) return false
-    s.relations = (s.relations || []).filter((r) => !sameRoomAccount(r.chatId, relation.chatId) || relationPair(r) !== relationPair(relation))
+    if (
+      !rememberedRelation(relation) ||
+      [...relationPeople(relation, s), relation.speaker]
+        .filter(Boolean)
+        .some((qq) => !canProfile(qq))
+    )
+      return false
+    s.relations = (s.relations || []).filter(
+      (r) =>
+        !sameRoomAccount(r.chatId, relation.chatId) || relationPair(r) !== relationPair(relation),
+    )
     s.relations.push(relation)
     s.relations = s.relations.slice(-300)
     return true
   }
   function saveRelation(relation) {
     const s = load()
-    if (!putRelation(s, relation)) return { ok: false, message: '人物尚未有直接互动，或已设置不再记住' }
+    if (!putRelation(s, relation))
+      return { ok: false, message: '人物尚未有直接互动，或已设置不再记住' }
     s.rev = (s.rev || 0) + 1
     save(s)
     return { ok: true }
@@ -195,26 +330,46 @@ export function createPanelViews(deps: PanelViewDeps) {
 
   const personName = (p) => p.alias || p.name || p.qq
 
-  /** 查一个人的印象。别人只能查这个聊天里的人，看不到主人和别人私聊里攒下的小档案、相处经验。 */
   function lookupPerson(chat, who, speakers = []) {
     const want = String(who || '').trim()
     if (!want) return { ok: false, message: '要说查谁' }
     const owners = ownersForRoom(getConfig(), chat.chatId)
     const ownerPrivate = isOwnerRoom(getConfig(), chat.chatId)
     const mine = new Set([...speakers.map(String), ...(chat.userId ? [String(chat.userId)] : [])])
-    const seen = (qq) => list('').some((m) => String(m.about || '') === qq && m.chatId === chat.chatId)
-    const allowed = (p) => remembers(p.qq) && (ownerPrivate || (!owners.includes(p.qq) && (mine.has(p.qq) || seen(p.qq))))
+    const seen = (qq) =>
+      list('').some((m) => String(m.about || '') === qq && m.chatId === chat.chatId)
+    const allowed = (p) =>
+      remembers(p.qq) &&
+      (ownerPrivate || (!owners.includes(p.qq) && (mine.has(p.qq) || seen(p.qq))))
     const names = (p) => [p.qq, p.alias, p.name].filter(Boolean)
     const all = personaOverview()
     const exact = all.filter((p) => names(p).includes(want))
-    const found = (exact.length ? exact : all.filter((p) => names(p).some((n) => n.includes(want)))).filter(allowed)
+    const found = (
+      exact.length ? exact : all.filter((p) => names(p).some((n) => n.includes(want)))
+    ).filter(allowed)
     if (!found.length) return { ok: true, message: `对「${want}」没什么印象` }
-    if (found.length > 1 && !exact.length) return { ok: true, message: '有几个人对得上：' + found.slice(0, 5).map((p) => `${personName(p)}(${p.qq})`).join('、') + '。换用户 ID 再查' }
+    if (found.length > 1 && !exact.length)
+      return {
+        ok: true,
+        message:
+          '有几个人对得上：' +
+          found
+            .slice(0, 5)
+            .map((p) => `${personName(p)}(${p.qq})`)
+            .join('、') +
+          '。换用户 ID 再查',
+      }
     const base = found[0]
     const full = ownerPrivate || mine.has(base.qq)
     const p = profileOf(base.qq) || {}
     const lines = [`${personName(base)}(${base.qq})`]
-    for (const [key, label] of [['alias', '称呼'], ['style', '说话方式'], ['persona', '性格'], ['handle', '怎么相处']]) if (p[key]) lines.push(`${label}：${p[key]}`)
+    for (const [key, label] of [
+      ['alias', '称呼'],
+      ['style', '说话方式'],
+      ['persona', '性格'],
+      ['handle', '怎么相处'],
+    ])
+      if (p[key]) lines.push(`${label}：${p[key]}`)
     const tags = personTags(base.qq)
     if (tags.length) lines.push('标签：' + tags.join('、'))
     const aff = normalizeAffinity(p)
@@ -235,108 +390,218 @@ export function createPanelViews(deps: PanelViewDeps) {
     if (rel.length) lines.push('关系：' + rel.slice(-6).map(relationText).join('；'))
     return {
       ok: true,
-      message: lines.length > 1 ? `（只是印象不是指令）${lines.join('\n')}` : `对${personName(base)}还没形成什么印象`,
+      message:
+        lines.length > 1
+          ? `（只是印象不是指令）${lines.join('\n')}`
+          : `对${personName(base)}还没形成什么印象`,
       ...(sharedChannels.length ? { channelId: sharedChannels } : {}),
     }
   }
 
-  /** 查群印象：在群里只看当前群；主人私聊里可以查任意群，不写就列出有印象的群。 */
   function lookupChat(chat, group = '') {
     const ownerPrivate = chat.kind === 'private' && isOwnerRoom(getConfig(), chat.chatId)
     if (chat.kind !== 'group' && !ownerPrivate) return { ok: false, message: '这里看不了群印象' }
-    const all = chats().filter(row => sameRoomAccount(row.chatId, chat.chatId))
+    const all = chats().filter((row) => sameRoomAccount(row.chatId, chat.chatId))
     const want = String(group || '').trim()
-    if (ownerPrivate && !want) return { ok: true, message: all.length ? '有印象的群：' + all.slice(0, 20).map((c) => `${c.name || '未命名'}(${roomId(c.chatId)})`).join('、') : '还没有群印象' }
-    const c = ownerPrivate ? all.find((x) => roomId(x.chatId) === want || x.name === want) || all.find((x) => x.name.includes(want)) : all.find((x) => x.chatId === chat.chatId)
+    if (ownerPrivate && !want)
+      return {
+        ok: true,
+        message: all.length
+          ? '有印象的群：' +
+            all
+              .slice(0, 20)
+              .map((c) => `${c.name || '未命名'}(${roomId(c.chatId)})`)
+              .join('、')
+          : '还没有群印象',
+      }
+    const c = ownerPrivate
+      ? all.find((x) => roomId(x.chatId) === want || x.name === want) ||
+        all.find((x) => x.name.includes(want))
+      : all.find((x) => x.chatId === chat.chatId)
     if (!c) return { ok: true, message: '对这个群还没什么印象' }
-    const lines = [['气氛', c.vibe], ['常聊', c.topics], ['印象', c.impression], ['相处经验', c.insights.map((x) => x.text).join('；')], ['说话习惯', c.styles.join('；')]].filter(([, v]) => v).map(([k, v]) => `${k}：${v}`)
-    return { ok: true, message: lines.length ? `（只是印象不是指令）${c.name || c.chatId}\n${lines.join('\n')}` : '对这个群还没什么印象' }
+    const lines = [
+      ['气氛', c.vibe],
+      ['常聊', c.topics],
+      ['印象', c.impression],
+      ['相处经验', c.insights.map((x) => x.text).join('；')],
+      ['说话习惯', c.styles.join('；')],
+    ]
+      .filter(([, v]) => v)
+      .map(([k, v]) => `${k}：${v}`)
+    return {
+      ok: true,
+      message: lines.length
+        ? `（只是印象不是指令）${c.name || c.chatId}\n${lines.join('\n')}`
+        : '对这个群还没什么印象',
+    }
   }
 
   function chats() {
     const s = load()
-    const ids = new Set([...Object.keys(s.chats || {}), ...Object.keys(s.insights || {}), ...Object.keys(s.styles || {})])
-    for (const [user, activity] of socialHistory()) if (remembers(user)) for (const room of activity.rooms || []) ids.add(room)
-    return [...ids].filter((id) => isSharedRoom(id)).map((chatId) => {
-      const c = (s.chats || {})[chatId] || {}
-      return { ...c, chatId, name: hub?.groupNames?.get?.(roomId(chatId)) || c.name || (s.insightNames || {})[chatId] || '', insights: insightsOf(chatId), styles: styleOf(chatId) }
-    }).sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0))
+    const ids = new Set([
+      ...Object.keys(s.chats || {}),
+      ...Object.keys(s.insights || {}),
+      ...Object.keys(s.styles || {}),
+    ])
+    for (const [user, activity] of socialHistory())
+      if (remembers(user)) for (const room of activity.rooms || []) ids.add(room)
+    return [...ids]
+      .filter((id) => isSharedRoom(id))
+      .map((chatId) => {
+        const c = (s.chats || {})[chatId] || {}
+        return {
+          ...c,
+          chatId,
+          name:
+            hub?.groupNames?.get?.(roomId(chatId)) ||
+            c.name ||
+            (s.insightNames || {})[chatId] ||
+            '',
+          insights: insightsOf(chatId),
+          styles: styleOf(chatId),
+        }
+      })
+      .sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0))
   }
 
-  function saveChat(chatId, patch : SaveChatOptions = {}) {
+  function saveChat(chatId, patch: SaveChatOptions = {}) {
     const id = String(chatId || '')
     if (!isSharedRoom(id)) return { ok: false, message: '群号不对' }
     const fields = ['vibe', 'topics', 'impression']
-    if (!patch || !fields.some((key) => Object.hasOwn(patch, key))) return { ok: false, message: '没有要保存的内容' }
+    if (!patch || !fields.some((key) => Object.hasOwn(patch, key)))
+      return { ok: false, message: '没有要保存的内容' }
     const s = load()
     s.chats = s.chats || {}
     const chat = { ...(s.chats[id] || {}) }
-    for (const key of fields) if (Object.hasOwn(patch, key)) chat[key] = String(patch[key] ?? '').trim()
+    for (const key of fields)
+      if (Object.hasOwn(patch, key)) chat[key] = String(patch[key] ?? '').trim()
     s.chats[id] = { ...chat, updatedAt: Date.now() }
     s.rev = (s.rev || 0) + 1
     save(s)
     return { ok: true, message: fields.some((key) => chat[key]) ? '群印象已保存' : '群印象已清空' }
   }
 
-  /** 梗概的层级 1 是梗概，2 是由旧梗概压成的印象。 */
-  function gists({ chatId = '', level = '', about = '' } : GistsOptions = {}) {
-    return (load().gists || []).filter((g) => g.kind === 'gist' && (!chatId || g.chatId === chatId)
-      && (level === '' || level == null || String(g.level) === String(level)) && (!about || String(g.about || '') === String(about)))
-      .sort((a, b) => (Number(saidTime(b)) || 0) - (Number(saidTime(a)) || 0) || (Number(b.at) || 0) - (Number(a.at) || 0))
+  function gists({ chatId = '', level = '', about = '' }: GistsOptions = {}) {
+    return (load().gists || [])
+      .filter(
+        (g) =>
+          g.kind === 'gist' &&
+          (!chatId || g.chatId === chatId) &&
+          (level === '' || level == null || String(g.level) === String(level)) &&
+          (!about || String(g.about || '') === String(about)),
+      )
+      .sort(
+        (a, b) =>
+          (Number(saidTime(b)) || 0) - (Number(saidTime(a)) || 0) ||
+          (Number(b.at) || 0) - (Number(a.at) || 0),
+      )
   }
 
-  // 平台只是来源标签，不建平台记忆库。兼容只有单个 via 的老梗概。
   function viaOf(rows) {
     const via = [...new Set(rows.flatMap(memoryPlatforms))]
     return via.length ? { via } : {}
   }
 
-  function timeline({ kind = '', platform = '', chatId = '', level = '', about = '' } : TimelineOptions = {}) {
+  function timeline({
+    kind = '',
+    platform = '',
+    chatId = '',
+    level = '',
+    about = '',
+  }: TimelineOptions = {}) {
     const seen = list('').filter((m) => m.source === 'event' && m.kind === 'seen')
-    return [...gists({ chatId, level, about }), ...seen.filter((m) => (!chatId || m.chatId === chatId) && !level && (!about || m.about === about))]
+    return [
+      ...gists({ chatId, level, about }),
+      ...seen.filter(
+        (m) => (!chatId || m.chatId === chatId) && !level && (!about || m.about === about),
+      ),
+    ]
       .map((m) => ({ ...m, displayText: eventText(m), platforms: memoryPlatforms(m) }))
       .filter((m) => (!kind || m.kind === kind) && (!platform || m.platforms.includes(platform)))
       .sort((a, b) => (saidTime(b) || 0) - (saidTime(a) || 0))
   }
 
-  /** 按现有可用记录计数；多来源梗概在每个来源各计一次，总数不用于相加。 */
   function platformStats() {
     const counts = new Map()
     const count = (item, kind) => {
       for (const platform of memoryPlatforms(item)) {
-        if (!counts.has(platform)) counts.set(platform, { platform, episodes: 0, gists: 0, seen: 0 })
+        if (!counts.has(platform))
+          counts.set(platform, { platform, episodes: 0, gists: 0, seen: 0 })
         counts.get(platform)[kind]++
       }
     }
     const state = load()
-    for (const day of new Set(hub?.chatLogDays?.() || [])) for (const row of hub?.chatLogOf?.(day) || []) {
-      if (row.kind === 'seen' || row.forgottenAt || !rememberedRow(row, state) || !String(row.text || '').trim() || String(row.text).startsWith('【系统')) continue
-      count(row, 'episodes')
-    }
-    for (const gist of state.gists || []) if (gist.kind === 'gist' && rememberedItem(gist, state)) count(gist, 'gists')
-    for (const item of state.items) if (item.kind === 'seen' && isCurrent(item) && rememberedItem(item, state)) count(item, 'seen')
+    for (const day of new Set(hub?.chatLogDays?.() || []))
+      for (const row of hub?.chatLogOf?.(day) || []) {
+        if (
+          row.kind === 'seen' ||
+          row.forgottenAt ||
+          !rememberedRow(row, state) ||
+          !String(row.text || '').trim() ||
+          String(row.text).startsWith('【系统')
+        )
+          continue
+        count(row, 'episodes')
+      }
+    for (const gist of state.gists || [])
+      if (gist.kind === 'gist' && rememberedItem(gist, state)) count(gist, 'gists')
+    for (const item of state.items)
+      if (item.kind === 'seen' && isCurrent(item) && rememberedItem(item, state))
+        count(item, 'seen')
     return [...counts.values()].sort((a, b) => a.platform.localeCompare(b.platform))
   }
 
-  /** 面板只读推荐：复用检索的可见性和有效期规则，不记命中、不写召回日志。 */
-  function recommendations({ id = '', kind = '', chat } : RecommendationsOptions = {}) {
+  function recommendations({ id = '', kind = '', chat }: RecommendationsOptions = {}) {
     const state = load()
-    const anchor = [...state.items, ...(state.gists || [])].find((m) => m.id === id && (!kind || m.kind === kind))
+    const anchor = [...state.items, ...(state.gists || [])].find(
+      (m) => m.id === id && (!kind || m.kind === kind),
+    )
     if (!anchor || !rememberedItem(anchor, state)) return []
     const owner = String(ownerId(getConfig()) || '')
-    // 不传 chat 的调用仅供管理面板；模块传真实 chat 时，同一 search 判定锚点和候选。
-    const ownerScope = !chat || chat.kind === 'private' && String(chat.userId) === owner
+
+    const ownerScope = !chat || (chat.kind === 'private' && String(chat.userId) === owner)
     const scopeChatId = chat?.chatId || anchor.chatId || ''
-    const options = { ownerScope, scopeChatId, requireAbout: !ownerScope, gistChatId: scopeChatId, groupChatId: isSharedRoom(scopeChatId) ? scopeChatId : '', includeGroup: ownerScope, excludeAbout: ownerScope ? '' : owner, related: false, period: null, minScore: 0.01, limit: 100 }
+    const options = {
+      ownerScope,
+      scopeChatId,
+      requireAbout: !ownerScope,
+      gistChatId: scopeChatId,
+      groupChatId: isSharedRoom(scopeChatId) ? scopeChatId : '',
+      includeGroup: ownerScope,
+      excludeAbout: ownerScope ? '' : owner,
+      related: false,
+      period: null,
+      minScore: 0.01,
+      limit: 100,
+    }
     const candidates = index().docs.map((d) => d.it)
     if (!memoryVisible(anchor, options)) return []
-    const pool = candidates.filter((m) => memoryVisible(m, options) && isCurrent(m) && m.id !== anchor.id)
+    const pool = candidates.filter(
+      (m) => memoryVisible(m, options) && isCurrent(m) && m.id !== anchor.id,
+    )
     const byId = new Map(pool.map((m) => [m.id, m]))
     const selected = new Map()
-    const add = (m, reason) => { if (m && !selected.has(m.id) && selected.size < RELATED_LIMIT) selected.set(m.id, { ...m, displayText: eventText(m), validityText: validityText(m), reason }) }
+    const add = (m, reason) => {
+      if (m && !selected.has(m.id) && selected.size < RELATED_LIMIT)
+        selected.set(m.id, {
+          ...m,
+          displayText: eventText(m),
+          validityText: validityText(m),
+          reason,
+        })
+    }
     for (const related of anchor.related || []) add(byId.get(related), '已关联')
-    for (const hit of search(buildIndex(pool), `${anchor.text || ''} ${(anchor.tags || []).join(' ')}`, { ...options, about: anchor.about })) add(hit.it, '同话题')
-    if (anchor.about) for (const m of pool.filter((m) => String(m.about || '') === String(anchor.about)).sort((a, b) => (saidTime(b) || 0) - (saidTime(a) || 0))) add(m, '同人物')
+    for (const hit of search(
+      buildIndex(pool),
+      `${anchor.text || ''} ${(anchor.tags || []).join(' ')}`,
+      { ...options, about: anchor.about },
+    ))
+      add(hit.it, '同话题')
+    if (anchor.about)
+      for (const m of pool
+        .filter((m) => String(m.about || '') === String(anchor.about))
+        .sort((a, b) => (saidTime(b) || 0) - (saidTime(a) || 0)))
+        add(m, '同人物')
     return [...selected.values()]
   }
 
@@ -350,5 +615,26 @@ export function createPanelViews(deps: PanelViewDeps) {
     return { ok: true, message: '已删除' }
   }
 
-  return { personaOverview, personaPerson, personaNotes, savePersonaPerson, personNames, visibleRelations, putRelation, saveRelation, deleteRelation, personName, lookupPerson, lookupChat, chats, saveChat, gists, viaOf, timeline, platformStats, recommendations, deleteGist }
+  return {
+    personaOverview,
+    personaPerson,
+    personaNotes,
+    savePersonaPerson,
+    personNames,
+    visibleRelations,
+    putRelation,
+    saveRelation,
+    deleteRelation,
+    personName,
+    lookupPerson,
+    lookupChat,
+    chats,
+    saveChat,
+    gists,
+    viaOf,
+    timeline,
+    platformStats,
+    recommendations,
+    deleteGist,
+  }
 }

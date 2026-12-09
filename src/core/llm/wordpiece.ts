@@ -1,12 +1,9 @@
-/** BERT WordPiece 分词：中文基本一字一个 token，英文按词再拆子词。 */
 export function buildTokenizer(vocabulary: string) {
   const vocab = new Map()
-  vocabulary
-    .split('\n')
-    .forEach((w, i) => {
-      const t = w.replace(/\r$/, '')
-      if (t || i === 0) vocab.set(t, i)
-    })
+  vocabulary.split('\n').forEach((w, i) => {
+    const t = w.replace(/\r$/, '')
+    if (t || i === 0) vocab.set(t, i)
+  })
   const cls = vocab.get('[CLS]') ?? 101
   const sep = vocab.get('[SEP]') ?? 102
   const unk = vocab.get('[UNK]') ?? 100

@@ -11,7 +11,6 @@ import type { BotStatus, Capability, SendOptions } from '../../src/types/adapter
 
 const localSource = (src: string) => isAbsolute(src) || /^file:/i.test(src)
 
-// Chat validates model-selected local sources against its allowed roots before delivery.
 async function readMediaSource(src: string, options: { signal?: AbortSignal; maxBytes?: number }) {
   const local = localSource(src)
   let source = src.replace(/^data:[\w.+/-]+;base64,/i, 'base64://')
@@ -19,24 +18,42 @@ async function readMediaSource(src: string, options: { signal?: AbortSignal; max
     const path = /^file:/i.test(src) ? fileURLToPath(src) : src
     if (/^(?:\\\\|\/\/)/.test(path)) throw Error('仅支持本机媒体文件')
     source = await realpath(path)
-    if (/^(?:\\\\|\/\/)/.test(source) || !(await stat(source)).isFile()) throw Error('媒体路径必须是本机常规文件')
+    if (/^(?:\\\\|\/\/)/.test(source) || !(await stat(source)).isFile())
+      throw Error('媒体路径必须是本机常规文件')
   }
   return fetchImage(source, { maxBytes: 50 * 1024 * 1024, ...options, allowLocal: local })
 }
 
-export async function readImageSource(src: string, options: { signal?: AbortSignal; maxBytes?: number } = {}) {
+export async function readImageSource(
+  src: string,
+  options: { signal?: AbortSignal; maxBytes?: number } = {},
+) {
   const bytes = await readMediaSource(src, options)
   if (localSource(src) && !mimeOf(bytes).startsWith('image/')) throw Error('无法识别本机图片格式')
   return bytes
 }
 
-export async function mediaBlob(src: string, signal?: AbortSignal, kind: 'image' | 'audio' | 'other' = 'image') {
-  const bytes = kind === 'image' ? await readImageSource(src, { signal }) : await readMediaSource(src, { signal })
+export async function mediaBlob(
+  src: string,
+  signal?: AbortSignal,
+  kind: 'image' | 'audio' | 'other' = 'image',
+) {
+  const bytes =
+    kind === 'image'
+      ? await readImageSource(src, { signal })
+      : await readMediaSource(src, { signal })
   const extension = extname(src).slice(1).toLowerCase()
-  const localType = localSource(src) && {
-    mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', ogg: 'audio/ogg', flac: 'audio/flac',
-    mp4: 'video/mp4', webm: kind === 'audio' ? 'audio/webm' : 'video/webm',
-  }[extension]
+  const localType =
+    localSource(src) &&
+    {
+      mp3: 'audio/mpeg',
+      m4a: 'audio/mp4',
+      wav: 'audio/wav',
+      ogg: 'audio/ogg',
+      flac: 'audio/flac',
+      mp4: 'video/mp4',
+      webm: kind === 'audio' ? 'audio/webm' : 'video/webm',
+    }[extension]
   const hint = /^data:([\w./+-]+);base64,/i.exec(src)?.[1]
   return new Blob([Uint8Array.from(bytes)], { type: hint || localType || mimeOf(bytes) })
 }
@@ -64,7 +81,12 @@ export class MessagingBot extends Bot {
   readonly selfId: string
   readonly nickname: string
   private capabilities: Capability[]
-  private transmit: (id: string, direct: boolean, elements: Element[], options?: SendOptions) => Promise<unknown>
+  private transmit: (
+    id: string,
+    direct: boolean,
+    elements: Element[],
+    options?: SendOptions,
+  ) => Promise<unknown>
 
   constructor(
     platform: string,
@@ -99,7 +121,6 @@ export class MessagingBot extends Bot {
   }
 }
 
-// 握手由协议决定。首次建立失败交给宿主报告，运行中断线自动重连。
 export async function subscribe(
   signal: AbortSignal,
   bot: MessagingBot,

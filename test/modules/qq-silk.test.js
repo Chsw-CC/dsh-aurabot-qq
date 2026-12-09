@@ -12,16 +12,26 @@ import { qqVoiceData } from '../../packages/adapters/qq/voice.ts'
 import { QQOfficialBot } from '../../packages/adapters/qq/qq-official/src/bot.ts'
 import { OneBotBot } from '../../packages/adapters/qq/onebot-v11/src/bot.ts'
 
-test('真实音频编码、缓存、私聊和群语音上传以及 OneBot 的录音段', async t => {
+test('真实音频编码、缓存、私聊和群语音上传以及 OneBot 的录音段', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'aurabot-silk-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const services = new ServiceRegistry()
-  const ctx = { root: { config: {} }, scope: createPluginScope(new AbortController().signal), tempDir: name => join(dir, name),
-    provide: (name, service) => services.provide(name, service, 'silk'), get silk() { return services.get('silk') } }
+  const ctx = {
+    root: { config: {} },
+    scope: createPluginScope(new AbortController().signal),
+    tempDir: (name) => join(dir, name),
+    provide: (name, service) => services.provide(name, service, 'silk'),
+    get silk() {
+      return services.get('silk')
+    },
+  }
   const plugin = apply(ctx)
   await plugin.testService()
   const input = join(dir, 'tone.wav')
-  const wav = buildWav(Array.from({ length: 24000 }, (_, i) => Math.round(8000 * Math.sin(i * 0.1))), 24000)
+  const wav = buildWav(
+    Array.from({ length: 24000 }, (_, i) => Math.round(8000 * Math.sin(i * 0.1))),
+    24000,
+  )
   await writeFile(input, wav)
   const output = await ctx.silk.transfer(input)
   assert.ok(isAbsolute(output))
@@ -42,29 +52,49 @@ test('真实音频编码、缓存、私聊和群语音上传以及 OneBot 的录
   const pcm = await decode(silk, 24000)
   assert.deepEqual(decoded, pcm)
   assert.ok(Math.abs(pcm.duration - 1000) <= 40, '解码时长应接近输入的一秒音频')
-  assert.ok(pcm.data.some(byte => byte !== 0))
-  const voiceData = source => qqVoiceData(ctx, source)
+  assert.ok(pcm.data.some((byte) => byte !== 0))
+  const voiceData = (source) => qqVoiceData(ctx, source)
   const expected = silk.toString('base64')
   assert.equal(await voiceData('base64://' + wav.toString('base64')), expected)
   const sent = []
-  const api = { async request(method, path, body) {
-    sent.push({ method, path, body })
-    return path.endsWith('/files') ? { file_info: 'voice-info' } : { id: 'sent' }
-  } }
+  const api = {
+    async request(method, path, body) {
+      sent.push({ method, path, body })
+      return path.endsWith('/files') ? { file_info: 'voice-info' } : { id: 'sent' }
+    },
+  }
   const bot = new QQOfficialBot({ api, voiceData })
   bot.markOnline()
-  for (const [send, dest] of [['sendPrivateMessage', 'users'], ['sendMessage', 'groups']]) {
+  for (const [send, dest] of [
+    ['sendPrivateMessage', 'users'],
+    ['sendMessage', 'groups'],
+  ]) {
     sent.length = 0
     await bot[send]('target', [{ type: 'voice', attrs: { file: input } }], { replyTo: dest })
     assert.deepEqual(sent, [
-      { method: 'POST', path: '/v2/' + dest + '/target/files', body: { file_type: 3, file_data: expected, srv_send_msg: false } },
-      { method: 'POST', path: '/v2/' + dest + '/target/messages', body: { msg_type: 7, media: { file_info: 'voice-info' }, msg_id: dest, msg_seq: 1 } },
+      {
+        method: 'POST',
+        path: '/v2/' + dest + '/target/files',
+        body: { file_type: 3, file_data: expected, srv_send_msg: false },
+      },
+      {
+        method: 'POST',
+        path: '/v2/' + dest + '/target/messages',
+        body: { msg_type: 7, media: { file_info: 'voice-info' }, msg_id: dest, msg_seq: 1 },
+      },
     ])
   }
-  const onebot = new OneBotBot({ selfId: '1', isConnected: () => true, call: async (_, body) => sent.push(body),
-    recordFile: async file => 'base64://' + await voiceData(file) })
+  const onebot = new OneBotBot({
+    selfId: '1',
+    isConnected: () => true,
+    call: async (_, body) => sent.push(body),
+    recordFile: async (file) => 'base64://' + (await voiceData(file)),
+  })
   onebot.markOnline()
-  for (const message of [[{ type: 'record', data: { file: input } }], [{ type: 'voice', attrs: { url: input } }]]) {
+  for (const message of [
+    [{ type: 'record', data: { file: input } }],
+    [{ type: 'voice', attrs: { url: input } }],
+  ]) {
     await onebot.sendPrivateMessage('2', message)
     assert.equal(sent.at(-1).message[0].data.file, 'base64://' + expected)
   }

@@ -1,10 +1,3 @@
-/**
- * 框架契约的统一出口。
- *
- * 插件作者只需要 `import type { PluginContext, SessionLike, Element } from 'dsh-aurabot-qq'`，
- * 不用去猜宿主的内部文件结构。
- */
-
 export type { Target, TargetType } from './core/target.ts'
 export type { Element, ElementSource, ElementFactory, Selector } from './core/element.ts'
 export type {

@@ -1,4 +1,3 @@
-// v2 契约：插件只拿 ctx（apply(ctx, config)），没有 v1 的 api 视图。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createPluginContext } from '../../src/core/module/context/plugin-context.ts'
@@ -60,9 +59,16 @@ test('effect 接函数和带 dispose 的对象都进卸载队列', () => {
   const ctx = createPluginContext(api)
   calls.length = 0
   let setups = 0
-  ctx.effect(() => { setups++; return () => {} })
+  ctx.effect(() => {
+    setups++
+    return () => {}
+  })
   let disposed = false
-  ctx.effect(() => ({ dispose: () => { disposed = true } }))
+  ctx.effect(() => ({
+    dispose: () => {
+      disposed = true
+    },
+  }))
   assert.equal(setups, 1)
   assert.equal(disposed, false)
   assert.equal(calls.filter((c) => c.kind === 'dispose').length, 2)
@@ -82,7 +88,10 @@ test("on('dispose') 归到卸载队列，其它事件照旧", () => {
 
 test('入口校验：具名 apply 导出，包名从目录解析', () => {
   assert.equal(checkDef({ id: 'demo', apply() {} }, 'demo'), '')
-  assert.match(checkDef(function apply() {}, 'demo'), /具名导出/)
+  assert.match(
+    checkDef(function apply() {}, 'demo'),
+    /具名导出/,
+  )
   assert.match(checkDef({ id: 'demo' }, 'demo'), /apply\(ctx, config\)/)
   assert.match(checkDef({ id: 'demo', setup() {} }, 'demo'), /apply\(ctx, config\)/)
   assert.match(checkDef({ apply() {} }, 'Bad_ID'), /模块 id/)
@@ -107,7 +116,6 @@ test('ctx.command / ctx.middleware 挂到管线，卸载时一起摘掉', async 
   const byMw = await pipeline.dispatch({ content: 'mw' })
   assert.equal(byMw.by, 'middleware')
 
-  // 模块卸载：onDispose 收到的就是卸载函数
   for (const c of calls.filter((c) => c.kind === 'dispose')) c.fn()
   assert.deepEqual(pipeline.order(), ['command', 'llm'])
   assert.equal((await pipeline.dispatch({ content: 'mw' })).handled, false)
@@ -116,13 +124,23 @@ test('ctx.command / ctx.middleware 挂到管线，卸载时一起摘掉', async 
 test('session.execute 保留 Session 原型，send 还能用', async () => {
   const sent = []
   const bot = {
-    id: 'onebot', platform: 'qq', selfId: '10000', status: 'online',
+    id: 'onebot',
+    platform: 'qq',
+    selfId: '10000',
+    status: 'online',
     sendMessage: async (chatId, content) => sent.push(['group', chatId, content]),
     sendPrivateMessage: async (userId, content) => sent.push(['private', userId, content]),
     supports: () => true,
   }
   const pipeline = new Pipeline()
-  const session = new Session({ bot, type: 'group', channelId: '123', userId: '1', content: '' , pipeline })
+  const session = new Session({
+    bot,
+    type: 'group',
+    channelId: '123',
+    userId: '1',
+    content: '',
+    pipeline,
+  })
   pipeline.command('echo', async (s, args) => {
     await s.send(args)
     return args
@@ -133,7 +151,11 @@ test('session.execute 保留 Session 原型，send 还能用', async () => {
 })
 
 test('registerCommands=false 时指令不注册（官方插件默认关）', async () => {
-  const api = { log: { info() {}, warn() {}, error() {}, debug() {} }, onDispose: () => () => {}, settings: () => ({ registerCommands: false }) }
+  const api = {
+    log: { info() {}, warn() {}, error() {}, debug() {} },
+    onDispose: () => () => {},
+    settings: () => ({ registerCommands: false }),
+  }
   const pipeline = new Pipeline()
   const ctx = createPluginContext(api, { pipeline })
   ctx.command('hidden', async () => 'hit')

@@ -8,7 +8,9 @@ type Read = { getConfig(): RawConfig }
 type Access = Read & { setConfig(patch: RawConfig): void }
 
 export const AUTONOMY_KEY = 'autoBrowse'
-export const EXCEPTIONS = [{ id: 'tophub', scope: 'ext', keys: [{ key: 'shareLimit', to: 0 }] }] as const
+export const EXCEPTIONS = [
+  { id: 'tophub', scope: 'ext', keys: [{ key: 'shareLimit', to: 0 }] },
+] as const
 
 function record(value: unknown): RawConfig {
   return isObj(value) ? value : {}
@@ -27,7 +29,11 @@ function patchOf({ scope, id, key }: Address, value: unknown): RawConfig {
   return scope === 'ext' ? { ext: options } : options
 }
 
-export function probeTakeovers({ getConfig, liveIds = [], extra = [] }: Read & {
+export function probeTakeovers({
+  getConfig,
+  liveIds = [],
+  extra = [],
+}: Read & {
   liveIds?: string[]
   extra?: { id: string; key: string }[]
 }) {
@@ -38,7 +44,7 @@ export function probeTakeovers({ getConfig, liveIds = [], extra = [] }: Read & {
     if (target) found.set(JSON.stringify([id, key]), target)
   }
   for (const id of liveIds) {
-    const exception = EXCEPTIONS.find(item => item.id === id)
+    const exception = EXCEPTIONS.find((item) => item.id === id)
     if (exception) for (const { key } of exception.keys) add(id, key)
     else add(id, AUTONOMY_KEY)
   }
@@ -46,7 +52,9 @@ export function probeTakeovers({ getConfig, liveIds = [], extra = [] }: Read & {
   return [...found.values()]
 }
 
-function suppressed(key: string) { return key === AUTONOMY_KEY ? false : 0 }
+function suppressed(key: string) {
+  return key === AUTONOMY_KEY ? false : 0
+}
 
 export function applyTakeover({ setConfig, probe }: Access & { probe: Target[] }): Backup {
   const backup: Backup = {}
@@ -59,7 +67,8 @@ export function applyTakeover({ setConfig, probe }: Access & { probe: Target[] }
 
 function savedValues(backup: unknown) {
   return Object.entries(record(backup)).flatMap(([id, keys]) =>
-    Object.entries(record(keys)).map(([key, from]) => ({ id, key, from })))
+    Object.entries(record(keys)).map(([key, from]) => ({ id, key, from })),
+  )
 }
 
 export function restoreTakeover({ getConfig, setConfig, backup }: Access & { backup: unknown }) {
@@ -78,7 +87,9 @@ export function findFlipped({ getConfig, backup }: Read & { backup: unknown }) {
   return savedValues(backup).flatMap(({ id, key }) => {
     const target = targetOf(config, id, key)
     const want = suppressed(key)
-    return target && target.from !== want ? [{ id, key, scope: target.scope, got: target.from, want }] : []
+    return target && target.from !== want
+      ? [{ id, key, scope: target.scope, got: target.from, want }]
+      : []
   })
 }
 
@@ -89,16 +100,30 @@ export function repressTakeover(options: Access & { backup: unknown }) {
 }
 
 export function takeoverView(backup: unknown) {
-  const targets = savedValues(backup).map(row => ({ ...row, text: '已压制（原 ' + JSON.stringify(row.from) + '）' }))
+  const targets = savedValues(backup).map((row) => ({
+    ...row,
+    text: '已压制（原 ' + JSON.stringify(row.from) + '）',
+  }))
   return { active: targets.length > 0, targets }
 }
 
 export function changeTakeover(config: RawConfig, targets: Target[] | null) {
   const current = record(record(config.ext).autotelic)
   let next = config
-  const access = { getConfig: () => next, setConfig: (patch: RawConfig) => { next = deepMerge(next, patch) } }
+  const access = {
+    getConfig: () => next,
+    setConfig: (patch: RawConfig) => {
+      next = deepMerge(next, patch)
+    },
+  }
   const backup = targets ? applyTakeover({ ...access, probe: targets }) : {}
   if (!targets) restoreTakeover({ ...access, backup: current.takenOver })
   const ext = record(next.ext)
-  return { ...next, ext: { ...ext, autotelic: { ...record(ext.autotelic), takeover: targets !== null, takenOver: backup } } }
+  return {
+    ...next,
+    ext: {
+      ...ext,
+      autotelic: { ...record(ext.autotelic), takeover: targets !== null, takenOver: backup },
+    },
+  }
 }

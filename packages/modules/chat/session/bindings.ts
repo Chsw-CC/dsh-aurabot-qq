@@ -2,13 +2,19 @@ import { readFileSync } from 'node:fs'
 import { type MountedRec, sessionKey } from '../context/context.ts'
 import { parseReply } from '../../../../src/chat/reply/index.ts'
 import { preserveReplyStickers } from '../../../../src/chat/policy/rules/sticker.ts'
-import { markerApplies, markerInstruction } from '../../../../src/chat/reply/context/reply-marker.ts'
+import {
+  markerApplies,
+  markerInstruction,
+} from '../../../../src/chat/reply/context/reply-marker.ts'
 import { codeFenceInstruction } from '../../../../src/chat/inbound/hooks/guard.ts'
 import { currentTimeLine } from '../../../../src/chat/reply/context/time-context.ts'
 import { cleanText } from '../../../../src/core/support/util/text.ts'
 import { currentPromptSources } from '../../../../src/security/leak-guard.ts'
 
-const groupReadingGuide = readFileSync(new URL('../context/group-reading.md', import.meta.url), 'utf8').trim()
+const groupReadingGuide = readFileSync(
+  new URL('../context/group-reading.md', import.meta.url),
+  'utf8',
+).trim()
 
 export function createSessionBindings({
   log,
@@ -154,14 +160,19 @@ export function createSessionBindings({
     assertActive()
     const sid = sessionKey(agent.session?.id ?? agent.id)
     const tools =
-      level !== 'chat' && typeof buildTools === 'function' ? buildTools({ chat, level, sessionId: sid }) : []
-    const names = new Set(tools.map(tool => tool.name))
-    // 已记录过旧工具的长会话仍可续用；新会话只向宿主注册当前工具。
-    const aliases = tools.flatMap(tool => tool.legacyTools ?? [])
-    const historicalNames = aliases.length && typeof agent.session?.requestHeader === 'function'
-      ? new Set(agent.session.requestHeader()?.tools?.map(tool => tool.name))
-      : null
-    const legacy = aliases.filter(tool => !names.has(tool.name) && (!historicalNames || historicalNames.has(tool.name)))
+      level !== 'chat' && typeof buildTools === 'function'
+        ? buildTools({ chat, level, sessionId: sid })
+        : []
+    const names = new Set(tools.map((tool) => tool.name))
+
+    const aliases = tools.flatMap((tool) => tool.legacyTools ?? [])
+    const historicalNames =
+      aliases.length && typeof agent.session?.requestHeader === 'function'
+        ? new Set(agent.session.requestHeader()?.tools?.map((tool) => tool.name))
+        : null
+    const legacy = aliases.filter(
+      (tool) => !names.has(tool.name) && (!historicalNames || historicalNames.has(tool.name)),
+    )
     const mergedTools = []
     const seenToolNames = new Set<string>()
     for (const tool of [...tools, ...legacy]) {
@@ -196,7 +207,8 @@ export function createSessionBindings({
       (botSelfId() || '')
     const prev = mounted.get(sid)
 
-    if (prev && prev.agent === agent && prev.chatId === chat.chatId && prev.toolsKey === toolsKey) return
+    if (prev && prev.agent === agent && prev.chatId === chat.chatId && prev.toolsKey === toolsKey)
+      return
     if (prev) unmount(prev)
     const offs = []
 
@@ -237,14 +249,15 @@ export function createSessionBindings({
                   if (!fixedNotice && state) {
                     state.toolText = ''
                     state.text = ''
-                  } // 已经提前发了，turn/end 不再重复
+                  }
                   const notify = () => sendSlowNotice(chat.chatId, said, isCurrent)
                   const delivery = replyToken?.replyTo
-                    ? outputScope.run({ chatId: chat.chatId, incomingReply: true, replyToken, sent: 0 }, notify)
+                    ? outputScope.run(
+                        { chatId: chat.chatId, incomingReply: true, replyToken, sent: 0 },
+                        notify,
+                      )
                     : notify()
-                  delivery.catch((error) =>
-                    log.debug('慢工具提示没发出去：', error.message),
-                  )
+                  delivery.catch((error) => log.debug('慢工具提示没发出去：', error.message))
                 }, 1500)
                 slowTimers.set(timer, sid)
                 timer.unref?.()
@@ -298,7 +311,9 @@ export function createSessionBindings({
             const parts = []
             if (chat.kind === 'group') parts.push(groupReadingGuide)
             if (chat.kind === 'private' || chat.kind === 'group') {
-              parts.push('【回复格式】请使用 Satori <message>...</message> XML 块包裹要发送的回复；块外文字不会发送。这是回复的第一原则，也可以避免你误把思考内容当作回复发送。')
+              parts.push(
+                '【回复格式】请使用 Satori <message>...</message> XML 块包裹要发送的回复；块外文字不会发送。这是回复的第一原则，也可以避免你误把思考内容当作回复发送。',
+              )
             }
             try {
               if (getConfig().ext?.chat?.timeContext !== false) parts.push(currentTimeLine())
@@ -312,7 +327,8 @@ export function createSessionBindings({
             try {
               if (markerApplies(getConfig(), chat && chat.chatId)) parts.push(markerInstruction())
 
-              if (getConfig().chat?.thinkingGuard?.enabled !== false) parts.push(codeFenceInstruction())
+              if (getConfig().chat?.thinkingGuard?.enabled !== false)
+                parts.push(codeFenceInstruction())
               const hint = replyDifferencesFor(chat.chatId)
               if (hint) parts.push(hint)
             } catch (error) {}
@@ -365,5 +381,14 @@ export function createSessionBindings({
     mounted.clear()
     toolDisposers.clear()
   }
-  return { mount, unmount, remountAll, mounted, applyGroupGate, clearSlowNotices, slowNoticeSent, dispose }
+  return {
+    mount,
+    unmount,
+    remountAll,
+    mounted,
+    applyGroupGate,
+    clearSlowNotices,
+    slowNoticeSent,
+    dispose,
+  }
 }

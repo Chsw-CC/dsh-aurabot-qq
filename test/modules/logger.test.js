@@ -25,11 +25,14 @@ test('日志归档在订阅期写入，重启续写且只清理自己的文件',
   const stop = logger.onEntry(sink.write, { replayStartup: true })
   logger.child('a').error('second warning')
   stop()
-  const lines = sink.files().flatMap(file => sink.tail(file.name))
+  const lines = sink.files().flatMap((file) => sink.tail(file.name))
   assert.equal(lines.length, 3)
   assert.equal(sink.files().length, 3)
-  assert.equal(lines.filter(line => line.includes('started')).length, 1)
-  assert.equal(lines.filter(line => /disabled|hidden/.test(line)).length, 0)
-  assert.deepEqual(logger.recent(5, { level: 'warn', area: 'a' }).map(row => row.level), ['warn','error'])
+  assert.equal(lines.filter((line) => line.includes('started')).length, 1)
+  assert.equal(lines.filter((line) => /disabled|hidden/.test(line)).length, 0)
+  assert.deepEqual(
+    logger.recent(5, { level: 'warn', area: 'a' }).map((row) => row.level),
+    ['warn', 'error'],
+  )
   assert(existsSync(unrelated))
 })

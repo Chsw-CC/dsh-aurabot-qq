@@ -1,8 +1,17 @@
-// 管理插件复用宿主权限、会话设置和静音存储，确保面板与聊天采用相同规则。
 export { createMutes } from '../../chat/policy/mutes.ts'
 export { chatSettingsKey, roomSettings, withRoomGroup } from '../../chat/policy/room-settings.ts'
-export { GROUP_RESPONSE_LABELS, PERM_LEVELS, isOwner, whitelistLevel } from '../../chat/policy/rules/access.ts'
-export { groupSettingsKey, isGroupSettingsId, planGroupSettings, readSettings } from '../../chat/policy/rules/group-settings.ts'
+export {
+  GROUP_RESPONSE_LABELS,
+  PERM_LEVELS,
+  isOwner,
+  whitelistLevel,
+} from '../../chat/policy/rules/access.ts'
+export {
+  groupSettingsKey,
+  isGroupSettingsId,
+  planGroupSettings,
+  readSettings,
+} from '../../chat/policy/rules/group-settings.ts'
 export { DEFAULT_GROUP_POLICY, policyFor } from '../../chat/policy/rules/group.ts'
 export { changePermissions, privatePermissionCatalog } from '../../chat/policy/rules/permission.ts'
 export { isChatId } from '../bot/id.ts'

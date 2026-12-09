@@ -4,25 +4,43 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { cleanOutboundText, cleanOutboundSegments, stripToolText, parseReply } from '../../src/chat/reply/index.ts'
+import {
+  cleanOutboundText,
+  cleanOutboundSegments,
+  stripToolText,
+  parseReply,
+} from '../../src/chat/reply/index.ts'
 import { createHub } from '../helpers/hub.js'
 import { normalize } from '../../src/core/config/index.ts'
 import { cleanReply } from '../../packages/modules/purpose/impl/module/index.ts'
 
 const screenshot = ['@苏眠眠 </ | | DSML | | invoke>', '</ | | DSML | | calls>']
 const closing = '</ | | DSML | | invoke>'
-const block = '<｜DSML｜function_calls><｜DSML｜invoke name="draw_image"><｜DSML｜parameter name="prompt">内部参数</｜DSML｜parameter></｜DSML｜invoke></｜DSML｜function_calls>'
+const block =
+  '<｜DSML｜function_calls><｜DSML｜invoke name="draw_image"><｜DSML｜parameter name="prompt">内部参数</｜DSML｜parameter></｜DSML｜invoke></｜DSML｜function_calls>'
 
 for (const input of [
   ...screenshot,
-  '@苏眠眠 </ ｜ ｜ DSML ｜ ｜ invoke>', '＠苏眠眠 </｜DSML｜invoke>',
-  '</｜DSML｜calls>', '</|DSML|invoke>', '</||DSML||calls>',
+  '@苏眠眠 </ ｜ ｜ DSML ｜ ｜ invoke>',
+  '＠苏眠眠 </｜DSML｜invoke>',
+  '</｜DSML｜calls>',
+  '</|DSML|invoke>',
+  '</||DSML||calls>',
   '</ | ｜ dSmL ｜ | InVoKe >',
   '< \t/\n｜ \u3000|\u00a0dSmL\n|\t｜\nparameter\t>',
-  '<|DSML|invoke>', '<｜DSML｜calls/>', '<｜DSML｜', '</|DSML|',
-  '</ | | DSML | | invoke', '<｜DSML｜parameter name="prompt"',
-  '<invoke>', '</invoke>', '<PARAMETER>', '</function_calls', '<tool_call/>',
-  '< ANtml : invoke >', '</antml:function_calls>',
+  '<|DSML|invoke>',
+  '<｜DSML｜calls/>',
+  '<｜DSML｜',
+  '</|DSML|',
+  '</ | | DSML | | invoke',
+  '<｜DSML｜parameter name="prompt"',
+  '<invoke>',
+  '</invoke>',
+  '<PARAMETER>',
+  '</function_calls',
+  '<tool_call/>',
+  '< ANtml : invoke >',
+  '</antml:function_calls>',
   block,
   '<function_calls><invoke name="x"><parameter name="p">内部参数</parameter></invoke></function_calls>',
   '< ANtMl : FUNCTION_CALLS ><antml:invoke name="x">内部参数</ antml : invoke ></ antml : function_calls >',
@@ -59,14 +77,23 @@ test('正常聊天的符号、HTML、JSON、@ 和回复控制标签保留', () =
     'a | b ｜ c || d，1 < 2，3 > 2，<3',
     '我喜欢 snake_case 和 `<div>内容</div>`',
     'invoke、calls、parameter、function_calls、DSML 只是单词',
-    '{"name":"小明"}', '`<invoker>普通标签</invoker>`',
-    '@苏眠眠 你好', '<quote id="7"/><voice>你好</voice><sticker name="开心"/>',
-  ]) assert.equal(cleanOutboundText(text), text)
+    '{"name":"小明"}',
+    '`<invoker>普通标签</invoker>`',
+    '@苏眠眠 你好',
+    '<quote id="7"/><voice>你好</voice><sticker name="开心"/>',
+  ])
+    assert.equal(cleanOutboundText(text), text)
   const warnings = []
-  assert.equal(cleanOutboundText(`@苏眠眠 前文${closing}后文`, { warn: (m) => warnings.push(m) }), '@苏眠眠 前文后文')
+  assert.equal(
+    cleanOutboundText(`@苏眠眠 前文${closing}后文`, { warn: (m) => warnings.push(m) }),
+    '@苏眠眠 前文后文',
+  )
   assert.equal(warnings.length, 0, '保留正文时不报整轮工具调用')
   const parsed = parseReply(`<reply:7>你好${closing}|||再见`)
-  assert.deepEqual(parsed.items, [{ kind: 'text', value: '你好', replyTo: '7' }, { kind: 'text', value: '再见' }])
+  assert.deepEqual(parsed.items, [
+    { kind: 'text', value: '你好', replyTo: '7' },
+    { kind: 'text', value: '再见' },
+  ])
 })
 
 const text = (value) => ({ type: 'text', data: { text: value } })
@@ -74,7 +101,14 @@ const quote = { type: 'reply', data: { id: '42' } }
 const at = { type: 'at', data: { qq: '22' } }
 
 test('跨文字段的调用、参数和碎标签一起检查，@、引用及文字顺序保持', () => {
-  const message = [quote, text('前文'), at, text('<|DS'), text('ML|invoke name="x">内部'), text('参数</|DSML|invoke>后文')]
+  const message = [
+    quote,
+    text('前文'),
+    at,
+    text('<|DS'),
+    text('ML|invoke name="x">内部'),
+    text('参数</|DSML|invoke>后文'),
+  ]
   assert.deepEqual(cleanOutboundSegments(message), [quote, text('前文'), at, text('后文')])
   assert.deepEqual(cleanOutboundSegments([quote, at, text(' '), text(closing)]), [])
   const image = { type: 'image', data: { file: 'https://example.com/a.png' } }
@@ -87,16 +121,45 @@ function setup(t, { hooks, voice = false, ttsFailure = false } = {}) {
   process.env.AURABOT_DATA_DIR = dir
   const file = join(dir, 'voice.wav')
   writeFileSync(file, 'test voice')
-  const sent = [], warnings = [], spoken = []
-  const cfg = normalize({ enabled: true, owners: [{ platform: 'qq', userId: '1' }], workspaceDir: dir,
-    voice: { enabled: voice, autoChance: 0, emojiSeparate: true }, stickers: { enabled: false, faces: false } })
-  const log = { info() {}, debug() {}, error() {}, warn: (...args) => warnings.push(args.join(' ')) }
-  const hub = createHub({ dsh: {}, getConfig: () => cfg, log, hooks,
-    onebot: { bot: { async getUserList() { return [{ user: { id: '22', name: '苏眠眠' } }] } }, async call(action, params) {
-      sent.push({ action, ...params })
-      return { message_id: sent.length }
-    } },
-    tts: { async speak(value) { spoken.push(value); if (ttsFailure) throw new Error('合成失败'); return { file, engine: 'test' } } },
+  const sent = [],
+    warnings = [],
+    spoken = []
+  const cfg = normalize({
+    enabled: true,
+    owners: [{ platform: 'qq', userId: '1' }],
+    workspaceDir: dir,
+    voice: { enabled: voice, autoChance: 0, emojiSeparate: true },
+    stickers: { enabled: false, faces: false },
+  })
+  const log = {
+    info() {},
+    debug() {},
+    error() {},
+    warn: (...args) => warnings.push(args.join(' ')),
+  }
+  const hub = createHub({
+    dsh: {},
+    getConfig: () => cfg,
+    log,
+    hooks,
+    onebot: {
+      bot: {
+        async getUserList() {
+          return [{ user: { id: '22', name: '苏眠眠' } }]
+        },
+      },
+      async call(action, params) {
+        sent.push({ action, ...params })
+        return { message_id: sent.length }
+      },
+    },
+    tts: {
+      async speak(value) {
+        spoken.push(value)
+        if (ttsFailure) throw new Error('合成失败')
+        return { file, engine: 'test' }
+      },
+    },
   })
   t.after(() => {
     hub.dispose()
@@ -107,7 +170,11 @@ function setup(t, { hooks, voice = false, ttsFailure = false } = {}) {
   return { hub, cfg, sent, warnings, spoken, log }
 }
 
-for (const target of ['group:9#qq/adapter-onebot', 'private:1#qq/adapter-onebot', 'private:2#qq/adapter-onebot']) {
+for (const target of [
+  'group:9#qq/adapter-onebot',
+  'private:1#qq/adapter-onebot',
+  'private:2#qq/adapter-onebot',
+]) {
   test(`统一出口：${target} 的正常投递、直接文字、消息段全都拦，纯标记不发`, async (t) => {
     const s = setup(t)
     for (const input of [...screenshot, block, `|||${closing}`]) {
@@ -124,7 +191,10 @@ for (const target of ['group:9#qq/adapter-onebot', 'private:1#qq/adapter-onebot'
 
 test('正常群聊引用和真实 @ 保留，模型正文里的 @ 不受影响', async (t) => {
   const s = setup(t)
-  await s.hub.deliver('group:9#qq/adapter-onebot', `你好${closing}`, { autoReply: { mid: '42', uid: '22', direct: true }, simulate: true })
+  await s.hub.deliver('group:9#qq/adapter-onebot', `你好${closing}`, {
+    autoReply: { mid: '42', uid: '22', direct: true },
+    simulate: true,
+  })
   assert.deepEqual(s.sent[0].message, [quote, at, text(' 你好')])
   await s.hub.sendText('group:9#qq/adapter-onebot', `@苏眠眠 你好${closing}`)
   assert.ok(s.sent[1].message.some((seg) => seg.type === 'at' && seg.data.qq === '22'))
@@ -133,7 +203,14 @@ test('正常群聊引用和真实 @ 保留，模型正文里的 @ 不受影响',
 
 test('其他平台转发钩子拿到清洗后的段，只有标记的消息不交给钩子', async (t) => {
   const forwarded = []
-  const s = setup(t, { hooks: { send(message) { forwarded.push(message); return null } } })
+  const s = setup(t, {
+    hooks: {
+      send(message) {
+        forwarded.push(message)
+        return null
+      },
+    },
+  })
   await s.hub.sendText('group:9#qq/adapter-onebot', screenshot[0])
   assert.equal(forwarded.length, 0)
   await s.hub.sendSegments('group:9#qq/adapter-onebot', [quote, text(`前${block}后`)], '转发')
@@ -143,7 +220,14 @@ test('其他平台转发钩子拿到清洗后的段，只有标记的消息不�
 
 test('reply 转发钩子在拆气泡前也只能拿到清洗后的正文', async (t) => {
   const forwarded = []
-  const s = setup(t, { hooks: { reply(value) { forwarded.push(value); return null } } })
+  const s = setup(t, {
+    hooks: {
+      reply(value) {
+        forwarded.push(value)
+        return null
+      },
+    },
+  })
   await s.hub.deliver('group:9#qq/adapter-onebot', screenshot[0])
   assert.deepEqual(forwarded, [])
   await s.hub.deliver('group:9#qq/adapter-onebot', `前${block}后`)
@@ -158,7 +242,13 @@ test('工具参数里的 @ 先被删掉，不能变成真正的提醒段', async
 })
 
 test('最终出口拦住 send 钩子新写的标记', async (t) => {
-  const s = setup(t, { hooks: { send() { return [quote, at, text(closing)] } } })
+  const s = setup(t, {
+    hooks: {
+      send() {
+        return [quote, at, text(closing)]
+      },
+    },
+  })
   await s.hub.sendText('group:9#qq/adapter-onebot', '正常正文')
   assert.equal(s.sent.length, 0)
   assert.ok(s.warnings.some((line) => line.includes('整段都是工具调用')))
@@ -174,13 +264,29 @@ for (const ttsFailure of [false, true]) {
     assert.equal(s.spoken.length, 1)
     assert.match(s.spoken[0], /你好/)
     assert.doesNotMatch(JSON.stringify(s.sent) + s.spoken.join(''), /DSML|invoke|内部参数/)
-    assert.ok(s.sent.some((msg) => msg.message.some((seg) => seg.type === (ttsFailure ? 'text' : 'record'))))
-    if (!ttsFailure) assert.ok(s.sent.some((msg) => msg.message.some((seg) => seg.type === 'text' && seg.data.text.includes('😀'))))
+    assert.ok(
+      s.sent.some((msg) =>
+        msg.message.some((seg) => seg.type === (ttsFailure ? 'text' : 'record')),
+      ),
+    )
+    if (!ttsFailure)
+      assert.ok(
+        s.sent.some((msg) =>
+          msg.message.some((seg) => seg.type === 'text' && seg.data.text.includes('😀')),
+        ),
+      )
   })
 }
 
 test('items 钩子加入的工具文字不能进入 TTS 或文字回落', async (t) => {
-  const s = setup(t, { voice: true, hooks: { items() { return [{ kind: 'voice', value: block }] } } })
+  const s = setup(t, {
+    voice: true,
+    hooks: {
+      items() {
+        return [{ kind: 'voice', value: block }]
+      },
+    },
+  })
   await s.hub.deliver('private:1#qq/adapter-onebot', '你好')
   assert.equal(s.spoken.length, 0)
   assert.equal(s.sent.length, 0)
@@ -199,7 +305,8 @@ test('零宽字符 / 全角空格 / 换行混入标签名也能识别并删参�
     '<in\u3000voke>内部参数</in\u3000voke>',
     '<in\nvoke>内部参数</in\nvoke>',
   ]
-  for (const input of variants) assert.equal(stripToolText(`前文${input}后文`), '前文后文', JSON.stringify(input))
+  for (const input of variants)
+    assert.equal(stripToolText(`前文${input}后文`), '前文后文', JSON.stringify(input))
 })
 
 test('DSML begin/end 带前缀成对删内容；开闭不配对只删标记', () => {
@@ -217,7 +324,8 @@ test('单引号 / 非严格 JSON 调用文本也删，普通 JSON 保留', () =>
     "{'tool_calls':[{'name':'search','arguments':{'q':'内部参数'}}]}",
     "{name:'search',arguments:{q:'内部参数'}}",
     "{'type':'tool_use','name':'search','input':{'q':'内部参数'}}",
-  ]) assert.equal(cleanOutboundText(input), '', input)
+  ])
+    assert.equal(cleanOutboundText(input), '', input)
   assert.equal(cleanOutboundText("好呀 {'name':'小明'}"), "好呀 {'name':'小明'}")
 })
 

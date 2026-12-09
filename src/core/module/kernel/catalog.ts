@@ -17,7 +17,12 @@ interface CatalogOptions {
   discover: () => UserModule[]
   isUserOn: () => boolean
   routesAtRoot: (id: string) => boolean
-  modCfg: (id: string) => { enabled?: boolean; useBuiltin?: boolean; forkedFrom?: string; removed?: boolean }
+  modCfg: (id: string) => {
+    enabled?: boolean
+    useBuiltin?: boolean
+    forkedFrom?: string
+    removed?: boolean
+  }
   isCoreModule?: (id: string) => boolean
   revision: () => number
   registeredToolNames?: (rec: ModuleRecord, builder: unknown) => ReadonlySet<string> | undefined
@@ -25,7 +30,10 @@ interface CatalogOptions {
 }
 
 export function createModuleCatalog({
-  installedDefinition, panelFile, serviceState, serviceError,
+  installedDefinition,
+  panelFile,
+  serviceState,
+  serviceError,
   builtinDefs,
   live,
   errors,
@@ -38,12 +46,17 @@ export function createModuleCatalog({
   modCfg,
   isCoreModule = () => false,
   revision,
-  commandsOf, registeredToolNames,
+  commandsOf,
+  registeredToolNames,
 }: CatalogOptions) {
   function health(id: string, kind?: string) {
     const state = serviceState?.(id) ?? (kind === 'service' ? 'untested' : undefined)
     const startupError = !live.has(id) && errors.get(id)?.message
-    return { configError: errors.get(id)?.invalidConfig ? startupError : undefined, serviceState: state && startupError ? 'failed' : state, serviceError: startupError || serviceError?.(id) || undefined }
+    return {
+      configError: errors.get(id)?.invalidConfig ? startupError : undefined,
+      serviceState: state && startupError ? 'failed' : state,
+      serviceError: startupError || serviceError?.(id) || undefined,
+    }
   }
 
   function instancesByModule() {
@@ -65,95 +78,126 @@ export function createModuleCatalog({
       ...builtinDefs.keys(),
       ...[...new Set([...users.keys(), ...moduleIds])].filter((id) => !builtinDefs.has(id)).sort(),
     ]
-    return ids.filter(id => !modCfg(id).removed).map((id) => {
-      const b = builtinDefs.get(id)
-      const u = users.get(id)
-      const rec = live.get(id)
+    return ids
+      .filter((id) => !modCfg(id).removed)
+      .map((id) => {
+        const b = builtinDefs.get(id)
+        const u = users.get(id)
+        const rec = live.get(id)
 
-      const instanceRecs = instances.get(id) ?? []
-      const def: ModuleDef = rec?.def ?? instanceRecs[0]?.def ?? installedDefinition(id, u)
-      const defaults = def.defaults ?? Object.fromEntries((def.settings || []).filter(field => field.key && field.default !== undefined).map(field => [field.key, field.default]))
-      const m = modCfg(id)
-      const err = errors.get(id)
-      return {
-        id,
-        name: def.name || id,
-        description: def.description || '',
-        usage: def.usage || '',
-        configSections: def.configSections,
-        version: def.version || '',
-        kind: def.kind || 'plugin',
-        sidebarIcon: def.sidebarIcon || u?.manifest?.sidebarIcon,
-        navigationKind: (b ? def.kind : u?.manifest?.kind) || 'plugin',
-        ...health(id, def.kind),
-        reusable: Boolean(def.reusable),
-        botScoped: def.botScoped !== false,
-        databaseBackend: typeof def.openDatabaseBackend === 'function' || id === 'shangxueink/database-jsonl',
-        builtin: Boolean(b),
-        locked: isCoreModule(id),
-        builtinVersion: b?.version || '',
-        hasUser: Boolean(u),
-        community: Boolean(u && existsSync(join(u.dir, '.aurabot-source.json'))),
-        userDir: u?.dir || '',
-        safeSkipped: Boolean(u && !isUserOn()),
-        running: rec ? rec.source : null, // 'builtin' | 'user' | null
+        const instanceRecs = instances.get(id) ?? []
+        const def: ModuleDef = rec?.def ?? instanceRecs[0]?.def ?? installedDefinition(id, u)
+        const defaults =
+          def.defaults ??
+          Object.fromEntries(
+            (def.settings || [])
+              .filter((field) => field.key && field.default !== undefined)
+              .map((field) => [field.key, field.default]),
+          )
+        const m = modCfg(id)
+        const err = errors.get(id)
+        return {
+          id,
+          name: def.name || id,
+          description: def.description || '',
+          usage: def.usage || '',
+          configSections: def.configSections,
+          version: def.version || '',
+          kind: def.kind || 'plugin',
+          sidebarIcon: def.sidebarIcon || u?.manifest?.sidebarIcon,
+          navigationKind: (b ? def.kind : u?.manifest?.kind) || 'plugin',
+          ...health(id, def.kind),
+          reusable: Boolean(def.reusable),
+          botScoped: def.botScoped !== false,
+          databaseBackend:
+            typeof def.openDatabaseBackend === 'function' || id === 'shangxueink/database-jsonl',
+          builtin: Boolean(b),
+          locked: isCoreModule(id),
+          builtinVersion: b?.version || '',
+          hasUser: Boolean(u),
+          community: Boolean(u && existsSync(join(u.dir, '.aurabot-source.json'))),
+          userDir: u?.dir || '',
+          safeSkipped: Boolean(u && !isUserOn()),
+          running: rec ? rec.source : null,
 
-        instances: [...instanceRecs.map((item) => ({
-          id: item.instance,
-          key: item.key,
-          running: item.source,
-          ...health(item.key, def.kind),
-          startedAt: item.startedAt,
-          error: errors.get(item.key)?.message || '',
-          errors: item.errors,
-          tools: toolNames(item),
-          commands: commandsOf(item.key),
+          instances: [
+            ...instanceRecs.map((item) => ({
+              id: item.instance,
+              key: item.key,
+              running: item.source,
+              ...health(item.key, def.kind),
+              startedAt: item.startedAt,
+              error: errors.get(item.key)?.message || '',
+              errors: item.errors,
+              tools: toolNames(item),
+              commands: commandsOf(item.key),
+              routes: [...routes]
+                .filter(([, route]) => route.id === item.key)
+                .map(([p]) => p.replace('/aurabot/api', '')),
+            })),
+            ...[...errors]
+              .filter(([key]) => key.startsWith(id + '@') && !live.has(key))
+              .map(([key, error]) => ({
+                id: key.slice(id.length + 1),
+                key,
+                running: null,
+                startedAt: null,
+                ...health(key, def.kind),
+                error: error.message,
+                conflictWith: error.conflictWith,
+                errors: [],
+                tools: [],
+                commands: [],
+                routes: [],
+              })),
+          ],
+          fallback: Boolean(rec?.fallback),
+          enabled: m.enabled !== false,
+          useBuiltin: Boolean(m.useBuiltin),
+          forkedFrom: m.forkedFrom || '',
+          outdated: Boolean(
+            b && rec?.source === 'user' && m.forkedFrom && m.forkedFrom !== b.version,
+          ),
+          error: err ? err.message : '',
+          conflictWith: err?.conflictWith,
+          errors: rec ? rec.errors : [],
+          tools: rec ? toolNames(rec) : [],
+          commands: commandsOf(id),
           routes: [...routes]
-            .filter(([, route]) => route.id === item.key)
+            .filter(([, r]) => r.id === id)
             .map(([p]) => p.replace('/aurabot/api', '')),
-        })), ...[...errors].filter(([key]) => key.startsWith(id + '@') && !live.has(key)).map(([key, error]) => ({
-          id: key.slice(id.length + 1), key, running: null, startedAt: null, ...health(key, def.kind), error: error.message, conflictWith: error.conflictWith,
-          errors: [], tools: [], commands: [], routes: [],
-        }))],
-        fallback: Boolean(rec?.fallback),
-        enabled: m.enabled !== false,
-        useBuiltin: Boolean(m.useBuiltin),
-        forkedFrom: m.forkedFrom || '',
-        outdated: Boolean(b && rec?.source === 'user' && m.forkedFrom && m.forkedFrom !== b.version),
-        error: err ? err.message : '', conflictWith: err?.conflictWith,
-        errors: rec ? rec.errors : [],
-        tools: rec ? toolNames(rec) : [],
-        commands: commandsOf(id),
-        routes: [...routes].filter(([, r]) => r.id === id).map(([p]) => p.replace('/aurabot/api', '')),
-        settings: (def.settings || []).map((field) =>
-          field.type === 'password' ? { ...field, default: '' } : field,
-        ),
-        defaults: Object.fromEntries(
-          Object.entries(defaults).map(([key, value]) => [
-            key,
-            def.settings?.some((field) => field.key === key && field.type === 'password') ? '' : value,
-          ]),
-        ),
+          settings: (def.settings || []).map((field) =>
+            field.type === 'password' ? { ...field, default: '' } : field,
+          ),
+          defaults: Object.fromEntries(
+            Object.entries(defaults).map(([key, value]) => [
+              key,
+              def.settings?.some((field) => field.key === key && field.type === 'password')
+                ? ''
+                : value,
+            ]),
+          ),
 
-        panel: Boolean(panelFile(id, rec || instanceRecs[0], u)),
+          panel: Boolean(panelFile(id, rec || instanceRecs[0], u)),
 
-        routesAtRoot: routesAtRoot(id),
-        tab: typeof def.tab === 'string' ? def.tab : '',
-        navGroup: typeof def.navGroup === 'string' ? def.navGroup : '',
-        flag:
-          typeof def.flag === 'string'
-            ? def.flag
-            : (def.settings || []).some((f) => f?.key === 'enabled')
-              ? 'enabled'
-              : '',
-        keepPanel: Boolean(def.keepPanel),
-        startedAt: rec?.startedAt || 0,
-      }
-    })
+          routesAtRoot: routesAtRoot(id),
+          tab: typeof def.tab === 'string' ? def.tab : '',
+          navGroup: typeof def.navGroup === 'string' ? def.navGroup : '',
+          flag:
+            typeof def.flag === 'string'
+              ? def.flag
+              : (def.settings || []).some((f) => f?.key === 'enabled')
+                ? 'enabled'
+                : '',
+          keepPanel: Boolean(def.keepPanel),
+          startedAt: rec?.startedAt || 0,
+        }
+      })
   }
   function toolNames(rec: ModuleRecord) {
     const names = new Set<string>()
-    const probePlatform = (Array.isArray(rec.def.platforms) && rec.def.platforms.find(p => p !== '*')) || 'sandbox'
+    const probePlatform =
+      (Array.isArray(rec.def.platforms) && rec.def.platforms.find((p) => p !== '*')) || 'sandbox'
     for (const b of rec.tools) {
       if (typeof b?.declaredNames === 'function') {
         try {
@@ -186,49 +230,59 @@ export function createModuleCatalog({
   function summarizeModules() {
     const instances = instancesByModule()
     const liveIds = [...live.values()].map((rec) => rec.moduleId)
-    const ids = new Set([...builtinDefs.keys(), ...installed.keys(), ...userSeen.keys(), ...liveIds])
-    const modules = [...ids].filter(id => !modCfg(id).removed).sort().map((id) => {
-      const b = builtinDefs.get(id)
-      const u = installed.get(id)
-      const seen = u || userSeen.get(id)
-      const rec = live.get(id)
-      const instanceRecs = instances.get(id) ?? []
-      const def: ModuleDef = rec?.def ?? instanceRecs[0]?.def ?? installedDefinition(id, u)
-      const m = modCfg(id)
-      const err = errors.get(id)
-      const enabled = m.enabled !== false
-      const availability = rec
-        ? 'ready'
-        : err
-          ? 'error'
-          : !enabled
-            ? 'disabled'
-            : b || seen
-              ? 'stopped' // 有定义/有安装记录但没在跑（被关、被替换、等待加载）
-              : 'unloaded' // 只有扫描缓存残影，定义还没拿到
-      return {
-        id,
-        name: def.name || id,
-        tab: typeof def.tab === 'string' ? def.tab : '',
-        navGroup: typeof def.navGroup === 'string' ? def.navGroup : '',
-        hasSettings: Array.isArray(def.settings) && def.settings.length > 0,
-        hasPanel: Boolean(def.panel), // 首屏只读已加载的声明，打开面板时再解析文件。
-        kind: def.kind || 'plugin',
-        sidebarIcon: def.sidebarIcon || u?.manifest?.sidebarIcon,
-        navigationKind: (b ? def.kind : u?.manifest?.kind) || 'plugin',
-        ...health(id, def.kind),
-        reusable: Boolean(def.reusable),
-        botScoped: def.botScoped !== false,
-        databaseBackend: typeof def.openDatabaseBackend === 'function' || id === 'shangxueink/database-jsonl',
-        enabled,
-        locked: isCoreModule(id),
-        running: rec ? rec.source : null, // 'builtin' | 'user' | null
-        instanceCount: instanceRecs.length,
-        platforms: Array.isArray(def.platforms) ? def.platforms.map(String) : [],
-        availability, // ready | error | disabled | stopped | unloaded
-        error: err && !rec ? err.message : '', conflictWith: err?.conflictWith,
-      }
-    })
+    const ids = new Set([
+      ...builtinDefs.keys(),
+      ...installed.keys(),
+      ...userSeen.keys(),
+      ...liveIds,
+    ])
+    const modules = [...ids]
+      .filter((id) => !modCfg(id).removed)
+      .sort()
+      .map((id) => {
+        const b = builtinDefs.get(id)
+        const u = installed.get(id)
+        const seen = u || userSeen.get(id)
+        const rec = live.get(id)
+        const instanceRecs = instances.get(id) ?? []
+        const def: ModuleDef = rec?.def ?? instanceRecs[0]?.def ?? installedDefinition(id, u)
+        const m = modCfg(id)
+        const err = errors.get(id)
+        const enabled = m.enabled !== false
+        const availability = rec
+          ? 'ready'
+          : err
+            ? 'error'
+            : !enabled
+              ? 'disabled'
+              : b || seen
+                ? 'stopped'
+                : 'unloaded'
+        return {
+          id,
+          name: def.name || id,
+          tab: typeof def.tab === 'string' ? def.tab : '',
+          navGroup: typeof def.navGroup === 'string' ? def.navGroup : '',
+          hasSettings: Array.isArray(def.settings) && def.settings.length > 0,
+          hasPanel: Boolean(def.panel),
+          kind: def.kind || 'plugin',
+          sidebarIcon: def.sidebarIcon || u?.manifest?.sidebarIcon,
+          navigationKind: (b ? def.kind : u?.manifest?.kind) || 'plugin',
+          ...health(id, def.kind),
+          reusable: Boolean(def.reusable),
+          botScoped: def.botScoped !== false,
+          databaseBackend:
+            typeof def.openDatabaseBackend === 'function' || id === 'shangxueink/database-jsonl',
+          enabled,
+          locked: isCoreModule(id),
+          running: rec ? rec.source : null,
+          instanceCount: instanceRecs.length,
+          platforms: Array.isArray(def.platforms) ? def.platforms.map(String) : [],
+          availability,
+          error: err && !rec ? err.message : '',
+          conflictWith: err?.conflictWith,
+        }
+      })
     return { navigationRevision: revision(), modules }
   }
 

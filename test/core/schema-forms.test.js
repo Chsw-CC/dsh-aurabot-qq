@@ -3,7 +3,15 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Schema, resolveComputed, schemaDefaults, schemaToField, schemaToSettings, validateSchema, validPickerPath } from '../../src/core/config/shape/schema.ts'
+import {
+  Schema,
+  resolveComputed,
+  schemaDefaults,
+  schemaToField,
+  schemaToSettings,
+  validateSchema,
+  validPickerPath,
+} from '../../src/core/config/shape/schema.ts'
 import { DynamicSchemas } from '../../src/core/module/context/dynamic-schema.ts'
 import { registerSchemaFiles } from '../../packages/app/panel/system/schema-files.ts'
 import { dataDir } from '../../src/core/store/index.ts'
@@ -44,11 +52,13 @@ test('路径限定、嵌套项、日期、位集和构造函数简写', () => {
 
 test('草稿允许嵌套必填值留空，保留其他字段的校验及未完成的转换输入', () => {
   const schema = Schema.object({
-    entries: Schema.array(Schema.object({
-      transcript: Schema.string().required(),
-      count: Schema.number().min(0).required(),
-      code: Schema.transform(Schema.string().required(), s => s.toUpperCase()),
-    })),
+    entries: Schema.array(
+      Schema.object({
+        transcript: Schema.string().required(),
+        count: Schema.number().min(0).required(),
+        code: Schema.transform(Schema.string().required(), (s) => s.toUpperCase()),
+      }),
+    ),
   })
   const raw = { entries: [{ transcript: '  ', count: '', code: '' }] }
   assert.deepEqual(validateSchema(schema, raw, undefined, 'draft').value, raw)
@@ -71,10 +81,15 @@ test('条件分组、联合类型、旧配置转换、按会话求值', () => {
     ]),
   ])
   assert.deepEqual(schemaDefaults(config), { type: 'a', n: 4 })
-  assert.deepEqual(validateSchema(config, { type: 'b', words: '你好' }).value, { type: 'b', words: ['你好'] })
+  assert.deepEqual(validateSchema(config, { type: 'b', words: '你好' }).value, {
+    type: 'b',
+    words: ['你好'],
+  })
   assert.deepEqual(schemaToSettings(config).find((f) => f.key === 'words').when, { type: 'b' })
   assert.deepEqual(validateSchema(Schema.union([Number, String]), '10').value, '10')
-  const rule = { $switch: { branches: [{ case: { $eq: [{ $: 'platform' }, 'qq'] }, then: 5 }], default: 2 } }
+  const rule = {
+    $switch: { branches: [{ case: { $eq: [{ $: 'platform' }, 'qq'] }, then: 5 }], default: 2 },
+  }
   const s = Schema.computed(Number)
   assert.deepEqual(validateSchema(s, rule).value, rule)
   assert.equal(resolveComputed(rule, { platform: 'qq' }), 5)
@@ -91,11 +106,13 @@ test('真实文件选择器按字段和实例处理上传、目录、过滤与�
     await rm(root, { recursive: true, force: true })
   })
   const id = 'schema-file-test'
-  // Use the same data root resolver the plugin context uses.
-  const fields = schemaToSettings(Schema.object({
-    audio: Schema.path({ filters: ['.wav', 'directory'], allowCreate: true }),
-    read: Schema.path(),
-  }))
+
+  const fields = schemaToSettings(
+    Schema.object({
+      audio: Schema.path({ filters: ['.wav', 'directory'], allowCreate: true }),
+      read: Schema.path(),
+    }),
+  )
   let run
   registerSchemaFiles(
     {
@@ -115,14 +132,19 @@ test('真实文件选择器按字段和实例处理上传、目录、过滤与�
         yield body
       },
     })
-  await assert.rejects(request('POST', { action: 'upload', name: 'oversize.wav' }, Buffer.alloc(1048577)), /上限/)
+  await assert.rejects(
+    request('POST', { action: 'upload', name: 'oversize.wav' }, Buffer.alloc(1048577)),
+    /上限/,
+  )
   await request('POST', { action: 'mkdir', name: 'samples' })
   const upload = () => request('POST', { dir: 'samples', action: 'upload', name: 'hello.wav' })
   const [a, b] = await Promise.all([upload(), upload()])
   assert.notEqual(a.path, b.path)
   assert.equal((await request('GET', { dir: 'samples' })).entries.length, 2)
   assert.equal(
-    (await readFile(join(dataDir('modules-data', id, 'instances', 'second'), a.path.slice(5)))).toString(),
+    (
+      await readFile(join(dataDir('modules-data', id, 'instances', 'second'), a.path.slice(5)))
+    ).toString(),
     'audio',
   )
   assert.deepEqual((await request('GET', { instance: '' })).entries, [])
@@ -135,14 +157,19 @@ test('删除字典键、重命名与切换分支后不会继承旧键', async ()
   const { mergePluginSettings, instanceSettings, restorePluginSettings } = await import(
     '../../src/core/config/plugin-settings.ts'
   )
-  const fields = schemaToSettings(Schema.object({
-    nested: Schema.object({ names: Schema.dict(String) }),
-    mode: Schema.union([Schema.object({ first: String }), Schema.object({ second: String })]),
-  }))
+  const fields = schemaToSettings(
+    Schema.object({
+      nested: Schema.object({ names: Schema.dict(String) }),
+      mode: Schema.union([Schema.object({ first: String }), Schema.object({ second: String })]),
+    }),
+  )
   const old = { nested: { names: { old: '旧' } }, mode: { first: '第一种' } }
   const edit = { nested: { names: { current: '新' } }, mode: { second: '第二种' } }
   assert.deepEqual(mergePluginSettings(old, edit, fields), edit)
-  assert.deepEqual(instanceSettings({ ...old, instances: [{ id: 'two', config: edit }] }, fields, 'two'), edit)
+  assert.deepEqual(
+    instanceSettings({ ...old, instances: [{ id: 'two', config: edit }] }, fields, 'two'),
+    edit,
+  )
   const incoming = { demo: edit }
   const merged = {
     demo: {
@@ -162,7 +189,7 @@ test('动态单选保留配置值，支持替换来源、异步草稿和卸载',
   assert.deepEqual(schemaToField(field, 'font').dynamic, { source: 'fonts' })
   const registry = new DynamicSchemas()
   const cleanups = []
-  const plugin = registry.forPlugin({}, fn => cleanups.push(fn))
+  const plugin = registry.forPlugin({}, (fn) => cleanups.push(fn))
   plugin.set('fonts', Schema.union([Schema.const('a').description('字体 A')]))
   assert.equal((await registry.options('fonts', {}))[0].label, '字体 A')
   plugin.set('fonts', async ({ family }) => Schema.union([family]))

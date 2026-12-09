@@ -1,4 +1,10 @@
-import type { AdapterHandle, AdapterInfo, AdapterRuntime, AdapterSpec, InboundMessage } from '../../../types/adapter/adapter.ts'
+import type {
+  AdapterHandle,
+  AdapterInfo,
+  AdapterRuntime,
+  AdapterSpec,
+  InboundMessage,
+} from '../../../types/adapter/adapter.ts'
 import { sandboxAdapterId } from '../sandbox.ts'
 import { loginSnapshot, rememberBotUser } from '../instance/protocol.ts'
 import type { Login } from '../../../types/adapter/protocol.ts'
@@ -12,14 +18,14 @@ import { botKey, findBot } from '../instance/registry.ts'
 export interface AdapterRegistryDeps {
   bots: BotRegistry
   log: (message: string) => void
-  /** 适配器投递入站消息：宿主建 Session 跑管线。 */
-  onLogin?: (type: LoginEvent, bot:BotLike, login:Login) => void
+
+  onLogin?: (type: LoginEvent, bot: BotLike, login: Login) => void
   onMessage?: (bot: BotLike, message: InboundMessage) => void
-  /** 适配器的非消息事件（加群、撤回……）。 */
+
   onEvent?: (platform: string, event: string, payload: unknown, bot: BotLike) => void
-  /** 宿主统一包装 bot 的发送方法。 */
+
   wrapBot?: (bot: AdapterBot, spec: AdapterSpec, instanceId?: string) => BotLike
-  /** 文字转语音，给 `<voice>要念的话</voice>` 用。 */
+
   speak?: (text: string) => Promise<string>
 }
 
@@ -51,7 +57,10 @@ interface Entry {
 export class AdapterRegistry {
   private readonly deps: AdapterRegistryDeps
   private readonly entries = new Map<string, Entry>()
-  private readonly connecting = new Map<symbol, { instance: string; platform: string; signal: AbortSignal }>()
+  private readonly connecting = new Map<
+    symbol,
+    { instance: string; platform: string; signal: AbortSignal }
+  >()
   private readonly failures = new Map<string, ConnectionInfo>()
   private lifetime = new AbortController()
   private readonly listeners = new Set<() => void>()
@@ -60,9 +69,13 @@ export class AdapterRegistry {
     this.deps = deps
   }
 
-  /** 插件入口：`ctx.adapter(spec, config)` 最终走这里。 */
-  async start(spec: AdapterSpec, config?: unknown, owner?: AbortSignal, instance?: string, scoped = false): Promise<AdapterHandle> {
-    // 平台名可能是运行期才知道的（Satori 这种协议层适配器）
+  async start(
+    spec: AdapterSpec,
+    config?: unknown,
+    owner?: AbortSignal,
+    instance?: string,
+    scoped = false,
+  ): Promise<AdapterHandle> {
     const resolved = spec?.resolvePlatform?.(config)
     const platform = String(resolved || spec?.platform || '').trim()
     if (!platform) throw new Error('适配器要声明 platform')
@@ -86,7 +99,8 @@ export class AdapterRegistry {
     let initialLogin: Login | undefined
     let profileRevision = 0
     const applyLogin = (resource?: Login) => {
-      if (!resource || !entry || resource.user?.id && resource.user.id !== entry.bot.selfId) return
+      if (!resource || !entry || (resource.user?.id && resource.user.id !== entry.bot.selfId))
+        return
       if (resource.sn != null) metadata.sn = resource.sn
       if (resource.features) metadata.features = [...resource.features]
       if (resource.adapter) metadata.adapter = resource.adapter
@@ -102,7 +116,7 @@ export class AdapterRegistry {
         if (!lastLogin) return
         const previous = lastLogin
         lastLogin = undefined
-        this.deps.onLogin?.('login-removed', entry.bot, {...previous,status:0})
+        this.deps.onLogin?.('login-removed', entry.bot, { ...previous, status: 0 })
       } else if (!upstreamRemoved && JSON.stringify(login) !== JSON.stringify(lastLogin)) {
         const event = lastLogin ? 'login-updated' : 'login-added'
         lastLogin = login
@@ -114,12 +128,13 @@ export class AdapterRegistry {
       platform,
       log: this.deps.log,
       speak: this.deps.speak,
-      emitMessage: message => deliver(bot => this.deps.onMessage?.(bot, message)),
+      emitMessage: (message) => deliver((bot) => this.deps.onMessage?.(bot, message)),
       emitEvent: (event, payload) => {
-        const lifecycle = event === 'login-added' || event === 'login-updated' || event === 'login-removed'
+        const lifecycle =
+          event === 'login-added' || event === 'login-updated' || event === 'login-removed'
         const resource = lifecycle ? (payload as { login?: Login })?.login : undefined
         if (!entry && event === 'login-added') initialLogin ??= resource
-        deliver(bot => {
+        deliver((bot) => {
           if (lifecycle) {
             upstreamRemoved = event === 'login-removed'
             applyLogin(resource)
@@ -138,37 +153,65 @@ export class AdapterRegistry {
       const current = entry
       const revision = ++profileRevision
       if (!current || current.bot.status !== 'online') return
-      void Promise.resolve().then(() => current.bot.getSelf()).then(user => {
-        if (closed || revision !== profileRevision || signal.aborted || !user || upstreamRemoved || this.entries.get(botKey(platform,current.bot.id)) !== current) return
-        if (user.id !== current.bot.selfId) return
-        announce()
-        this.changed()
-      }).catch(() => {})
+      void Promise.resolve()
+        .then(() => current.bot.getSelf())
+        .then((user) => {
+          if (
+            closed ||
+            revision !== profileRevision ||
+            signal.aborted ||
+            !user ||
+            upstreamRemoved ||
+            this.entries.get(botKey(platform, current.bot.id)) !== current
+          )
+            return
+          if (user.id !== current.bot.selfId) return
+          announce()
+          this.changed()
+        })
+        .catch(() => {})
     }
-    // Local and remote Satori connections can advertise the same sandbox login.
+
     const instanceIdentity = scoped || (platform === 'sandbox' && instance !== sandboxAdapterId)
     const wrapBot = this.deps.wrapBot
     const connection = await startAdapter(this.deps.bots, spec, config, runtime, {
-      platform, wrapBot: wrapBot && ((bot, spec) => wrapBot(bot, spec, instanceIdentity ? instance : undefined)),
+      platform,
+      wrapBot:
+        wrapBot && ((bot, spec) => wrapBot(bot, spec, instanceIdentity ? instance : undefined)),
       active: () => !signal.aborted,
-      statusChanged: reason => {
+      statusChanged: (reason) => {
         if (!entry) return
         announce()
         refreshProfile()
         entry.reason = reason ? redact(reason).slice(0, 400) : undefined
         this.changed()
       },
-    }).catch(error => {
-      if (instance && !signal.aborted) {
-        this.deps.log('适配器 ' + instance + ' 连接失败：' + redact(error?.message ?? error).slice(0, 400))
-        const failure = { instance, platform, id: '', selfId: '', status: 'error', reason: '连接失败，请查看适配器日志' }
-        this.failures.set(instance, failure)
-        signal.addEventListener('abort', () => {
-          if (this.failures.get(instance) === failure) this.failures.delete(instance)
-        }, { once: true })
-      }
-      throw error
-    }).finally(() => this.connecting.delete(attempt))
+    })
+      .catch((error) => {
+        if (instance && !signal.aborted) {
+          this.deps.log(
+            '适配器 ' + instance + ' 连接失败：' + redact(error?.message ?? error).slice(0, 400),
+          )
+          const failure = {
+            instance,
+            platform,
+            id: '',
+            selfId: '',
+            status: 'error',
+            reason: '连接失败，请查看适配器日志',
+          }
+          this.failures.set(instance, failure)
+          signal.addEventListener(
+            'abort',
+            () => {
+              if (this.failures.get(instance) === failure) this.failures.delete(instance)
+            },
+            { once: true },
+          )
+        }
+        throw error
+      })
+      .finally(() => this.connecting.delete(attempt))
     const bot = connection.bot
     if (signal.aborted) {
       await connection.dispose()
@@ -190,7 +233,15 @@ export class AdapterRegistry {
       },
     }
     previous?.announce(true)
-    entry = { announce, platform, bot, instance, handle, name: spec.name || platform, startedAt: Date.now() }
+    entry = {
+      announce,
+      platform,
+      bot,
+      instance,
+      handle,
+      name: spec.name || platform,
+      startedAt: Date.now(),
+    }
     this.entries.set(key, entry)
     applyLogin(initialLogin)
     announce()
@@ -207,7 +258,6 @@ export class AdapterRegistry {
     return handle
   }
 
-  /** 面板用：只读快照，字段都转成字符串，免得前端拿到 undefined。 */
   list(): AdapterInfo[] {
     return [...this.entries.values()].map((entry) => ({
       platform: entry.platform,
@@ -226,22 +276,37 @@ export class AdapterRegistry {
     const online = [...this.entries.values()].map(({ instance, platform, bot, reason }) => {
       const user = bot.user
       return {
-        nickname: user?.nick || user?.name, avatar: user?.avatar, nativeActions: bot.nativeActions,
-        instance: instance || '', platform, id: bot.id, selfId: bot.selfId, status: bot.status, ...(reason && { reason }),
+        nickname: user?.nick || user?.name,
+        avatar: user?.avatar,
+        nativeActions: bot.nativeActions,
+        instance: instance || '',
+        platform,
+        id: bot.id,
+        selfId: bot.selfId,
+        status: bot.status,
+        ...(reason && { reason }),
       }
     })
-    const pending = [...this.connecting.values()].filter(row => !row.signal.aborted).map(({ instance, platform }) => ({
-      instance, platform, id: '', selfId: '', status: 'connecting',
-    }))
+    const pending = [...this.connecting.values()]
+      .filter((row) => !row.signal.aborted)
+      .map(({ instance, platform }) => ({
+        instance,
+        platform,
+        id: '',
+        selfId: '',
+        status: 'connecting',
+      }))
     return [...online, ...pending, ...this.failures.values()]
   }
 
   get(id: string, platform?: string): BotLike | undefined {
     if (platform !== undefined) return this.entries.get(botKey(platform, id))?.bot
-    return findBot(Array.from(this.entries.values(), entry => entry.bot), id)
+    return findBot(
+      Array.from(this.entries.values(), (entry) => entry.bot),
+      id,
+    )
   }
 
-  /** 有增删 / 状态可能变化时通知（面板轮询之外的第二条路）。 */
   onChange(listener: () => void): () => void {
     this.listeners.add(listener)
     return () => this.listeners.delete(listener)
@@ -250,7 +315,7 @@ export class AdapterRegistry {
   async stopAll(): Promise<void> {
     this.lifetime.abort()
     this.lifetime = new AbortController()
-    const handles = [...this.entries.values()].map(entry => entry.handle)
+    const handles = [...this.entries.values()].map((entry) => entry.handle)
     for (const handle of handles) await handle.dispose().catch(() => {})
   }
 
@@ -258,9 +323,7 @@ export class AdapterRegistry {
     for (const listener of this.listeners) {
       try {
         listener()
-      } catch {
-        // 一个监听器抛错不影响别的
-      }
+      } catch {}
     }
   }
 }

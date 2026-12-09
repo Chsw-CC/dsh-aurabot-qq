@@ -14,9 +14,18 @@ function setup(config = {}) {
   let service
   let status
   const health = apply({
-    config, provide(name, api) { assert.equal(name, 'python'); service = api },
+    config,
+    provide(name, api) {
+      assert.equal(name, 'python')
+      service = api
+    },
     scope: { run: (fn, signal) => fn(signal || new AbortController().signal) },
-    server: { post: (_, handler) => { status = handler }, body: async req => req },
+    server: {
+      post: (_, handler) => {
+        status = handler
+      },
+      body: async (req) => req,
+    },
   })
   return { service, status, health }
 }
@@ -34,7 +43,7 @@ test('明确指定失效解释器时不会退回宿主；拒绝相对环境目�
   await assert.rejects(service.prepare('relative'), /绝对路径/)
 })
 
-test('检测真实解释器、版本和模块，准备并复用独立虚拟环境', async t => {
+test('检测真实解释器、版本和模块，准备并复用独立虚拟环境', async (t) => {
   const { service, status, health } = setup()
   const host = service.detect({ modules: ['json', 'aurabot_missing_module', 'ensurepip'] })
   if (!host) return t.skip('此宿主没有 Python 3')
@@ -54,20 +63,33 @@ test('检测真实解释器、版本和模块，准备并复用独立虚拟环�
   assert.equal(await service.prepare(dir), bin)
 })
 
-test('消费者按运行时注册状态访问 ctx.python，Edge TTS 通过服务读取插件环境', async t => {
+test('消费者按运行时注册状态访问 ctx.python，Edge TTS 通过服务读取插件环境', async (t) => {
   const services = new ServiceRegistry()
-  const ctx = createPluginContext({ id: 'consumer', log: {}, http: {}, onDispose(fn) { t.after(fn); return fn } },
-    { services })
+  const ctx = createPluginContext(
+    {
+      id: 'consumer',
+      log: {},
+      http: {},
+      onDispose(fn) {
+        t.after(fn)
+        return fn
+      },
+    },
+    { services },
+  )
   assert.equal(ctx.python, null)
   assert.equal((await installEdge(null, ctx.python)).ok, false)
-  const remove = services.provide('python', { detect({ executable, modules }) {
-    assert.ok(isAbsolute(executable))
-    assert.deepEqual(modules, ['edge_tts'])
-    return { path: executable, version: '3.12.9', modules: { edge_tts: true } }
-  }, async prepare(directory, { signal }) {
-    assert.ok(signal instanceof AbortSignal)
-    return directory
-  } })
+  const remove = services.provide('python', {
+    detect({ executable, modules }) {
+      assert.ok(isAbsolute(executable))
+      assert.deepEqual(modules, ['edge_tts'])
+      return { path: executable, version: '3.12.9', modules: { edge_tts: true } }
+    },
+    async prepare(directory, { signal }) {
+      assert.ok(signal instanceof AbortSignal)
+      return directory
+    },
+  })
   assert.ok(edgeInstalled(ctx.python))
   assert.equal(await ctx.python.prepare(tmpdir()), tmpdir())
   remove()

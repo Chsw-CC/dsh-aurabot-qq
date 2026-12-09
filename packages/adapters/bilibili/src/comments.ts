@@ -8,14 +8,14 @@ import { fallback } from '../../messaging.ts'
 
 const api = 'https://api.bilibili.com'
 const video = /^BV[0-9A-Za-z]{10}$/
-export const videoChannel = (channel: string) => channel.startsWith('BV:') && video.test(channel.slice(3))
+export const videoChannel = (channel: string) =>
+  channel.startsWith('BV:') && video.test(channel.slice(3))
 type Feed = 'at' | 'reply'
 type Request = (url: string, body?: URLSearchParams) => Promise<any>
 type Route = { channel: string; oid: string; root: string; rpid: string }
 type Cursor = { since: number; newest: number; id: string; time: number }
 const id = (value: unknown) => (/^[1-9]\d*$/.test(String(value ?? '')) ? String(value) : '')
 
-// Node 22 的 reviver context.source 保留尚未舍入的 JSON 数字字面量。
 export function parseResponse(text: string) {
   return JSON.parse(text, (key, value, context?: { source?: string }) =>
     typeof value === 'number' &&
@@ -26,7 +26,11 @@ export function parseResponse(text: string) {
   )
 }
 
-async function thread(request: Request, route: Pick<Route, 'oid' | 'root' | 'rpid'>, includeParent: boolean) {
+async function thread(
+  request: Request,
+  route: Pick<Route, 'oid' | 'root' | 'rpid'>,
+  includeParent: boolean,
+) {
   const found = new Map<string, any>()
   for (let page = 1; ; page++) {
     const data = await request(
@@ -53,7 +57,10 @@ async function thread(request: Request, route: Pick<Route, 'oid' | 'root' | 'rpi
     const source = found.get(route.rpid)
     const parent = found.get(id(source?.parent))
     if (source && (!includeParent || !id(source.parent) || parent)) return { source, parent }
-    if (!data?.replies?.length || page * Number(data.page?.size || 20) >= Number(data.page?.count || 0))
+    if (
+      !data?.replies?.length ||
+      page * Number(data.page?.size || 20) >= Number(data.page?.count || 0)
+    )
       return { source, parent }
   }
 }
@@ -89,7 +96,11 @@ export function commentChannel(options: {
     if (!oid || !rpid || item.root_id == null || !/^\d+$/.test(String(item.root_id))) return
     const root = id(item.root_id) || rpid
     const linked = /\/video\/(BV[0-9A-Za-z]{10})(?:[/?#]|$)/.exec(item.uri || '')?.[1]
-    if (/\/(?:opus|read|dynamic)\//.test(item.uri || '') || (item.bvid && linked && item.bvid !== linked)) return
+    if (
+      /\/(?:opus|read|dynamic)\//.test(item.uri || '') ||
+      (item.bvid && linked && item.bvid !== linked)
+    )
+      return
     let bvid = item.bvid || linked
     if (!video.test(bvid)) {
       const info = await request(api + '/x/web-interface/view?aid=' + oid).catch((error) => {
@@ -185,7 +196,9 @@ export function commentChannel(options: {
           }
           newest = Math.max(newest, at)
           for (const part of Array.isArray(row.items) ? row.items : [row]) {
-            const items = Array.isArray(part.item) ? part.item : (part.item?.items ?? [part.item ?? part])
+            const items = Array.isArray(part.item)
+              ? part.item
+              : (part.item?.items ?? [part.item ?? part])
             for (const item of items) await receive(item)
           }
         }
@@ -213,7 +226,12 @@ export function commentChannel(options: {
     }
   }
 
-  async function send(channel: string, elements: Element[], replyTo?: string, mentions: { id: string; name: string }[] = []) {
+  async function send(
+    channel: string,
+    elements: Element[],
+    replyTo?: string,
+    mentions: { id: string; name: string }[] = [],
+  ) {
     signal.throwIfAborted()
     const quotes = elements.filter((e) => e.type === 'quote' || e.type === 'reply')
     const target = quotes.length ? id(quotes[0].attrs.id) : id(replyTo)
@@ -229,7 +247,8 @@ export function commentChannel(options: {
     if (!message) throw new DeliveryError('评论正文为空', 'rejected')
     const { source } = await thread(request, route, false)
     signal.throwIfAborted()
-    if (!source || Number(source.state) < 0) throw new DeliveryError('目标评论已删除或不可见', 'rejected')
+    if (!source || Number(source.state) < 0)
+      throw new DeliveryError('目标评论已删除或不可见', 'rejected')
     const body = new URLSearchParams({
       type: '1',
       oid: route.oid,
@@ -241,11 +260,18 @@ export function commentChannel(options: {
     })
     const result = await request(api + '/x/v2/reply/add', body).catch((error) => {
       if (error.apiCode !== undefined) throw new DeliveryError(error.message, 'rejected')
-      throw new DeliveryError('评论提交结果未知，请在站内核对父评论 ' + target + ' 的回复记录', 'unknown')
+      throw new DeliveryError(
+        '评论提交结果未知，请在站内核对父评论 ' + target + ' 的回复记录',
+        'unknown',
+      )
     })
     const receipt = id(result?.rpid_str ?? result?.rpid ?? result?.reply?.rpid)
     if (!receipt) throw new DeliveryError('平台未返回新评论 ID，发送结果待核对', 'unknown')
     return { id: receipt }
   }
-  return { poll, send, message: (channel: string, rpid: string) => messages.get(channel + '/' + rpid) }
+  return {
+    poll,
+    send,
+    message: (channel: string, rpid: string) => messages.get(channel + '/' + rpid),
+  }
 }

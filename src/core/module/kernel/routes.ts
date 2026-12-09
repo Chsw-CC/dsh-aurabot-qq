@@ -1,6 +1,9 @@
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 export type RouteAccess = 'panel' | null
-export interface RouteOptions { method: HttpMethod; access?: RouteAccess }
+export interface RouteOptions {
+  method: HttpMethod
+  access?: RouteAccess
+}
 
 interface Endpoint {
   handler: (req, res) => unknown

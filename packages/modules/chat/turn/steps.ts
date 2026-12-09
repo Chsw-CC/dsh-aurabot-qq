@@ -1,14 +1,5 @@
+type AdoptInterimOptions = Partial<Record<'turn' | 'step', any>>
 
-
-type AdoptInterimOptions = Partial<Record<'turn' | 'step', any>>/**
- * 一轮里的多段正文。
- *
- * chat.everyStep 控制中间步骤的正文何时投递。分步发送时先保留当前步骤，
- * 下一步到来后发送前一步；合并模式则把不同正文保留到轮末。
- *   - rescueFromThinking：整轮一段正文都没有时，从思考里捞出她自己写定的那段。
- */
-
-/** 从一条 assistant 消息里取出思考文本（reasoning 块）。 */
 export function reasoningOf(message) {
   if (!message || !Array.isArray(message.content)) return ''
   return message.content
@@ -18,82 +9,52 @@ export function reasoningOf(message) {
     .trim()
 }
 
-/**
- * 记下当前这段正文，返回「应该现在发出去的上一段」。
- *
- * 判据只有三条：同一轮、step 递增、内容不同。是不是被工具调用劈开的不管——开关本身就是「每段都发」，
- * 由用户自己选。跨轮不发（上一轮的最后一段已经由 turn/end 发过了），两段一模一样也不发（重复刷屏）。
- */
 export function takeInterim(st, { turn, step, text }) {
   const said = String(text || '').trim()
   if (!said) return null
   const sameTurn = st.interimTurn === turn
   const laterStep = Number.isFinite(step) && (st.interimStep < 0 || step > st.interimStep)
-  const prev = sameTurn && st.interimText && laterStep && st.interimText !== said ? st.interimText : null
+  const prev =
+    sameTurn && st.interimText && laterStep && st.interimText !== said ? st.interimText : null
   st.interimTurn = turn
   st.interimText = said
   st.interimStep = Number.isFinite(step) ? step : -1
   return prev
 }
 
-/**
- * 从思考里捞出定稿。
- *
- * 模型有时把要说的话全写在思考里（`Reply:` 起草 → `Careful:` 自检 → `N lines:` 定稿），正文块是空的，
- * 于是这一轮什么都发不出去。只认「行数标记」后面那段——那是过完自检的版本；没有这个标记就返回空，
- * 宁可不发，也不把草稿或内心独白当话发出去。
- */
-const FINAL_MARK_RE = /(?:^|\n)[ \t]*(?:最终(?:回复)?|定稿|Final|(?:[0-9０-９]+|[一二三四五六七八九十两]+)[ \t]*(?:lines?|行))[ \t]*[:：]/gi
+const FINAL_MARK_RE =
+  /(?:^|\n)[ \t]*(?:最终(?:回复)?|定稿|Final|(?:[0-9０-９]+|[一二三四五六七八九十两]+)[ \t]*(?:lines?|行))[ \t]*[:：]/gi
 const TRAILING_RE = /\n[ \t]*(?:Careful|Note|Watch|Beware|自检|注意|注意点)[ \t]*[:：]/i
 
 export function rescueFromThinking(thinking) {
   const s = String(thinking || '').trim()
   if (!s) return ''
-  // 定稿可能改过几版，取最后一个标记之后的内容
+
   let last = null
   for (const m of s.matchAll(FINAL_MARK_RE)) last = m
   if (!last) return ''
   const body = s.slice(last.index + last[0].length)
-  // 定稿后面还跟着新一段自检/旁白时截掉——那不是要说的话
+
   const cut = body.search(TRAILING_RE)
   return (cut >= 0 ? body.slice(0, cut) : body).trim()
 }
 
-/**
- * chat.everyStep 的取值判定：
- *   true    每段都发
- *   false   汇总到轮末发送
- *   'auto'  这一轮出现过工具调用就并成一条，纯对话轮才分条
- * 判据只看结构（本轮有没有 tool-call 块），不猜语义，所以不会因为措辞变化抖。
- */
 export function everyStepMode(value, st) {
   if (value === 'auto') return !(st && st.sawToolCall)
   return Boolean(value)
 }
 
-/**
- * 'auto' 中途翻成「并条」时，把同一轮里还没发出去的那段正文收回来。
- *
- * 场景：纯对话轮先说了第一段（记在 interim 里等下一段），随后这一轮调了工具，
- * 模式从「分条」变成「并条」——并条分支不会再经过 takeInterim，那段就永远发不出去。
- * 返回要并进 mergedText 的文本；不是同一轮、已发过、或没有待发文本时返回 ''。
- */
-export function adoptInterim (st, { turn = 0, step = -1 } : AdoptInterimOptions = {}) {
+export function adoptInterim(st, { turn = 0, step = -1 }: AdoptInterimOptions = {}) {
   if (!st || st.interimTurn !== turn) return ''
   const text = String(st.interimText || '').trim()
   if (!text) return ''
-  // interimStep 记录的是「上一步发/存了什么」；当前步比它新才需要收，避免把当前段重复收一次。
+
   if (!(Number(st.interimStep) < Number(step))) return ''
   st.interimText = ''
   st.interimStep = -1
   return text
 }
 
-/**
- * 不分条（everyStep=false，或 'auto' 判成「这一轮调过工具」）时，把没单独发出去的段落攒起来。
- * 早先的实现是「只留最后一段」，工具轮里先说的那段就被整段吃掉了（2026-11-24 现场：
- * step5 回了提问、step6 才是结论，结果只发出 step6）。这里只做去重拼接，不改措辞。
- */
 export function mergeStepText(prev, next) {
   const a = String(prev || '').trim()
   const b = String(next || '').trim()
@@ -104,15 +65,12 @@ export function mergeStepText(prev, next) {
   return `${a}\n\n${b}`
 }
 
-/**
- * 两段话是不是「同一件事说两遍」。
- *
- * 判据只看字面：去空白与标点后取二元组集合的 Jaccard。模型把同一份结果复述两遍时，
- * 字面重合度通常在 0.7 以上；真补充（"另外还有一点"）一般在 0.2 以下。
- * 阈值由 chat.dupSimilarity 控制，默认 0.45——2026-11-24 那对真重复实测 0.49，真补充 0.03。
- */
 export function similarText(a, b) {
-  const norm = (x) => String(x || '').toLowerCase().replace(/<\/?message>/g, '').replace(/[\s\p{P}\p{S}]+/gu, '')
+  const norm = (x) =>
+    String(x || '')
+      .toLowerCase()
+      .replace(/<\/?message>/g, '')
+      .replace(/[\s\p{P}\p{S}]+/gu, '')
   const x = norm(a)
   const y = norm(b)
   if (!x || !y) return 0

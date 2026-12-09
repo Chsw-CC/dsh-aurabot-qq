@@ -1,5 +1,3 @@
-// 数据目录、JSON 读写（UTF-8 无 BOM、先写临时文件再改名）。
-
 import { readFileSync, writeFileSync, mkdirSync, renameSync, existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { pluginPackage } from './plugin-package.ts'
@@ -11,22 +9,19 @@ export function dshHome() {
   return process.env.DSH_HOME || join(homedir(), '.dsh')
 }
 
-/** 插件所有数据都放这儿：~/.dsh/plugins-data/aurabot/v2/ */
 const checkedParents = new Set<string>()
 export function dataDir(...parts) {
   const root = storageRoot()
   if (!checkedParents.has(root)) {
-    // Some storage clients request a path before the host calls prepareStorage.
     if (existsSync(join(dirname(root), 'config/.layout-v2'))) importPreviousV2(root)
     checkedParents.add(root)
   }
   if (organized(root) && parts[0] === 'modules-data' && parts[1]) {
-    return join(root,'data/plugins',pluginPackage(parts[1]),...parts.slice(2))
+    return join(root, 'data/plugins', pluginPackage(parts[1]), ...parts.slice(2))
   }
   return organized(root) ? join(root, layoutPath(parts.join('/'))) : join(root, ...parts)
 }
 
-/** ctx.dataDir() 指向的实例数据目录（不经过工作目录的链接）。 */
 export function pluginDataDir(id: string, instance?: string) {
   return dataDir('modules-data', id, ...(instance ? ['instances', instance] : []))
 }
@@ -36,18 +31,12 @@ export function ensureDir(p) {
   return p
 }
 
-// 重试间隔：只有出错才会有这一次等待，正常路径零开销
 const sleepSync = (ms) => {
-  try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms) } catch {}
+  try {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+  } catch {}
 }
 
-/**
- * 读 JSON。瞬时的读失败会重试两次再回落 fallback：
- * Windows 上杀毒 / 备份 / 同步盘会在文件被短暂占用时抛 EBUSY / EPERM，断电或进程被杀
- * 会留下 0 字节或写了一半的文件 —— 这几种几十毫秒内就自愈，但「一次失败就回落默认值」
- * 会被上层 normalize 成一份全新配置，再被启动期的写盘固化，用户只是重启了一次，
- * 配置却永久变默认。文件不存在（ENOENT）是正常情况，直接回落，不重试。
- */
 export function readJson(file, fallback) {
   for (let i = 0; i < 3; i++) {
     try {

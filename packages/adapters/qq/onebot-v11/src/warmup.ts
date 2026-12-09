@@ -1,11 +1,17 @@
 import net from 'node:net'
 
-interface Logger { info(...args: unknown[]): void; debug(...args: unknown[]): void }
+interface Logger {
+  info(...args: unknown[]): void
+  debug(...args: unknown[]): void
+}
 
 function portOpen(port: number, host = '127.0.0.1', timeoutMs = 800) {
-  return new Promise<boolean>(resolve => {
+  return new Promise<boolean>((resolve) => {
     const socket = new net.Socket()
-    const finish = (value: boolean) => { socket.destroy(); resolve(value) }
+    const finish = (value: boolean) => {
+      socket.destroy()
+      resolve(value)
+    }
     socket.setTimeout(timeoutMs)
     socket.once('connect', () => finish(true))
     socket.once('timeout', () => finish(false))
@@ -47,8 +53,11 @@ export function createWarmup(wsUrl: () => string, log: Logger) {
       probing = true
       try {
         let port = 0
-        try { port = Number(new URL(wsUrl()).port) || 0 } catch {}
-        if (port && await portOpen(port)) setPhase('onebot-ready', `OneBot 已经在 ${port} 端口监听，正在握手`)
+        try {
+          port = Number(new URL(wsUrl()).port) || 0
+        } catch {}
+        if (port && (await portOpen(port)))
+          setPhase('onebot-ready', `OneBot 已经在 ${port} 端口监听，正在握手`)
         else setPhase('onebot-wait', '正在等 OneBot 协议端监听')
       } catch (error) {
         setPhase('unknown', '正在等网关（' + (error as Error).message + '）')

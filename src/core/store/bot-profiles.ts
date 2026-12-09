@@ -40,7 +40,11 @@ function clean(value: unknown): string {
   return typeof value === 'string' ? value.trim() : ''
 }
 
-function nextProfile(existing: BotProfileRow | undefined, row: BotProfileObservation, now: number): BotProfileRow | null {
+function nextProfile(
+  existing: BotProfileRow | undefined,
+  row: BotProfileObservation,
+  now: number,
+): BotProfileRow | null {
   const instance = clean(row.instance)
   if (!instance || row.status !== 'online') return null
   const observedName = clean(row.nickname)

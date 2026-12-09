@@ -1,7 +1,13 @@
-// 正文标记：模型用 ⟦REPLY⟧ 包住要发的话，插件只取标记内。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { extractMarkedReply, stripMarkers, markerInstruction, markerApplies, REPLY_OPEN, REPLY_CLOSE } from '../../../src/chat/reply/context/reply-marker.ts'
+import {
+  extractMarkedReply,
+  stripMarkers,
+  markerInstruction,
+  markerApplies,
+  REPLY_OPEN,
+  REPLY_CLOSE,
+} from '../../../src/chat/reply/context/reply-marker.ts'
 
 test('正常：标记内的话取出来', () => {
   const r = extractMarkedReply(`${REPLY_OPEN}今天好累啊${REPLY_CLOSE}`)
@@ -10,9 +16,10 @@ test('正常：标记内的话取出来', () => {
 })
 
 test('思考写在标记外：只取标记内', () => {
-  const raw = 'Godot\'s story is funny. I could react. 先想想怎么说。'
-    + `${REPLY_OPEN}美服这局也太热闹了${REPLY_CLOSE}`
-    + '（这里又写了点别的）'
+  const raw =
+    "Godot's story is funny. I could react. 先想想怎么说。" +
+    `${REPLY_OPEN}美服这局也太热闹了${REPLY_CLOSE}` +
+    '（这里又写了点别的）'
   const r = extractMarkedReply(raw)
   assert.equal(r.found, true)
   assert.equal(r.text, '美服这局也太热闹了')
@@ -59,8 +66,6 @@ test('stripMarkers：把标记从正文里清掉', () => {
   assert.equal(stripMarkers('[[REPLY]]你好[[/REPLY]]'), '你好')
 })
 
-// 正文里普通的 `/reply`（分支名 fix/reply-marker-system-skip 之类）不是标记：
-// 以前的收尾正则两边括号都写成可选，一出现 `/reply` 就把后面整段吃掉，一句话半截消失。
 test('stripMarkers：正文里的 /reply 原样保留', () => {
   const s = '分支 fix/reply-marker-system-skip commit 8433540'
   assert.equal(stripMarkers(s), s)
@@ -79,8 +84,6 @@ test('注入的格式要求里带标记', () => {
   assert.ok(text.includes('重写'))
 })
 
-// 后台会话（目的引擎的代发决断、自动搭话裁决）输出的是「原样 / 改写 / [沉默]」，
-// 本来就不带标记；照标记去校验会把决断反复打回，最后判成不发，模块消息永远发不出去。
 test('markerApplies：真人会话要标记，system: 会话不要', () => {
   const on = { chat: { replyMarker: { enabled: true } } }
   assert.equal(markerApplies(on, 'private:3479382784#qq/adapter-onebot'), true)

@@ -1,4 +1,3 @@
-// 自驱引擎设置写在 ext.autotelic 下。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readClientSource } from '../helpers/client-source.js'

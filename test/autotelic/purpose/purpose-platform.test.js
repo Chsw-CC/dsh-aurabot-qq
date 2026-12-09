@@ -12,7 +12,7 @@ import { personaNow } from '../../../src/persona/personas.ts'
 import { isOwnerOf } from '../../../src/core/config/owners.ts'
 import { hostCtx } from '../../helpers/chat-facade.js'
 
-test('主人私聊按平台、机器人登录身份及人格投递，失效的生成与工具不能沿用', async t => {
+test('主人私聊按平台、机器人登录身份及人格投递，失效的生成与工具不能沿用', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-purpose-platform-'))
   const previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
@@ -28,52 +28,121 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
   const bob = { platform: 'telegram', botId: 'work', type: 'private', id: '1234' }
   const alice = { ...bob, platform: 'qq', botId: 'other' }
   const targets = [bob, alice]
-  const cfg = normalize({ enabled: true, owners: targets.map(t => ({ ...t, userId: t.id })),
-    speakUp: { reminderEnabled: true }, ext: { purpose: { enabled: true, minMaterials: 0 } } })
-  const bots = targets.map(t => ({ platform: t.platform, id: t.botId, selfId: t.botId + '-login', status: 'online' }))
-  const services = new Map(), sent = [], prompts = []
-  const sendPrivateMessage = async function(id, el) {
-    sent.push({ target: { platform: this.platform, botId: this.id, type: 'private', id }, text: el.attrs.content })
+  const cfg = normalize({
+    enabled: true,
+    owners: targets.map((t) => ({ ...t, userId: t.id })),
+    speakUp: { reminderEnabled: true },
+    ext: { purpose: { enabled: true, minMaterials: 0 } },
+  })
+  const bots = targets.map((t) => ({
+    platform: t.platform,
+    id: t.botId,
+    selfId: t.botId + '-login',
+    status: 'online',
+  }))
+  const services = new Map(),
+    sent = [],
+    prompts = []
+  const sendPrivateMessage = async function (id, el) {
+    sent.push({
+      target: { platform: this.platform, botId: this.id, type: 'private', id },
+      text: el.attrs.content,
+    })
     return { id: 'sent' }
   }
   for (const bot of bots) bot.sendPrivateMessage = sendPrivateMessage
-  let tools, during, answer = '<message>排练顺利吗？</message><message>明天见<br/>晚安</message>\n【目的】私人备忘'
+  let tools,
+    during,
+    answer = '<message>排练顺利吗？</message><message>明天见<br/>晚安</message>\n【目的】私人备忘'
   const reminderFns = []
-  const privatePrompt = where => reminderFns.map(fn => fn(where)).filter(Boolean).join('\n')
+  const privatePrompt = (where) =>
+    reminderFns
+      .map((fn) => fn(where))
+      .filter(Boolean)
+      .join('\n')
   const initialPersona = cfg.persona.current
   const card = { id: '', name: '小羽', body: '你喜欢听音乐。' }
   const ctx = {
     scope: createPluginScope(lifetime.signal),
-    config: { enabled: true, history: 15 }, root: { config: cfg, read: () => cfg, update() {} },
-    ...hostCtx({ personas: { current: () => card.body }, hub: {} }), bots: { list: () => bots, get: (id, p) => bots.find(b => b.id === id && b.platform === p) },
-    services:{get:()=>({level:({id,platform,botId})=>isOwnerOf(cfg,id,platform,botId)?4:1})}, dataDir: file => join(dir, file),
-    get: name => services.get(name), require: name => services.get(name), provide: (k, v) => services.set(k,v),
+    config: { enabled: true, history: 15 },
+    root: { config: cfg, read: () => cfg, update() {} },
+    ...hostCtx({ personas: { current: () => card.body }, hub: {} }),
+    bots: { list: () => bots, get: (id, p) => bots.find((b) => b.id === id && b.platform === p) },
+    services: {
+      get: () => ({
+        level: ({ id, platform, botId }) => (isOwnerOf(cfg, id, platform, botId) ? 4 : 1),
+      }),
+    },
+    dataDir: (file) => join(dir, file),
+    get: (name) => services.get(name),
+    require: (name) => services.get(name),
+    provide: (k, v) => services.set(k, v),
     logger: { info() {}, warn() {}, debug() {} },
-    on(event, fn) { if (event === 'dispose') disposers.push(fn) },
-    prompt: fn => { reminderFns.push(fn) },
-    reminder: { add: fn => { reminderFns.push(fn) } },
-    setInterval() {}, tool: factory => { tools = factory }, server: { get() {}, post() {} },
-    llm: { generate: async prompt => { prompts.push(prompt); await during?.(); return answer } },
+    on(event, fn) {
+      if (event === 'dispose') disposers.push(fn)
+    },
+    prompt: (fn) => {
+      reminderFns.push(fn)
+    },
+    reminder: {
+      add: (fn) => {
+        reminderFns.push(fn)
+      },
+    },
+    setInterval() {},
+    tool: (factory) => {
+      tools = factory
+    },
+    server: { get() {}, post() {} },
+    llm: {
+      generate: async (prompt) => {
+        prompts.push(prompt)
+        await during?.()
+        return answer
+      },
+    },
   }
   services.set('persona', { current: () => card })
   const rows = new Map()
-  const roomOf = (target, self, persona) => JSON.stringify([target.platform, target.botId, target.type, target.id, self, persona])
+  const roomOf = (target, self, persona) =>
+    JSON.stringify([target.platform, target.botId, target.type, target.id, self, persona])
   services.set('room-timeline', {
     enabled: () => true,
-    read: (target, self, persona) => { const room = roomOf(target, self, persona); return { room, busy: false, revision: (rows.get(room) || []).length, messages: rows.get(room) || [] } },
-    record: (target, self, persona, line) => { const room = roomOf(target, self, persona); rows.set(room, [...(rows.get(room) || []), line]) },
+    read: (target, self, persona) => {
+      const room = roomOf(target, self, persona)
+      return {
+        room,
+        busy: false,
+        revision: (rows.get(room) || []).length,
+        messages: rows.get(room) || [],
+      }
+    },
+    record: (target, self, persona, line) => {
+      const room = roomOf(target, self, persona)
+      rows.set(room, [...(rows.get(room) || []), line])
+    },
   })
   const timeline = services.get('room-timeline')
-  const say = (target, text) => timeline.record(target, ctx.bots.get(target.botId, target.platform).selfId, card.id,
-    { role: 'user', speaker: '主人', text, at: Date.now() })
+  const say = (target, text) =>
+    timeline.record(target, ctx.bots.get(target.botId, target.platform).selfId, card.id, {
+      role: 'user',
+      speaker: '主人',
+      text,
+      at: Date.now(),
+    })
   say(bob, '明天要第一次上台演出，有点紧张。')
   say(alice, '保密的另一场音乐会')
   const purpose = apply(ctx)
   const accountKey = (target, selfId) => JSON.stringify([target.platform, target.botId, selfId])
   const bobKey = accountKey(bob, bots[0].selfId)
-  cfg.inboundAccess = { ...cfg.inboundAccess, privateUsers: [{ platform: bob.platform, botId: bob.botId, id: 'friend-1' }] }
-  cfg.speakUp.accounts = { [bobKey]: { idleMinutes: 10, allow: ['friend-1', 'not-allowed'] },
-    [accountKey(alice, bots[1].selfId)]: { idleMinutes: 180, reminderEnabled: false } }
+  cfg.inboundAccess = {
+    ...cfg.inboundAccess,
+    privateUsers: [{ platform: bob.platform, botId: bob.botId, id: 'friend-1' }],
+  }
+  cfg.speakUp.accounts = {
+    [bobKey]: { idleMinutes: 10, allow: ['friend-1', 'not-allowed'] },
+    [accountKey(alice, bots[1].selfId)]: { idleMinutes: 180, reminderEnabled: false },
+  }
   assert.equal(purpose.settings(alice).idleMinutes, 180)
   assert.equal(purpose.settings(bob).idleMinutes, 10)
   assert.equal(purpose.settings(bob).reminderEnabled, true)
@@ -87,33 +156,64 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
   assert.equal((await purpose.fire()).outcome, 'select-owner')
   assert.deepEqual(purpose.targets(), targets)
   assert.equal((await purpose.fire('手动', bob)).outcome, 'sent')
-  assert.deepEqual(sent, [{target: bob, text: '排练顺利吗？'}, {target: bob, text: '明天见\n晚安'}])
+  assert.deepEqual(sent, [
+    { target: bob, text: '排练顺利吗？' },
+    { target: bob, text: '明天见\n晚安' },
+  ])
   assert.match(prompts[0].text, /第一次上台/)
   assert.doesNotMatch(prompts[0].text, /保密的另一场音乐会/)
-  assert.deepEqual(timeline.read(bob, bots[0].selfId, card.id).messages.slice(-2).map(row => row.text), sent.map(row => row.text))
+  assert.deepEqual(
+    timeline
+      .read(bob, bots[0].selfId, card.id)
+      .messages.slice(-2)
+      .map((row) => row.text),
+    sent.map((row) => row.text),
+  )
 
   const alsoWork = { ...bob, botId: 'work-2' }
-  bots.push({ platform: bob.platform, id: alsoWork.botId, selfId: 'second-login', status: 'online', sendPrivateMessage })
-  delete cfg.owners.find(owner => owner.platform === bob.platform).botId
+  bots.push({
+    platform: bob.platform,
+    id: alsoWork.botId,
+    selfId: 'second-login',
+    status: 'online',
+    sendPrivateMessage,
+  })
+  delete cfg.owners.find((owner) => owner.platform === bob.platform).botId
   assert.deepEqual(purpose.targets(), [bob, alice, alsoWork])
   assert.equal((await purpose.fire()).outcome, 'select-owner')
   assert.equal((await purpose.fire('手动', alsoWork)).outcome, 'sent')
-  assert.deepEqual(sent.splice(2).map(row => row.target), [alsoWork, alsoWork])
+  assert.deepEqual(
+    sent.splice(2).map((row) => row.target),
+    [alsoWork, alsoWork],
+  )
 
   const where = { target: bob, chat: { kind: 'private', userId: bob.id } }
-  const list = tools(where).find(t => t.name === 'aura-tool-purpose_list_reminders')
+  const list = tools(where).find((t) => t.name === 'aura-tool-purpose_list_reminders')
   const aliceEngine = purpose.select(alice)
   assert.deepEqual(await list.execute({}), [])
   assert.deepEqual(tools({ ...where, target: { ...bob, id: 'another' } }), [])
   assert.deepEqual(tools({ ...where, target: { ...bob, type: 'group' } }), [])
 
   const tomorrow = new Date(Date.now() + 86400000)
-  const at = tomorrow.getFullYear() + '-' + String(tomorrow.getMonth() + 1).padStart(2, '0') + '-' + String(tomorrow.getDate()).padStart(2, '0') + ' 12:00'
+  const at =
+    tomorrow.getFullYear() +
+    '-' +
+    String(tomorrow.getMonth() + 1).padStart(2, '0') +
+    '-' +
+    String(tomorrow.getDate()).padStart(2, '0') +
+    ' 12:00'
   cfg.persona.dataOwner = initialPersona
   cfg.persona.bindings = [{ ...bob, persona: 'xiaohui' }]
   const secondCard = { id: 'xiaohui', name: '小绘精灵', body: '你是小绘精灵。' }
-  services.set('persona', { current: () => personaNow(cfg) === secondCard.id ? secondCard : card })
-  timeline.record(bob, bots[0].selfId, secondCard.id, { role: 'user', speaker: '主人', text: '今天是合奏彩排。', at: Date.now() })
+  services.set('persona', {
+    current: () => (personaNow(cfg) === secondCard.id ? secondCard : card),
+  })
+  timeline.record(bob, bots[0].selfId, secondCard.id, {
+    role: 'user',
+    speaker: '主人',
+    text: '今天是合奏彩排。',
+    at: Date.now(),
+  })
   const engine = purpose.select(bob)
   const reminder = engine.addReminder(at, '排练')
   assert.equal(reminder.ok, true)
@@ -123,7 +223,14 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
   assert.deepEqual(purpose.state(bob).reminders, [])
   cfg.persona.bindings = [{ ...bob, persona: 'xiaohui' }]
   assert.equal(purpose.closeReminder(reminder.id, bob).ok, true)
-  const due = purpose.select(bob).addReminder(at.replace('12:00','14:50'), '下午 3 点面试，还有 10 分钟', 'fixed', '明天下午有面试')
+  const due = purpose
+    .select(bob)
+    .addReminder(
+      at.replace('12:00', '14:50'),
+      '下午 3 点面试，还有 10 分钟',
+      'fixed',
+      '明天下午有面试',
+    )
   services.set('upcoming-care', { suggest: careSuggestion })
   assert.equal(due.ok, true)
   const actualNow = Date.now
@@ -143,27 +250,41 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
     const callsBeforeAlarm = prompts.length
     Date.now = () => dueAt + 1
     const record = timeline.record
-    timeline.record = () => { throw new Error('模拟平台确认后聊天记录写入失败') }
+    timeline.record = () => {
+      throw new Error('模拟平台确认后聊天记录写入失败')
+    }
     try {
       assert.equal(await purpose.select(bob).tick(), true)
-    } finally { timeline.record = record }
+    } finally {
+      timeline.record = record
+    }
     assert.deepEqual(purpose.state(bob).reminders, [])
     const deliveries = sent.splice(beforeDelivery)
     assert.equal(prompts.length, callsBeforeAlarm)
-    assert.deepEqual(deliveries.map(row => row.text), ['提醒你：下午 3 点面试，还有 10 分钟'])
+    assert.deepEqual(
+      deliveries.map((row) => row.text),
+      ['提醒你：下午 3 点面试，还有 10 分钟'],
+    )
     for (const item of deliveries) assert.deepEqual(item.target, bob)
 
     Date.now = () => evening.getTime()
-    const second = engine.addReminder(at.replace('12:00','14:50'), '资格复试', 'fixed', '第一次参加资格复试')
+    const second = engine.addReminder(
+      at.replace('12:00', '14:50'),
+      '资格复试',
+      'fixed',
+      '第一次参加资格复试',
+    )
     assert.equal(second.ok, true)
     answer = '<message>明天复试加油，今晚早点休息。</message>'
     assert.equal((await purpose.fire('手动', bob)).outcome, 'sent')
     assert.match(prompts.at(-1).text, /第一次参加资格复试/)
-    assert.deepEqual(sent.splice(beforeDelivery), [{ target: bob, text: '明天复试加油，今晚早点休息。' }])
+    assert.deepEqual(sent.splice(beforeDelivery), [
+      { target: bob, text: '明天复试加油，今晚早点休息。' },
+    ])
     assert.equal(purpose.state(bob).reminders[0].id, second.id)
     const appointments = tools(where)
-    const add = appointments.find(tool => tool.name === 'aura-tool-purpose_set_reminder')
-    const cancel = appointments.find(tool => tool.name === 'aura-tool-purpose_close_reminder')
+    const add = appointments.find((tool) => tool.name === 'aura-tool-purpose_set_reminder')
+    const cancel = appointments.find((tool) => tool.name === 'aura-tool-purpose_close_reminder')
     const grocery = await add.execute({ at: at.replace('12:00', '14:50'), note: '买水果' })
     assert.equal(grocery.ok, true)
     const morning = new Date(dueAt)
@@ -186,18 +307,30 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
     }
     try {
       assert.equal(await purpose.select(bob).tick(), true)
-    } finally { bots[0].sendPrivateMessage = transport }
+    } finally {
+      bots[0].sendPrivateMessage = transport
+    }
     assert.equal(lateCancellation.ok, false)
     assert.deepEqual(sent.splice(beforeDelivery), [{ target: bob, text: '提醒你：买水果' }])
-  } finally { Date.now = actualNow }
+  } finally {
+    Date.now = actualNow
+  }
 
-  const review = () => purpose.brokerReview({ to: 'private:1234#telegram/work', text: '原消息', moduleId: 'news' })
+  const review = () =>
+    purpose.brokerReview({ to: 'private:1234#telegram/work', text: '原消息', moduleId: 'news' })
   answer = '<message>改写后的消息</message>'
-  assert.deepEqual(await review(), { ok: true, send: true, text: '<message>改写后的消息</message>', reviewed: true })
+  assert.deepEqual(await review(), {
+    ok: true,
+    send: true,
+    text: '<message>改写后的消息</message>',
+    reviewed: true,
+  })
   assert.match(prompts.at(-1).system, /小绘精灵/)
   assert.match(prompts.at(-1).text, /合奏彩排/)
   assert.doesNotMatch(prompts.at(-1).text, /第一次上台|保密的另一场音乐会/)
-  during = () => { cfg.persona.bindings = [] }
+  during = () => {
+    cfg.persona.bindings = []
+  }
   assert.equal((await review()).send, false)
   during = undefined
   answer = '[沉默]'
@@ -210,15 +343,21 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
   }
   during = () => say(bob, '已经演完啦。')
   assert.equal(await generateDraft(), false)
-  during = () => { cfg.persona.current = 'other-card' }
+  during = () => {
+    cfg.persona.current = 'other-card'
+  }
   assert.equal(await generateDraft(), false)
   cfg.persona.current = initialPersona
-  during = () => { bots[0].selfId = 'new-login' }
+  during = () => {
+    bots[0].selfId = 'new-login'
+  }
   assert.equal(await generateDraft(), false)
   assert.deepEqual(timeline.read(bob, 'new-login', card.id).messages, [])
   assert.equal((await list.execute({})).ok, false)
   assert.equal(purpose.select(alice), aliceEngine)
-  during = () => { cfg.owners = cfg.owners.filter(owner => owner.platform !== 'telegram') }
+  during = () => {
+    cfg.owners = cfg.owners.filter((owner) => owner.platform !== 'telegram')
+  }
   say(bob, '换号后的单独会话。')
   assert.equal(await generateDraft(), false)
   assert.equal(sent.length, 2)
@@ -226,11 +365,11 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
 
 test('提前关心只考虑本地时间前一晚，同一个预约只评估一次', () => {
   const at = new Date(2026, 11, 2, 14, 50).getTime()
-  const appointment = { id:'interview', at, careTopic:'明天下午面试', careReviewed:false }
+  const appointment = { id: 'interview', at, careTopic: '明天下午面试', careReviewed: false }
   const evening = new Date(2026, 11, 1, 20).getTime()
   assert.equal(careSuggestion([appointment], evening)?.id, appointment.id)
   assert.equal(careSuggestion([appointment], evening - 4 * 3600_000), undefined)
   assert.equal(careSuggestion([appointment], at), undefined)
-  assert.equal(careSuggestion([{...appointment, careReviewed:true}], evening), undefined)
-  assert.equal(careSuggestion([{...appointment, careTopic:''}], evening), undefined)
+  assert.equal(careSuggestion([{ ...appointment, careReviewed: true }], evening), undefined)
+  assert.equal(careSuggestion([{ ...appointment, careTopic: '' }], evening), undefined)
 })

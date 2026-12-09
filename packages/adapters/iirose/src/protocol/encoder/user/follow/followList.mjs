@@ -1,50 +1,41 @@
-import { parseAvatar } from '../../../utils/utils.mjs';
-import { decode } from '../../../utils/entities.mjs';
-/**
- * 生成获取用户关注和粉丝列表的指令
- * @param uid 用户uid
- * @returns {string}
- */
+import { parseAvatar } from '../../../utils/utils.mjs'
+import { decode } from '../../../utils/entities.mjs'
+
 export const getFollowAndFansPacket = (uid) => {
-    return `+^${uid}`;
-};
-/**
- * 解析服务器返回的关注和粉丝数据
- * @param data 原始数据字符串
- * @returns {FollowList | null}
- */
+  return `+^${uid}`
+}
+
 export const parseFollowAndFans = (data) => {
-    if (!data.startsWith('|^')) {
-        return null;
-    }
-    // 处理没有关注和粉丝的情况
-    if (data === '|^"<"<') {
-        return { following: [], fans: [] };
-    }
-    // 名字和头像由 '<' 分隔
-    const parts = data.split('<');
-    if (parts.length < 2)
-        return { following: [], fans: [] };
-    const allNamesRaw = parts[0];
-    const allAvatarsRaw = parts[1];
-    // 从名字部分解析关注和粉丝
-    const namesPayload = allNamesRaw.substring(2); // 移除 '|^'
-    const [followingNamesRaw, fanNamesRaw] = namesPayload.split('"');
-    const followingNames = followingNamesRaw.split("'").filter(Boolean);
-    const fanNames = fanNamesRaw.split("'").filter(Boolean);
-    // 从头像部分解析关注和粉丝
-    const [followingAvatarsRaw, fanAvatarsRaw] = allAvatarsRaw.split('"');
-    const followingAvatars = followingAvatarsRaw.split("'").filter(Boolean);
-    const fanAvatars = fanAvatarsRaw.split("'").filter(Boolean);
-    // 组合关注列表
-    const following = followingNames.map((name, i) => ({
-        name: decode(name),
-        avatar: parseAvatar(decode(followingAvatars[i] || '')),
-    }));
-    // 组合粉丝列表
-    const fans = fanNames.map((name, i) => ({
-        name: decode(name),
-        avatar: parseAvatar(decode(fanAvatars[i] || '')),
-    }));
-    return { following, fans };
-};
+  if (!data.startsWith('|^')) {
+    return null
+  }
+
+  if (data === '|^"<"<') {
+    return { following: [], fans: [] }
+  }
+
+  const parts = data.split('<')
+  if (parts.length < 2) return { following: [], fans: [] }
+  const allNamesRaw = parts[0]
+  const allAvatarsRaw = parts[1]
+
+  const namesPayload = allNamesRaw.substring(2)
+  const [followingNamesRaw, fanNamesRaw] = namesPayload.split('"')
+  const followingNames = followingNamesRaw.split("'").filter(Boolean)
+  const fanNames = fanNamesRaw.split("'").filter(Boolean)
+
+  const [followingAvatarsRaw, fanAvatarsRaw] = allAvatarsRaw.split('"')
+  const followingAvatars = followingAvatarsRaw.split("'").filter(Boolean)
+  const fanAvatars = fanAvatarsRaw.split("'").filter(Boolean)
+
+  const following = followingNames.map((name, i) => ({
+    name: decode(name),
+    avatar: parseAvatar(decode(followingAvatars[i] || '')),
+  }))
+
+  const fans = fanNames.map((name, i) => ({
+    name: decode(name),
+    avatar: parseAvatar(decode(fanAvatars[i] || '')),
+  }))
+  return { following, fans }
+}

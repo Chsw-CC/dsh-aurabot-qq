@@ -2,17 +2,18 @@ import React from './ui/react.ts'
 import { useState, useEffect } from './ui/react.ts'
 import { cx } from './ui/ui.ts'
 
-// 自动记忆原本按来源分别限额；调整总数时按当前比例分配整数名额。
 const MEMORY_CAPACITY_DEFAULT = { auto: 2000, event: 600, diary: 400 }
 
-// 「翻一翻」首屏一页 60 条，后面的点「加载更多」再取；不要一次拉 300 条。
 const MEMORY_PAGE_SIZE = 60
 
 const memoryCapacity = (value) =>
   Object.fromEntries(
     Object.entries(MEMORY_CAPACITY_DEFAULT).map(([key, fallback]) => {
       const n = Number(value?.[key])
-      return [key, value?.[key] != null && Number.isFinite(n) ? Math.max(0, Math.floor(n)) : fallback]
+      return [
+        key,
+        value?.[key] != null && Number.isFinite(n) ? Math.max(0, Math.floor(n)) : fallback,
+      ]
     }),
   )
 
@@ -45,7 +46,6 @@ const SOURCE = {
   abstract: '长期印象',
 }
 
-// 人物记忆的数据直接保存，不走全局设置草稿。
 const PERSON_FIELDS = [
   ['alias', '称呼'],
   ['style', '说话方式'],
@@ -76,9 +76,8 @@ const memoryEnded = (m) => Boolean(m.invalidAt || (m.validUntil && m.validUntil 
 
 const FACES = ['#4d7fc4', '#3e9c8f', '#8a6fc0', '#c07a4d', '#c05f7e', '#5f8f4e']
 
-const faceColor = (qq) => FACES[[...String(qq)].reduce((n, c) => n + c.charCodeAt(0), 0) % FACES.length]
-
-/** 头像，读不到就用名字的第一个字。 */
+const faceColor = (qq) =>
+  FACES[[...String(qq)].reduce((n, c) => n + c.charCodeAt(0), 0) % FACES.length]
 
 function PersonFace({ p, big = false }) {
   const [broken, setBroken] = useState(false)

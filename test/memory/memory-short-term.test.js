@@ -1,5 +1,5 @@
 import { tempV2Dir } from '../helpers/v2-data.js'
-import {testDatabase} from '../helpers/database.js'
+import { testDatabase } from '../helpers/database.js'
 import { test } from 'node:test'
 import { cleanupDir } from '../helpers/cleanup.js'
 import assert from 'node:assert/strict'
@@ -20,19 +20,36 @@ async function setup(t) {
   const dir = tempV2Dir(join(tmpdir(), 'short-term-'))
   const previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
-  const cfg = normalize({ owners: [{ platform: 'qq', userId: String(QQ) }], model: { provider: 'p', model: 'm' }, memory: { dailyConsolidate: false, keepChatlogDays: -1, gistEnabled: false } })
+  const cfg = normalize({
+    owners: [{ platform: 'qq', userId: String(QQ) }],
+    model: { provider: 'p', model: 'm' },
+    memory: { dailyConsolidate: false, keepChatlogDays: -1, gistEnabled: false },
+  })
   const calls = []
   let answer = '正在聊旅行，还答应帮忙查路线。'
   let hook = null
-  const dsh = { get: () => null, llm: { async *stream({ system, messages }) {
-    calls.push({ system, text: messages[0].content[0].text })
-    if (hook) await hook()
-    if (answer instanceof Error) throw answer
-    yield { type: 'text-delta', text: answer }
-    yield { type: 'finish', reason: { kind: 'completed' } }
-  } } }
-  const database = await testDatabase(t,'sqlite',join(dir,'database.sqlite'))
-  const hub = createHub({ services:name=>name === 'database' ? database : undefined, dsh, getConfig: () => cfg, log, onebot: {}, stickers: {}, tts: {} })
+  const dsh = {
+    get: () => null,
+    llm: {
+      async *stream({ system, messages }) {
+        calls.push({ system, text: messages[0].content[0].text })
+        if (hook) await hook()
+        if (answer instanceof Error) throw answer
+        yield { type: 'text-delta', text: answer }
+        yield { type: 'finish', reason: { kind: 'completed' } }
+      },
+    },
+  }
+  const database = await testDatabase(t, 'sqlite', join(dir, 'database.sqlite'))
+  const hub = createHub({
+    services: (name) => (name === 'database' ? database : undefined),
+    dsh,
+    getConfig: () => cfg,
+    log,
+    onebot: {},
+    stickers: {},
+    tts: {},
+  })
   const memory = createMemoryStore({ dsh, getConfig: () => cfg, hub, log })
   t.after(() => {
     hub.dispose()
@@ -40,18 +57,34 @@ async function setup(t) {
     else process.env.AURABOT_DATA_DIR = previous
     cleanupDir(dir)
   })
-  return { cfg, hub, memory, calls, answer: (value) => { answer = value }, hook: (value) => { hook = value }, state: () => readMemoryState(dir) }
+  return {
+    cfg,
+    hub,
+    memory,
+    calls,
+    answer: (value) => {
+      answer = value
+    },
+    hook: (value) => {
+      hook = value
+    },
+    state: () => readMemoryState(dir),
+  }
 }
 
-const note = (memory, via, text, at, qq = QQ) => memory.noteVia({ via, chatId: chat(qq).chatId, who: 'user', text, at })
+const note = (memory, via, text, at, qq = QQ) =>
+  memory.noteVia({ via, chatId: chat(qq).chatId, who: 'user', text, at })
 
-test('同号用户在不同平台和同平台第二账号的流水分别生成摘要', async t => {
+test('同号用户在不同平台和同平台第二账号的流水分别生成摘要', async (t) => {
   const { memory, calls, answer, cfg, state } = await setup(t)
   cfg.memory.profileOnlyAcquainted = false
   const rooms = ['private:42#matrix/home', 'private:42#matrix/work', 'private:42#telegram/home']
   for (const [i, chatId] of rooms.entries()) {
     const text = '旅行计划' + i
-    assert.ok((await memory.noteVia({ chatId, via: 'inbox', who: 'user', text, at: Date.now() - 300000 })).ok)
+    assert.ok(
+      (await memory.noteVia({ chatId, via: 'inbox', who: 'user', text, at: Date.now() - 300000 }))
+        .ok,
+    )
     answer('近期印象' + i)
     await memory.tick()
     assert.equal(calls.length, i + 1)
@@ -74,14 +107,23 @@ test('空闲后跨平台整合，使用范围只限本人私聊', async (t) => {
   assert.match(memory.recallHint(chat(QQ), '继续'), /正在聊旅行/)
   assert.match(memory.contextVia({ chatId: chat(QQ).chatId }), /正在聊旅行/)
   assert.doesNotMatch(memory.recallHint(chat(OTHER), '继续'), /正在聊旅行/)
-  assert.doesNotMatch(memory.recallHint({ kind: 'group', chatId: 'group:123#qq/adapter-onebot', groupId: '123', userId: QQ }, '继续'), /正在聊旅行/)
-  assert.equal(memory.personaPerson(QQ).reflections.find(r => r.key === chat(QQ).chatId).shortTerm.text, '正在聊旅行，还答应帮忙查路线。')
+  assert.doesNotMatch(
+    memory.recallHint(
+      { kind: 'group', chatId: 'group:123#qq/adapter-onebot', groupId: '123', userId: QQ },
+      '继续',
+    ),
+    /正在聊旅行/,
+  )
+  assert.equal(
+    memory.personaPerson(QQ).reflections.find((r) => r.key === chat(QQ).chatId).shortTerm.text,
+    '正在聊旅行，还答应帮忙查路线。',
+  )
   await memory.tick()
   assert.equal(calls.length, 1)
   answer('旅行计划改为下周，对方有点累。')
   await hub.logChat(`private:${QQ}#qq/adapter-onebot`, '主人', '改到下周', QQ, { at: now - 1000 })
   await memory.tick()
-  assert.equal(calls.length, 2) // 抖音切到 QQ
+  assert.equal(calls.length, 2)
   assert.match(calls[1].text, /旧印象.*正在聊旅行/)
   assert.equal(state().shortTerm[chat(QQ).chatId].text, '旅行计划改为下周，对方有点累。')
   assert.doesNotMatch(state().shortTerm[chat(QQ).chatId].text, /答应帮忙查路线/)
@@ -121,7 +163,10 @@ test('过期、关闭和忘掉都不再使用；忘掉期间的结果丢弃', as
   await memory.tick()
   assert.equal(calls.length, 1)
   cfg.memory.shortTerm = true
-  hook(async () => { await memory.handleCommand(chat(QQ), '忘掉计划去旅行'); hook(null) })
+  hook(async () => {
+    await memory.handleCommand(chat(QQ), '忘掉计划去旅行')
+    hook(null)
+  })
   await memory.tick()
   assert.equal(state().shortTerm?.[chat(QQ).chatId], undefined)
   assert.doesNotMatch(memory.contextVia({ chatId: chat(QQ).chatId }), /正在聊旅行/)

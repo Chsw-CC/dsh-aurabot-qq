@@ -1,4 +1,3 @@
-// 本地接口：模板、开关、脚本改完立即生效、出错记录、生图返回值统一、翻唱报错翻译。
 import { test, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync, existsSync, readFileSync } from 'node:fs'
@@ -9,7 +8,11 @@ let L
 let cfg
 let normalize
 const logs = []
-const log = { info: (...a) => logs.push(a.join(' ')), warn: (...a) => logs.push(a.join(' ')), debug() {} }
+const log = {
+  info: (...a) => logs.push(a.join(' ')),
+  warn: (...a) => logs.push(a.join(' ')),
+  debug() {},
+}
 
 before(async () => {
   process.env.AURABOT_DATA_DIR = mkdtempSync(join(tmpdir(), 'aurabot-local-'))
@@ -19,7 +22,15 @@ before(async () => {
 })
 
 test('默认都关着；生成模板（带说明，不覆盖已有的）', () => {
-  assert.deepEqual(cfg.local, { ffmpegPath: '', tts: false, image: false, song: false, asr: false, video: false, videoTimeoutMin: 20 })
+  assert.deepEqual(cfg.local, {
+    ffmpegPath: '',
+    tts: false,
+    image: false,
+    song: false,
+    asr: false,
+    video: false,
+    videoTimeoutMin: 20,
+  })
   const local = L.createLocal({ getConfig: () => cfg, log })
   assert.equal(local.active('tts'), false)
   const r = local.template('tts')
@@ -39,10 +50,13 @@ test('默认都关着；生成模板（带说明，不覆盖已有的）', () =>
 test('开关打开就接管；脚本改完不用重启；出错有记录', async () => {
   const local = L.createLocal({ getConfig: () => cfg, log })
   cfg.local.tts = true
-  writeFileSync(local.pathOf('tts'), 'export default async ({ text, outDir }) => ({ file: outDir + "/a-" + text + ".wav" })')
+  writeFileSync(
+    local.pathOf('tts'),
+    'export default async ({ text, outDir }) => ({ file: outDir + "/a-" + text + ".wav" })',
+  )
   assert.equal(local.active('tts'), true)
   assert.match(L.fileOf(await local.call('tts', { text: '一' })), /a-一\.wav$/)
-  // 改脚本（修改时间变了）立刻用新的
+
   await new Promise((r) => setTimeout(r, 30))
   writeFileSync(local.pathOf('tts'), 'export default async () => { throw new Error("服务没开") }')
   await assert.rejects(local.call('tts', { text: '二' }), /服务没开/)
@@ -61,7 +75,11 @@ test('根 logger 只有 child、没有 warn 时，真实错误照常抛出，日
   const local = L.createLocal({ getConfig: () => cfg, log: root })
   cfg.local.tts = true
   writeFileSync(local.pathOf('tts'), 'export default async () => { throw new Error("服务没开") }')
-  await assert.rejects(local.call('tts', { text: 'x' }), /服务没开/, '不能把真实错误盖成 logger 的 TypeError')
+  await assert.rejects(
+    local.call('tts', { text: 'x' }),
+    /服务没开/,
+    '不能把真实错误盖成 logger 的 TypeError',
+  )
   assert.match(warns.join('\n'), /语音合成.*服务没开/)
   cfg.local.tts = false
 })
@@ -69,14 +87,20 @@ test('根 logger 只有 child、没有 warn 时，真实错误照常抛出，日
 test('生图：脚本返回 Buffer / base64 / 文件都认；接管后不需要在线生图服务', async () => {
   const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3])
   assert.deepEqual(await L.toImageBuffer(png), png)
-  assert.deepEqual(await L.toImageBuffer({ base64: 'data:image/png;base64,' + png.toString('base64') }), png)
+  assert.deepEqual(
+    await L.toImageBuffer({ base64: 'data:image/png;base64,' + png.toString('base64') }),
+    png,
+  )
   const f = join(tmpdir(), 'aurabot-local-img.png')
   writeFileSync(f, png)
   assert.deepEqual(await L.toImageBuffer({ file: f }), png)
   await assert.rejects(L.toImageBuffer({}), /没返回图片/)
   const local = L.createLocal({ getConfig: () => cfg, log })
   local.template('image')
-  writeFileSync(local.pathOf('image'), `export default async ({ prompt, size }) => ({ base64: Buffer.from(prompt + '|' + size).toString('base64') })`)
+  writeFileSync(
+    local.pathOf('image'),
+    `export default async ({ prompt, size }) => ({ base64: Buffer.from(prompt + '|' + size).toString('base64') })`,
+  )
   const { createImageGen } = await import('../../packages/modules/imagegen/engine.ts')
   const gen = createImageGen({ getConfig: () => cfg, log, local })
   assert.equal(cfg.local.image, false)
@@ -88,11 +112,21 @@ test('生图：脚本返回 Buffer / base64 / 文件都认；接管后不需要�
 
 test('翻唱报错翻译成人话；本地换声接管时不需要内置音色', async () => {
   const studio = await import('../../packages/modules/song/studio/index.ts')
-  assert.match(studio.explainSongError('RuntimeError: Error(s) in loading state_dict for Synthesizer: size mismatch for enc_p'), /不兼容/)
+  assert.match(
+    studio.explainSongError(
+      'RuntimeError: Error(s) in loading state_dict for Synthesizer: size mismatch for enc_p',
+    ),
+    /不兼容/,
+  )
   assert.match(studio.explainSongError('torch.OutOfMemoryError: CUDA out of memory'), /显存/)
   assert.equal(studio.explainSongError('网易云上没搜到「x」'), '网易云上没搜到「x」')
-  const denied = studio.explainSongError("RuntimeError: Failed to instantiate Roformer model: [Errno 13] Permission denied: 'E:\\\\Aurabot\\\\rvc\\\\separator-models\\\\model_bs_roformer_ep_317_sdr_12.9755.ckpt'.")
-  assert.ok(denied.includes('读不了「E:\\Aurabot\\rvc\\separator-models\\model_bs_roformer'), denied)
+  const denied = studio.explainSongError(
+    "RuntimeError: Failed to instantiate Roformer model: [Errno 13] Permission denied: 'E:\\\\Aurabot\\\\rvc\\\\separator-models\\\\model_bs_roformer_ep_317_sdr_12.9755.ckpt'.",
+  )
+  assert.ok(
+    denied.includes('读不了「E:\\Aurabot\\rvc\\separator-models\\model_bs_roformer'),
+    denied,
+  )
   assert.match(denied, /杀毒/)
 })
 
@@ -108,7 +142,7 @@ test('模型文件能读就放行，不存在的跳过', async () => {
 
 test('五种脚本存在即接管，可替换模板，修改后的文件不会被旧删除请求移除', async () => {
   const local = L.createLocal({ getConfig: () => normalize({}), log })
-  for (const {slot} of local.status()) {
+  for (const { slot } of local.status()) {
     if (local.active(slot)) local.remove(slot, local.digest(slot))
     assert.equal(local.active(slot), false)
     local.template(slot)
@@ -128,12 +162,20 @@ test('五种脚本存在即接管，可替换模板，修改后的文件不会�
 test('外部直接放入和删除文件会通知服务层', async () => {
   const local = L.createLocal({ getConfig: () => cfg, log })
   const { unlinkSync } = await import('node:fs')
-  const changed = expected => new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => { off(); reject(Error('等待文件变化超时')) }, 5000)
-    const off = local.watch(() => {
-      if (local.active('asr') === expected) { clearTimeout(timeout); off(); resolve() }
+  const changed = (expected) =>
+    new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        off()
+        reject(Error('等待文件变化超时'))
+      }, 5000)
+      const off = local.watch(() => {
+        if (local.active('asr') === expected) {
+          clearTimeout(timeout)
+          off()
+          resolve()
+        }
+      })
     })
-  })
   const added = changed(true)
   writeFileSync(local.pathOf('asr'), 'export default () => "external"')
   await added

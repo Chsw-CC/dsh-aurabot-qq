@@ -1,11 +1,17 @@
 import { testDatabase } from '../../helpers/database.js'
-// 向量检索只使用假接口，不访问网络。
+
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { normalize, publicConfig, mergeFromPanel, saveConfig, loadConfig } from '../../../src/core/config/index.ts'
+import {
+  normalize,
+  publicConfig,
+  mergeFromPanel,
+  saveConfig,
+  loadConfig,
+} from '../../../src/core/config/index.ts'
 import { initUsage, closeUsage, usageReport } from '../../../src/core/llm/usage/usage.ts'
 import { createVectorIndex } from '../../../packages/modules/memory/engine/vector/index.ts'
 import { buildIndex, createMemoryStore, memoryLine, search } from '../../helpers/memory-engine.js'
@@ -21,15 +27,45 @@ function setup(t, fetchImpl) {
   const dir = tempV2Dir(join(tmpdir(), 'aurabot-vector-'))
   const old = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
-  const cfg = normalize({ owners: [{ platform: 'qq', userId: String(OWNER) }], memory: { dailyConsolidate: false, vector: { enabled: true, baseUrl: 'http://localhost:1234/v1/', model: 'fake', apiKey: '秘密密钥', batchSize: 32, queryTimeoutMs: 2000 } } })
-  const hub = { chatLogDays: () => [], chatLogOf: () => [], speakersOf: () => [FRIEND], turnSenders: () => [FRIEND] }
-  const calls = []
-  const fake = fetchImpl || (async (url, options) => {
-    const body = JSON.parse(options.body)
-    calls.push({ url, options, body })
-    const vectorOf = (text) => /宠物|橘猫|猫毛|小猫/.test(text) ? [1, 0, 0] : /医院|护士/.test(text) ? [0, 1, 0] : [0, 0, 1]
-    return { ok: true, json: async () => ({ data: body.input.map((text, index) => ({ index, embedding: vectorOf(text) })).reverse() }) }
+  const cfg = normalize({
+    owners: [{ platform: 'qq', userId: String(OWNER) }],
+    memory: {
+      dailyConsolidate: false,
+      vector: {
+        enabled: true,
+        baseUrl: 'http://localhost:1234/v1/',
+        model: 'fake',
+        apiKey: '秘密密钥',
+        batchSize: 32,
+        queryTimeoutMs: 2000,
+      },
+    },
   })
+  const hub = {
+    chatLogDays: () => [],
+    chatLogOf: () => [],
+    speakersOf: () => [FRIEND],
+    turnSenders: () => [FRIEND],
+  }
+  const calls = []
+  const fake =
+    fetchImpl ||
+    (async (url, options) => {
+      const body = JSON.parse(options.body)
+      calls.push({ url, options, body })
+      const vectorOf = (text) =>
+        /宠物|橘猫|猫毛|小猫/.test(text)
+          ? [1, 0, 0]
+          : /医院|护士/.test(text)
+            ? [0, 1, 0]
+            : [0, 0, 1]
+      return {
+        ok: true,
+        json: async () => ({
+          data: body.input.map((text, index) => ({ index, embedding: vectorOf(text) })).reverse(),
+        }),
+      }
+    })
   const index = () => createVectorIndex({ getConfig: () => cfg, log, fetchImpl: fake })
   const store = () => createMemoryStore({ getConfig: () => cfg, hub, log, fetchImpl: fake })
   t.after(() => {
@@ -47,9 +83,7 @@ const items = () => [
 
 test('默认关闭向量、默认模式为本地模型，配置不全时不请求；密钥遮罩并在面板保存时保留', async (t) => {
   const s = setup(t)
-  // beta 1.3 起向量默认关、provider 可配
-  // mode 是派生值（不可枚举，见 config.js 的 defineProperty）：它不进这份形状比对，
-  // 免得升级兼容要求把它写进配置文件后变成「用户显式选择」（#520）。下一行单独断言它的值。
+
   assert.deepEqual(normalize({}).memory.vector, {
     enabled: false,
     provider: 'siliconflow',
@@ -62,9 +96,16 @@ test('默认关闭向量、默认模式为本地模型，配置不全时不请�
     headers: '',
   })
   assert.equal(normalize({}).memory.vector.mode, 'local', '默认用本地小模型')
-  // 老配置填了地址没写 mode 时，要按在线服务跑，不然升级后向量检索会悄悄失效
-  assert.equal(normalize({ memory: { vector: { baseUrl: 'http://localhost:1/v1' } } }).memory.vector.mode, 'remote')
-  assert.equal(normalize({ memory: { vector: { enabled: false } } }).memory.vector.enabled, false, '显式关掉要尊重用户选择')
+
+  assert.equal(
+    normalize({ memory: { vector: { baseUrl: 'http://localhost:1/v1' } } }).memory.vector.mode,
+    'remote',
+  )
+  assert.equal(
+    normalize({ memory: { vector: { enabled: false } } }).memory.vector.enabled,
+    false,
+    '显式关掉要尊重用户选择',
+  )
   const index = s.index()
   s.cfg.memory.vector.enabled = false
   await index.sync(items())
@@ -80,7 +121,10 @@ test('默认关闭向量、默认模式为本地模型，配置不全时不请�
   assert.equal(visible.memory.vector.apiKeySet, true)
   assert.equal(JSON.stringify(visible).includes('秘密密钥'), false)
   assert.equal(mergeFromPanel(s.cfg, visible).memory.vector.apiKey, '秘密密钥')
-  assert.equal(mergeFromPanel(s.cfg, { memory: { vector: { apiKey: null } } }).memory.vector.apiKey, '')
+  assert.equal(
+    mergeFromPanel(s.cfg, { memory: { vector: { apiKey: null } } }).memory.vector.apiKey,
+    '',
+  )
   s.cfg.memory.vector.baseUrl = ''
   const mem = s.store()
   mem.add({ text: '小明养了一只橘猫', about: FRIEND })
@@ -109,17 +153,39 @@ test('假向量补充宠物→猫、医院→护士，关键词仍可命中', as
   assert.deepEqual(s.calls[0].body, { model: 'fake', input: facts.map((x) => x.text) })
   assert.equal(s.calls[0].options.headers.Authorization, 'Bearer 秘密密钥')
   assert.deepEqual(s.calls[0].options.signal.aborted, false)
-  assert.equal(vector.search([1, 0], facts.map((x) => x.id), 10).length, 0, '维度不同不能计算相似度')
+  assert.equal(
+    vector.search(
+      [1, 0],
+      facts.map((x) => x.id),
+      10,
+    ).length,
+    0,
+    '维度不同不能计算相似度',
+  )
   assert.equal(vector.search([1, 0, 0], ['nurse'], 10)[0].similarity, 0)
   const idx = buildIndex(facts)
-  for (const [q, wanted] of [['他有宠物吗', 'cat'], ['谁在医院上班', 'nurse']]) {
+  for (const [q, wanted] of [
+    ['他有宠物吗', 'cat'],
+    ['谁在医院上班', 'nurse'],
+  ]) {
     const vec = await vector.queryVector(q)
-    const vectorHits = vector.search(vec, facts.map((x) => x.id), 10)
+    const vectorHits = vector.search(
+      vec,
+      facts.map((x) => x.id),
+      10,
+    )
     assert.ok(search(idx, q, { vectorHits }).some((h) => h.it.id === wanted))
   }
   assert.ok(search(idx, '杭州', { vectorHits: [] }).some((h) => h.it.id === 'nurse'))
-  assert.deepEqual(search(idx, '不相干的天气', { vectorHits: [{ id: 'cat', similarity: 0.549 }] }), [])
-  assert.equal(search(idx, '不相干的天气', { minScore: 100, vectorHits: [{ id: 'cat', similarity: 0.55 }] })[0].it.id, 'cat')
+  assert.deepEqual(
+    search(idx, '不相干的天气', { vectorHits: [{ id: 'cat', similarity: 0.549 }] }),
+    [],
+  )
+  assert.equal(
+    search(idx, '不相干的天气', { minScore: 100, vectorHits: [{ id: 'cat', similarity: 0.55 }] })[0]
+      .it.id,
+    'cat',
+  )
   const count = s.calls.length
   await vector.queryVector('他有宠物吗')
   assert.equal(s.calls.length, count, '同一查询使用缓存')
@@ -128,11 +194,20 @@ test('假向量补充宠物→猫、医院→护士，关键词仍可命中', as
 test('向量补召回：宠物、太辣、医院上班；关闭向量时明确不命中', async (t) => {
   const fake = async (url, options) => {
     const body = JSON.parse(options.body)
-    const vectorOf = (text) => /宠物|橘猫|猫毛|小猫/.test(text) ? [1, 0, 0]
-      : /医院|护士/.test(text) ? [0, 1, 0]
-        : /辣|火锅/.test(text) ? [0, 0, 1]
-          : [0.5, 0.5, 0.5]
-    return { ok: true, json: async () => ({ data: body.input.map((text, index) => ({ index, embedding: vectorOf(text) })) }) }
+    const vectorOf = (text) =>
+      /宠物|橘猫|猫毛|小猫/.test(text)
+        ? [1, 0, 0]
+        : /医院|护士/.test(text)
+          ? [0, 1, 0]
+          : /辣|火锅/.test(text)
+            ? [0, 0, 1]
+            : [0.5, 0.5, 0.5]
+    return {
+      ok: true,
+      json: async () => ({
+        data: body.input.map((text, index) => ({ index, embedding: vectorOf(text) })),
+      }),
+    }
   }
   const s = setup(t, fake)
   const vector = s.index()
@@ -149,11 +224,17 @@ test('向量补召回：宠物、太辣、医院上班；关闭向量时明确�
     ['谁在医院上班', 'nurse'],
   ]) {
     const qv = await vector.queryVector(q)
-    const vectorHits = vector.search(qv, facts.map((x) => x.id), 10)
-    assert.ok(search(idx, q, { vectorHits }).some((h) => h.it.id === wanted), q)
+    const vectorHits = vector.search(
+      qv,
+      facts.map((x) => x.id),
+      10,
+    )
+    assert.ok(
+      search(idx, q, { vectorHits }).some((h) => h.it.id === wanted),
+      q,
+    )
   }
 
-  // 默认关闭时这些语义问题仍走纯关键词，不命中是已定义行为。
   s.cfg.memory.vector.enabled = false
   assert.equal(await vector.queryVector('他有宠物吗'), null)
   assert.deepEqual(search(idx, '他有宠物吗', { vectorHits: [] }), [])
@@ -167,7 +248,11 @@ test('关键词和向量按各自名次做 RRF，零关键词不能靠人物加�
     { id: 'semantic', text: '小猫', about: FRIEND, at: now },
     { id: 'unrelated', text: '晴天', about: FRIEND, at: now },
   ])
-  const vectorHits = [{ id: 'semantic', similarity: 0.99 }, { id: 'both', similarity: 0.8 }, { id: 'unrelated', similarity: 0.54 }]
+  const vectorHits = [
+    { id: 'semantic', similarity: 0.99 },
+    { id: 'both', similarity: 0.8 },
+    { id: 'unrelated', similarity: 0.54 },
+  ]
   const hits = search(idx, '咖啡', { about: FRIEND, vectorHits, now })
   assert.equal(hits[0].it.id, 'both')
   assert.ok(hits.some((h) => h.it.id === 'semantic'))
@@ -179,41 +264,108 @@ test('向量命中同样受群聊、人物和失效权限限制，传闻保留�
   const s = setup(t)
   const mem = s.store()
   const mine = mem.add({ text: '主人的小猫', about: OWNER }).id
-  const own = mem.add({ text: '小明有小猫', about: FRIEND, chatId: 'group:777#qq/adapter-onebot' }).id
+  const own = mem.add({
+    text: '小明有小猫',
+    about: FRIEND,
+    chatId: 'group:777#qq/adapter-onebot',
+  }).id
   const other = mem.add({ text: '别人养了小猫', about: '30000002' }).id
   const general = mem.add({ text: '街上有只小猫' }).id
-  const heard = mem.add({ text: '听说小明捡到小猫', about: FRIEND, status: 'hearsay', chatId: 'group:777#qq/adapter-onebot' }).id
-  const guessed = mem.add({ text: '小明可能捡到小猫', about: FRIEND, status: 'guess', chatId: 'group:777#qq/adapter-onebot' }).id
-  const stale = mem.add({ text: '小明的小猫走丢', about: FRIEND, chatId: `private:${FRIEND}#qq/adapter-onebot` }).id
-  const group = mem.add({ text: '本群有只小猫', scope: 'group', chatId: 'group:777#qq/adapter-onebot' }).id
-  const foreign = mem.add({ text: '隔壁群有小猫', scope: 'group', chatId: 'group:888#qq/adapter-onebot' }).id
+  const heard = mem.add({
+    text: '听说小明捡到小猫',
+    about: FRIEND,
+    status: 'hearsay',
+    chatId: 'group:777#qq/adapter-onebot',
+  }).id
+  const guessed = mem.add({
+    text: '小明可能捡到小猫',
+    about: FRIEND,
+    status: 'guess',
+    chatId: 'group:777#qq/adapter-onebot',
+  }).id
+  const stale = mem.add({
+    text: '小明的小猫走丢',
+    about: FRIEND,
+    chatId: `private:${FRIEND}#qq/adapter-onebot`,
+  }).id
+  const group = mem.add({
+    text: '本群有只小猫',
+    scope: 'group',
+    chatId: 'group:777#qq/adapter-onebot',
+  }).id
+  const foreign = mem.add({
+    text: '隔壁群有小猫',
+    scope: 'group',
+    chatId: 'group:888#qq/adapter-onebot',
+  }).id
   assert.equal(s.calls.length, 0, '新增记忆不会立即请求')
   await mem.tick()
   assert.equal(mem.stats().vector, 9)
-  await mem.handleCommand({ kind: 'private', userId: FRIEND, chatId: `private:${FRIEND}#qq/adapter-onebot` }, '忘掉小猫走丢')
+  await mem.handleCommand(
+    { kind: 'private', userId: FRIEND, chatId: `private:${FRIEND}#qq/adapter-onebot` },
+    '忘掉小猫走丢',
+  )
   assert.equal(mem.stats().vector, 8)
   const hits = await mem.vectorHits('宠物')
-  assert.ok(hits.some((h) => h.id === mine), '索引确实命中主人的记忆，后续权限过滤必须将其排除')
+  assert.ok(
+    hits.some((h) => h.id === mine),
+    '索引确实命中主人的记忆，后续权限过滤必须将其排除',
+  )
   assert.ok(!hits.some((h) => h.id === stale), '失效的条目不能再通过旧向量命中')
-  const staleResult = search(buildIndex(mem.list('')), '宠物', { vectorHits: [{ id: stale, similarity: 1 }] })
+  const staleResult = search(buildIndex(mem.list('')), '宠物', {
+    vectorHits: [{ id: stale, similarity: 1 }],
+  })
   assert.ok(!staleResult.some((h) => h.it.id === stale), '即使传入旧命中也不能绕过检索过滤')
-  const result = mem.recall('宠物', { where: 'group:777#qq/adapter-onebot', about: [FRIEND, OWNER], onlyAbout: [FRIEND, OWNER], requireAbout: true, groupChatId: 'group:777#qq/adapter-onebot', vectorHits: hits, limit: 20, shown: false })
+  const result = mem.recall('宠物', {
+    where: 'group:777#qq/adapter-onebot',
+    about: [FRIEND, OWNER],
+    onlyAbout: [FRIEND, OWNER],
+    requireAbout: true,
+    groupChatId: 'group:777#qq/adapter-onebot',
+    vectorHits: hits,
+    limit: 20,
+    shown: false,
+  })
   const ids = result.map((h) => h.it.id)
   assert.ok(ids.includes(own))
   assert.ok(ids.includes(group))
   assert.ok(ids.includes(heard))
   assert.ok(ids.includes(guessed))
-  for (const id of [mine, other, general, stale, foreign]) assert.ok(!ids.includes(id), `不应出现 ${id}`)
+  for (const id of [mine, other, general, stale, foreign])
+    assert.ok(!ids.includes(id), `不应出现 ${id}`)
   assert.match(memoryLine(result.find((h) => h.it.id === heard).it), /听说/)
   assert.match(memoryLine(result.find((h) => h.it.id === guessed).it), /可能/)
-  const hint = mem.recallHint({ kind: 'group', chatId: 'group:777#qq/adapter-onebot', groupId: '777' }, '宠物', '', '', [FRIEND, OWNER], hits)
+  const hint = mem.recallHint(
+    { kind: 'group', chatId: 'group:777#qq/adapter-onebot', groupId: '777' },
+    '宠物',
+    '',
+    '',
+    [FRIEND, OWNER],
+    hits,
+  )
   assert.match(hint, /小明有小猫/)
   assert.doesNotMatch(hint, /主人的小猫|隔壁群/)
   mem.update(own, { text: '小明搬到杭州' })
-  const changed = mem.recall('宠物', { where: 'group:777#qq/adapter-onebot', onlyAbout: [FRIEND], requireAbout: true, groupChatId: 'group:777#qq/adapter-onebot', vectorHits: hits, limit: 20, shown: false })
+  const changed = mem.recall('宠物', {
+    where: 'group:777#qq/adapter-onebot',
+    onlyAbout: [FRIEND],
+    requireAbout: true,
+    groupChatId: 'group:777#qq/adapter-onebot',
+    vectorHits: hits,
+    limit: 20,
+    shown: false,
+  })
   assert.ok(!changed.some((h) => h.it.id === own), '查询之后改写的条目不能使用旧命中')
   s.cfg.memory.groupMemory = false
-  const disabled = mem.recall('宠物', { where: 'group:777#qq/adapter-onebot', onlyAbout: [FRIEND], requireAbout: true, groupChatId: 'group:777#qq/adapter-onebot', vectorHits: hits, limit: 20, shown: false })
+  const disabled = mem.recall('宠物', {
+    where: 'group:777#qq/adapter-onebot',
+    onlyAbout: [FRIEND],
+    requireAbout: true,
+    groupChatId: 'group:777#qq/adapter-onebot',
+    vectorHits: hits,
+    limit: 20,
+    shown: false,
+  })
   assert.ok(!disabled.some((h) => h.it.id === group))
 })
 
@@ -221,11 +373,23 @@ test('群聊的 recall_memory 工具也不能用向量翻出主人的记忆', as
   const s = setup(t)
   let builder
   t.mock.method(globalThis, 'fetch', s.fake)
-  const mem = await installMemory(t, { cfg: s.cfg, hub: s.hub, log, tool: fn => { builder = fn } })
+  const mem = await installMemory(t, {
+    cfg: s.cfg,
+    hub: s.hub,
+    log,
+    tool: (fn) => {
+      builder = fn
+    },
+  })
   await mem.add({ text: '主人的小猫', about: OWNER })
   await mem.add({ text: '小明养了小猫', about: FRIEND, chatId: 'group:777#qq/adapter-onebot' })
   await mem.tick()
-  const chat = { kind: 'group', chatId: 'group:777#qq/adapter-onebot', groupId: '777', userId: FRIEND }
+  const chat = {
+    kind: 'group',
+    chatId: 'group:777#qq/adapter-onebot',
+    groupId: '777',
+    userId: FRIEND,
+  }
   const tool = builder({ chat, sessionId: 's' }).find((x) => x.name === 'aura-tool-recall_memory')
   const response = await tool.execute({ query: '宠物' })
   assert.match(response.message, /小明养了小猫/)
@@ -276,7 +440,11 @@ test('无密钥服务可用，响应维度不一致会回退并保留现有索�
   const vector = s.index()
   await vector.sync(items())
   assert.equal(s.calls[0].options.headers.Authorization, undefined)
-  const invalid = createVectorIndex({ getConfig: () => s.cfg, log, fetchImpl: async () => ({ ok: true, json: async () => ({ data: [{ embedding: [1, 0] }] }) }) })
+  const invalid = createVectorIndex({
+    getConfig: () => s.cfg,
+    log,
+    fetchImpl: async () => ({ ok: true, json: async () => ({ data: [{ embedding: [1, 0] }] }) }),
+  })
   assert.equal(await invalid.queryVector('维度错误'), null)
   assert.equal(invalid.validIds(items()).length, 2)
 })
@@ -297,8 +465,14 @@ test('查询缓存在同步确定维度后重新校验', async (t) => {
 })
 
 test('并发的同一查询共用一次请求，配置变化后不会缓存旧响应', async (t) => {
-  let calls = 0, reply
-  const s = setup(t, () => { calls++; return new Promise((resolve) => { reply = resolve }) })
+  let calls = 0,
+    reply
+  const s = setup(t, () => {
+    calls++
+    return new Promise((resolve) => {
+      reply = resolve
+    })
+  })
   const vector = s.index()
   const first = vector.queryVector('宠物')
   const second = vector.queryVector('宠物')
@@ -317,11 +491,15 @@ test('并发的同一查询共用一次请求，配置变化后不会缓存旧�
 
 test('同步期间删除或修改记忆不会把旧文字的向量写回', async (t) => {
   let finish
-  const started = new Promise((resolve) => { finish = resolve })
+  const started = new Promise((resolve) => {
+    finish = resolve
+  })
   let reply
   const s = setup(t, async () => {
     finish()
-    return new Promise((resolve) => { reply = resolve })
+    return new Promise((resolve) => {
+      reply = resolve
+    })
   })
   const vector = s.index()
   const original = items()
@@ -336,10 +514,15 @@ test('同步期间删除或修改记忆不会把旧文字的向量写回', async
 })
 
 test('切换模型后旧请求返回不会污染新模型的冷却状态', async (t) => {
-  let firstReply, calls = 0
+  let firstReply,
+    calls = 0
   const s = setup(t, () => {
     calls++
-    return calls === 1 ? new Promise((resolve) => { firstReply = resolve }) : Promise.resolve({ ok: false })
+    return calls === 1
+      ? new Promise((resolve) => {
+          firstReply = resolve
+        })
+      : Promise.resolve({ ok: false })
   })
   const vector = s.index()
   const old = vector.queryVector('旧请求')
@@ -356,8 +539,15 @@ test('查询超时最多两秒，连续三次失败冷却十分钟，warn 带超
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
   let calls = 0
   const messages = []
-  const s = setup(t, () => { calls++; return new Promise(() => {}) })
-  const vector = createVectorIndex({ getConfig: () => s.cfg, log: { warn: (...a) => messages.push(a.join(' ')) }, fetchImpl: s.fake })
+  const s = setup(t, () => {
+    calls++
+    return new Promise(() => {})
+  })
+  const vector = createVectorIndex({
+    getConfig: () => s.cfg,
+    log: { warn: (...a) => messages.push(a.join(' ')) },
+    fetchImpl: s.fake,
+  })
   for (let i = 0; i < 3; i++) {
     const pending = vector.queryVector('问题' + i)
     t.mock.timers.tick(2000)
@@ -380,13 +570,33 @@ test('查询超时最多两秒，连续三次失败冷却十分钟，warn 带超
 test('自动回忆和 recall_memory 工具都使用向量，失败时保留关键词', async (t) => {
   let broken = false
   const s = setup(t)
-  const fetchImpl = (...args) => broken ? Promise.reject(new Error('秘密密钥')) : s.fake(...args)
+  const fetchImpl = (...args) => (broken ? Promise.reject(new Error('秘密密钥')) : s.fake(...args))
   let prompt, builder, tick
   t.mock.method(globalThis, 'fetch', fetchImpl)
-  const mem = await installMemory(t, { cfg: s.cfg, hub: s.hub, log, on: (event, fn) => { if (event === 'prompt') prompt ??= fn },
-    tool: fn => { builder = fn }, setInterval: fn => { tick = fn } })
-  await mem.add({ text: '小明养了一只橘猫叫年糕', about: FRIEND, chatId: `private:${FRIEND}#qq/adapter-onebot` })
-  await mem.add({ text: '阿花在杭州当护士', about: FRIEND, chatId: `private:${FRIEND}#qq/adapter-onebot` })
+  const mem = await installMemory(t, {
+    cfg: s.cfg,
+    hub: s.hub,
+    log,
+    on: (event, fn) => {
+      if (event === 'prompt') prompt ??= fn
+    },
+    tool: (fn) => {
+      builder = fn
+    },
+    setInterval: (fn) => {
+      tick = fn
+    },
+  })
+  await mem.add({
+    text: '小明养了一只橘猫叫年糕',
+    about: FRIEND,
+    chatId: `private:${FRIEND}#qq/adapter-onebot`,
+  })
+  await mem.add({
+    text: '阿花在杭州当护士',
+    about: FRIEND,
+    chatId: `private:${FRIEND}#qq/adapter-onebot`,
+  })
   await tick()
   const chat = { kind: 'private', chatId: `private:${FRIEND}#qq/adapter-onebot`, userId: FRIEND }
   const content = [{ type: 'text', text: '他有宠物吗' }]
@@ -419,7 +629,10 @@ test('自定义请求头、维度、批量、base64 向量；状态/测试/重�
     const body = JSON.parse(options.body)
     calls.push({ url, options, body })
     const vec = Buffer.from(new Float32Array([1, 0, 0]).buffer).toString('base64')
-    return { ok: true, json: async () => ({ data: body.input.map((_, index) => ({ index, embedding: vec })) }) }
+    return {
+      ok: true,
+      json: async () => ({ data: body.input.map((_, index) => ({ index, embedding: vec })) }),
+    }
   }
   const vector = createVectorIndex({ getConfig: () => s.cfg, log, fetchImpl: fake })
   const facts = [1, 2, 3].map((i) => ({ id: String(i), text: '小猫' + i }))
@@ -443,12 +656,31 @@ test('HTTP 失败写 warn 和面板统计，按关键词回退，成功清除失
   const messages = []
   let fail = false
   const s = setup(t)
-  const fetchImpl = (...args) => fail ? Promise.resolve({ ok: false, status: 401, json: async () => { assert.fail('不能读取错误正文') } }) : s.fake(...args)
+  const fetchImpl = (...args) =>
+    fail
+      ? Promise.resolve({
+          ok: false,
+          status: 401,
+          json: async () => {
+            assert.fail('不能读取错误正文')
+          },
+        })
+      : s.fake(...args)
   let prompt
   t.mock.method(globalThis, 'fetch', fetchImpl)
-  const mem = await installMemory(t, { cfg: s.cfg, hub: s.hub, log: { debug() {}, info() {}, warn: (...args) => messages.push(args.join(' ')) },
-    on: (event, fn) => { if (event === 'prompt') prompt ??= fn } })
-  await mem.add({ text: '阿花在杭州当护士', about: FRIEND, chatId: `private:${FRIEND}#qq/adapter-onebot` })
+  const mem = await installMemory(t, {
+    cfg: s.cfg,
+    hub: s.hub,
+    log: { debug() {}, info() {}, warn: (...args) => messages.push(args.join(' ')) },
+    on: (event, fn) => {
+      if (event === 'prompt') prompt ??= fn
+    },
+  })
+  await mem.add({
+    text: '阿花在杭州当护士',
+    about: FRIEND,
+    chatId: `private:${FRIEND}#qq/adapter-onebot`,
+  })
   await mem.tick()
   fail = true
   const chat = { kind: 'private', chatId: `private:${FRIEND}#qq/adapter-onebot`, userId: FRIEND }
@@ -468,10 +700,17 @@ test('HTTP 失败写 warn 和面板统计，按关键词回退，成功清除失
 test('网络失败保留原始 message 及 cause.code，隐藏请求中的凭证和文字', async (t) => {
   const messages = []
   const s = setup(t, async () => {
-    throw new Error('fetch failed 秘密密钥 custom-token 私密问题 https://user:pass@host/?key=query-token', { cause: { code: 'ECONNREFUSED' } })
+    throw new Error(
+      'fetch failed 秘密密钥 custom-token 私密问题 https://user:pass@host/?key=query-token',
+      { cause: { code: 'ECONNREFUSED' } },
+    )
   })
   s.cfg.memory.vector.headers = 'Authorization: Bearer custom-token'
-  const index = createVectorIndex({ getConfig: () => s.cfg, log: { warn: (message) => messages.push(message) }, fetchImpl: s.fake })
+  const index = createVectorIndex({
+    getConfig: () => s.cfg,
+    log: { warn: (message) => messages.push(message) },
+    fetchImpl: s.fake,
+  })
   assert.equal(await index.queryVector('私密问题'), null)
   assert.match(index.status().lastError, /fetch failed.*ECONNREFUSED/)
   assert.match(messages[0], /fetch failed.*ECONNREFUSED/)
@@ -480,12 +719,26 @@ test('网络失败保留原始 message 及 cause.code，隐藏请求中的凭证
   assert.equal(index.status().lastErrorAt, null)
 })
 
-test('一次远程请求只计一笔；两条输入不重复计数，缓存命中不收费', async t => {
-  const s = setup(t, async (_, opt) => ({ok:true, json: async () => ({usage:{prompt_tokens:15,total_tokens:15},data:JSON.parse(opt.body).input.map((_,index)=>({index,embedding:[1,0]}))})}))
-  const storage = await testDatabase(t); initUsage(() => storage)
+test('一次远程请求只计一笔；两条输入不重复计数，缓存命中不收费', async (t) => {
+  const s = setup(t, async (_, opt) => ({
+    ok: true,
+    json: async () => ({
+      usage: { prompt_tokens: 15, total_tokens: 15 },
+      data: JSON.parse(opt.body).input.map((_, index) => ({ index, embedding: [1, 0] })),
+    }),
+  }))
+  const storage = await testDatabase(t)
+  initUsage(() => storage)
   try {
-    const index=s.index(); await index.sync(items()); await index.queryVector('猫'); await index.queryVector('猫')
-    const [r]=(await usageReport({range:'all'})).current.byMemoryTask
-    assert.equal(r.key,'生成记忆向量'); assert.equal(r.runs,2); assert.equal(r.totalTokens,30)
-  } finally { closeUsage() }
+    const index = s.index()
+    await index.sync(items())
+    await index.queryVector('猫')
+    await index.queryVector('猫')
+    const [r] = (await usageReport({ range: 'all' })).current.byMemoryTask
+    assert.equal(r.key, '生成记忆向量')
+    assert.equal(r.runs, 2)
+    assert.equal(r.totalTokens, 30)
+  } finally {
+    closeUsage()
+  }
 })

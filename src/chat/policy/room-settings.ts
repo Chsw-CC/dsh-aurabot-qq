@@ -22,46 +22,69 @@ function object(value: unknown): value is Settings {
 }
 
 export function inputWaitLimit(value: unknown, fallback: number): number {
-  const seconds = typeof value === 'number' || (typeof value === 'string' && value.trim()) ? Number(value) : NaN
+  const seconds =
+    typeof value === 'number' || (typeof value === 'string' && value.trim()) ? Number(value) : NaN
   return Number.isFinite(seconds) ? Math.max(30, Math.min(90, Math.round(seconds))) : fallback
 }
 
 export function normalizeRoomSettings(value: unknown) {
   if (!object(value)) return {}
-  return Object.fromEntries(Object.entries(value).filter(([key, patch]) => {
-    if (!object(patch)) return false
-    try {
-      const scope = JSON.parse(key)
-      return Array.isArray(scope) && scope.length === 3 && ['group', 'private', 'channel'].includes(scope[1]) &&
-        [scope[0], scope[2]].every(id => typeof id === 'string' && id.trim()) && JSON.stringify(scope) === key
-    } catch { return false }
-  }).map(([key, patch]) => {
-    const { merge: retired, ...settings } = patch
-    if (object(settings.chat) && Object.hasOwn(settings.chat, 'maxInputWaitSec')) {
-      const chat = { ...settings.chat }
-      const limit = inputWaitLimit(chat.maxInputWaitSec, NaN)
-      if (Number.isFinite(limit)) chat.maxInputWaitSec = limit
-      else delete chat.maxInputWaitSec
-      settings.chat = chat
-    }
-    if (object(settings.files)) {
-      const { maxMB: retiredLimit, ...files } = settings.files
-      settings.files = files
-    }
-    if (object(settings.media)) {
-      const { receiveImages, maxImageMB, ...media } = settings.media
-      settings.media = media
-    }
-    return [key, settings]
-  }))
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([key, patch]) => {
+        if (!object(patch)) return false
+        try {
+          const scope = JSON.parse(key)
+          return (
+            Array.isArray(scope) &&
+            scope.length === 3 &&
+            ['group', 'private', 'channel'].includes(scope[1]) &&
+            [scope[0], scope[2]].every((id) => typeof id === 'string' && id.trim()) &&
+            JSON.stringify(scope) === key
+          )
+        } catch {
+          return false
+        }
+      })
+      .map(([key, patch]) => {
+        const { merge: retired, ...settings } = patch
+        if (object(settings.chat) && Object.hasOwn(settings.chat, 'maxInputWaitSec')) {
+          const chat = { ...settings.chat }
+          const limit = inputWaitLimit(chat.maxInputWaitSec, NaN)
+          if (Number.isFinite(limit)) chat.maxInputWaitSec = limit
+          else delete chat.maxInputWaitSec
+          settings.chat = chat
+        }
+        if (object(settings.files)) {
+          const { maxMB: retiredLimit, ...files } = settings.files
+          settings.files = files
+        }
+        if (object(settings.media)) {
+          const { receiveImages, maxImageMB, ...media } = settings.media
+          settings.media = media
+        }
+        return [key, settings]
+      }),
+  )
 }
 
-// Only configured leaves override the shared form. Permissions and the override table are separate.
 function changes(base: Settings, next: Settings) {
   const patch: Settings = {}
   for (const key of Object.keys(base)) {
-    if (['overrides', 'moduleOnlyGroups','disabledGroups', '__proto__', 'constructor', 'prototype'].includes(key) || !Object.hasOwn(next, key)) continue
-    const a = base[key], b = next[key]
+    if (
+      [
+        'overrides',
+        'moduleOnlyGroups',
+        'disabledGroups',
+        '__proto__',
+        'constructor',
+        'prototype',
+      ].includes(key) ||
+      !Object.hasOwn(next, key)
+    )
+      continue
+    const a = base[key],
+      b = next[key]
     if (object(a) && object(b)) {
       const nested = changes(a, b)
       if (Object.keys(nested).length) patch[key] = nested
@@ -82,7 +105,18 @@ export function roomSettingsDiff(base: Settings, next: Settings) {
 function apply(base: Settings, patch: Settings) {
   const result = { ...base }
   for (const [key, value] of Object.entries(patch)) {
-    if (!Object.hasOwn(base, key) || ['overrides','moduleOnlyGroups','disabledGroups','__proto__','constructor','prototype'].includes(key)) continue
+    if (
+      !Object.hasOwn(base, key) ||
+      [
+        'overrides',
+        'moduleOnlyGroups',
+        'disabledGroups',
+        '__proto__',
+        'constructor',
+        'prototype',
+      ].includes(key)
+    )
+      continue
     result[key] = object(base[key]) && object(value) ? apply(base[key], value) : value
   }
   return result
@@ -92,8 +126,10 @@ export function roomSettings<T extends Settings>(base: T, key?: string): T {
   const patch = key && base.chatRooms?.[key]
   if (!object(patch)) return base
   const result: Settings = { ...base }
-  for (const key of sections) if (object(patch[key])) result[key] = apply(base[key] || {}, patch[key])
-  if (object(result.files) && object(base.files)) result.files = { ...result.files, maxMB: base.files.maxMB }
+  for (const key of sections)
+    if (object(patch[key])) result[key] = apply(base[key] || {}, patch[key])
+  if (object(result.files) && object(base.files))
+    result.files = { ...result.files, maxMB: base.files.maxMB }
   if (object(patch.group) && key && object(base.group?.overrides)) {
     const [, , id] = JSON.parse(key)
     if (Object.hasOwn(base.group.overrides, id)) {

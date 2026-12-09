@@ -13,14 +13,16 @@ export function failPrompt(title, why) {
 }
 
 const SILENT = /^[\[【(（]\s*沉默\s*[\]】)）]$/
-const LEAK = /error|enoent|traceback|http:\/\/|https:\/\/|api[ _-]?key|token|额度|字节|\d+\s*(?:mb|gb)\b/i
+const LEAK =
+  /error|enoent|traceback|http:\/\/|https:\/\/|api[ _-]?key|token|额度|字节|\d+\s*(?:mb|gb)\b/i
 
 export function cleanFailLine(text) {
-  const first = String(text || '')
-    .replace(/```[\s\S]*?```/g, ' ')
-    .split(/\r?\n/)
-    .map((line) => line.replace(/^[\s>*#-]+/, '').trim())
-    .find(Boolean) || ''
+  const first =
+    String(text || '')
+      .replace(/```[\s\S]*?```/g, ' ')
+      .split(/\r?\n/)
+      .map((line) => line.replace(/^[\s>*#-]+/, '').trim())
+      .find(Boolean) || ''
   if (!first || SILENT.test(first)) return ''
   const line = first
     .replace(/^(?:大肥鱼|小鲸鱼|鲸鱼娘|我)\s*[：:]\s*/, '')
@@ -28,9 +30,15 @@ export function cleanFailLine(text) {
     .replace(/\*\*/g, '')
     .replace(/\s+/g, ' ')
     .trim()
-  if (!line || SILENT.test(line) || LEAK.test(line) || /[A-Za-z]:[\\/]|\\\\[^\\\s]+\\|\/[^\s/]+\//.test(line)) return ''
+  if (
+    !line ||
+    SILENT.test(line) ||
+    LEAK.test(line) ||
+    /[A-Za-z]:[\\/]|\\\\[^\\\s]+\\|\/[^\s/]+\//.test(line)
+  )
+    return ''
   if (line.length <= 60) return line
-  // 太长就截到第一个句末；实在没有句末就硬截
+
   const cut = line.search(/[。！？!?~～]/)
   return cut >= 4 ? line.slice(0, cut + 1) : line.slice(0, 60)
 }

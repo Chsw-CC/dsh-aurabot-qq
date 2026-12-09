@@ -72,7 +72,13 @@ function InsightCard({ p, toast, onSaved, style }) {
         onChange={(e) => setText(e.target.value)}
         placeholder="一行一条经验"
       />
-      <StyleEditor k={p.key} label="学到的说话习惯" list={style || []} toast={toast} onSaved={onSaved} />
+      <StyleEditor
+        k={p.key}
+        label="学到的说话习惯"
+        list={style || []}
+        toast={toast}
+        onSaved={onSaved}
+      />
     </div>
   )
 }

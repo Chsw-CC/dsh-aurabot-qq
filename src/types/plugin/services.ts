@@ -4,7 +4,11 @@ import type { TurnTool } from '../../core/llm/tool-turn.ts'
 
 export interface RoomTimeline {
   enabled(): boolean
-  read(target: Target, selfId: string, persona: string): { room: string; busy: boolean; revision: number; messages: ConversationLine[] }
+  read(
+    target: Target,
+    selfId: string,
+    persona: string,
+  ): { room: string; busy: boolean; revision: number; messages: ConversationLine[] }
   record(target: Target, selfId: string, persona: string, line: ConversationLine): Promise<boolean>
 }
 
@@ -15,7 +19,11 @@ export interface MemoryWhere {
 }
 
 export interface RoomMemory {
-  recall(where: MemoryWhere, query: string, limit: number): Promise<{ id: string; text: string; changed: number }[]>
+  recall(
+    where: MemoryWhere,
+    query: string,
+    limit: number,
+  ): Promise<{ id: string; text: string; changed: number }[]>
   remember(where: MemoryWhere, text: string): Promise<{ ok: boolean; id: string }>
   tools(where: MemoryWhere): TurnTool[]
 }

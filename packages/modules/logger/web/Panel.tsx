@@ -5,8 +5,7 @@ import { fmtBytes } from '../../../../client/core/ui/format.ts'
 import { LogLine } from '../../../../client/core/log.ts'
 import { Btn, Empty, Seg, Select, Switch } from '../../../../client/core/ui/ui.ts'
 import styles from './panel.css'
-// Keep the last successful read for this exact URL. Superseded requests must
-// never replace the rows for a newer selection or retry.
+
 function useLogRows(path: string, field: string, poll = false) {
   const [state, setState] = useState(null)
   const [revision, setRevision] = useState(0)
@@ -19,8 +18,9 @@ function useLogRows(path: string, field: string, poll = false) {
       const response = await panelGet(path, { registry: requests })
       if (!active) return
       if (response?.ok === false || !Array.isArray(response?.[field])) {
-        setState(previous => ({
-          path, rows: previous?.path === path ? previous.rows : null,
+        setState((previous) => ({
+          path,
+          rows: previous?.path === path ? previous.rows : null,
           at: previous?.path === path ? previous.at : null,
           error: response?.message || '响应中缺少日志数据',
         }))
@@ -36,7 +36,7 @@ function useLogRows(path: string, field: string, poll = false) {
       for (const request of requests) request.abort()
     }
   }, [path, field, poll, revision])
-  return { ...(state?.path === path ? state : {}), retry: () => setRevision(n => n + 1) }
+  return { ...(state?.path === path ? state : {}), retry: () => setRevision((n) => n + 1) }
 }
 
 function Logs({ st }) {
@@ -47,11 +47,18 @@ function Logs({ st }) {
   const [auto, setAuto] = useState(true)
   const [view, setView] = useState('live')
   const [selection, setSelection] = useState('')
-  const live = useLogRows(view === 'live' ? '/logs?limit=400&level=debug&area=' + encodeURIComponent(area) : '', 'entries', auto)
+  const live = useLogRows(
+    view === 'live' ? '/logs?limit=400&level=debug&area=' + encodeURIComponent(area) : '',
+    'entries',
+    auto,
+  )
   const directory = useLogRows(view === 'files' ? '/logs/files' : '', 'files')
   const files = directory.rows || []
-  const file = files.some(f => f.name === selection) ? selection : files[0]?.name || ''
-  const tail = useLogRows(view === 'files' && file ? '/logs/tail?name=' + encodeURIComponent(file) : '', 'lines')
+  const file = files.some((f) => f.name === selection) ? selection : files[0]?.name || ''
+  const tail = useLogRows(
+    view === 'files' && file ? '/logs/tail?name=' + encodeURIComponent(file) : '',
+    'lines',
+  )
   const items = live.rows
   const lines = tail.rows
   const failure = view === 'live' ? live : directory.error ? directory : tail
@@ -132,9 +139,19 @@ function Logs({ st }) {
               value={file}
               onChange={setSelection}
               width={260}
-              options={files.map((f) => ({ value: f.name, label: f.name + ' · ' + fmtBytes(f.size) }))}
+              options={files.map((f) => ({
+                value: f.name,
+                label: f.name + ' · ' + fmtBytes(f.size),
+              }))}
             />
-            <Btn small kind="ghost" onClick={() => { directory.retry(); if (file) tail.retry() }}>
+            <Btn
+              small
+              kind="ghost"
+              onClick={() => {
+                directory.retry()
+                if (file) tail.retry()
+              }}
+            >
               刷新
             </Btn>
           </div>

@@ -30,7 +30,8 @@ function debugBot(platform: string, report: (message: string) => void) {
 
 export function registerDebugRoutes(
   { route, readBody }: Pick<ReturnType<typeof createHttp>, 'route' | 'readBody'>,
-  pipeline: Pipeline, adapterRegistry: AdapterRegistry,
+  pipeline: Pipeline,
+  adapterRegistry: AdapterRegistry,
   dispatchInbound: (bot: BotLike, message: InboundMessage) => Promise<PipelineResult> | undefined,
   inboundAccess: () => InboundAccess,
   report: (message: string) => void,
@@ -43,7 +44,13 @@ export function registerDebugRoutes(
     const userId = String(b.userId || 'debug')
     const platform = String(b.platform || adapterRegistry.list()[0]?.platform || 'sandbox')
     const { stub, sent } = debugBot(platform, report)
-    const bot = adapterRegistry.get(String(b.botId || adapterRegistry.list().find(row => row.platform === platform)?.id || ''), platform) ?? stub
+    const bot =
+      adapterRegistry.get(
+        String(
+          b.botId || adapterRegistry.list().find((row) => row.platform === platform)?.id || '',
+        ),
+        platform,
+      ) ?? stub
     const session = new Session({
       bot,
       type,
@@ -53,7 +60,13 @@ export function registerDebugRoutes(
       content: text,
       pipeline,
     })
-    if (!acceptsInbound(inboundAccess(), bot, session)) return { ok: true, sent, order: pipeline.order(), result: { handled: false, by: null, value: null, error: null } }
+    if (!acceptsInbound(inboundAccess(), bot, session))
+      return {
+        ok: true,
+        sent,
+        order: pipeline.order(),
+        result: { handled: false, by: null, value: null, error: null },
+      }
     const result = await pipeline.dispatch(session)
     let value
     try {
@@ -61,7 +74,12 @@ export function registerDebugRoutes(
     } catch {
       value = String(result.value)
     }
-    return { ok: true, sent, order: pipeline.order(), result: { handled: result.handled, by: result.by, error: result.error ?? null, value } }
+    return {
+      ok: true,
+      sent,
+      order: pipeline.order(),
+      result: { handled: result.handled, by: result.by, error: result.error ?? null, value },
+    }
   })
 
   route('/debug/adapter', async (req) => {

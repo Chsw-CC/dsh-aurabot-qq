@@ -26,14 +26,20 @@ interface IdentityAccess {
     limit: number,
     offset: number,
   ): {
-    rows: (IdentityKey & { name: string; nickname?: string; effective: number; seen: number; channelId?: string[] })[]
+    rows: (IdentityKey & {
+      name: string
+      nickname?: string
+      effective: number
+      seen: number
+      channelId?: string[]
+    })[]
     more: boolean
   }
   validateLevel(key: IdentityKey, value: number): void
-  /** Publish identity_subject changes only after committing them on this provider. */
-  publish(changes: {key:IdentityKey; patch:Record<string,any>|null}[]):void
+
+  publish(changes: { key: IdentityKey; patch: Record<string, any> | null }[]): void
 }
-// A native Minato provider may execute its own queries (e.g. a LevelDB-backed driver).
+
 export interface NativeBackend {
   kind: 'minato'
   open(context: { directory: IdentityAccess }): Promise<{

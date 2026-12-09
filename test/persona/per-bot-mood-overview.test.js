@@ -35,13 +35,20 @@ function makeMockReact() {
     Component: class {},
     memo: (fn) => fn,
     createElement(type, props, ...children) {
-      const flat = children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false && c !== true)
+      const flat = children
+        .flat(Infinity)
+        .filter((c) => c !== null && c !== undefined && c !== false && c !== true)
       return { type, props: props || {}, children: flat }
     },
     useState(init) {
       const i = stateIdx++
       if (!(i in states)) states[i] = typeof init === 'function' ? init() : init
-      return [states[i], (v) => { states[i] = typeof v === 'function' ? v(states[i]) : v }]
+      return [
+        states[i],
+        (v) => {
+          states[i] = typeof v === 'function' ? v(states[i]) : v
+        },
+      ]
     },
     useRef(init) {
       const i = refIdx++
@@ -103,9 +110,15 @@ function loadPanelComponents(fetchHandler) {
       textContent: '',
       children: [],
       attrs: {},
-      setAttribute(k, v) { this.attrs[k] = v },
-      append(...nodes) { this.children.push(...nodes) },
-      prepend(...nodes) { this.children.unshift(...nodes) },
+      setAttribute(k, v) {
+        this.attrs[k] = v
+      },
+      append(...nodes) {
+        this.children.push(...nodes)
+      },
+      prepend(...nodes) {
+        this.children.unshift(...nodes)
+      },
       remove() {},
       addEventListener() {},
       focus() {},
@@ -123,7 +136,11 @@ function loadPanelComponents(fetchHandler) {
   }
   const sandbox = {
     window: {
-      __ModuleLoader__: { load(value) { loader = value } },
+      __ModuleLoader__: {
+        load(value) {
+          loader = value
+        },
+      },
       React,
       ReactDOM: { createRoot: () => ({ render() {} }) },
       addEventListener() {},
@@ -155,7 +172,12 @@ function loadPanelComponents(fetchHandler) {
       const body = init?.body ? JSON.parse(init.body) : undefined
       fetchCalls.push({ url: String(url), method, body })
       const reply = fetchHandler ? await fetchHandler(String(url), method, body) : { ok: true }
-      return { ok: true, status: 200, json: async () => reply, text: async () => JSON.stringify(reply) }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => reply,
+        text: async () => JSON.stringify(reply),
+      }
     },
   }
   sandbox.globalThis = sandbox
@@ -207,7 +229,6 @@ test('旧人格 mood.json 首次迁移为各 bot 独立快照，同人格多 bot
     mood: { enabled: true, halfLifeHours: 24, base: 60, judge: false },
   })
 
-  // 写入旧版按人格保存的 mood.json 快照
   const legacyFile = personaDataDir(cfg, 'dafeiyu', 'mood.json')
   mkdirSync(join(legacyFile, '..'), { recursive: true })
   const now = Date.now()
@@ -267,7 +288,15 @@ test('旧人格 mood.json 首次迁移为各 bot 独立快照，同人格多 bot
     },
     getConfig: () => cfg,
     setConfig() {},
-    logger: { info() {}, warn() {}, debug() {}, error() {}, child() { return this } },
+    logger: {
+      info() {},
+      warn() {},
+      debug() {},
+      error() {},
+      child() {
+        return this
+      },
+    },
     version: '2.0.0',
     builtins: [{ id: 'mood', ...moodMod }],
     initialServices: {
@@ -280,7 +309,6 @@ test('旧人格 mood.json 首次迁移为各 bot 独立快照，同人格多 bot
   const mood = mods.use('mood')
   assert.ok(mood)
 
-  // 首次初始化：两个 bot 各自复制一份旧快照到自己的独立目录
   const stateA0 = mood.state({ platform: 'qq', botId: 'bot-a' })
   const stateB0 = mood.state({ platform: 'qq', botId: 'bot-b' })
   assert.equal(stateA0.value, 82)
@@ -290,7 +318,6 @@ test('旧人格 mood.json 首次迁移为各 bot 独立快照，同人格多 bot
   assert.ok(existsSync(dataDir('module-homes', 'mood', 'data', 'bots', 'qq', 'bot-a', 'mood.json')))
   assert.ok(existsSync(dataDir('module-homes', 'mood', 'data', 'bots', 'qq', 'bot-b', 'mood.json')))
 
-  // 修改 A 的心情、情绪和原因，绝不影响 B
   mood.nudge(12, '只夸了机器人 A', 'private:u1#qq/bot-a', { platform: 'qq', botId: 'bot-a' })
   mood.feel('excited', { bot: { platform: 'qq', botId: 'bot-a' }, weight: 0.9 })
   mood.nudge(-25, '机器人 B 被冷落了', 'private:u2#qq/bot-b', { platform: 'qq', botId: 'bot-b' })
@@ -309,9 +336,16 @@ test('旧人格 mood.json 首次迁移为各 bot 独立快照，同人格多 bot
   assert.equal(rowB.reason, '机器人 B 被冷落了')
   assert.equal(rowB.status, 'offline')
 
-  // /mood/history 按 platform + botId 完全隔离
-  const histA = await mods.handle('/aurabot/api/mood/history', { method: 'GET', query: { platform: 'qq', botId: 'bot-a' } }, {})
-  const histB = await mods.handle('/aurabot/api/mood/history', { method: 'GET', query: { platform: 'qq', botId: 'bot-b' } }, {})
+  const histA = await mods.handle(
+    '/aurabot/api/mood/history',
+    { method: 'GET', query: { platform: 'qq', botId: 'bot-a' } },
+    {},
+  )
+  const histB = await mods.handle(
+    '/aurabot/api/mood/history',
+    { method: 'GET', query: { platform: 'qq', botId: 'bot-b' } },
+    {},
+  )
   assert.equal(histA.history[0].reason, '只夸了机器人 A')
   assert.equal(histB.history[0].reason, '机器人 B 被冷落了')
   assert.ok(!histA.history.some((h) => h.reason === '机器人 B 被冷落了'))
@@ -401,29 +435,62 @@ test('概览页与心情页共用 bot 心情数据源：概览每 bot 一行、�
       owners: [
         { platform: 'qq', botId: 'bot-a', userId: 'owner-sub', role: 4, note: '副主人' },
         { platform: 'qq', botId: 'bot-a', userId: 'owner-main', role: 5, note: '主主人' },
-        // bot-b 故意不配主人，验证禁用与提示
+
         { platform: 'telegram', botId: 'bot-c', userId: 'tg-owner', role: 5 },
       ],
       mood: { enabled: true, halfLifeHours: 3, base: 60, judge: false, emotions: [] },
       memory: { adaptStyle: true, keepChatlogDays: 7, mergeGroups: false },
     },
     connections: [
-      { instanceId: 'adapter-onebot@a', platform: 'qq', id: 'bot-a', selfId: '10001', nickname: '大肥鱼A', status: 'online', stage: 'connected', enabled: true, adapterEnabled: true },
-      { instanceId: 'adapter-onebot@b', platform: 'qq', id: 'bot-b', selfId: '10002', nickname: '大肥鱼B', status: 'online', stage: 'connected', enabled: true, adapterEnabled: true },
-      { instanceId: 'adapter-telegram@c', platform: 'telegram', id: 'bot-c', selfId: 'tg-999', nickname: '离线小鱼', status: 'offline', stage: 'offline', reason: '已断开', enabled: true, adapterEnabled: true },
+      {
+        instanceId: 'adapter-onebot@a',
+        platform: 'qq',
+        id: 'bot-a',
+        selfId: '10001',
+        nickname: '大肥鱼A',
+        status: 'online',
+        stage: 'connected',
+        enabled: true,
+        adapterEnabled: true,
+      },
+      {
+        instanceId: 'adapter-onebot@b',
+        platform: 'qq',
+        id: 'bot-b',
+        selfId: '10002',
+        nickname: '大肥鱼B',
+        status: 'online',
+        stage: 'connected',
+        enabled: true,
+        adapterEnabled: true,
+      },
+      {
+        instanceId: 'adapter-telegram@c',
+        platform: 'telegram',
+        id: 'bot-c',
+        selfId: 'tg-999',
+        nickname: '离线小鱼',
+        status: 'offline',
+        stage: 'offline',
+        reason: '已断开',
+        enabled: true,
+        adapterEnabled: true,
+      },
     ],
     personas: [
       { id: 'dafeiyu', name: '大肥鱼' },
       { id: 'xiaohui', name: '小绘精灵' },
     ],
-    modules: [{ id: 'mood', running: 'builtin' }, { id: 'memory', running: 'builtin' }],
+    modules: [
+      { id: 'mood', running: 'builtin' },
+      { id: 'memory', running: 'builtin' },
+    ],
     mood: moodBotsPayload[0],
     moodBots: moodBotsPayload,
     stats: { received: 10, sent: 8 },
     sessions: {},
   }
 
-  // 1) 验证概览页
   const ovTree = render('Overview', {
     st: sharedState,
     boot: { version: '2.0.0' },
@@ -443,16 +510,16 @@ test('概览页与心情页共用 bot 心情数据源：概览每 bot 一行、�
   assert.match(text(rows[1]), /大肥鱼B.*10002.*有点低落.*41 \/ 100/)
   assert.match(text(rows[2]), /离线小鱼.*tg-999.*平平常常.*62 \/ 100/)
 
-  // 心情标签与数值独立展示在进度条上方（高对比度，不叠在彩条内部）
   const scores = findAll(ovTree, (n) => n.props?.className === 'ab-ov-mood-value')
-  assert.deepEqual(scores.map((m) => text(m)), ['88 / 100', '41 / 100', '62 / 100'])
+  assert.deepEqual(
+    scores.map((m) => text(m)),
+    ['88 / 100', '41 / 100', '62 / 100'],
+  )
 
-  // bot-a 有多个主人：默认选中主主人（role=5）且有行内选择器
   const ownerSelect = findAll(rows[0], (n) => n.type === 'select')[0]
   assert.ok(ownerSelect, '多主人时应显示行内选择器')
   assert.equal(ownerSelect.props.value, 'qq/bot-a/owner-main', '多主人时默认选中主主人')
 
-  // 点击 bot-a 的「让他现在来找你」：只发给 bot-a 对应的主主人
   const fireBtnA = findAll(rows[0], (n) => n.type === 'button' && text(n) === '让他现在来找你')[0]
   assert.ok(fireBtnA && !fireBtnA.props.disabled)
   await fireBtnA.props.onClick()
@@ -461,7 +528,6 @@ test('概览页与心情页共用 bot 心情数据源：概览每 bot 一行、�
     target: { platform: 'qq', botId: 'bot-a', type: 'private', id: 'owner-main', selfId: '10001' },
   })
 
-  // 点击 bot-a 的「重新开始会话」：复用 /sessions/reset
   const resetBtnA = findAll(rows[0], (n) => n.type === 'button' && text(n) === '重新开始会话')[0]
   assert.ok(resetBtnA && !resetBtnA.props.disabled)
   await resetBtnA.props.onClick()
@@ -469,19 +535,16 @@ test('概览页与心情页共用 bot 心情数据源：概览每 bot 一行、�
   const resetCall = fetchCalls.find((c) => c.url.includes('/sessions/reset'))
   assert.deepEqual(resetCall.body, { platform: 'qq', botId: 'bot-a', selfId: '10001' })
 
-  // bot-b 在线但无主人：禁用「让他现在来找你」并显示原因
   const fireBtnB = findAll(rows[1], (n) => n.type === 'button' && text(n) === '让他现在来找你')[0]
   assert.equal(fireBtnB.props.disabled, true)
   assert.match(text(rows[1]), /没有在线主人私聊/)
 
-  // bot-c 离线：仍显示该行，但两个操作按钮都禁用且显示原因
   const resetBtnC = findAll(rows[2], (n) => n.type === 'button' && text(n) === '重新开始会话')[0]
   const fireBtnC = findAll(rows[2], (n) => n.type === 'button' && text(n) === '让他现在来找你')[0]
   assert.equal(resetBtnC.props.disabled, true)
   assert.equal(fireBtnC.props.disabled, true)
   assert.match(text(rows[2]), /机器人当前离线/)
 
-  // 2) 验证心情插件页
   fetchCalls.length = 0
   const moodProps = {
     st: sharedState,
@@ -503,7 +566,6 @@ test('概览页与心情页共用 bot 心情数据源：概览每 bot 一行、�
   assert.match(moodTextA, /兴奋/)
   assert.ok(fetchCalls.some((c) => c.url.includes('/mood/history?platform=qq&botId=bot-a')))
 
-  // 切换到 bot-b：数值、标签、原因、情绪项和历史全部同步变化
   const botTabs = findAll(moodTree, (n) => n.type === 'button' && n.props?.role === 'tab')
   assert.equal(botTabs.length, 3)
   botTabs[1].props.onClick()
@@ -522,7 +584,6 @@ test('概览页与心情页共用 bot 心情数据源：概览每 bot 一行、�
   assert.match(moodTextB, /寂寞/)
   assert.ok(fetchCalls.some((c) => c.url.includes('/mood/history?platform=qq&botId=bot-b')))
 
-  // 切换到 bot-c（绑定不同人格 xiaohui）：不再提示同人格
   const botTabs2 = findAll(moodTree, (n) => n.type === 'button' && n.props?.role === 'tab')
   botTabs2[2].props.onClick()
   moodTree = render('Mood', moodProps, { clear: false })

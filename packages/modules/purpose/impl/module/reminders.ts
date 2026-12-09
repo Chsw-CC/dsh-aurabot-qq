@@ -1,7 +1,6 @@
 import { followUpStatus } from './follow-up.ts'
 import { isOn } from '../../../../../src/core/config/state/switch.ts'
 import { ownerId, personRoom } from '../../../../../src/core/config/owners.ts'
-// 明确预约按时投递，自主跟进到时由模型决定。两种预约均可在投递前撤销。
 
 import type { OwnerChannel } from '../../owners.ts'
 import { randomUUID } from 'node:crypto'
@@ -16,7 +15,14 @@ export interface CreateRemindersOptions {
   purposeDir: (...parts: string[]) => string
 }
 
-export function createReminders({ getConfig, log, hub, purposeDir, channel, clean }: CreateRemindersOptions) {
+export function createReminders({
+  getConfig,
+  log,
+  hub,
+  purposeDir,
+  channel,
+  clean,
+}: CreateRemindersOptions) {
   const REMINDER_GRACE_MS = 15 * 60_000
   const REMINDER_RETRY_MS = 5 * 60_000
   const REMINDER_WAIT_MS = 4 * 60_000
@@ -31,16 +37,32 @@ export function createReminders({ getConfig, log, hub, purposeDir, channel, clea
   function parseReminderTime(value) {
     const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})$/.exec(String(value || '').trim())
     if (!m) return 0
-    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), 0, 0)
-    if (d.getFullYear() !== Number(m[1]) || d.getMonth() !== Number(m[2]) - 1 || d.getDate() !== Number(m[3])
-      || d.getHours() !== Number(m[4]) || d.getMinutes() !== Number(m[5])) return 0
+    const d = new Date(
+      Number(m[1]),
+      Number(m[2]) - 1,
+      Number(m[3]),
+      Number(m[4]),
+      Number(m[5]),
+      0,
+      0,
+    )
+    if (
+      d.getFullYear() !== Number(m[1]) ||
+      d.getMonth() !== Number(m[2]) - 1 ||
+      d.getDate() !== Number(m[3]) ||
+      d.getHours() !== Number(m[4]) ||
+      d.getMinutes() !== Number(m[5])
+    )
+      return 0
     return d.getTime()
   }
   function normalizeReminder(raw) {
     if (!raw || typeof raw !== 'object') return null
     const id = String(raw.id || '').trim()
     const at = Number(raw.at)
-    const note = String(raw.note || '').trim().slice(0, 500)
+    const note = String(raw.note || '')
+      .trim()
+      .slice(0, 500)
     if (!id || !Number.isFinite(at) || !note) return null
     return {
       id,
@@ -50,7 +72,9 @@ export function createReminders({ getConfig, log, hub, purposeDir, channel, clea
       note,
       delivery: raw.delivery === 'fixed' ? 'fixed' : 'wake',
       careReviewed: raw.careReviewed === true,
-      careTopic: String(raw.careTopic || '').trim().slice(0, 120),
+      careTopic: String(raw.careTopic || '')
+        .trim()
+        .slice(0, 120),
       createdAt: Number(raw.createdAt) || at,
       attempts: Math.max(0, Math.round(Number(raw.attempts) || 0)),
       nextAt: Number(raw.nextAt) || at,
@@ -63,13 +87,15 @@ export function createReminders({ getConfig, log, hub, purposeDir, channel, clea
     const raw = Array.isArray(fresh) ? fresh : []
     const reminders = raw.map(normalizeReminder).filter(Boolean)
     const owner = channel?.target.id || String(ownerId(getConfig()) || '')
-    if (owner && reminders.some(row => !row.owner)) {
+    if (owner && reminders.some((row) => !row.owner)) {
       for (const row of reminders) row.owner ||= owner
       saveReminders(reminders)
     }
     return reminders
   }
-  function saveReminders(list) { writeJson(remindersFile(), list) }
+  function saveReminders(list) {
+    writeJson(remindersFile(), list)
+  }
   function pruneReminders(now = Date.now()) {
     const raw = loadReminders()
     const live = raw.filter((r) => r.expiresAt > now)
@@ -77,9 +103,14 @@ export function createReminders({ getConfig, log, hub, purposeDir, channel, clea
     return live
   }
   const reminderList = (now = Date.now()) => pruneReminders(now).sort((a, b) => a.at - b.at)
-  /** 小闹钟的总闸：插件总开关 + 目的引擎未显式关 + 主人在面板开了「小闹钟」开关。 */
+
   function remindersOn(cfg = getConfig()) {
-    return Boolean(cfg.enabled) && !cfg.debug && isOn(cfg.ext?.purpose) && cfg.speakUp?.reminderEnabled === true
+    return (
+      Boolean(cfg.enabled) &&
+      !cfg.debug &&
+      isOn(cfg.ext?.purpose) &&
+      cfg.speakUp?.reminderEnabled === true
+    )
   }
   function addReminder(value, noteText, delivery: 'fixed' | 'wake' = 'fixed', careTopic = '') {
     const cfg = getConfig()
@@ -87,13 +118,17 @@ export function createReminders({ getConfig, log, hub, purposeDir, channel, clea
     if (!isOn(cfg.ext?.purpose)) return { ok: false, message: '目的引擎没开启' }
     if (!cfg.speakUp?.reminderEnabled) return { ok: false, message: '小闹钟没开启' }
     const at = parseReminderTime(value)
-    if (!at) return { ok: false, message: '时间格式不对，要用 yyyy-mm-dd HH:MM，例如 2026-11-12 17:30' }
+    if (!at)
+      return { ok: false, message: '时间格式不对，要用 yyyy-mm-dd HH:MM，例如 2026-11-12 17:30' }
     const now = Date.now()
     if (at <= now) return { ok: false, message: '这个时间已经过去了，请设一个将来的时间' }
-    const note = String(noteText || '').trim().slice(0, 500)
+    const note = String(noteText || '')
+      .trim()
+      .slice(0, 500)
     if (!note) return { ok: false, message: '要提醒自己什么？把想说的话写进 note' }
     const live = pruneReminders(now)
-    if (live.length >= (cfg.speakUp.reminderLimit ?? 5)) return { ok: false, message: '你设定的提醒太多了' }
+    if (live.length >= (cfg.speakUp.reminderLimit ?? 5))
+      return { ok: false, message: '你设定的提醒太多了' }
     const reminder = {
       id: randomUUID(),
       owner: channel?.target.id || String(ownerId(cfg) || ''),
@@ -101,7 +136,12 @@ export function createReminders({ getConfig, log, hub, purposeDir, channel, clea
       atText: reminderText(at),
       note,
       delivery,
-      careTopic: delivery === 'fixed' ? String(careTopic || '').trim().slice(0, 120) : '',
+      careTopic:
+        delivery === 'fixed'
+          ? String(careTopic || '')
+              .trim()
+              .slice(0, 120)
+          : '',
       careReviewed: false,
       createdAt: now,
       attempts: 0,
@@ -111,13 +151,19 @@ export function createReminders({ getConfig, log, hub, purposeDir, channel, clea
     }
     saveReminders([...live, reminder])
     log.info(`小闹钟：${reminder.atText} ${note}`)
-    return { ok: true, id: reminder.id, at: reminder.atText, message: `已记下，${reminder.atText} 叫醒你` }
+    return {
+      ok: true,
+      id: reminder.id,
+      at: reminder.atText,
+      message: `已记下，${reminder.atText} 叫醒你`,
+    }
   }
   function closeReminder(id) {
     const key = String(id || '').trim()
     if (key === sendingId) return { ok: false, message: '这条提醒已交给平台发送，无法撤销' }
     const live = pruneReminders()
-    if (!key || !live.some((r) => r.id === key)) return { ok: false, message: '没找到这个提醒，可能已经过期或关闭了' }
+    if (!key || !live.some((r) => r.id === key))
+      return { ok: false, message: '没找到这个提醒，可能已经过期或关闭了' }
     saveReminders(live.filter((r) => r.id !== key))
     return { ok: true, message: '这个小闹钟已关闭' }
   }
@@ -128,33 +174,49 @@ export function createReminders({ getConfig, log, hub, purposeDir, channel, clea
     const cfg = getConfig()
     const owner = channel?.target.id || String(ownerId(cfg) || '')
     if (!owner || !remindersOn(cfg)) return
-    if (reminder.owner && reminder.owner !== owner) { closeReminder(reminder.id); return }
-    const stillPending = () => remindersOn() && loadReminders().some(row => row.id === reminder.id) &&
+    if (reminder.owner && reminder.owner !== owner) {
+      closeReminder(reminder.id)
+      return
+    }
+    const stillPending = () =>
+      remindersOn() &&
+      loadReminders().some((row) => row.id === reminder.id) &&
       (channel ? channel.available() : String(ownerId(getConfig()) || '') === owner)
     async function dispatch() {
       if (reminder.delivery === 'fixed') {
         if (!stillPending()) return { ok: false, error: '提醒已撤销或目标已变更' }
         sendingId = reminder.id
         const text = '提醒你：' + reminder.note
-        const sent = channel ? await channel.send(text, true)
+        const sent = channel
+          ? await channel.send(text, true)
           : (await hub.deliver(personRoom(cfg, owner), text, { userText: '小闹钟' }))?.sent
         return { ok: Boolean(sent), error: '投递未确认' }
       }
-      if (channel && followUpStatus(channel.recent(), reminder.note, reminder.createdAt, now)) return { ok: true }
+      if (channel && followUpStatus(channel.recent(), reminder.note, reminder.createdAt, now))
+        return { ok: true }
       const prompt = reminderPrompt(reminder, cfg.ownerName || '主人')
       const room = personRoom(cfg, owner)
       if (channel?.busy()) return { ok: false, error: '私聊忙或账号离线' }
-      const turn = channel ? { ok: true, raw: await channel.generate(prompt) }
-        : await hub.runTurnInChat(room, prompt, { noTools: true, timeoutMs: REMINDER_WAIT_MS, kind: 'reminder', suppressDelivery: true })
+      const turn = channel
+        ? { ok: true, raw: await channel.generate(prompt) }
+        : await hub.runTurnInChat(room, prompt, {
+            noTools: true,
+            timeoutMs: REMINDER_WAIT_MS,
+            kind: 'reminder',
+            suppressDelivery: true,
+          })
       if (!turn.ok) return { ok: false, error: turn.error || turn.reason }
       if (!stillPending()) return { ok: false, error: '提醒已撤销或目标已变更' }
       const text = clean(turn.raw || '')
-      if (!text || (channel && followUpStatus(channel.recent(), text, 0) === 'declined')) return { ok: true }
+      if (!text || (channel && followUpStatus(channel.recent(), text, 0) === 'declined'))
+        return { ok: true }
       sendingId = reminder.id
-      const sent = channel ? await channel.send(text) : (await hub.deliver(room, text, { userText: '小闹钟', modelReply: true }))?.sent
+      const sent = channel
+        ? await channel.send(text)
+        : (await hub.deliver(room, text, { userText: '小闹钟', modelReply: true }))?.sent
       return { ok: Boolean(sent), error: '投递未确认' }
     }
-    const outcome = await dispatch().catch(error => ({ ok: false, error: error.message }))
+    const outcome = await dispatch().catch((error) => ({ ok: false, error: error.message }))
     const live = loadReminders()
     const current = live.find((r) => r.id === reminder.id)
     if (!current) return
@@ -170,7 +232,7 @@ export function createReminders({ getConfig, log, hub, purposeDir, channel, clea
       log.warn(`小闹钟放弃：${reminder.atText} ${outcome.error || '触发失败'}`)
       return
     }
-    // 第一次失败后从现在起保留 15 分钟；之后每 5 分钟再试。
+
     if (current.attempts === 0) current.expiresAt = at + REMINDER_GRACE_MS
     if (at + REMINDER_RETRY_MS >= current.expiresAt) {
       saveReminders(live.filter((r) => r.id !== reminder.id))
@@ -190,13 +252,18 @@ export function createReminders({ getConfig, log, hub, purposeDir, channel, clea
     const due = reminderList(now).find((r) => r.nextAt <= now)
     if (!due) return false
     reminderBusy = true
-    try { await attemptReminder(due, now) } finally { sendingId = undefined; reminderBusy = false }
+    try {
+      await attemptReminder(due, now)
+    } finally {
+      sendingId = undefined
+      reminderBusy = false
+    }
     return true
   }
 
   function claimCare(id: string) {
     const list = loadReminders()
-    const entry = list.find(row => row.id === id && !row.careReviewed)
+    const entry = list.find((row) => row.id === id && !row.careReviewed)
     if (!entry) return false
     entry.careReviewed = true
     saveReminders(list)

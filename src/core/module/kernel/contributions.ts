@@ -10,9 +10,13 @@ export function createContributions(
   onConflict: (rec: ModuleRecord, error: RegistrationConflict) => void,
   note: (key: string, label: string, error: unknown) => void,
 ) {
-  // 工厂可按会话返回不同工具；记录实际提供过的名字，卸载实例时自动释放。
   const claims = new WeakMap<ModuleRecord, Map<unknown, Set<string>>>()
-  interface ToolInfo { name: string; description?: string; input?: Record<string, unknown>; output?: Record<string, unknown> }
+  interface ToolInfo {
+    name: string
+    description?: string
+    input?: Record<string, unknown>
+    output?: Record<string, unknown>
+  }
   const information = new WeakMap<object, Map<string, ToolInfo>>()
   const turnReminders = new Map<string, Array<{ owner: string; text: string }>>()
 
@@ -23,10 +27,10 @@ export function createContributions(
     let list = turnReminders.get(room)
     if (!list) {
       if (turnReminders.size >= 128) turnReminders.delete(turnReminders.keys().next().value!)
-      turnReminders.set(room, list = [])
+      turnReminders.set(room, (list = []))
     }
     const entry = { owner, text: line }
-    if (!list.some(item => item.text === line)) {
+    if (!list.some((item) => item.text === line)) {
       list.push(entry)
       if (list.length > 16) list.shift()
     }
@@ -42,7 +46,7 @@ export function createContributions(
   function clearTurnReminders(chatId?: string, owner?: string) {
     if (owner) {
       for (const [room, list] of turnReminders) {
-        const rest = list.filter(item => item.owner !== owner)
+        const rest = list.filter((item) => item.owner !== owner)
         if (rest.length) turnReminders.set(room, rest)
         else turnReminders.delete(room)
       }
@@ -56,51 +60,100 @@ export function createContributions(
     if (!tool?.name) return
     const name = withAuraToolPrefix(tool.name)
     let entries = information.get(builder)
-    if (!entries) information.set(builder, entries = new Map())
+    if (!entries) information.set(builder, (entries = new Map()))
     entries.set(name, {
-      name, description: tool.description || '',
-      input: tool.parameters || { type: 'object', properties: tool.properties || {}, required: tool.required || [] },
-      output: tool.output?.schema || tool.outputSchema || (typeof tool.execute === 'function' ? toolResultSchema() : undefined),
+      name,
+      description: tool.description || '',
+      input: tool.parameters || {
+        type: 'object',
+        properties: tool.properties || {},
+        required: tool.required || [],
+      },
+      output:
+        tool.output?.schema ||
+        tool.outputSchema ||
+        (typeof tool.execute === 'function' ? toolResultSchema() : undefined),
     })
   }
 
   function toolCatalog(bots: ReadonlyArray<{ platform: string; id: string; status: string }> = []) {
     const config = getConfig()
-    const sessions = bots.filter(bot => bot.status === 'online').flatMap(bot => {
-      const userId = config.owners?.find(owner => owner.platform === bot.platform && (!owner.botId || owner.botId === bot.id))?.userId || '0'
-      return (['private', 'group'] as const).map(kind => {
-        const target = { platform: bot.platform, botId: bot.id, type: kind, id: kind === 'private' ? userId : '0' }
-        return { target, level: 'full', chat: { chatId: roomKey(target), kind, userId, groupId: kind === 'group' ? target.id : '' },
-          sessionId: '', session: {authority:5}, actors: () => [userId], images: [] }
+    const sessions = bots
+      .filter((bot) => bot.status === 'online')
+      .flatMap((bot) => {
+        const userId =
+          config.owners?.find(
+            (owner) => owner.platform === bot.platform && (!owner.botId || owner.botId === bot.id),
+          )?.userId || '0'
+        return (['private', 'group'] as const).map((kind) => {
+          const target = {
+            platform: bot.platform,
+            botId: bot.id,
+            type: kind,
+            id: kind === 'private' ? userId : '0',
+          }
+          return {
+            target,
+            level: 'full',
+            chat: {
+              chatId: roomKey(target),
+              kind,
+              userId,
+              groupId: kind === 'group' ? target.id : '',
+            },
+            sessionId: '',
+            session: { authority: 5 },
+            actors: () => [userId],
+            images: [],
+          }
+        })
       })
-    })
-    return [...live.values()].flatMap(rec => rec.tools.flatMap(builder => {
-      const names = new Set(registeredToolNames(rec, builder))
-      if (typeof builder === 'function') for (const session of sessions) {
-        const platforms = rec.def.platforms
-        if (Array.isArray(platforms) && !platforms.includes('*') && !platforms.includes(session.target.platform)) continue
-        let specs
-        try { specs = builder(session) } catch { continue }
-        for (const tool of [].concat(specs || [])) {
-          if (!tool?.name) continue
-          const prefixed = withAuraToolPrefix(tool.name)
-          names.add(prefixed)
-          rememberDefinition(builder, tool)
-        }
-      }
-      return [...names].map(name => ({
-        moduleId: rec.moduleId, instance: rec.key, plugin: rec.def.name || rec.moduleId,
-        ...(information.get(builder)?.get(name) || { name }),
-      }))
-    }))
+    return [...live.values()].flatMap((rec) =>
+      rec.tools.flatMap((builder) => {
+        const names = new Set(registeredToolNames(rec, builder))
+        if (typeof builder === 'function')
+          for (const session of sessions) {
+            const platforms = rec.def.platforms
+            if (
+              Array.isArray(platforms) &&
+              !platforms.includes('*') &&
+              !platforms.includes(session.target.platform)
+            )
+              continue
+            let specs
+            try {
+              specs = builder(session)
+            } catch {
+              continue
+            }
+            for (const tool of [].concat(specs || [])) {
+              if (!tool?.name) continue
+              const prefixed = withAuraToolPrefix(tool.name)
+              names.add(prefixed)
+              rememberDefinition(builder, tool)
+            }
+          }
+        return [...names].map((name) => ({
+          moduleId: rec.moduleId,
+          instance: rec.key,
+          plugin: rec.def.name || rec.moduleId,
+          ...(information.get(builder)?.get(name) || { name }),
+        }))
+      }),
+    )
   }
 
   function claim(rec: ModuleRecord, builder: unknown, name: string) {
     let entries = claims.get(rec)
-    if (!entries) claims.set(rec, entries = new Map())
+    if (!entries) claims.set(rec, (entries = new Map()))
     for (const other of live.values()) {
       for (const [factory, names] of claims.get(other) ?? []) {
-        if ((other === rec && factory === builder) || !other.tools.includes(factory) || !names.has(name)) continue
+        if (
+          (other === rec && factory === builder) ||
+          !other.tools.includes(factory) ||
+          !names.has(name)
+        )
+          continue
         throw new RegistrationConflict('AI 工具', name, other.key, rec.key)
       }
     }
@@ -113,16 +166,38 @@ export function createContributions(
 
   function validateTools(rec: ModuleRecord) {
     for (const builder of rec.tools) {
-      const declared = typeof builder.declaredNames === 'function' ? builder.declaredNames() : builder.declaredNames
+      const declared =
+        typeof builder.declaredNames === 'function'
+          ? builder.declaredNames()
+          : builder.declaredNames
       if (declared) {
         for (const name of declared) claim(rec, builder, withAuraToolPrefix(name))
       }
       for (const kind of ['private', 'group']) {
-        const target = { platform: (Array.isArray(rec.def.platforms) && rec.def.platforms.find(p => p !== '*')) || 'sandbox', botId: 'sandbox-bot', type: kind, id: '0' }
+        const target = {
+          platform:
+            (Array.isArray(rec.def.platforms) && rec.def.platforms.find((p) => p !== '*')) ||
+            'sandbox',
+          botId: 'sandbox-bot',
+          type: kind,
+          id: '0',
+        }
         let tools
         try {
-          tools = typeof builder === 'function' ? builder({ chat: { chatId: kind + ':0', kind, userId: '0' }, level: 'full', target, sessionId: '', images: [], actors: [] }) : builder
-        } catch { continue }
+          tools =
+            typeof builder === 'function'
+              ? builder({
+                  chat: { chatId: kind + ':0', kind, userId: '0' },
+                  level: 'full',
+                  target,
+                  sessionId: '',
+                  images: [],
+                  actors: [],
+                })
+              : builder
+        } catch {
+          continue
+        }
         const seen = new Set<string>()
         for (const tool of [].concat(tools || [])) {
           if (!tool?.name) continue
@@ -159,7 +234,8 @@ export function createContributions(
           const name = withAuraToolPrefix(t.name)
           try {
             const existing = owners.get(name)
-            if (existing && live.has(existing.key)) throw new RegistrationConflict('AI 工具', name, existing.key, rec.key)
+            if (existing && live.has(existing.key))
+              throw new RegistrationConflict('AI 工具', name, existing.key, rec.key)
             claim(rec, b, name)
           } catch (error) {
             if (!(error instanceof RegistrationConflict)) throw error
@@ -174,20 +250,23 @@ export function createContributions(
             }
           }
           owners.set(name, rec)
-          const tool = t.output || typeof t.execute !== 'function'
-            ? (t.name === name ? t : { ...t, name })
-            : defineTool({
-                ...t,
-                name,
-                properties: t.parameters?.properties ?? t.properties,
-                required: t.parameters?.required ?? t.required,
-              })
+          const tool =
+            t.output || typeof t.execute !== 'function'
+              ? t.name === name
+                ? t
+                : { ...t, name }
+              : defineTool({
+                  ...t,
+                  name,
+                  properties: t.parameters?.properties ?? t.properties,
+                  required: t.parameters?.required ?? t.required,
+                })
           rememberDefinition(b, tool)
           out.push({ rec, tool })
         }
       }
     }
-    return out.filter(entry => live.get(entry.rec.key) === entry.rec).map(entry => entry.tool)
+    return out.filter((entry) => live.get(entry.rec.key) === entry.rec).map((entry) => entry.tool)
   }
   function contextFor(args) {
     const parts = []
@@ -224,7 +303,22 @@ export function createContributions(
   }
   const dshTools = () =>
     [...live.values()].flatMap((r) =>
-      r.dshTools.map((t) => ({ ...t, name: withAuraToolPrefix(t.name), module: r.moduleId, instance: r.instance })),
+      r.dshTools.map((t) => ({
+        ...t,
+        name: withAuraToolPrefix(t.name),
+        module: r.moduleId,
+        instance: r.instance,
+      })),
     )
-  return { toolCatalog, registeredToolNames, validateTools, buildTools, contextFor, addTurnReminder, clearTurnReminders, rules, dshTools }
+  return {
+    toolCatalog,
+    registeredToolNames,
+    validateTools,
+    buildTools,
+    contextFor,
+    addTurnReminder,
+    clearTurnReminders,
+    rules,
+    dshTools,
+  }
 }

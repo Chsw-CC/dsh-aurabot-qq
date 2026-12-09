@@ -1,40 +1,20 @@
-/**
- * 禁言用户
- * @param type 禁言类型: 'chat' (聊天), 'music' (点歌), 'all' (聊天和点歌)
- * @param username 用户名
- * @param time 持续时间
- * @param intro 原因
- * @returns {string}
- */
 export default (type, username, time, intro) => {
-    const typeMap = {
-        chat: '41',
-        music: '42',
-        all: '43',
-    };
-    return `!h3["${typeMap[type]}","${username}","${time}","${intro}"]`;
-};
-/**
- * 查询禁言列表
- * 发送: !h3["3"]
- * 收到: a2username>$uid>expireAt>intro>type
- */
+  const typeMap = {
+    chat: '41',
+    music: '42',
+    all: '43',
+  }
+  return `!h3["${typeMap[type]}","${username}","${time}","${intro}"]`
+}
+
 export const muteList = () => {
-    return '!h3["3"]';
-};
-/**
- * 解除禁言
- * 发送: !h3["1","0_uid"]
- * 收到: q#roomId>type
- */
+  return '!h3["3"]'
+}
+
 export const unmute = (uid) => {
-    return `!h3["1","0_${uid}"]`;
-};
-/**
- * 清空禁言列表
- * 发送: !h3["2"]
- * 收到: q#roomId>type、_~F、_~*
- */
+  return `!h3["1","0_${uid}"]`
+}
+
 export const clearMuteList = () => {
-    return '!h3["2"]';
-};
+  return '!h3["2"]'
+}

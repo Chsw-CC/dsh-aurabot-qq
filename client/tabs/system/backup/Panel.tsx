@@ -18,7 +18,10 @@ function RemoteBackup({ toast, st, onRestored }) {
       [k]:
         k === 'keep'
           ? Math.max(1, Math.round(Number(e.target.value) || 1))
-          : k === 'enabled' || k === 'autoCreate' || k === 'forceOverwrite' || k === 'webdavConfigOnly'
+          : k === 'enabled' ||
+              k === 'autoCreate' ||
+              k === 'forceOverwrite' ||
+              k === 'webdavConfigOnly'
             ? e.target.checked
             : e.target.value,
     })
@@ -29,7 +32,9 @@ function RemoteBackup({ toast, st, onRestored }) {
       const saved = (st && st.config && st.config.backup && st.config.backup.remote) || {}
       setForm({
         provider:
-          v.provider === 'webdav' || (!v.provider && saved.provider === 'webdav') ? 'webdav' : 'gitee',
+          v.provider === 'webdav' || (!v.provider && saved.provider === 'webdav')
+            ? 'webdav'
+            : 'gitee',
         enabled: !!v.enabled,
         owner: v.owner || '',
         repo: v.repo || '',
@@ -42,7 +47,8 @@ function RemoteBackup({ toast, st, onRestored }) {
         webdavUrl: v.webdav?.url || '',
         webdavUsername: v.webdav?.username || '',
         webdavPassword: '',
-        webdavConfigOnly: (v.webdav?.configOnly ?? v.configOnly ?? saved.webdav?.configOnly) !== false,
+        webdavConfigOnly:
+          (v.webdav?.configOnly ?? v.configOnly ?? saved.webdav?.configOnly) !== false,
       })
     })
   useEffect(() => {
@@ -67,21 +73,27 @@ function RemoteBackup({ toast, st, onRestored }) {
   if (!form) return null
   const job = s && s.job
   const webdav = form.provider === 'webdav'
-  const Input = (k, placeholder, type) => type === 'password' ? (
-    <PasswordInput className="ab-input ab-backup-input" aria-label={k === 'token' ? '仓库令牌' : 'WebDAV 密码'}
-      source={{ path: k === 'token' ? 'backup.remote.token' : 'backup.remote.webdav.password' }}
-      saved={k === 'token' ? s?.remote?.hasToken : s?.remote?.webdav?.hasPassword}
-      value={form[k]} placeholder={placeholder} onValue={v => setForm(current => ({ ...current, [k]: v }))} />
-  ) : (
-    <input
-      className="ab-input ab-backup-input"
-      type={type || 'text'}
-      placeholder={placeholder}
-      value={form[k]}
-      onChange={set(k)}
-      data-empty={(form[k] ?? '') === '' || undefined}
-    />
-  )
+  const Input = (k, placeholder, type) =>
+    type === 'password' ? (
+      <PasswordInput
+        className="ab-input ab-backup-input"
+        aria-label={k === 'token' ? '仓库令牌' : 'WebDAV 密码'}
+        source={{ path: k === 'token' ? 'backup.remote.token' : 'backup.remote.webdav.password' }}
+        saved={k === 'token' ? s?.remote?.hasToken : s?.remote?.webdav?.hasPassword}
+        value={form[k]}
+        placeholder={placeholder}
+        onValue={(v) => setForm((current) => ({ ...current, [k]: v }))}
+      />
+    ) : (
+      <input
+        className="ab-input ab-backup-input"
+        type={type || 'text'}
+        placeholder={placeholder}
+        value={form[k]}
+        onChange={set(k)}
+        data-empty={(form[k] ?? '') === '' || undefined}
+      />
+    )
   const Field = (label, k, placeholder, type?) => (
     <label className="ab-backup-field">
       <div className="ab-small ab-muted" style={{ marginBottom: 2 }}>
@@ -91,7 +103,12 @@ function RemoteBackup({ toast, st, onRestored }) {
     </label>
   )
   const saveBody = () => {
-    const b: any = { provider: form.provider, enabled: form.enabled, time: form.time, keep: form.keep }
+    const b: any = {
+      provider: form.provider,
+      enabled: form.enabled,
+      time: form.time,
+      keep: form.keep,
+    }
     if (webdav) {
       b.webdav = {
         url: form.webdavUrl.trim(),
@@ -178,7 +195,8 @@ function RemoteBackup({ toast, st, onRestored }) {
         </label>
         {form.enabled ? (
           <span className="ab-small ab-muted">
-            {'下次：' + (s && s.nextAt ? String(s.nextAt).slice(0, 16).replace('T', ' ') : '到点就跑')}
+            {'下次：' +
+              (s && s.nextAt ? String(s.nextAt).slice(0, 16).replace('T', ' ') : '到点就跑')}
           </span>
         ) : null}
       </div>
@@ -201,9 +219,19 @@ function RemoteBackup({ toast, st, onRestored }) {
           </div>
           <label
             className="ab-small"
-            style={{ display: 'flex', gap: 6, alignItems: 'center', cursor: 'pointer', marginTop: 10 }}
+            style={{
+              display: 'flex',
+              gap: 6,
+              alignItems: 'center',
+              cursor: 'pointer',
+              marginTop: 10,
+            }}
           >
-            <input type="checkbox" checked={form.webdavConfigOnly} onChange={set('webdavConfigOnly')} />
+            <input
+              type="checkbox"
+              checked={form.webdavConfigOnly}
+              onChange={set('webdavConfigOnly')}
+            />
             仅备份配置与数据文件（不含画作、表情、截图等媒体）
           </label>
           <div className="ab-small ab-muted" style={{ marginTop: 4, lineHeight: 1.7 }}>
@@ -221,12 +249,7 @@ function RemoteBackup({ toast, st, onRestored }) {
             {Field('分支（一般不用改）', 'branch', 'master')}
           </div>
           <div className="ab-flex" style={{ marginTop: 8 }}>
-            {Field(
-              'Gitee 私人令牌',
-              'token',
-              '下面第 2 步生成的那串',
-              'password',
-            )}
+            {Field('Gitee 私人令牌', 'token', '下面第 2 步生成的那串', 'password')}
           </div>
           <div className="ab-flex" style={{ marginTop: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <label
@@ -240,7 +263,11 @@ function RemoteBackup({ toast, st, onRestored }) {
               className="ab-small"
               style={{ display: 'flex', gap: 6, alignItems: 'center', cursor: 'pointer' }}
             >
-              <input type="checkbox" checked={form.forceOverwrite} onChange={set('forceOverwrite')} />
+              <input
+                type="checkbox"
+                checked={form.forceOverwrite}
+                onChange={set('forceOverwrite')}
+              />
               允许覆盖已有内容的仓库
             </label>
           </div>
@@ -311,9 +338,16 @@ function RemoteBackup({ toast, st, onRestored }) {
                 <div
                   key={name}
                   className="ab-flex"
-                  style={{ alignItems: 'center', padding: '5px 0', borderTop: '1px solid var(--ab-line)' }}
+                  style={{
+                    alignItems: 'center',
+                    padding: '5px 0',
+                    borderTop: '1px solid var(--ab-line)',
+                  }}
                 >
-                  <span className="ab-small" style={{ flex: 1, minWidth: 0, wordBreak: 'break-all' }}>
+                  <span
+                    className="ab-small"
+                    style={{ flex: 1, minWidth: 0, wordBreak: 'break-all' }}
+                  >
                     {(name.startsWith('aurabot-config-') ? '仅配置 · ' : '') + name}
                   </span>
                   <Btn small disabled={restoring} onClick={() => restoreRemote(name)}>
@@ -349,7 +383,8 @@ function RemoteBackup({ toast, st, onRestored }) {
             </div>
             <div>
               <b>第 3 步 · 保存并试推：</b>
-              点「保存设置」，再点「立即推送」。成功后每天按设置时间自动上传，远端按「留几份」清理旧 zip。
+              点「保存设置」，再点「立即推送」。成功后每天按设置时间自动上传，远端按「留几份」清理旧
+              zip。
             </div>
             <div style={{ marginTop: 6 }}>
               插件会自动创建 aurabot-backups
@@ -368,7 +403,9 @@ function RemoteBackup({ toast, st, onRestored }) {
             </div>
             <div>
               <b>第 2 步 · 生成令牌：</b>
-              {'登录后点右上角头像 →「设置」→ 左侧「安全设置」→「私人令牌」→「+ 生成新令牌」，勾选 '}
+              {
+                '登录后点右上角头像 →「设置」→ 左侧「安全设置」→「私人令牌」→「+ 生成新令牌」，勾选 '
+              }
               <b>projects</b>
               {
                 ' 权限后提交，把显示出来的那串字符复制粘贴到上面的「Gitee 私人令牌」里（只显示一次，丢了就重新生成一个）。'
@@ -390,10 +427,10 @@ function RemoteBackup({ toast, st, onRestored }) {
               <b>「私有」</b>，不要勾「设置初始化 README」。
             </div>
             <div style={{ marginTop: 6 }}>
-              弄完点一次「立即推送」试试，提示「已推送」就成功了，之后每天都会自动备份。备份超过 95MB
-              会自动分成若干卷推送（文件名带 .part01、.part02…）；恢复时把各卷按顺序合并回一个 zip
-              再导入——Windows 命令示例：copy /b aurabot-backup-xxx.zip.part01+aurabot-backup-xxx.zip.part02+…
-              完整的.zip
+              弄完点一次「立即推送」试试，提示「已推送」就成功了，之后每天都会自动备份。备份超过
+              95MB 会自动分成若干卷推送（文件名带 .part01、.part02…）；恢复时把各卷按顺序合并回一个
+              zip 再导入——Windows 命令示例：copy /b
+              aurabot-backup-xxx.zip.part01+aurabot-backup-xxx.zip.part02+… 完整的.zip
             </div>
           </div>
         )}
@@ -406,8 +443,6 @@ function RemoteBackup({ toast, st, onRestored }) {
     </Card>
   )
 }
-
-/** 备份：打包数据目录，换电脑时导入，重启 DSH 后换上。 */
 
 function Backup({ toast, st }) {
   const [s, setS] = useState(null)
@@ -578,7 +613,9 @@ function Backup({ toast, st }) {
         ) : null}
         {s?.rollbackPending ? (
           <div className="ab-note warn" style={{ marginTop: 10 }}>
-            {restarting ? '正在重新加载 AuraBot 并恢复所选快照…' : '已预约回滚历史备份，重启 DSH 后自动恢复。'}
+            {restarting
+              ? '正在重新加载 AuraBot 并恢复所选快照…'
+              : '已预约回滚历史备份，重启 DSH 后自动恢复。'}
             {!restarting && (
               <div style={{ marginTop: 8 }}>
                 <Btn small kind="ghost" disabled={Boolean(rollbackBusyId)} onClick={cancelRollback}>
@@ -713,7 +750,8 @@ function Backup({ toast, st }) {
                 small
                 disabled={busy || !path.trim()}
                 onClick={async () => {
-                  if (!(await confirmAction('导入这个备份？重启 DSH 后会替换这台电脑上的数据。'))) return
+                  if (!(await confirmAction('导入这个备份？重启 DSH 后会替换这台电脑上的数据。')))
+                    return
                   setBusy(true)
                   try {
                     after(await call('/backup/restore-path', { path }))
@@ -731,14 +769,12 @@ function Backup({ toast, st }) {
       <Card title="不会带过去的" desc="这些要在新电脑上重新弄一下。">
         <div className="ab-small ab-muted">
           DSH 自己的设置和模型密钥、各平台协议端的登录、聊天工作区以外的 DSH
-          会话；模块里的浏览器登录要重新扫码；日志和缓存不备份；翻唱环境 要重新安装；数据目录以外的路径（比如
-          ffmpeg、本地图片文件夹）在新电脑上要重新填。
+          会话；模块里的浏览器登录要重新扫码；日志和缓存不备份；翻唱环境
+          要重新安装；数据目录以外的路径（比如 ffmpeg、本地图片文件夹）在新电脑上要重新填。
         </div>
       </Card>
     </div>
   )
 }
-
-/** 安全防护：SSRF 这类内置防护的强度。 */
 
 export { RemoteBackup, Backup }

@@ -25,9 +25,7 @@ export function BreezeVoices({ b, draft, setDraft }) {
     value: v.id,
     label: v.name || v.id,
     desc:
-      [v.origin === 'cloned' ? '克隆' : v.origin, v.desc]
-        .filter(Boolean)
-        .join(' · ') || undefined,
+      [v.origin === 'cloned' ? '克隆' : v.origin, v.desc].filter(Boolean).join(' · ') || undefined,
   }))
   if (list && cur && !opts.some((o) => o.value === cur))
     opts.unshift({
@@ -51,9 +49,7 @@ export function BreezeVoices({ b, draft, setDraft }) {
               width={340}
               value={cur}
               options={opts}
-              onChange={(v) =>
-                setDraft(setPath(draft, 'voice.breeze.voiceId', v))
-              }
+              onChange={(v) => setDraft(setPath(draft, 'voice.breeze.voiceId', v))}
             />
           ) : null}
           <Btn small kind="ghost" disabled={busy} onClick={load}>
@@ -65,15 +61,8 @@ export function BreezeVoices({ b, draft, setDraft }) {
     </div>
   )
 }
-/** Breeze 云端额度：查余额、显示上次领取、手动领一次。 */
 
-export function BreezeQuota({
-  b,
-  toast,
-}: {
-  b: any
-  toast: (m: string, kind?: string) => void
-}) {
+export function BreezeQuota({ b, toast }: { b: any; toast: (m: string, kind?: string) => void }) {
   const [st, setSt] = useState(null)
   const [busy, setBusy] = useState('')
   const load = () =>
@@ -96,11 +85,7 @@ export function BreezeQuota({
     }
   }
   if (b?.mode === 'local')
-    return (
-      <div className="ab-muted ab-small">
-        本地自建模式：不查额度，也不用登录。
-      </div>
-    )
+    return <div className="ab-muted ab-small">本地自建模式：不查额度，也不用登录。</div>
   const when = st?.lastClaimAt ? new Date(st.lastClaimAt).toLocaleString() : ''
   return (
     <div className="ab-note voice-status">
@@ -108,15 +93,12 @@ export function BreezeQuota({
         [
           <div key="a">
             {st.online
-              ? '云端在线' +
-                (st.balance == null ? '' : '（额度 ' + st.balance + '）')
+              ? '云端在线' + (st.balance == null ? '' : '（额度 ' + st.balance + '）')
               : '云端离线' + (st.note ? '：' + st.note : '')}
           </div>,
           when ? (
             <div key="b" className="ab-muted ab-small">
-              {'上次领取：' +
-                when +
-                (st.lastTier ? '（' + st.lastTier + '）' : '')}
+              {'上次领取：' + when + (st.lastTier ? '（' + st.lastTier + '）' : '')}
             </div>
           ) : null,
           !st.emailSet ? (
@@ -148,7 +130,7 @@ export function VolcanoVoice({ draft, setDraft }) {
   }, [])
   const cv = draft.voice.volcano || {}
   const voices = list || []
-  // 1.0 和 2.0 是两个产品：只开通了 2.0 的账号选 1.0 音色会报「模型没开通」，所以在选项里先标出来
+
   const opts = voices.map((v) => ({
     value: v.id,
     label: v.name,
@@ -157,7 +139,7 @@ export function VolcanoVoice({ draft, setDraft }) {
       .join(' · '),
     group: v.group,
   }))
-  // 面板里存着清单外的 id（自己从控制台复制的）时，也得能正常显示，别变成一个空格子
+
   if (list && cv.voiceType && !voices.some((v) => v.id === cv.voiceType)) {
     opts.unshift({
       value: cv.voiceType,
@@ -167,7 +149,7 @@ export function VolcanoVoice({ draft, setDraft }) {
     })
   }
   const cur = voices.find((v) => v.id === cv.voiceType)
-  // 选音色时把模型版本一起写掉：1.0 的音色配 2.0 的模型会直接报 speaker permission denied
+
   const pick = (id) => {
     const hit = voices.find((v) => v.id === id)
     setDraft(
@@ -179,7 +161,7 @@ export function VolcanoVoice({ draft, setDraft }) {
     )
     setPv({ src: '', busy: false, err: '' })
   }
-  // 试听用面板上现在这一份（Key 没保存也能听），不用先存配置
+
   const preview = async () => {
     setPv({ src: '', busy: true, err: '' })
     const r = await post('/voice/volcano-preview', {
@@ -195,7 +177,6 @@ export function VolcanoVoice({ draft, setDraft }) {
         busy: false,
         err: '',
       })
-    // 后端还是老进程时，这个接口根本不存在，插件框架会统一回「模块没开」——别让人去翻「已安装」
     else if (r && r.moduleOff)
       setPv({
         src: '',
@@ -205,11 +186,7 @@ export function VolcanoVoice({ draft, setDraft }) {
     else setPv({ src: '', busy: false, err: (r && r.message) || '试听失败' })
   }
   return [
-    <Row
-      key="k"
-      label="API Key"
-      hint="火山控制台左侧「API Key」里那一串"
-    >
+    <Row key="k" label="API Key" hint="火山控制台左侧「API Key」里那一串">
       {f.text('voice.volcano.apiKey', {
         type: 'password',
         size: 'wide',
@@ -229,22 +206,14 @@ export function VolcanoVoice({ draft, setDraft }) {
       key="v"
       label="音色"
       hint={
-        cur
-          ? cur.ver + ' 音色，自动配 ' + cur.resourceId
-          : '清单里没有的 id，直接填在配置里也能用'
+        cur ? cur.ver + ' 音色，自动配 ' + cur.resourceId : '清单里没有的 id，直接填在配置里也能用'
       }
     >
       {list === null ? (
         <span className="ab-muted">正在读音色清单…</span>
       ) : voices.length ? (
         [
-          <Select
-            key="s"
-            value={cv.voiceType || ''}
-            options={opts}
-            width={320}
-            onChange={pick}
-          />,
+          <Select key="s" value={cv.voiceType || ''} options={opts} width={320} onChange={pick} />,
           <Btn key="b" small disabled={pv.busy} onClick={preview}>
             {pv.busy ? '念着呢…' : '试听这个'}
           </Btn>,
@@ -262,9 +231,7 @@ export function VolcanoVoice({ draft, setDraft }) {
         step={0.05}
         value={Number(cv.speedRatio) || 1}
         fmt={(v) => Number(v).toFixed(2) + ' 倍'}
-        onChange={(v) =>
-          setDraft(setPath(draft, 'voice.volcano.speedRatio', Number(v)))
-        }
+        onChange={(v) => setDraft(setPath(draft, 'voice.volcano.speedRatio', Number(v)))}
       />
     </Row>,
     pv.err ? (
@@ -297,12 +264,7 @@ export function VolcanoVoice({ draft, setDraft }) {
         API Key
       </a>
       （别的服务的 Key 不通用）、
-      <a
-        key="o2"
-        href="https://console.volcengine.com/speech/app"
-        target="_blank"
-        rel="noreferrer"
-      >
+      <a key="o2" href="https://console.volcengine.com/speech/app" target="_blank" rel="noreferrer">
         开通管理
       </a>
       （新账号要在「语音合成大模型」那一项点开通，开通后等几分钟生效）。音色也要账号里开通过才能念，报「speaker

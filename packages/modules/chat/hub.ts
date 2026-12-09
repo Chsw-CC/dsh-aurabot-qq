@@ -18,9 +18,21 @@ import { createDeliverySources } from './delivery/sources.ts'
 import { dataDir } from '../../../src/core/store/index.ts'
 import { isSharedRoom, targetForAccount } from '../../../src/core/bot/room.ts'
 import { describeReplyDifferences } from '../../../src/chat/reply/format/platform.ts'
-import { parseReply, bubbleDelay, itemsToLine, cleanOutboundText, cleanOutboundSegments,
-  tidyPunctuation, hasSuspectTagShape } from '../../../src/chat/reply/index.ts'
-import { checkAllowed, groupResponseMode, isOwner, privateCapabilityAllowed } from '../../../src/chat/policy/rules/access.ts'
+import {
+  parseReply,
+  bubbleDelay,
+  itemsToLine,
+  cleanOutboundText,
+  cleanOutboundSegments,
+  tidyPunctuation,
+  hasSuspectTagShape,
+} from '../../../src/chat/reply/index.ts'
+import {
+  checkAllowed,
+  groupResponseMode,
+  isOwner,
+  privateCapabilityAllowed,
+} from '../../../src/chat/policy/rules/access.ts'
 import { guardOutgoing } from '../../../src/chat/inbound/hooks/guard.ts'
 import { currentPromptSources } from '../../../src/security/leak-guard.ts'
 import { noticeText } from '../../../src/chat/reply/notices/index.ts'
@@ -87,10 +99,10 @@ export function createHub({
   const store = createSessionStore({ getConfig })
   const { pnow, map, sessionPersona, memoryResetAt, filterHistory } = store
 
-  const sessionToChat = new Map() // sessionKey → chatId
+  const sessionToChat = new Map()
   const turnState = new Map()
 
-  const systemStarting = new Set() // 建会话和恢复期间，同一个聊天只能有一个调用
+  const systemStarting = new Set()
   const systemFailures = new Map()
   const groups = {
     groupBuf: new Map(),
@@ -100,17 +112,29 @@ export function createHub({
     groupRefs: new Map(),
     groupEngaged: new Map(),
     groupEngagedRun: new Map(),
+    groupThreads: new Map(),
+    groupRelaySeq: new Map(),
     groupNames: new Map(),
   }
-  const { groupBuf, groupInterjects, groupSaid, groupRefs, groupEngaged, groupEngagedRun, groupNames } =
-    groups
+  const {
+    groupBuf,
+    groupInterjects,
+    groupSaid,
+    groupRefs,
+    groupEngaged,
+    groupEngagedRun,
+    groupThreads,
+    groupNames,
+  } = groups
   const ENGAGE_MS = 3 * 60_000
   const { refreshFriends, isFriend, membersOf, userName } = createDirectory(botOf, log)
 
   const scopeDir = ['bots', `${scope.platform}-${scope.botId}`.replace(/[^\w.-]/g, '_')]
   const localMedia = createMediaScope(
-    () => botOf()?.status === 'online' ? String(botOf().selfId || '') || null : null,
-    log, [...scopeDir, 'media'])
+    () => (botOf()?.status === 'online' ? String(botOf().selfId || '') || null : null),
+    log,
+    [...scopeDir, 'media'],
+  )
   let previousMedia: AccountMedia | undefined
   function clearGroupMedia() {
     for (const cache of Object.values(groups)) cache.clear()
@@ -125,7 +149,7 @@ export function createHub({
     return next
   }
   const pauses = new Set<() => void>()
-  const sendChain = new Map() // chatId → 串行发送链：中间段和最后一段排同一条队列，保证发出顺序和生成顺序一致
+  const sendChain = new Map()
 
   function chainSend(chatId, run, label) {
     const start = () => {
@@ -137,7 +161,9 @@ export function createHub({
     }
     const prev = sendChain.get(chatId)
 
-    const next = (prev ? prev.then(start, start) : start()).catch((error) => log.warn(label, error.message))
+    const next = (prev ? prev.then(start, start) : start()).catch((error) =>
+      log.warn(label, error.message),
+    )
     sendChain.set(chatId, next)
     const done = () => {
       if (sendChain.get(chatId) === next) sendChain.delete(chatId)
@@ -145,26 +171,32 @@ export function createHub({
     next.then(done, done)
     return next
   }
-  const faceTable = () => { const account = botOf(); return account ? services?.(faceService(account.platform, account.id)) : null }
+  const faceTable = () => {
+    const account = botOf()
+    return account ? services?.(faceService(account.platform, account.id)) : null
+  }
   const faces = { idOf: (name) => faceTable()?.idOf(name), nameOf: (id) => faceTable()?.nameOf(id) }
   const { maybeReact } = createReact({ getConfig, log, botOf, faces, mood })
-  const noticesFor = new Map() // chatId → [一句话]  下次交给她时带上的群事件（撤回、禁言、进群……）
-  const saidElsewhere = new Map() // chatId → [{ at, text }]  别处安排她在这里发的话，下次这个聊天交给她时补进去
-  const proactiveLogAt = new Map() // chatId → 已从流水补进过一次的最大时间戳（重启后回捞用，避免同一批重复注入）
+  const noticesFor = new Map()
+  const saidElsewhere = new Map()
+  const proactiveLogAt = new Map()
   const { outputSources, outputScope, sourcesFor, cleaningFor } = createDeliverySources(
     (chatId) => isOwnerRoom(getConfig(), chatId),
     (chatId) => hooks?.secrets?.({ chatId }) ?? [],
     (message) => log.warn(message),
-    chatId => {
+    (chatId) => {
       const bot = botOf()
-      return bot?.status === 'online' && targetForAccount(chatId, bot) ? bot.replyElements : undefined
+      return bot?.status === 'online' && targetForAccount(chatId, bot)
+        ? bot.replyElements
+        : undefined
     },
   )
 
   const deliveryLifetime = new AbortController()
   let disposed = false
   const isDisposed = () => disposed
-  const disposedError = () => Object.assign(new Error('Aurabot 插件已卸载'), { code: 'AURABOT_DISPOSED' })
+  const disposedError = () =>
+    Object.assign(new Error('Aurabot 插件已卸载'), { code: 'AURABOT_DISPOSED' })
   const assertActive = () => {
     if (disposed) throw disposedError()
   }
@@ -172,7 +204,9 @@ export function createHub({
   const turnGuard = createTurnState({ getConfig, log, map, assertActive })
   const { busy, running, groupChatAllowed, checkTurn, isBusy } = turnGuard
 
-  const { setOutboundGuard, wantsOutbound, passOutbound, settleOutbound } = createOutboundGuard({ log })
+  const { setOutboundGuard, wantsOutbound, passOutbound, settleOutbound } = createOutboundGuard({
+    log,
+  })
 
   function pause(ms) {
     if (disposed) return Promise.resolve()
@@ -188,29 +222,51 @@ export function createHub({
   }
 
   const sentIds = new Set()
-  const outbox = injectedOutbox ?? createOutbox({ file: dataDir(...scopeDir, 'outbox.json'), log: log.child?.('outbox') ?? log })
+  const outbox =
+    injectedOutbox ??
+    createOutbox({ file: dataDir(...scopeDir, 'outbox.json'), log: log.child?.('outbox') ?? log })
   const stats = createStats({ file: dataDir(...scopeDir, 'stats.json'), log })
-  const { conversationArchive, activity, chatLog, forgetChatLog, noteTurnActivity, closeLogs } = createTimeline({
-    database: () => services?.('database'),
-    scope,
-    logIdentity: () => ({ selfId: botOf()?.selfId, personaId: pnow() }),
-    getConfig,
-    log,
-    store,
-    hooks,
-    saidElsewhere,
-    proactiveLogAt,
-    cleaningFor,
-  })
-  const { logChat, noteSaid, noteProactive, chatLogDays, deleteChatLog, chatLogOf, proactiveFromChatLog } =
-    chatLog
+  const { conversationArchive, activity, chatLog, forgetChatLog, noteTurnActivity, closeLogs } =
+    createTimeline({
+      database: () => services?.('database'),
+      scope,
+      logIdentity: () => ({ selfId: botOf()?.selfId, personaId: pnow() }),
+      getConfig,
+      log,
+      store,
+      hooks,
+      saidElsewhere,
+      proactiveLogAt,
+      cleaningFor,
+    })
+  const {
+    logChat,
+    noteSaid,
+    noteProactive,
+    chatLogDays,
+    deleteChatLog,
+    chatLogOf,
+    proactiveFromChatLog,
+  } = chatLog
   const notices = createNoticeHandler({
     getConfig,
     bot: botOf,
     allowed: (ev) => {
       const account = botOf()
-      const owner = isOwner(getConfig(), ev.userId, { platform: account?.platform, botId: account?.id })
-      return owner || checkAllowed(getConfig(), { kind: ev.type, userId: String(ev.userId), groupId: ev.type === 'group' ? String(ev.channelId) : '', platform: account?.platform, botId: account?.id }).allowed
+      const owner = isOwner(getConfig(), ev.userId, {
+        platform: account?.platform,
+        botId: account?.id,
+      })
+      return (
+        owner ||
+        checkAllowed(getConfig(), {
+          kind: ev.type,
+          userId: String(ev.userId),
+          groupId: ev.type === 'group' ? String(ev.channelId) : '',
+          platform: account?.platform,
+          botId: account?.id,
+        }).allowed
+      )
     },
     userName,
     log,
@@ -243,6 +299,7 @@ export function createHub({
     groupEngaged,
     groupEngagedRun,
     groupInterjects,
+    groupThreads,
     groupChatAllowed,
     cleaningFor,
     membersOf,
@@ -273,7 +330,9 @@ export function createHub({
     const account = botOf()
     const target = targetForAccount(chat?.chatId, account)
     return {
-      ...where, target, selfId: target ? account?.selfId : undefined,
+      ...where,
+      target,
+      selfId: target ? account?.selfId : undefined,
       actors: () => turnSenders(where.sessionId),
       session: {
         get platformTurn() {
@@ -284,14 +343,23 @@ export function createHub({
           const senders = turnSenders(where.sessionId)
           if (!target || !senders?.length) return 0
           const directory = services?.('session-authority')
-          return Math.min(...senders.map(userId => directory?.read({platform:target.platform,botId:target.botId},
-            {type:target.type,channelId:target.id,userId}) ?? 0))
+          return Math.min(
+            ...senders.map(
+              (userId) =>
+                directory?.read(
+                  { platform: target.platform, botId: target.botId },
+                  { type: target.type, channelId: target.id, userId },
+                ) ?? 0,
+            ),
+          )
         },
       },
       delegated: (capability) => privateCapabilityAllowed(getConfig(), chat, capability),
     }
   }
-  const turnHooks = hooks?.prompt ? { ...hooks, prompt: (content, info) => hooks.prompt(content, turnContext(info)) } : hooks
+  const turnHooks = hooks?.prompt
+    ? { ...hooks, prompt: (content, info) => hooks.prompt(content, turnContext(info)) }
+    : hooks
   const bindings = createSessionBindings({
     log,
     getConfig,
@@ -299,7 +367,8 @@ export function createHub({
     outbound,
     cleaningFor,
     assertActive,
-    buildTools: typeof buildTools === 'function' ? (where) => buildTools(turnContext(where)) : buildTools,
+    buildTools:
+      typeof buildTools === 'function' ? (where) => buildTools(turnContext(where)) : buildTools,
     hooks: turnHooks,
     botSelfId: () => botOf()?.selfId,
     replyDifferencesFor(chatId) {
@@ -311,7 +380,9 @@ export function createHub({
     turnState,
     turnGuard,
     isDisposed,
-    contextProviders: (contextProviders || []).map((provider) => (where) => provider(turnContext(where))),
+    contextProviders: (contextProviders || []).map(
+      (provider) => (where) => provider(turnContext(where)),
+    ),
     sourcesFor,
     outputSources,
     outputScope,
@@ -332,7 +403,9 @@ export function createHub({
     resolveBot: (id, platform) => {
       if (id && platform && resolveBot) return resolveBot(id, platform)
       const account = botOf?.()
-      return (!id || id === account?.id) && (!platform || platform === account?.platform) ? account : undefined
+      return (!id || id === account?.id) && (!platform || platform === account?.platform)
+        ? account
+        : undefined
     },
     dsh,
     getConfig,
@@ -364,10 +437,11 @@ export function createHub({
     log,
     hooks,
     stickers,
-  outbox: injectedOutbox,
+    outbox: injectedOutbox,
     groupRefs,
     groupSaid,
     groupEngaged,
+    groupThreads,
     ENGAGE_MS,
     saidElsewhere,
     askModel,
@@ -434,7 +508,15 @@ export function createHub({
     userName,
     hooks,
     recordNotice: notices.onNotice,
-    authority: event => { const bot = botOf(); return bot ? services?.('session-authority')?.read({platform:bot.platform,botId:bot.id},event) ?? 0 : 0 },
+    authority: (event) => {
+      const bot = botOf()
+      return bot
+        ? (services?.('session-authority')?.read(
+            { platform: bot.platform, botId: bot.id },
+            event,
+          ) ?? 0)
+        : 0
+    },
     groupResponseMode,
     onMessage: (event) => onMessage(event),
     log,
@@ -448,7 +530,8 @@ export function createHub({
     stats,
     groupPrompt,
     lastSpeaker,
-    pushToSession: (chat, content, senderId, options) => pushToSession(chat, content, senderId, options),
+    pushToSession: (chat, content, senderId, options) =>
+      pushToSession(chat, content, senderId, options),
   })
 
   const typing = createTyping({ isDisposed, getConfig, bot: botOf })
@@ -471,9 +554,14 @@ export function createHub({
     isOwner: (cfg, userId, where) => {
       const target = targetForAccount(where?.chatId, botOf())
       const authority = services?.('session-authority')
-      if (!authority) return isOwner(cfg,userId,where)
-      return Boolean(target && authority.read({platform:target.platform,botId:target.botId},
-        {type:target.type,channelId:target.id,userId}) >= 4)
+      if (!authority) return isOwner(cfg, userId, where)
+      return Boolean(
+        target &&
+          authority.read(
+            { platform: target.platform, botId: target.botId },
+            { type: target.type, channelId: target.id, userId },
+          ) >= 4,
+      )
     },
     sessionKey,
     turnState,
@@ -489,7 +577,12 @@ export function createHub({
     scope,
   })
 
-  const { capture, simulateTurn } = createCapture({ captureStore, simulationStore, turnState, sessionKey })
+  const { capture, simulateTurn } = createCapture({
+    captureStore,
+    simulationStore,
+    turnState,
+    sessionKey,
+  })
 
   const { pushToSession, clearSeed } = createTurnSubmission({
     getConfig,
@@ -515,15 +608,21 @@ export function createHub({
     hooks: turnHooks,
     release,
     startTyping,
-    refreshTools: key => { const rec = mounted.get(key); if (rec) mount(rec.agent, rec.chat, rec.level) },
+    refreshTools: (key) => {
+      const rec = mounted.get(key)
+      if (rec) mount(rec.agent, rec.chat, rec.level)
+    },
     applyGroupGate,
     turnSendersAllOwner,
   })
   async function agentFor(...args: Parameters<typeof manager.agentFor>) {
     if (resettingSessions) throw new Error('该机器人正在归档会话，请稍后再试')
     resolvingSessions++
-    try { return await manager.agentFor(...args) }
-    finally { resolvingSessions-- }
+    try {
+      return await manager.agentFor(...args)
+    } finally {
+      resolvingSessions--
+    }
   }
 
   async function resetSessions(account) {
@@ -531,11 +630,18 @@ export function createHub({
       return { ok: false, message: '该机器人正在处理会话，请稍后重试' }
     }
     resettingSessions = true
-    try { return await archiveSessions(account) }
-    finally { resettingSessions = false }
+    try {
+      return await archiveSessions(account)
+    } finally {
+      resettingSessions = false
+    }
   }
 
-  const { resetChat, resetPersonChat, resetSessions: archiveSessions } = createSessionReset({
+  const {
+    resetChat,
+    resetPersonChat,
+    resetSessions: archiveSessions,
+  } = createSessionReset({
     scope,
     dsh,
     getConfig,
@@ -630,6 +736,7 @@ export function createHub({
       maybeReact,
       mood,
       memoryScore,
+      askModel,
     },
     media: { ...media, faces, stickers, currentMedia },
     conversation: { stats, logChat, refreshFriends, repliedToBot, sendSegments, outbox },
@@ -730,7 +837,12 @@ export function createHub({
     markSlowNotice: (sessionId) => {
       if (sessionId) slowNoticeSent.add(sessionKey(sessionId))
     },
-    onNotice: (ev) => ev.action === 'poke' ? onPoke(ev) : ev.action === 'file' ? onGroupFile(ev) : notices.onNotice(ev),
+    onNotice: (ev) =>
+      ev.action === 'poke'
+        ? onPoke(ev)
+        : ev.action === 'file'
+          ? onGroupFile(ev)
+          : notices.onNotice(ev),
     turnHasOwner,
     turnSenders,
     resetChat,
@@ -740,11 +852,16 @@ export function createHub({
     recallQuote(chatId: string, messageId: string) {
       media.quotes.recall(chatId, messageId)
       if (isSharedRoom(chatId)) {
-        for (const row of groupBuf.get(chatId) || []) if (row.replyId === messageId) row.quote = null
+        for (const row of groupBuf.get(chatId) || [])
+          if (row.replyId === messageId) row.quote = null
       }
     },
-    joinTopic: (room) => { if (isSharedRoom(room)) groupEngaged.set(room, Date.now() + ENGAGE_MS) },
-    leaveTopic: (room) => { if (isSharedRoom(room)) groupEngaged.delete(room) },
+    joinTopic: (room) => {
+      if (isSharedRoom(room)) groupEngaged.set(room, Date.now() + ENGAGE_MS)
+    },
+    leaveTopic: (room) => {
+      if (isSharedRoom(room)) groupEngaged.delete(room)
+    },
     chatOfSession,
     personaOf,
     busy: hubBusy,
@@ -753,7 +870,9 @@ export function createHub({
     lastTextOf: (sessionId) => turnState.get(sessionKey(sessionId))?.lastText || '',
     prevTextOf: (sessionId) => turnState.get(sessionKey(sessionId))?.prevText || '',
     recentMessagesOf: (chatId, limit = 32) =>
-      getConfig().conversationContext?.enabled === true ? conversationArchive().recent(chatId, limit) : [],
+      getConfig().conversationContext?.enabled === true
+        ? conversationArchive().recent(chatId, limit)
+        : [],
     speakersOf: (sessionId) => turnState.get(sessionKey(sessionId))?.speakers || [],
     logChat,
     chatLogRevision: () => chatLog.revision(),

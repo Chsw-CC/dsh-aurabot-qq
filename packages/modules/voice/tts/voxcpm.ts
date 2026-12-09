@@ -67,7 +67,11 @@ export function resolveVoxcpmReferencePath(configured?: string): string {
   if (!raw) return join(ROOT, DEFAULT_VOXCPM_REF_AUDIO)
   if (isAbsolute(raw)) return raw
   if (raw.startsWith('data/files/')) {
-    const uploaded = resolve(dataDir('modules-data', 'voice'), 'files', raw.slice('data/files/'.length))
+    const uploaded = resolve(
+      dataDir('modules-data', 'voice'),
+      'files',
+      raw.slice('data/files/'.length),
+    )
     if (existsSync(uploaded)) return uploaded
   }
   const fromRoot = resolve(ROOT, raw)
@@ -110,7 +114,8 @@ function prepareReferenceAudio(source: string, ffmpegPath = ''): CachedReference
       { maxBuffer: MAX_PCM_BYTES + 2 * 1024 * 1024, timeout: 20000, windowsHide: true },
     )
     if (!r.error && r.status === 0 && Buffer.isBuffer(r.stdout) && r.stdout.byteLength > 0) {
-      const pcm = r.stdout.byteLength > MAX_PCM_BYTES ? r.stdout.subarray(0, MAX_PCM_BYTES) : r.stdout
+      const pcm =
+        r.stdout.byteLength > MAX_PCM_BYTES ? r.stdout.subarray(0, MAX_PCM_BYTES) : r.stdout
       cachedRef = {
         key,
         bytes: buildPcm16Wav(pcm),
@@ -136,7 +141,10 @@ export function parseVoxcpmSseUrl(events: string, origin: string, api: string): 
   const normalizedOrigin = new URL(origin).origin
   for (const block of events.split(/\r?\n\r?\n/)) {
     const lines = block.split(/\r?\n/)
-    const event = lines.find((line) => line.startsWith('event:'))?.slice(6).trim()
+    const event = lines
+      .find((line) => line.startsWith('event:'))
+      ?.slice(6)
+      .trim()
     if (event === 'error') throw new Error('VoxCPM 生成失败，请稍后再试')
     if (event !== 'complete') continue
     const rawData = lines
@@ -148,9 +156,7 @@ export function parseVoxcpmSseUrl(events: string, origin: string, api: string): 
     const data = JSON.parse(rawData)
     const file = Array.isArray(data) ? data[0] : data
     const url =
-      typeof file === 'string'
-        ? file
-        : file?.url || (file?.path ? `${api}/file=${file.path}` : '')
+      typeof file === 'string' ? file : file?.url || (file?.path ? `${api}/file=${file.path}` : '')
     if (!url) break
     const result = new URL(url, normalizedOrigin)
     if (result.origin !== normalizedOrigin) {
@@ -169,7 +175,9 @@ export async function voxcpmSynth(
   const cleanText = String(text || '').trim()
   if (!cleanText) throw new Error('合成文本为空')
 
-  const originRaw = String(options.apiOrigin || DEFAULT_VOXCPM_ORIGIN).trim().replace(/\/+$/, '')
+  const originRaw = String(options.apiOrigin || DEFAULT_VOXCPM_ORIGIN)
+    .trim()
+    .replace(/\/+$/, '')
   const originUrl = new URL(originRaw || DEFAULT_VOXCPM_ORIGIN)
   const api = originRaw.endsWith('/gradio_api') ? originRaw : `${originRaw}/gradio_api`
   const transcript = String(options.transcript ?? DEFAULT_VOXCPM_TRANSCRIPT).trim()
@@ -232,7 +240,11 @@ export async function voxcpmSynth(
   const audioUrl = parseVoxcpmSseUrl(await eventsRes.text(), originUrl.origin, api)
   const audioRes = await call(audioUrl, '下载语音')
   const bytes = Buffer.from(await audioRes.arrayBuffer())
-  if (bytes.length <= 44 || bytes.toString('ascii', 0, 4) !== 'RIFF' || bytes.toString('ascii', 8, 12) !== 'WAVE') {
+  if (
+    bytes.length <= 44 ||
+    bytes.toString('ascii', 0, 4) !== 'RIFF' ||
+    bytes.toString('ascii', 8, 12) !== 'WAVE'
+  ) {
     throw new Error('VoxCPM 下载结果不是有效的 WAV 音频')
   }
 

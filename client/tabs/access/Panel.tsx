@@ -144,13 +144,17 @@ function PrivatePermissions({ st, toast, reload }) {
   const matching = [...new Set([...ids, ...names.keys()])].filter(
     (id) =>
       !owners.has(id) &&
-      (!q ? ids.includes(id) || names.has(id) : id.includes(q) || names.get(id)?.toLowerCase().includes(q)),
+      (!q
+        ? ids.includes(id) || names.has(id)
+        : id.includes(q) || names.get(id)?.toLowerCase().includes(q)),
   )
   const entries = matching.slice(0, 50)
   const id = selected || (!q ? entries[0] : '')
   const open = Boolean(id && isOpen(id))
   const has = (key) =>
-    key === 'chat' ? open : (cfg.capabilityAllow?.[key] || cfg.commandAllow?.[key] || []).includes(id)
+    key === 'chat'
+      ? open
+      : (cfg.capabilityAllow?.[key] || cfg.commandAllow?.[key] || []).includes(id)
   const canOpen = isChatId(q) && !owners.has(q) && !entries.includes(q)
   const permissions = catalog?.list || []
   const known = new Set(permissions.map(({ key }) => key))
@@ -191,7 +195,11 @@ function PrivatePermissions({ st, toast, reload }) {
   }
   return (
     <div className="ab-permission-grid">
-      <Card title="私聊用户" className="ab-permission-card" desc="按昵称选好友，或输入用户 ID 添加。">
+      <Card
+        title="私聊用户"
+        className="ab-permission-card"
+        desc="按昵称选好友，或输入用户 ID 添加。"
+      >
         <div className="ab-people-query">
           <Select
             ariaLabel="好友所属机器人"
@@ -205,7 +213,12 @@ function PrivatePermissions({ st, toast, reload }) {
               setFriendAccount(value)
             }}
           />
-          <Btn small kind="ghost" disabled={!selectedAccount || loadingFriends} onClick={loadFriends}>
+          <Btn
+            small
+            kind="ghost"
+            disabled={!selectedAccount || loadingFriends}
+            onClick={loadFriends}
+          >
             {loadingFriends ? '读取中…' : friends.length ? '刷新好友' : '读取好友'}
           </Btn>
           <input
@@ -320,7 +333,9 @@ function PrivatePermissions({ st, toast, reload }) {
             })}
           </div>
           {!open ? (
-            <p className="ab-muted ab-small">这个人目前无法私聊。可以先选好功能，开启私聊后授权生效。</p>
+            <p className="ab-muted ab-small">
+              这个人目前无法私聊。可以先选好功能，开启私聊后授权生效。
+            </p>
           ) : null}
           {catalog?.ok === false ? (
             <p className="ab-note err">{catalog.message || '读取可授权项失败'}</p>
@@ -356,7 +371,9 @@ function PrivatePermissions({ st, toast, reload }) {
                             className="ab-btn sm primary"
                             aria-expanded={open}
                             aria-controls={optionsId}
-                            onClick={() => setPermissionGroupsOpen((old) => ({ ...old, [group]: !open }))}
+                            onClick={() =>
+                              setPermissionGroupsOpen((old) => ({ ...old, [group]: !open }))
+                            }
                           >
                             {open ? '收起' : '展开'}
                           </button>
@@ -445,7 +462,9 @@ function GroupPermissions({ st, draft, setDraft, toast, reload, go }) {
             <Row
               key={qq}
               label={qq}
-              hint={(st.config.group.moduleOnlyGroups || []).includes(qq) ? '仅模块' : '允许 AI 聊天'}
+              hint={
+                (st.config.group.moduleOnlyGroups || []).includes(qq) ? '仅模块' : '允许 AI 聊天'
+              }
             >
               <Btn small disabled={busy} onClick={() => apply(qq, 'group', { chat: false })}>
                 移除
@@ -555,7 +574,9 @@ function GroupOverrides({ draft, setDraft }) {
                   : [...new Set([...n.allow.groups, gid])]
               const disabled = n.group.disabledGroups || []
               n.group.disabledGroups =
-                value === 'off' ? [...new Set([...disabled, gid])] : disabled.filter((x) => x !== gid)
+                value === 'off'
+                  ? [...new Set([...disabled, gid])]
+                  : disabled.filter((x) => x !== gid)
               const restricted = n.group.moduleOnlyGroups || []
               n.group.moduleOnlyGroups =
                 value === 'chat'
@@ -568,7 +589,8 @@ function GroupOverrides({ draft, setDraft }) {
             }
             const o = raw && typeof raw === 'object' ? raw : {}
             const chance = o.interjectChance ?? draft.group.interjectChance
-            const proactive = (o.proactiveEnabled ?? draft.group.proactiveEnabled) !== false && chance > 0
+            const proactive =
+              (o.proactiveEnabled ?? draft.group.proactiveEnabled) !== false && chance > 0
             const engagedFlag = o.engagedEnabled ?? draft.group.engagedEnabled
             const engaged = typeof engagedFlag === 'boolean' ? engagedFlag : chance > 0
             const change = (key, value) => {
@@ -578,7 +600,10 @@ function GroupOverrides({ draft, setDraft }) {
               setDraft(setPath(draft, 'group.overrides', { ...overrides, [gid]: next }))
             }
             return (
-              <div key={gid} style={{ borderTop: '1px solid var(--ab-line)', paddingTop: 10, marginTop: 10 }}>
+              <div
+                key={gid}
+                style={{ borderTop: '1px solid var(--ab-line)', paddingTop: 10, marginTop: 10 }}
+              >
                 <h3>{'群 ' + gid}</h3>
                 <Row label="群响应模式">
                   <Select
@@ -665,7 +690,9 @@ function GroupOverrides({ draft, setDraft }) {
                     </div>
                   ) : null}
                   <details open>
-                    <summary style={{ cursor: 'pointer', margin: '12px 0' }}>插话频率与次数</summary>
+                    <summary style={{ cursor: 'pointer', margin: '12px 0' }}>
+                      插话频率与次数
+                    </summary>
                     <Row label="主动插话概率" hint="留空使用通用概率；0 表示不主动插话。">
                       <input
                         className="ab-input sm"
@@ -678,12 +705,14 @@ function GroupOverrides({ draft, setDraft }) {
                         onChange={(e) => {
                           const next = { ...o }
                           if (e.target.value === '') delete next.interjectChance
-                          else next.interjectChance = Math.max(0, Math.min(100, Number(e.target.value))) / 100
+                          else
+                            next.interjectChance =
+                              Math.max(0, Math.min(100, Number(e.target.value))) / 100
                           setDraft(setPath(draft, 'group.overrides', { ...overrides, [gid]: next }))
                         }}
                         data-empty={
-                          (o.interjectChance == null ? '' : (pct(o.interjectChance) ?? '')) === '' ||
-                          undefined
+                          (o.interjectChance == null ? '' : (pct(o.interjectChance) ?? '')) ===
+                            '' || undefined
                         }
                       />
                       <span className="ab-muted">%</span>

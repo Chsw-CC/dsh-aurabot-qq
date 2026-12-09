@@ -26,12 +26,6 @@ export function clampAffinity(value: unknown, fallback = DEFAULT_AFFINITY): numb
   return Math.round(clamped * 10) / 10
 }
 
-/**
- * 逼近阻尼系数：
- * - |s| <= 70：线性 1.0
- * - 70 < |s| < 90：平滑衰减 1.0 → 0.25
- * - |s| >= 90：陡峭逼近曲线，90~100 与 -100~-90 极难抵达
- */
 export function asymptoticFactor(absScore: number): number {
   const abs = Math.max(0, Math.min(100, Number(absScore) || 0))
   if (abs <= 70) return 1
@@ -39,11 +33,10 @@ export function asymptoticFactor(absScore: number): number {
   return 0.25 * Math.pow(Math.max(0, (100 - abs) / 10), 1.6)
 }
 
-/**
- * 按 1 单位微步积分施加好感度变化。
- * 向极端值（±100）推进时受非均匀逼近阻尼；往 0 方向回落时不加阻尼（跨过 0 后剩余步长再套用阻尼）。
- */
-export function applyAffinityDelta(currentScore: number, rawDelta: number): {
+export function applyAffinityDelta(
+  currentScore: number,
+  rawDelta: number,
+): {
   from: number
   to: number
   delta: number

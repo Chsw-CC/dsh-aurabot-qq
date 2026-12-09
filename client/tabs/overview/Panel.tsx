@@ -1,6 +1,11 @@
 import { sandboxAdapterId } from '../../../src/core/bot/sandbox.ts'
 import React from '../../core/ui/react.ts'
-import { accountName, isAccountEnabled, platformLabel, STATUS_TEXT } from '../../core/ui/bot-account.ts'
+import {
+  accountName,
+  isAccountEnabled,
+  platformLabel,
+  STATUS_TEXT,
+} from '../../core/ui/bot-account.ts'
 import {
   buildBotMoodRows,
   onlineOwnersForBot,
@@ -32,7 +37,6 @@ function UpdateNotes({ st }) {
       seen = localStorage.getItem('aurabot.seenVersion')
     } catch (e) {}
     if (seen && seen !== st.version) get('/changelog').then((r) => r.notes && setNotes(r.notes))
-    // 第一次打开（新安装）不弹更新说明，直接记下当前版本
     else if (!seen) {
       try {
         localStorage.setItem('aurabot.seenVersion', st.version)
@@ -63,17 +67,20 @@ function UpdateNotes({ st }) {
         <div className={upd.newer ? 'ab-note' : 'ab-release-version'}>
           <b>{'当前 v' + upd.current}</b>
           {upd.latest ? ' · npm v' + upd.latest : ' · ' + upd.message}
-          {upd.newer ? <div className="ab-small">新版本可在 DeepSeek Harness 的插件管理中更新。</div> : null}
+          {upd.newer ? (
+            <div className="ab-small">新版本可在 DeepSeek Harness 的插件管理中更新。</div>
+          ) : null}
         </div>
       ) : null}
     </Fragment>
   )
 }
 
-// 老用户升级后：根目录里攒下的记忆和会话还没认领给哪个人格。认领前所有人格照旧共用这一份
 function ClaimBanner({ st, toast }) {
   const [id, setId] = useState(() =>
-    (st.personas || []).some((p) => p.id === 'dafeiyu') ? 'dafeiyu' : (st.personas || [])[0]?.id || '',
+    (st.personas || []).some((p) => p.id === 'dafeiyu')
+      ? 'dafeiyu'
+      : (st.personas || [])[0]?.id || '',
   )
   const [done, setDone] = useState(false)
   if (done || !st.persona?.claimPending) return null
@@ -184,7 +191,13 @@ function Overview({ st, boot, toast, go, reload, lastSyncAt, onAddBot, runState,
   return (
     <div className="ab-ov">
       <style>{styles}</style>
-      <Stage st={st} version={st.version || boot?.version} go={go} runState={runState} toggleRuntime={toggleRuntime} />
+      <Stage
+        st={st}
+        version={st.version || boot?.version}
+        go={go}
+        runState={runState}
+        toggleRuntime={toggleRuntime}
+      />
       <UpdateNotes st={st} />
       <ClaimBanner st={st} toast={toast} />
       {!cfg.enabled ? (
@@ -205,7 +218,9 @@ function Overview({ st, boot, toast, go, reload, lastSyncAt, onAddBot, runState,
             >
               新建 / 打开调试会话
             </Btn>
-            <span className="ab-muted ab-small">去左侧栏「Aurabot」工作区打开它，直接在输入框里跟她说话</span>
+            <span className="ab-muted ab-small">
+              去左侧栏「Aurabot」工作区打开它，直接在输入框里跟她说话
+            </span>
           </div>
         </div>
       ) : null}
@@ -226,7 +241,9 @@ function Overview({ st, boot, toast, go, reload, lastSyncAt, onAddBot, runState,
             title="机器人账号"
             right={
               <div className="ab-ov-bots-head">
-                {lastSyncAt ? <small className="ab-muted">{timeAgo(lastSyncAt) + '更新'}</small> : null}
+                {lastSyncAt ? (
+                  <small className="ab-muted">{timeAgo(lastSyncAt) + '更新'}</small>
+                ) : null}
                 <Btn small kind="ghost" onClick={handleAddBot}>
                   ＋ 添加机器人
                 </Btn>
@@ -245,7 +262,8 @@ function Overview({ st, boot, toast, go, reload, lastSyncAt, onAddBot, runState,
                 {botRows.map((row) => {
                   const owners = onlineOwnersForBot(cfg, row)
                   const pickedKey = selectedOwners[row.key]
-                  const selectedOwner = owners.find((item) => item.key === pickedKey) || owners[0] || null
+                  const selectedOwner =
+                    owners.find((item) => item.key === pickedKey) || owners[0] || null
                   const pokeDisabledReason = row.isDisabled
                     ? '机器人已停用'
                     : !row.isOnline
@@ -408,29 +426,41 @@ function Overview({ st, boot, toast, go, reload, lastSyncAt, onAddBot, runState,
   )
 }
 
-// 概览开场：她是谁、现在怎么样、今天忙了多少。
-// 多开时按已启用的机器人实例轮播，每张是这个实例绑定的人格；只有一个（或一个都没接）时就不转。
 function stageSlides(st) {
   const cfg = st.config
   const fallback = cfg.persona?.current || ''
-  const rows = (st.connections || []).filter((row) => row.instanceId !== sandboxAdapterId && isAccountEnabled(row))
+  const rows = (st.connections || []).filter(
+    (row) => row.instanceId !== sandboxAdapterId && isAccountEnabled(row),
+  )
   if (!rows.length) return [{ key: 'default', persona: fallback, row: null }]
   return rows.map((row) => {
-    // 和后端 boundPersona 同一套规则：只看机器人级别的绑定（不带具体会话），没有就用默认人格
     const target = { platform: row.platform, botId: row.instanceId, type: 'group' as const, id: '' }
     let persona = boundPersona(cfg, target)
-    if (persona === fallback && row.id && row.id !== row.instanceId) persona = boundPersona(cfg, { ...target, botId: row.id })
+    if (persona === fallback && row.id && row.id !== row.instanceId)
+      persona = boundPersona(cfg, { ...target, botId: row.id })
     return { key: JSON.stringify([row.instanceId, row.platform, row.id]), persona, row }
   })
 }
 
 function slideState(cfg, row, runState) {
   if (!cfg.enabled) return { state: 'off', text: '休息中', presence: 'resting' }
-  if (!row) return { state: runState?.cls || 'err', text: runState?.text || '没有机器人在线', presence: runState?.cls === 'ok' ? 'online' : 'offline' }
+  if (!row)
+    return {
+      state: runState?.cls || 'err',
+      text: runState?.text || '没有机器人在线',
+      presence: runState?.cls === 'ok' ? 'online' : 'offline',
+    }
   if (row.stage === 'connected')
-    return cfg.debug ? { state: 'warn', text: '在线 · 调试', presence: 'debug' } : { state: 'ok', text: '在线', presence: 'online' }
-  if (row.stage === 'connecting') return { state: 'warn', text: STATUS_TEXT[row.status] || '连接中', presence: 'debug' }
-  return { state: 'err', text: row.reason || STATUS_TEXT[row.status] || '未连接', presence: 'offline' }
+    return cfg.debug
+      ? { state: 'warn', text: '在线 · 调试', presence: 'debug' }
+      : { state: 'ok', text: '在线', presence: 'online' }
+  if (row.stage === 'connecting')
+    return { state: 'warn', text: STATUS_TEXT[row.status] || '连接中', presence: 'debug' }
+  return {
+    state: 'err',
+    text: row.reason || STATUS_TEXT[row.status] || '未连接',
+    presence: 'offline',
+  }
 }
 
 function Stage({ st, version, go, runState, toggleRuntime }) {
@@ -444,7 +474,9 @@ function Stage({ st, version, go, runState, toggleRuntime }) {
   const [dragOffset, setDragOffset] = useState(0)
   const [dragging, setDragging] = useState(false)
   const [direction, setDirection] = useState(1)
-  const dragRef = useRef(null as { id: number; startX: number; startY: number; moved: boolean } | null)
+  const dragRef = useRef(
+    null as { id: number; startX: number; startY: number; moved: boolean } | null,
+  )
   const suppressClickRef = useRef(false)
   const wheelAtRef = useRef(0)
   const at = ((picked % count) + count) % count
@@ -454,8 +486,14 @@ function Stage({ st, version, go, runState, toggleRuntime }) {
     pick((i) => (((i + delta) % count) + count) % count)
   }
   useEffect(() => {
-    if (count < 2 || paused || dragging || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
-    // 窗口在后台时不换，免得回来一眼看不出转到了哪
+    if (
+      count < 2 ||
+      paused ||
+      dragging ||
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    )
+      return
+
     const timer = setInterval(() => {
       if (document.visibilityState === 'hidden') return
       setDirection(1)
@@ -520,7 +558,7 @@ function Stage({ st, version, go, runState, toggleRuntime }) {
   const row = slide.row
   const name = personas.find((p) => p.id === slide.persona)?.name || slide.persona || 'AuraBot'
   const look = slideState(cfg, row, runState)
-  // 头像：账号自带的平台头像优先；默认人格用面板头像；其他人格先用名字首字，不借别人的脸
+
   const ownPortrait = !row?.avatar && (slide.persona === cfg.persona?.current || !slide.persona)
   const rows = slides.map((item) => item.row).filter(Boolean)
   const online = rows.filter((item) => item.stage === 'connected').length
@@ -551,7 +589,11 @@ function Stage({ st, version, go, runState, toggleRuntime }) {
             className="ab-stage-id"
             key={slide.key}
             data-dir={direction < 0 ? 'prev' : 'next'}
-            style={dragOffset ? { transform: `translateX(${dragOffset}px)`, animation: 'none' } : undefined}
+            style={
+              dragOffset
+                ? { transform: `translateX(${dragOffset}px)`, animation: 'none' }
+                : undefined
+            }
             aria-live={paused ? 'polite' : 'off'}
           >
             <button
@@ -559,7 +601,9 @@ function Stage({ st, version, go, runState, toggleRuntime }) {
               className="ab-stage-portrait"
               data-default={(ownPortrait && !st.avatar?.custom) || undefined}
               title={row ? '打开这个机器人的配置' : '打开人格设置'}
-              aria-label={row ? '打开「' + name + '」所在机器人的配置' : '打开「' + name + '」的人格设置'}
+              aria-label={
+                row ? '打开「' + name + '」所在机器人的配置' : '打开「' + name + '」的人格设置'
+              }
               onClick={() => {
                 if (suppressClickRef.current) {
                   suppressClickRef.current = false
@@ -589,7 +633,9 @@ function Stage({ st, version, go, runState, toggleRuntime }) {
             <div className="ab-stage-who">
               <span className="ab-stage-eyebrow">
                 {row
-                  ? [platformLabel(row.platform), accountName(row, rows)].filter(Boolean).join(' · ')
+                  ? [platformLabel(row.platform), accountName(row, rows)]
+                      .filter(Boolean)
+                      .join(' · ')
                   : version
                     ? 'AuraBot v' + version
                     : 'AuraBot'}
@@ -601,7 +647,9 @@ function Stage({ st, version, go, runState, toggleRuntime }) {
                   {look.text}
                 </span>
                 <span>
-                  {rows.length ? online + ' / ' + rows.length + ' 个平台账号在线' : '还没接入平台账号'}
+                  {rows.length
+                    ? online + ' / ' + rows.length + ' 个平台账号在线'
+                    : '还没接入平台账号'}
                 </span>
               </p>
             </div>
@@ -655,7 +703,11 @@ function Stage({ st, version, go, runState, toggleRuntime }) {
                 <b>机器人总开关</b>
                 <small>{cfg.enabled ? '所有平台适配器运行中' : '所有适配器已关闭，沙盒可用'}</small>
               </span>
-              <Switch on={cfg.enabled} title="机器人总开关" onChange={(v) => toggleRuntime('enabled', v)} />
+              <Switch
+                on={cfg.enabled}
+                title="机器人总开关"
+                onChange={(v) => toggleRuntime('enabled', v)}
+              />
             </label>
             <label className="ab-stage-switch">
               <span>
@@ -701,7 +753,10 @@ function Stage({ st, version, go, runState, toggleRuntime }) {
 function Counter({ value, delay = 0 }) {
   const [shown, show] = useState(value)
   useEffect(() => {
-    if (!window.requestAnimationFrame || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (
+      !window.requestAnimationFrame ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
       show(value)
       return
     }
@@ -734,7 +789,7 @@ function RecentLogs({ go }) {
         }
       })
     load()
-    // 面板不在前台时不刷，切回来下一拍就补上
+
     const t = setInterval(() => document.visibilityState !== 'hidden' && load(), 5000)
     return () => {
       alive = false

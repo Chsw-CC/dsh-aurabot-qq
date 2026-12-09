@@ -1,6 +1,6 @@
 import { tempV2Dir } from '../helpers/v2-data.js'
 import { Pipeline } from '../../src/core/pipeline/index.ts'
-// 模块 import / setup 跨过插件卸载时，不能复活旧模块或留下定时任务。
+
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -17,10 +17,15 @@ const silent = { info() {}, debug() {}, warn() {}, error() {} }
 async function bounded(promise) {
   let timer
   try {
-    return await Promise.race([promise, new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error('等待测试模块超时')), 3000)
-    })])
-  } finally { clearTimeout(timer) }
+    return await Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('等待测试模块超时')), 3000)
+      }),
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 function fixture(t, { core = {}, builtins = [], onSetConfig, deliverModule } = {}) {
@@ -31,8 +36,16 @@ function fixture(t, { core = {}, builtins = [], onSetConfig, deliverModule } = {
   let cfg = { modules: {}, ext: {}, safeMode: false, debug: false }
   const warnings = []
   const modules = createModules({
-    ctx: {}, core, deliverModule, getConfig: () => cfg, setConfig: (next) => { cfg = onSetConfig ? onSetConfig(next) : next },
-    logger: { child: () => ({ ...silent, warn: (...args) => warnings.push(args.join(' ')) }) }, version: 'test', builtins,
+    ctx: {},
+    core,
+    deliverModule,
+    getConfig: () => cfg,
+    setConfig: (next) => {
+      cfg = onSetConfig ? onSetConfig(next) : next
+    },
+    logger: { child: () => ({ ...silent, warn: (...args) => warnings.push(args.join(' ')) }) },
+    version: 'test',
+    builtins,
   })
   t.after(() => {
     modules.dispose()
@@ -42,16 +55,28 @@ function fixture(t, { core = {}, builtins = [], onSetConfig, deliverModule } = {
     else globalThis.aurabot = previousGlobal
   })
   return {
-    dir, modules,
+    dir,
+    modules,
     warnings,
     config: () => cfg,
-    setConfig: (next) => { cfg = next },
+    setConfig: (next) => {
+      cfg = next
+    },
     write(id, code, enabled = true, minPluginVersion) {
-      if (enabled) cfg = { ...cfg, modules: { ...cfg.modules, [id]: { ...cfg.modules[id], enabled: true } } }
+      if (enabled)
+        cfg = { ...cfg, modules: { ...cfg.modules, [id]: { ...cfg.modules[id], enabled: true } } }
       const path = join(dir, 'modules', id)
       mkdirSync(path, { recursive: true })
       writeFileSync(join(path, 'index.mjs'), code)
-      writeFileSync(join(path, 'package.json'), JSON.stringify({ name: id, type: 'module', main: 'index.mjs', aurabot: { api: 3, minPluginVersion } }))
+      writeFileSync(
+        join(path, 'package.json'),
+        JSON.stringify({
+          name: id,
+          type: 'module',
+          main: 'index.mjs',
+          aurabot: { api: 3, minPluginVersion },
+        }),
+      )
     },
   }
 }
@@ -59,21 +84,39 @@ function fixture(t, { core = {}, builtins = [], onSetConfig, deliverModule } = {
 function gate(t) {
   const key = '__aurabot_module_lifecycle_' + randomUUID()
   let enter, release
-  const entered = new Promise((resolve) => { enter = resolve })
-  const ready = new Promise((resolve) => { release = resolve })
-  const state = { enter, ready, setups: 0, disposed: 0, cleanups: 0, events: 0, delayed: 0, ticks: 0 }
+  const entered = new Promise((resolve) => {
+    enter = resolve
+  })
+  const ready = new Promise((resolve) => {
+    release = resolve
+  })
+  const state = {
+    enter,
+    ready,
+    setups: 0,
+    disposed: 0,
+    cleanups: 0,
+    events: 0,
+    delayed: 0,
+    ticks: 0,
+  }
   globalThis[key] = state
-  // 断言失败时也释放动态 import / setup，避免未完成的模块评估挂住进程。
-  t.after(() => { release(); delete globalThis[key] })
+
+  t.after(() => {
+    release()
+    delete globalThis[key]
+  })
   return { state, entered, release, source: 'globalThis[' + JSON.stringify(key) + ']' }
 }
 
-test('未启用的社区模块不会执行入口，启停再启后路由恢复', async t => {
+test('未启用的社区模块不会执行入口，启停再启后路由恢复', async (t) => {
   const f = fixture(t)
   const g = gate(t)
   const id = 'switchable'
   const route = '/aurabot/api/ext/switchable/probe'
-  f.write(id, `
+  f.write(
+    id,
+    `
     const gate = ${g.source}
     gate.events++
     export const name = 'switchable'
@@ -81,14 +124,27 @@ test('未启用的社区模块不会执行入口，启停再启后路由恢复',
       gate.setups++
       ctx.server.get('/probe', () => ({ ok: true }))
     }
-  `, false)
+  `,
+    false,
+  )
   const root = join(f.dir, 'modules', id)
   const panel = 'return () => null'
   writeFileSync(join(root, 'panel.js'), panel)
-  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: id, type: 'module', main: 'index.mjs',
-    aurabot: { api: 3, panel: 'panel.js', settings: [{ key: 'greeting', type: 'text', default: '你好' }] } }))
+  writeFileSync(
+    join(root, 'package.json'),
+    JSON.stringify({
+      name: id,
+      type: 'module',
+      main: 'index.mjs',
+      aurabot: {
+        api: 3,
+        panel: 'panel.js',
+        settings: [{ key: 'greeting', type: 'text', default: '你好' }],
+      },
+    }),
+  )
   await f.modules.boot()
-  assert.equal(f.modules.status().find(mod => mod.id === id).settings[0].key, 'greeting')
+  assert.equal(f.modules.status().find((mod) => mod.id === id).settings[0].key, 'greeting')
   assert.equal(f.modules.panelSource(id), panel)
   assert.equal(g.state.events, 0)
   assert.equal(f.modules.hasRoute(route), false)
@@ -104,7 +160,9 @@ test('boot 已完成后，在途用户模块 import 不会在卸载后启动', a
   const f = fixture(t)
   await f.modules.boot()
   const g = gate(t)
-  f.write('slow-import', `
+  f.write(
+    'slow-import',
+    `
     const gate = ${g.source}
     gate.enter()
     await gate.ready
@@ -115,9 +173,13 @@ test('boot 已完成后，在途用户模块 import 不会在卸载后启动', a
       api.server.get('/late', () => ({ ok: true }))
       return {}
     }
-  `)
+  `,
+  )
   const syncing = f.modules.sync()
-  t.after(async () => { g.release(); await syncing })
+  t.after(async () => {
+    g.release()
+    await syncing
+  })
   await bounded(g.entered)
   f.modules.dispose()
   g.release()
@@ -131,11 +193,14 @@ test('boot 已完成后，在途用户模块 import 不会在卸载后启动', a
 })
 
 test('异步 setup 跨过停止或卸载后，迟到资源和 exports 都会被清理', async (t) => {
-  for (const action of ['stop', 'dispose']) await t.test(action, async (t) => {
-    const f = fixture(t)
-    await f.modules.boot()
-    const g = gate(t)
-    f.write('slow-setup', `
+  for (const action of ['stop', 'dispose'])
+    await t.test(action, async (t) => {
+      const f = fixture(t)
+      await f.modules.boot()
+      const g = gate(t)
+      f.write(
+        'slow-setup',
+        `
       const gate = ${g.source}
       export const name = 'slow-setup'
       export async function apply(api) {
@@ -148,42 +213,63 @@ test('异步 setup 跨过停止或卸载后，迟到资源和 exports 都会被�
         api.on('late-event', () => gate.events++)
         return { dispose() { gate.disposed++ } }
       }
-    `)
-    const interval = t.mock.method(globalThis, 'setInterval')
-    const clear = t.mock.method(globalThis, 'clearInterval')
-    const syncing = f.modules.sync()
-    t.after(async () => { g.release(); await syncing })
-    await bounded(g.entered)
-    if (action === 'dispose') f.modules.dispose()
-    else f.modules.stop('slow-setup', { quiet: true })
-    g.release()
-    await bounded(syncing)
-    f.modules.emit('late-event')
-    await sleep(20)
-    assert.equal(g.state.cleanups, 1, '迟到 onDispose 立即清理')
-    assert.equal(g.state.disposed, 1, '迟到 setup 返回的导出也要 dispose')
-    assert.equal(g.state.delayed, 0)
-    assert.equal(g.state.ticks, 0)
-    assert.equal(g.state.events, 0)
-    assert.equal(f.modules.has('slow-setup'), false)
-    assert.equal(f.modules.hasRoute('/aurabot/api/ext/slow-setup/late'), false)
-    assert.equal(interval.mock.calls.length, 1)
-    const timer = interval.mock.calls[0].result
-    assert.ok(clear.mock.calls.some((call) => call.arguments[0] === timer), '迟到 interval 已撤销')
-    f.modules.dispose()
-    assert.equal(g.state.disposed, 1, '重复卸载不会重复销毁导出')
-  })
+    `,
+      )
+      const interval = t.mock.method(globalThis, 'setInterval')
+      const clear = t.mock.method(globalThis, 'clearInterval')
+      const syncing = f.modules.sync()
+      t.after(async () => {
+        g.release()
+        await syncing
+      })
+      await bounded(g.entered)
+      if (action === 'dispose') f.modules.dispose()
+      else f.modules.stop('slow-setup', { quiet: true })
+      g.release()
+      await bounded(syncing)
+      f.modules.emit('late-event')
+      await sleep(20)
+      assert.equal(g.state.cleanups, 1, '迟到 onDispose 立即清理')
+      assert.equal(g.state.disposed, 1, '迟到 setup 返回的导出也要 dispose')
+      assert.equal(g.state.delayed, 0)
+      assert.equal(g.state.ticks, 0)
+      assert.equal(g.state.events, 0)
+      assert.equal(f.modules.has('slow-setup'), false)
+      assert.equal(f.modules.hasRoute('/aurabot/api/ext/slow-setup/late'), false)
+      assert.equal(interval.mock.calls.length, 1)
+      const timer = interval.mock.calls[0].result
+      assert.ok(
+        clear.mock.calls.some((call) => call.arguments[0] === timer),
+        '迟到 interval 已撤销',
+      )
+      f.modules.dispose()
+      assert.equal(g.state.disposed, 1, '重复卸载不会重复销毁导出')
+    })
 })
 
 test('异步 setup 停止后，迟到的写操作不能发送消息或修改配置', async (t) => {
-  for (const action of ['stop', 'dispose']) await t.test(action, async (t) => {
-    const writes = []
-    const hub = Object.fromEntries(['deliver', 'sendText', 'sendImage', 'sendSegments', 'sendFile', 'sendVoiceFile', 'runSystemTurn']
-      .map((name) => [name, (...args) => writes.push([name, ...args])]))
-    const f = fixture(t, { core: { hub, ask: () => writes.push('ask'), onebot: { call: () => writes.push('onebot') } } })
-    await f.modules.boot()
-    const g = gate(t)
-    f.write('late-write', `
+  for (const action of ['stop', 'dispose'])
+    await t.test(action, async (t) => {
+      const writes = []
+      const hub = Object.fromEntries(
+        [
+          'deliver',
+          'sendText',
+          'sendImage',
+          'sendSegments',
+          'sendFile',
+          'sendVoiceFile',
+          'runSystemTurn',
+        ].map((name) => [name, (...args) => writes.push([name, ...args])]),
+      )
+      const f = fixture(t, {
+        core: { hub, ask: () => writes.push('ask'), onebot: { call: () => writes.push('onebot') } },
+      })
+      await f.modules.boot()
+      const g = gate(t)
+      f.write(
+        'late-write',
+        `
       const gate = ${g.source}
       export const name = 'late-write'
       export async function apply(api) {
@@ -204,39 +290,53 @@ test('异步 setup 停止后，迟到的写操作不能发送消息或修改配�
         }
         return { dispose() { gate.disposed++ } }
       }
-    `, true, '2.0.0-beta.20')
-    const syncing = f.modules.sync()
-    t.after(async () => { g.release(); await syncing })
-    await bounded(g.entered)
-    const before = structuredClone(f.config())
-    if (action === 'stop') f.modules.stop('late-write')
-    else f.modules.dispose()
-    g.release()
-    await bounded(syncing)
-    assert.equal(g.state.errors.length, 10)
-    assert.ok(g.state.errors.every((message) => message.includes('已停止')))
-    assert.equal(f.warnings.filter((message) => message.includes('已停止')).length, 10)
-    assert.deepEqual(writes, [])
-    assert.deepEqual(f.config(), before)
-    assert.equal(g.state.disposed, 1)
-  })
+    `,
+        true,
+        '2.0.0-beta.20',
+      )
+      const syncing = f.modules.sync()
+      t.after(async () => {
+        g.release()
+        await syncing
+      })
+      await bounded(g.entered)
+      const before = structuredClone(f.config())
+      if (action === 'stop') f.modules.stop('late-write')
+      else f.modules.dispose()
+      g.release()
+      await bounded(syncing)
+      assert.equal(g.state.errors.length, 10)
+      assert.ok(g.state.errors.every((message) => message.includes('已停止')))
+      assert.equal(f.warnings.filter((message) => message.includes('已停止')).length, 10)
+      assert.deepEqual(writes, [])
+      assert.deepEqual(f.config(), before)
+      assert.equal(g.state.disposed, 1)
+    })
 })
 
 test('运行和同步收尾的 ctx.root.update 合并配置，迟到的回调不得再写', async (t) => {
   const core = { hub: { subagentFor: () => {} }, setConfig: (next) => f.setConfig(next) }
   const f = fixture(t, { core })
   const initial = {
-    ...f.config(), modules: { 'config-writer': { enabled: true } }, owners: [{ platform: 'qq', userId: '10000002' }], enabled: true, setupDone: true, voice: { enabled: true, speed: 1.2 },
+    ...f.config(),
+    modules: { 'config-writer': { enabled: true } },
+    owners: [{ platform: 'qq', userId: '10000002' }],
+    enabled: true,
+    setupDone: true,
+    voice: { enabled: true, speed: 1.2 },
   }
   f.setConfig(initial)
-  f.write('config-writer', `
+  f.write(
+    'config-writer',
+    `
     export const name = 'config-writer'
       export function apply(api) {
       api.root.update({ voice: { enabled: false } })
       api.on('dispose', () => api.root.update({ voice: { enabled: true } }))
       return { write: () => api.root.update({ voice: { speed: 0.5 } }) }
     }
-  `)
+  `,
+  )
   await f.modules.boot()
   const expected = { ...initial, voice: { ...initial.voice, enabled: false } }
   assert.deepEqual(f.config(), expected)
@@ -249,46 +349,70 @@ test('运行和同步收尾的 ctx.root.update 合并配置，迟到的回调不
 })
 
 test('导入途中关闭模块、开启安全模式或停止模块，导入结束后不执行 setup', async (t) => {
-  for (const action of ['disable', 'safeMode', 'stop']) await t.test(action, async (t) => {
-    const f = fixture(t)
-    await f.modules.boot()
-    const g = gate(t)
-    f.write('slow-import', `
+  for (const action of ['disable', 'safeMode', 'stop'])
+    await t.test(action, async (t) => {
+      const f = fixture(t)
+      await f.modules.boot()
+      const g = gate(t)
+      f.write(
+        'slow-import',
+        `
       const gate = ${g.source}
       gate.enter()
       await gate.ready
       export const name = 'slow-import'
       export function apply() { gate.setups++; return {} }
-    `)
-    const syncing = f.modules.sync()
-    t.after(async () => { g.release(); await syncing })
-    await bounded(g.entered)
-    if (action === 'disable') f.setConfig({ ...f.config(), modules: { 'slow-import': { enabled: false } } })
-    if (action === 'safeMode') f.setConfig({ ...f.config(), safeMode: true })
-    if (action === 'stop') f.modules.stop('slow-import')
-    // 模拟面板保存配置时触发的同步；直接 stop 不重新发起加载。
-    const updated = action === 'stop' ? syncing : f.modules.sync()
-    g.release()
-    await bounded(Promise.all([syncing, updated]))
-    assert.equal(g.state.setups, 0)
-    assert.equal(f.modules.has('slow-import'), false)
-  })
+    `,
+      )
+      const syncing = f.modules.sync()
+      t.after(async () => {
+        g.release()
+        await syncing
+      })
+      await bounded(g.entered)
+      if (action === 'disable')
+        f.setConfig({ ...f.config(), modules: { 'slow-import': { enabled: false } } })
+      if (action === 'safeMode') f.setConfig({ ...f.config(), safeMode: true })
+      if (action === 'stop') f.modules.stop('slow-import')
+
+      const updated = action === 'stop' ? syncing : f.modules.sync()
+      g.release()
+      await bounded(Promise.all([syncing, updated]))
+      assert.equal(g.state.setups, 0)
+      assert.equal(f.modules.has('slow-import'), false)
+    })
 })
 
 test('导入途中开启安全模式，恢复被替换的内置模块', async (t) => {
   let builtinStarts = 0
-  const f = fixture(t, { builtins: [{ id: 'slow-import', apply() { builtinStarts++; return {} } }] })
+  const f = fixture(t, {
+    builtins: [
+      {
+        id: 'slow-import',
+        apply() {
+          builtinStarts++
+          return {}
+        },
+      },
+    ],
+  })
   await f.modules.boot()
   const g = gate(t)
-  f.write('slow-import', `
+  f.write(
+    'slow-import',
+    `
     const gate = ${g.source}
     gate.enter()
     await gate.ready
     export const name = 'slow-import'
       export function apply() { gate.setups++; return {} }
-  `)
+  `,
+  )
   const syncing = f.modules.sync()
-  t.after(async () => { g.release(); await syncing })
+  t.after(async () => {
+    g.release()
+    await syncing
+  })
   await bounded(g.entered)
   f.setConfig({ ...f.config(), safeMode: true })
   const updated = f.modules.sync()
@@ -301,15 +425,29 @@ test('导入途中开启安全模式，恢复被替换的内置模块', async (t
 
 test('记录替换版本时同步开启安全模式，不执行用户模块 setup', async (t) => {
   let builtinStarts = 0
-  const f = fixture(t, { builtins: [{ id: 'safe-replace', apply() { builtinStarts++; return {} } }],
-    onSetConfig: (cfg) => cfg.modules?.['safe-replace']?.forkedFrom ? { ...cfg, safeMode: true } : cfg })
+  const f = fixture(t, {
+    builtins: [
+      {
+        id: 'safe-replace',
+        apply() {
+          builtinStarts++
+          return {}
+        },
+      },
+    ],
+    onSetConfig: (cfg) =>
+      cfg.modules?.['safe-replace']?.forkedFrom ? { ...cfg, safeMode: true } : cfg,
+  })
   await f.modules.boot()
   const g = gate(t)
-  f.write('safe-replace', `
+  f.write(
+    'safe-replace',
+    `
     const gate = ${g.source}
     export const name = 'safe-replace'
       export function apply() { gate.setups++; return {} }
-  `)
+  `,
+  )
   await f.modules.sync()
   assert.equal(g.state.setups, 0)
   assert.equal(builtinStarts, 2)
@@ -318,19 +456,38 @@ test('记录替换版本时同步开启安全模式，不执行用户模块 setu
 
 test('导入途中配置变化，不按旧快照关闭后面的内置模块', async (t) => {
   const state = { setups: 0 }
-  const f = fixture(t, { builtins: [{ id: 'builtin-late', apply() { state.setups++; return {} } }] })
+  const f = fixture(t, {
+    builtins: [
+      {
+        id: 'builtin-late',
+        apply() {
+          state.setups++
+          return {}
+        },
+      },
+    ],
+  })
   await f.modules.boot()
   const g = gate(t)
-  f.write('slow-import', `
+  f.write(
+    'slow-import',
+    `
     const gate = ${g.source}
     gate.enter()
     await gate.ready
     export const name = 'slow-import'
       export function apply() { return {} }
-  `)
-  f.setConfig({ ...f.config(), modules: { ...f.config().modules, 'builtin-late': { enabled: false } } })
+  `,
+  )
+  f.setConfig({
+    ...f.config(),
+    modules: { ...f.config().modules, 'builtin-late': { enabled: false } },
+  })
   const syncing = f.modules.sync()
-  t.after(async () => { g.release(); await syncing })
+  t.after(async () => {
+    g.release()
+    await syncing
+  })
   await bounded(g.entered)
   f.setConfig({ ...f.config(), modules: {} })
   const updated = f.modules.sync()
@@ -344,13 +501,19 @@ test('旧实例清理时启动同名新实例，路由和监听器仍属于新�
   let f
   let starts = 0
   const events = []
-  const builtin = { id: 'same-id', apply(api) {
-    const instance = ++starts
-    api.server.get('/probe', () => ({ instance }))
-    api.on('probe', () => events.push(instance))
-    if (instance === 1) api.on('dispose', () => { f.modules.sync() })
-    return {}
-  } }
+  const builtin = {
+    id: 'same-id',
+    apply(api) {
+      const instance = ++starts
+      api.server.get('/probe', () => ({ instance }))
+      api.on('probe', () => events.push(instance))
+      if (instance === 1)
+        api.on('dispose', () => {
+          f.modules.sync()
+        })
+      return {}
+    },
+  }
   f = fixture(t, { builtins: [builtin] })
   await f.modules.boot()
   f.modules.stop('same-id')
@@ -375,16 +538,22 @@ test('boot 等待内置插件时卸载，不覆盖新实例全局对象、不启
 test('boot 等待用户 import 时卸载，完成后不启动 watcher、不覆盖新实例', async (t) => {
   const f = fixture(t)
   const g = gate(t)
-  f.write('slow-boot', `
+  f.write(
+    'slow-boot',
+    `
     const gate = ${g.source}
     gate.enter()
     await gate.ready
     export const name = 'slow-boot'
       export function apply() { gate.setups++; return {} }
-  `)
+  `,
+  )
   const interval = t.mock.method(globalThis, 'setInterval')
   const booting = f.modules.boot()
-  t.after(async () => { g.release(); await booting })
+  t.after(async () => {
+    g.release()
+    await booting
+  })
   await bounded(g.entered)
   f.modules.dispose()
   const newer = { modules: {}, marker: 'newer-instance' }
@@ -398,15 +567,18 @@ test('boot 等待用户 import 时卸载，完成后不启动 watcher、不覆�
 })
 
 test('异步清理拒绝被处理，正常和迟到清理均不影响其他资源', async (t) => {
-  for (const late of [false, true]) await t.test(late ? '迟到导出' : '正常导出', async (t) => {
-    const f = fixture(t)
-    await f.modules.boot()
-    const g = gate(t)
-    const unhandled = []
-    const onUnhandled = (error) => unhandled.push(error)
-    process.on('unhandledRejection', onUnhandled)
-    t.after(() => process.off('unhandledRejection', onUnhandled))
-    f.write('async-cleanup', `
+  for (const late of [false, true])
+    await t.test(late ? '迟到导出' : '正常导出', async (t) => {
+      const f = fixture(t)
+      await f.modules.boot()
+      const g = gate(t)
+      const unhandled = []
+      const onUnhandled = (error) => unhandled.push(error)
+      process.on('unhandledRejection', onUnhandled)
+      t.after(() => process.off('unhandledRejection', onUnhandled))
+      f.write(
+        'async-cleanup',
+        `
       const gate = ${g.source}
       export const name = 'async-cleanup'
       export async function apply(api) {
@@ -424,35 +596,61 @@ test('异步清理拒绝被处理，正常和迟到清理均不影响其他资�
           throw new Error('expected async cleanup rejection')
         } }
       }
-    `)
-    const syncing = f.modules.sync()
-    t.after(async () => { g.release(); await syncing })
-    if (late) await bounded(g.entered)
-    else await bounded(syncing)
-    assert.equal(f.modules.dispose(), undefined, '卸载接口保持同步')
-    const shutdown = f.modules.shutdown()
-    g.release()
-    await bounded(shutdown)
-    assert.equal(g.state.disposed, 1)
-    assert.equal(g.state.cleanups, 1, '其他清理函数照常执行')
-    assert.equal(g.state.events, 1, '单项失败不影响其余清理')
-    assert.equal(f.modules.hasRoute('/aurabot/api/ext/async-cleanup/cleanup'), false)
-    assert.equal(f.modules.has('async-cleanup'), false)
-    assert.deepEqual(unhandled, [], '异步 dispose 错误不会成为未处理拒绝')
-    assert.equal(f.warnings.filter((text) => text.includes('expected async callback rejection')).length, 1)
-    assert.equal(f.warnings.filter((text) => text.includes('expected async cleanup rejection')).length, 1)
-  })
+    `,
+      )
+      const syncing = f.modules.sync()
+      t.after(async () => {
+        g.release()
+        await syncing
+      })
+      if (late) await bounded(g.entered)
+      else await bounded(syncing)
+      assert.equal(f.modules.dispose(), undefined, '卸载接口保持同步')
+      const shutdown = f.modules.shutdown()
+      g.release()
+      await bounded(shutdown)
+      assert.equal(g.state.disposed, 1)
+      assert.equal(g.state.cleanups, 1, '其他清理函数照常执行')
+      assert.equal(g.state.events, 1, '单项失败不影响其余清理')
+      assert.equal(f.modules.hasRoute('/aurabot/api/ext/async-cleanup/cleanup'), false)
+      assert.equal(f.modules.has('async-cleanup'), false)
+      assert.deepEqual(unhandled, [], '异步 dispose 错误不会成为未处理拒绝')
+      assert.equal(
+        f.warnings.filter((text) => text.includes('expected async callback rejection')).length,
+        1,
+      )
+      assert.equal(
+        f.warnings.filter((text) => text.includes('expected async cleanup rejection')).length,
+        1,
+      )
+    })
 })
 
-test('主动发言只在指定实例确认收件后记入该会话', async t => {
-  const spoken = [], registry = new BotRegistry()
-  registry.add({ platform: 'fixture', id: 'a', status: 'online', sendMessage: async (_id, content) => ({ ok: content !== '取消' }) })
+test('主动发言只在指定实例确认收件后记入该会话', async (t) => {
+  const spoken = [],
+    registry = new BotRegistry()
+  registry.add({
+    platform: 'fixture',
+    id: 'a',
+    status: 'online',
+    sendMessage: async (_id, content) => ({ ok: content !== '取消' }),
+  })
   const hub = { noteProactive: (...args) => spoken.push(args) }
-  const options = { core: { hub, bots: createBotsAccessor(registry) }, deliverModule: (...args) => runtime.deliverModule(...args) }
+  const options = {
+    core: { hub, bots: createBotsAccessor(registry) },
+    deliverModule: (...args) => runtime.deliverModule(...args),
+  }
   const f = fixture(t, options)
-  const runtime = createOutboundRuntime({ getConfig: f.config, logger: { child: () => silent }, hub, use: () => null })
+  const runtime = createOutboundRuntime({
+    getConfig: f.config,
+    logger: { child: () => silent },
+    hub,
+    use: () => null,
+  })
   await f.modules.boot()
-  f.write('say-log', `
+  f.write(
+    'say-log',
+    `
     export const name = 'say-log'
     export async function apply(ctx) {
       const target = { platform: 'fixture', botId: 'a', type: 'group', id: '1' }
@@ -461,51 +659,79 @@ test('主动发言只在指定实例确认收件后记入该会话', async t => 
       await ctx.sendTo(target, '主动消息', { proactive: true, proactiveCause: '提醒' })
       await ctx.sendTo(target, '默认原因', { proactive: true })
     }
-  `, true, '2.0.0-beta.20')
+  `,
+    true,
+    '2.0.0-beta.20',
+  )
   await f.modules.sync()
-  assert.deepEqual(spoken.map(([room, segments, options]) => [room, segments[0].data.text, options.proactiveCause]), [
-    ['group:1#fixture/a', '主动消息', '提醒'],
-    ['group:1#fixture/a', '默认原因', 'module:say-log'],
-  ])
+  assert.deepEqual(
+    spoken.map(([room, segments, options]) => [
+      room,
+      segments[0].data.text,
+      options.proactiveCause,
+    ]),
+    [
+      ['group:1#fixture/a', '主动消息', '提醒'],
+      ['group:1#fixture/a', '默认原因', 'module:say-log'],
+    ],
+  )
 })
 
-test('重名指令和工具回滚后启用的插件，释放部分注册并保留冲突双方', async t => {
+test('重名指令和工具回滚后启用的插件，释放部分注册并保留冲突双方', async (t) => {
   const pipeline = new Pipeline()
-  const f = fixture(t, {core: {pipeline}})
-  f.write('original', "export function apply(ctx) { ctx.command('ping', () => {}); ctx.tool({name:'probe'}) }")
+  const f = fixture(t, { core: { pipeline } })
+  f.write(
+    'original',
+    "export function apply(ctx) { ctx.command('ping', () => {}); ctx.tool({name:'probe'}) }",
+  )
   await f.modules.boot()
-  for (const [id, register] of [['command-dupe', "ctx.command('PING', () => {})"], ['tool-dupe', "ctx.tool(() => [{name:'probe'}])"], ['declared-dupe', "ctx.tool(() => [], ['probe'])"]]) {
-    f.write(id, "export function apply(ctx) { ctx.command('partial', () => {}); " + register + " }")
+  for (const [id, register] of [
+    ['command-dupe', "ctx.command('PING', () => {})"],
+    ['tool-dupe', "ctx.tool(() => [{name:'probe'}])"],
+    ['declared-dupe', "ctx.tool(() => [], ['probe'])"],
+  ]) {
+    f.write(id, "export function apply(ctx) { ctx.command('partial', () => {}); " + register + ' }')
     await f.modules.sync()
     await f.modules.sync()
-    const row = f.modules.status().find(m => m.id === id)
+    const row = f.modules.status().find((m) => m.id === id)
     assert.equal(row.enabled, false)
     assert.equal(row.running, null)
     assert.equal(row.conflictWith, 'original')
-    assert.deepEqual(pipeline.list().map(c => c.name), ['ping'])
+    assert.deepEqual(
+      pipeline.list().map((c) => c.name),
+      ['ping'],
+    )
   }
 })
 
-test('旧式工厂在真实会话才生成同名工具时，后开启者退出并释放自己的其他工具', async t => {
+test('旧式工厂在真实会话才生成同名工具时，后开启者退出并释放自己的其他工具', async (t) => {
   const f = fixture(t)
-  f.write('first-tool', "export function apply(ctx) { ctx.tool(w => w.sessionId === 'real' ? [{name:'late'}] : []) }")
+  f.write(
+    'first-tool',
+    "export function apply(ctx) { ctx.tool(w => w.sessionId === 'real' ? [{name:'late'}] : []) }",
+  )
   await f.modules.boot()
   f.write('second-tool', "export function apply(ctx) { ctx.tool([{name:'orphan'},{name:'late'}]) }")
   await f.modules.sync()
-  const tools = f.modules.buildTools({sessionId:'real', chat:{kind:'group'}})
-  assert.deepEqual(tools.map(t => t.name), ['aura-tool-late'])
+  const tools = f.modules.buildTools({ sessionId: 'real', chat: { kind: 'group' } })
+  assert.deepEqual(
+    tools.map((t) => t.name),
+    ['aura-tool-late'],
+  )
   const status = f.modules.status()
-  assert.deepEqual(status.find(m => m.id === 'first-tool').tools, ['aura-tool-late'])
-  assert.deepEqual(status.find(m => m.id === 'second-tool').tools, [])
-  assert.equal(status.find(m => m.id === 'second-tool').conflictWith, 'first-tool')
+  assert.deepEqual(status.find((m) => m.id === 'first-tool').tools, ['aura-tool-late'])
+  assert.deepEqual(status.find((m) => m.id === 'second-tool').tools, [])
+  assert.equal(status.find((m) => m.id === 'second-tool').conflictWith, 'first-tool')
 })
 
-test('已启用的社区插件先校验必填项，补齐后自动启动并重新发布能力', async t => {
+test('已启用的社区插件先校验必填项，补齐后自动启动并重新发布能力', async (t) => {
   const f = fixture(t)
   const id = 'required-config'
   const route = '/aurabot/api/ext/required-config/probe'
   const g = gate(t)
-  f.write(id, `
+  f.write(
+    id,
+    `
     import { Schema } from '@aurabot/plugin-api'
     export const name = 'required-config'
     export const config = Schema.object({
@@ -516,14 +742,18 @@ test('已启用的社区插件先校验必填项，补齐后自动启动并重�
       ${g.source}.setups++
       ctx.server.get('/probe', () => ({ ok: true }))
     }
-  `)
+  `,
+  )
   await f.modules.boot()
-  const status = () => f.modules.status().find(row => row.id === id)
+  const status = () => f.modules.status().find((row) => row.id === id)
   function blocked(label) {
     assert.equal(status().enabled, true)
     assert.equal(status().running, null)
     assert.ok(status().configError.includes(label), status().error)
-    assert.equal(f.modules.summarizeModules().modules.find(row => row.id === id).availability, 'error')
+    assert.equal(
+      f.modules.summarizeModules().modules.find((row) => row.id === id).availability,
+      'error',
+    )
     assert.equal(f.modules.hasRoute(route), false)
     assert.equal(g.state.setups, 0)
   }
@@ -549,21 +779,27 @@ test('已启用的社区插件先校验必填项，补齐后自动启动并重�
   assert.equal(g.state.setups, 1)
 })
 
-test('配置错误只阻止对应实例，其他实例仍可启动，补齐后能恢复', async t => {
+test('配置错误只阻止对应实例，其他实例仍可启动，补齐后能恢复', async (t) => {
   const f = fixture(t)
   const id = 'required-instances'
-  f.write(id, `
+  f.write(
+    id,
+    `
     import { Schema } from '@aurabot/plugin-api'
     export const name = 'required-instances'
     export const reusable = true
     export const config = Schema.object({ value: Schema.number().required() })
     export function apply(ctx) { return { value: ctx.config.value } }
-  `)
-  const instances = [{ id: 'filled', config: { value: 0 } }, { id: 'empty', config: {} }]
+  `,
+  )
+  const instances = [
+    { id: 'filled', config: { value: 0 } },
+    { id: 'empty', config: {} },
+  ]
   f.setConfig({ ...f.config(), ext: { [id]: { instances } } })
   await f.modules.boot()
-  const status = () => f.modules.status().find(row => row.id === id)
-  const instance = (name) => status().instances.find(row => row.id === name)
+  const status = () => f.modules.status().find((row) => row.id === id)
+  const instance = (name) => status().instances.find((row) => row.id === name)
   assert.ok(status().configError)
   assert.ok(instance('empty').configError)
   assert.equal(instance('filled').running, 'user')
@@ -579,21 +815,27 @@ test('配置错误只阻止对应实例，其他实例仍可启动，补齐后�
   assert.ok(status().configError)
 })
 
-test('应用插件可声明内置服务依赖，并随 ctx.set 提供的必需服务启停', async t => {
+test('应用插件可声明内置服务依赖，并随 ctx.set 提供的必需服务启停', async (t) => {
   const f = fixture(t)
   const g = gate(t)
-  f.write('consumer', `
+  f.write(
+    'consumer',
+    `
     export const inject = { required: ['permissions', 'dynamic'], optional: ['absent'] }
     export function apply(ctx) {
       ${g.source}.setups++
       ctx.on('dispose', () => ${g.source}.disposed++)
     }
-  `)
-  f.write('provider', `
+  `,
+  )
+  f.write(
+    'provider',
+    `
     export function apply(ctx) {
       ${g.source}.provide = () => ctx.set('dynamic', { active: true })
     }
-  `)
+  `,
+  )
   await f.modules.boot()
   assert.equal(g.state.setups, 0)
   const remove = g.state.provide()

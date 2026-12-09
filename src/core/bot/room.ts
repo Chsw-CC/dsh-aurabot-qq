@@ -42,7 +42,9 @@ export function targetOfRoom(key: unknown): Target | null {
 
 export function targetForAccount(key: unknown, bot: { platform: string; id: string } | undefined) {
   const target = targetOfRoom(key)
-  return target && bot && target.platform === bot.platform && target.botId === bot.id ? target : undefined
+  return target && bot && target.platform === bot.platform && target.botId === bot.id
+    ? target
+    : undefined
 }
 
 export function scopeOfRoom(key: unknown) {

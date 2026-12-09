@@ -27,6 +27,9 @@ export function stickerService(platform: string, botId: string) {
 
 export function readSticker(el: Element, maxBytes: number, source?: StickerSource) {
   if (source?.read) return source.read(el, maxBytes)
-  const url = String(el.attrs.url || el.attrs.src || '').replace(/^data:image\/[\w.+-]+;base64,/i, 'base64://')
+  const url = String(el.attrs.url || el.attrs.src || '').replace(
+    /^data:image\/[\w.+-]+;base64,/i,
+    'base64://',
+  )
   return fetchImage(url, { maxBytes, allowLocal: false, allowLanFile: false, timeoutMs: 5000 })
 }

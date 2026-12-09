@@ -14,8 +14,10 @@ interface MessageEvent {
 export function isMessageEvent(event: unknown): event is MessageEvent {
   if (!event || typeof event !== 'object') return false
   const value = event as Record<string, unknown>
-  return value.post_type === 'message' && value.user_id != null && (
-    value.message_type === 'private' || (value.message_type === 'group' && value.group_id != null)
+  return (
+    value.post_type === 'message' &&
+    value.user_id != null &&
+    (value.message_type === 'private' || (value.message_type === 'group' && value.group_id != null))
   )
 }
 
@@ -39,7 +41,12 @@ export function recalledMessage(event: unknown) {
   if (!event || typeof event !== 'object') return
   const e = event as Record<string, unknown>
   if (e.post_type !== 'notice' || e.message_id == null) return
-  const type = e.notice_type === 'group_recall' ? 'group' : e.notice_type === 'friend_recall' ? 'private' : undefined
+  const type =
+    e.notice_type === 'group_recall'
+      ? 'group'
+      : e.notice_type === 'friend_recall'
+        ? 'private'
+        : undefined
   if (!type) return
   const channel = type === 'group' ? e.group_id : e.user_id
   if (channel != null) return { type, channelId: String(channel), messageId: String(e.message_id) }

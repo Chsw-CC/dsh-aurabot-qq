@@ -26,7 +26,7 @@ function About({ st, openLayoutTour }) {
   }, [copied])
   const repo = 'https://github.com/aureth-labs/dsh-aurabot-qq-v2'
   const mods = 'https://github.com/shangxueink/dsh-aurabot-qq-market-dev-plugins'
-  // 兜底名单：接口读不到时用这份；平时优先用 /about/contributors 动态拉取（GitHub contributors）
+
   const fallbackCoders = [
     'accomplish07zrh-eng',
     'baihengaead',
@@ -50,9 +50,10 @@ function About({ st, openLayoutTour }) {
     }
   }, [])
   const coders = remote ? remote.list.map((x) => x.login) : fallbackCoders
-  // 头像墙每天换一个查询参数，避免浏览器/CDN 按 3 天缓存卡住不更新
+
   const wallSrc =
-    'https://contrib.rocks/image?repo=aureth-labs/dsh-aurabot-qq&v=' + new Date().toISOString().slice(0, 10)
+    'https://contrib.rocks/image?repo=aureth-labs/dsh-aurabot-qq&v=' +
+    new Date().toISOString().slice(0, 10)
   const kv = (rows) => (
     <div className="ab-kv">
       {rows.flatMap(([k, v]) => [<span key={k}>{k}</span>, <span key={k + '-v'}>{v}</span>])}
@@ -91,14 +92,18 @@ function About({ st, openLayoutTour }) {
         {kv([
           [
             '运行时长',
-            st.startedAt ? Math.max(0, Math.floor((Date.now() - st.startedAt) / 60000)) + ' 分钟' : '—',
+            st.startedAt
+              ? Math.max(0, Math.floor((Date.now() - st.startedAt) / 60000)) + ' 分钟'
+              : '—',
           ],
           ['已装插件数', st.modules?.length ?? '—'],
           ['机器人数', st.connections?.length ?? '—'],
           ['存储位置', storage],
         ])}
       </Card>
-      <Card title="控制台导览"><Btn onClick={openLayoutTour}>重新查看导览</Btn></Card>
+      <Card title="控制台导览">
+        <Btn onClick={openLayoutTour}>重新查看导览</Btn>
+      </Card>
       <Card className="ab-about-lead" title="加入我们" desc="交流、报 bug、提代码都在这儿。">
         <div className="ab-flex" style={{ flexWrap: 'wrap', gap: 12 }}>
           <span key="qq" className="ab-about-chip">
@@ -108,13 +113,25 @@ function About({ st, openLayoutTour }) {
               复制
             </button>
           </span>
-          <a key="issue" className="ab-btn sm" href={repo + '/issues'} target="_blank" rel="noreferrer">
+          <a
+            key="issue"
+            className="ab-btn sm"
+            href={repo + '/issues'}
+            target="_blank"
+            rel="noreferrer"
+          >
             报 bug / 提需求
           </a>
           <a key="pr" className="ab-btn sm" href={repo + '/pulls'} target="_blank" rel="noreferrer">
             提代码（PR）
           </a>
-          <a key="modpr" className="ab-btn sm" href={mods + '/pulls'} target="_blank" rel="noreferrer">
+          <a
+            key="modpr"
+            className="ab-btn sm"
+            href={mods + '/pulls'}
+            target="_blank"
+            rel="noreferrer"
+          >
             提交模块（模块仓库 PR）
           </a>
         </div>
@@ -170,7 +187,11 @@ function About({ st, openLayoutTour }) {
         )}
       </Card>
       <Card className="ab-about-lead" title="鸣谢与许可">
-        <a href="https://aureth-labs.github.io/dsh-aurabot-qq-docs/reference/third-party" target="_blank" rel="noreferrer">
+        <a
+          href="https://aureth-labs.github.io/dsh-aurabot-qq-docs/reference/third-party"
+          target="_blank"
+          rel="noreferrer"
+        >
           查看鸣谢与开源许可文档 ↗
         </a>
       </Card>
@@ -188,7 +209,11 @@ function About({ st, openLayoutTour }) {
         <a href={mods} target="_blank" rel="noreferrer">
           模块仓库
         </a>
-        <a href="https://aureth-labs.github.io/dsh-aurabot-qq-docs/" target="_blank" rel="noreferrer">
+        <a
+          href="https://aureth-labs.github.io/dsh-aurabot-qq-docs/"
+          target="_blank"
+          rel="noreferrer"
+        >
           用户手册
         </a>
       </nav>

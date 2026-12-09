@@ -37,7 +37,11 @@ function RuleList({ rules, setRules, accounts, platform, target }) {
     (rule) => rule.platform === rulePlatform && (rule.botId || '') === botId && rule.id === value,
   )
   const add =
-    value && value.length <= 256 && !/[\p{Cc}]/u.test(value) && !duplicate && (!accountKey || !!selected)
+    value &&
+    value.length <= 256 &&
+    !/[\p{Cc}]/u.test(value) &&
+    !duplicate &&
+    (!accountKey || !!selected)
   return (
     <div className="ab-grid">
       <form
@@ -93,7 +97,11 @@ function RuleList({ rules, setRules, accounts, platform, target }) {
                     rule.botId || '所有账号',
                     ...(rule.enforced ? ['主人通过聊天设置，始终生效'] : []),
                     ...(rule.channels
-                      ? [rule.channels === '*' ? '仅群聊' : '仅群或频道 ' + rule.channels.join('、')]
+                      ? [
+                          rule.channels === '*'
+                            ? '仅群聊'
+                            : '仅群或频道 ' + rule.channels.join('、'),
+                        ]
                       : []),
                   ].join(' · ')}
                 </small>
@@ -111,11 +119,17 @@ function RuleList({ rules, setRules, accounts, platform, target }) {
 export function InboundAccessPage({ st, draft, setDraft, blacklist }) {
   const settings: InboundAccess = draft.inboundAccess || defaultInboundAccess
   const accounts: Account[] = (st.connections || []).filter(
-    (row) => isAccountEnabled(row) && row.platform && row.id && (blacklist || row.instanceId !== sandboxAdapterId),
+    (row) =>
+      isAccountEnabled(row) &&
+      row.platform &&
+      row.id &&
+      (blacklist || row.instanceId !== sandboxAdapterId),
   )
   const [scope, setPlatform] = useState('*')
   const platform = blacklist ? scope : '*'
-  const declared = (st.modules || []).filter((m) => m.kind === 'adapter').flatMap((m) => m.platforms || [])
+  const declared = (st.modules || [])
+    .filter((m) => m.kind === 'adapter')
+    .flatMap((m) => m.platforms || [])
   const limits = settings.platformLimits || []
   const platforms = [
     ...new Set([
@@ -127,7 +141,10 @@ export function InboundAccessPage({ st, draft, setDraft, blacklist }) {
     ]),
   ].filter((id) => id && id !== '*')
   const allBots = settings.allBots || []
-  const botScopes = new Map<string, { platform: string; botId: string; name: string; selfId?: string; instanceId?: string }>()
+  const botScopes = new Map<
+    string,
+    { platform: string; botId: string; name: string; selfId?: string; instanceId?: string }
+  >()
   for (const row of allBots)
     botScopes.set(JSON.stringify([row.platform, row.botId]), { ...row, name: row.botId })
   for (const row of draft.owners || [])
@@ -149,7 +166,9 @@ export function InboundAccessPage({ st, draft, setDraft, blacklist }) {
       })
     }
   const displayedBots = [...botScopes.values()].filter(
-    (row) => (blacklist || row.instanceId !== sandboxAdapterId) && (platform === '*' || row.platform === platform),
+    (row) =>
+      (blacklist || row.instanceId !== sandboxAdapterId) &&
+      (platform === '*' || row.platform === platform),
   )
   const local = limits.find((row) => row.platform === platform)
   const change = (patch: Partial<InboundAccess>) =>
@@ -216,7 +235,10 @@ export function InboundAccessPage({ st, draft, setDraft, blacklist }) {
         )}
       </Card>
       {!blacklist && (
-        <Card title="允许机器人的所有会话" desc="允许该机器人接收所有群、频道和私聊。启用的黑名单仍然优先。">
+        <Card
+          title="允许机器人的所有会话"
+          desc="允许该机器人接收所有群、频道和私聊。启用的黑名单仍然优先。"
+        >
           {displayedBots.length ? (
             displayedBots.map(({ platform: p, botId, name, selfId }) => {
               const matches = (row) => row.platform === p && row.botId === botId
@@ -248,9 +270,15 @@ export function InboundAccessPage({ st, draft, setDraft, blacklist }) {
       {lists
         .filter((list) => blacklist === list.key.startsWith('blocked'))
         .map(({ key, title, target }) => (
-          <Card key={key} title={title} desc={key === 'groups'
-            ? '选择机器人后，可填写完整 ID 或前缀，例如 fix:*。单独填 * 可放行该范围内的所有群和频道。私聊单独配置。'
-            : undefined}>
+          <Card
+            key={key}
+            title={title}
+            desc={
+              key === 'groups'
+                ? '选择机器人后，可填写完整 ID 或前缀，例如 fix:*。单独填 * 可放行该范围内的所有群和频道。私聊单独配置。'
+                : undefined
+            }
+          >
             <RuleList
               key={platform}
               rules={settings[key] || []}

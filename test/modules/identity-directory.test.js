@@ -7,14 +7,25 @@ import { join } from 'node:path'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
 import { cleanupDir } from '../helpers/cleanup.js'
 
-test('平台权限限制指令、子会话与频道，跨实例封禁在插件事件前生效', async t => {
+test('平台权限限制指令、子会话与频道，跨实例封禁在插件事件前生效', async (t) => {
   const dir = tempV2Dir(join(tmpdir(), 'aurabot-identity-'))
   const old = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
   const plugin = join(dir, 'modules', 'authority-probe')
   mkdirSync(plugin, { recursive: true })
-  writeFileSync(join(plugin,'package.json'), JSON.stringify({name:'authority-probe',version:'1.0.0',type:'module',main:'index.mjs',aurabot:{api:3}}))
-  writeFileSync(join(plugin, 'index.mjs'), `
+  writeFileSync(
+    join(plugin, 'package.json'),
+    JSON.stringify({
+      name: 'authority-probe',
+      version: '1.0.0',
+      type: 'module',
+      main: 'index.mjs',
+      aurabot: { api: 3 },
+    }),
+  )
+  writeFileSync(
+    join(plugin, 'index.mjs'),
+    `
     export const name = '权限检查'
     export function apply(ctx) {
       let seen = 0
@@ -24,16 +35,45 @@ test('平台权限限制指令、子会话与频道，跨实例封禁在插件�
       ctx.command('nested', session => session.execute('alternate'))
       ctx.command('grant', async session => { await session.authorize('guest', 3); await session.send('ok') })
     }
-  `)
-  writeFileSync(join(dir, 'config.json'), JSON.stringify({
-    enabled: true, inboundAccess:{limitPrivate:true,limitGroups:true,groups:[{platform:'*',id:'room/42'}],privateUsers:[],blockedUsers:[]}, owners: [{ platform: 'alpha', userId: 'boss' }, { platform: 'beta', userId: 'boss' }], modules: { 'authority-probe':{enabled:true}, sandbox: { enabled: false } },
-  }))
+  `,
+  )
+  writeFileSync(
+    join(dir, 'config.json'),
+    JSON.stringify({
+      enabled: true,
+      inboundAccess: {
+        limitPrivate: true,
+        limitGroups: true,
+        groups: [{ platform: '*', id: 'room/42' }],
+        privateUsers: [],
+        blockedUsers: [],
+      },
+      owners: [
+        { platform: 'alpha', userId: 'boss' },
+        { platform: 'beta', userId: 'boss' },
+      ],
+      modules: { 'authority-probe': { enabled: true }, sandbox: { enabled: false } },
+    }),
+  )
   const fake = createFakeDsh({ brain: async () => '' })
-  t.after(() => { fake.dispose(); if (old === undefined) delete process.env.AURABOT_DATA_DIR; else process.env.AURABOT_DATA_DIR = old; cleanupDir(dir) })
+  t.after(() => {
+    fake.dispose()
+    if (old === undefined) delete process.env.AURABOT_DATA_DIR
+    else process.env.AURABOT_DATA_DIR = old
+    cleanupDir(dir)
+  })
   await (await import('../../packages/app/index.ts')).apply(fake.ctx).ready
-  const call = async (path, body) => (await fake.call(path, body, { 'content-type': 'application/json' })).json()
+  const call = async (path, body) =>
+    (await fake.call(path, body, { 'content-type': 'application/json' })).json()
   const send = async (platform = 'alpha', userId = 'guest', text = 'nested') =>
-    call('/debug/adapter', { platform, type: 'group', userId, userName: '平台昵称', channelId: 'room/42', text })
+    call('/debug/adapter', {
+      platform,
+      type: 'group',
+      userId,
+      userName: '平台昵称',
+      channelId: 'room/42',
+      text,
+    })
   const user = { platform: 'alpha', botId: 'alpha:debug', kind: 'user', id: 'guest', alias: '版主' }
   const save = (key, level) => call('/panel/identities/edit', { action: 'save', ...key, level })
   const seen = async () => (await call('/ext/authority-probe/seen')).seen
@@ -56,8 +96,11 @@ test('平台权限限制指令、子会话与频道，跨实例封禁在插件�
   assert.equal(await seen(), before + 1)
   const rows = (await call('/panel/identities?table=users&q=guest')).rows
   assert.equal(rows.length, 3)
-  assert.equal(rows.find(r => r.botId === user.botId).effective, 0)
+  assert.equal(rows.find((r) => r.botId === user.botId).effective, 0)
   assert.equal((await save({ ...user, id: 'boss' }, 0)).ok, false)
-  assert.equal((await call('/panel/identities/edit', { action: 'remove', ...user, botId: '' })).ok, true)
+  assert.equal(
+    (await call('/panel/identities/edit', { action: 'remove', ...user, botId: '' })).ok,
+    true,
+  )
   assert.equal((await send()).sent[0].content, 'level 3')
 })

@@ -42,23 +42,49 @@ test('平台记忆重启后保留，读取和遗忘均按会话、人格和发�
 })
 
 test('DSH 长会话在请求冻结前注册工具，仅续用历史请求头中的旧名称', async () => {
-  const current = { name: 'save_sticker', legacyTools: [{ name: 'collect_sticker', execute: () => 'ok' }] }
+  const current = {
+    name: 'save_sticker',
+    legacyTools: [{ name: 'collect_sticker', execute: () => 'ok' }],
+  }
   for (const history of [undefined, { tools: [{ name: 'collect_sticker' }] }]) {
-    const registry = new Map(), listeners = new Map()
+    const registry = new Map(),
+      listeners = new Map()
     const bindings = createSessionBindings({
-      log: console, assertActive() {}, botSelfId: () => 'sandbox-bot', buildTools: () => [current],
-      turnGuard: {}, outbound: {}, turnState: new Map(),
+      log: console,
+      assertActive() {},
+      botSelfId: () => 'sandbox-bot',
+      buildTools: () => [current],
+      turnGuard: {},
+      outbound: {},
+      turnState: new Map(),
     })
-    const agent = { session: { id: 'sandbox', requestHeader: () => history }, ctx: {
-      tools: { register(tool) { registry.set(tool.name, tool); return () => registry.delete(tool.name) } },
-      on(name, fn) { listeners.set(name, fn); return () => listeners.delete(name) },
-      systemPrompt: { context: () => () => {} },
-    } }
+    const agent = {
+      session: { id: 'sandbox', requestHeader: () => history },
+      ctx: {
+        tools: {
+          register(tool) {
+            registry.set(tool.name, tool)
+            return () => registry.delete(tool.name)
+          },
+        },
+        on(name, fn) {
+          listeners.set(name, fn)
+          return () => listeners.delete(name)
+        },
+        systemPrompt: { context: () => () => {} },
+      },
+    }
     bindings.mount(agent, { chatId: 'private:admin', kind: 'private' }, 'full')
-    const request = Object.freeze({ sessionId: 'sandbox', tools: Object.freeze([...registry.values()]) })
+    const request = Object.freeze({
+      sessionId: 'sandbox',
+      tools: Object.freeze([...registry.values()]),
+    })
     const stream = listeners.get('llm/stream')
     if (stream) await stream(request, () => Promise.resolve())
-    assert.deepEqual(request.tools.map(tool => tool.name), history ? ['save_sticker', 'collect_sticker'] : ['save_sticker'])
+    assert.deepEqual(
+      request.tools.map((tool) => tool.name),
+      history ? ['save_sticker', 'collect_sticker'] : ['save_sticker'],
+    )
     if (history) assert.equal(await registry.get('collect_sticker').execute({}), 'ok')
     bindings.dispose()
     assert.equal(registry.size, 0)
@@ -66,71 +92,72 @@ test('DSH 长会话在请求冻结前注册工具，仅续用历史请求头中�
 })
 
 test('模型请求在执行前重验主人与可用工具，重复编号只执行一次', async () => {
-  for (const requestName of ['change', 'old_change']) for (const revoke of [false, true]) {
-    let owner = true,
-      calls = 0,
-      claims = 0
-    const session = {
-      target: { platform: 'matrix', botId: 'home', type: 'private', id: '42' },
-      isPrivate: true,
-      type: 'private',
-      userId: '42',
-      channelId: 'dm',
-    }
-    const tool = {
-      name: 'change',
-      description: 'test',
-      parameters: { type: 'object' },
-      execute() {
-        assert(sessionOwner('actual'))
-        calls++
-        return { ok: true }
-      },
-    }
-    tool.legacyTools = [{ ...tool, name: 'old_change' }]
-    const model = {
-      async *stream(request) {
-        if (request.messages.length === 0) {
-          assert.deepEqual(
-            request.tools.map((t) => t.name),
-            ['change'],
-          )
-          if (revoke) owner = false
-          const block = { type: 'tool-call', id: 'c', name: requestName, arguments: '{}' }
-          yield { type: 'block-end', index: 0, block }
-          yield { type: 'finish', reason: { kind: 'tool-calls' }, replayState: { test: true } }
-        } else if (request.messages.length === 2 && !revoke) {
-          assert.deepEqual(request.messages[0].source.replayState, { test: true })
-          yield { type: 'block-end', index: 0, block: request.messages[0].content[0] }
-          yield { type: 'finish', reason: { kind: 'tool-calls' } }
-        } else {
-          assert.equal(request.messages.at(-1).isError, revoke)
-          yield { type: 'text-delta', text: '完成' }
-          yield { type: 'finish', reason: { kind: 'stop' } }
-        }
-      },
-    }
-    const dialogue = createDialogue({
-      isOwner: () => owner,
-      tools: (where) => (where.level === 'full' ? [tool] : []),
-      generate: (_, turn) =>
-        runToolTurn(model, { model: 'stub', provider: 'stub', messages: [] }, turn, () => {}),
-    })
-    assert.equal(
-      await dialogue.respond(
-        session,
-        { sessionId: 'actual' },
-        () => true,
-        () => [],
-        () => {
-          claims++
-          return true
+  for (const requestName of ['change', 'old_change'])
+    for (const revoke of [false, true]) {
+      let owner = true,
+        calls = 0,
+        claims = 0
+      const session = {
+        target: { platform: 'matrix', botId: 'home', type: 'private', id: '42' },
+        isPrivate: true,
+        type: 'private',
+        userId: '42',
+        channelId: 'dm',
+      }
+      const tool = {
+        name: 'change',
+        description: 'test',
+        parameters: { type: 'object' },
+        execute() {
+          assert(sessionOwner('actual'))
+          calls++
+          return { ok: true }
         },
-      ),
-      '完成',
-    )
-    assert.equal(calls, revoke ? 0 : 1)
-    assert.equal(claims, calls)
-    assert.equal(sessionOwner('actual'), undefined)
-  }
+      }
+      tool.legacyTools = [{ ...tool, name: 'old_change' }]
+      const model = {
+        async *stream(request) {
+          if (request.messages.length === 0) {
+            assert.deepEqual(
+              request.tools.map((t) => t.name),
+              ['change'],
+            )
+            if (revoke) owner = false
+            const block = { type: 'tool-call', id: 'c', name: requestName, arguments: '{}' }
+            yield { type: 'block-end', index: 0, block }
+            yield { type: 'finish', reason: { kind: 'tool-calls' }, replayState: { test: true } }
+          } else if (request.messages.length === 2 && !revoke) {
+            assert.deepEqual(request.messages[0].source.replayState, { test: true })
+            yield { type: 'block-end', index: 0, block: request.messages[0].content[0] }
+            yield { type: 'finish', reason: { kind: 'tool-calls' } }
+          } else {
+            assert.equal(request.messages.at(-1).isError, revoke)
+            yield { type: 'text-delta', text: '完成' }
+            yield { type: 'finish', reason: { kind: 'stop' } }
+          }
+        },
+      }
+      const dialogue = createDialogue({
+        isOwner: () => owner,
+        tools: (where) => (where.level === 'full' ? [tool] : []),
+        generate: (_, turn) =>
+          runToolTurn(model, { model: 'stub', provider: 'stub', messages: [] }, turn, () => {}),
+      })
+      assert.equal(
+        await dialogue.respond(
+          session,
+          { sessionId: 'actual' },
+          () => true,
+          () => [],
+          () => {
+            claims++
+            return true
+          },
+        ),
+        '完成',
+      )
+      assert.equal(calls, revoke ? 0 : 1)
+      assert.equal(claims, calls)
+      assert.equal(sessionOwner('actual'), undefined)
+    }
 })

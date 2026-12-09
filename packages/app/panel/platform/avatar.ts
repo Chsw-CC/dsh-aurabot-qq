@@ -6,8 +6,6 @@ import { join } from 'node:path'
 export function registerAvatarRoutes({ http, ROOT, log }) {
   const { route, send, readBody } = http
 
-  // 形象图
-  // 头像：自定义的放在数据目录（重装插件不丢），没有就用插件自带的大肥鱼
   const AVATAR = () => dataDir('avatar.img')
   const avatarInfo = () => {
     try {
@@ -30,7 +28,8 @@ export function registerAvatarRoutes({ http, ROOT, log }) {
     const buf = Buffer.from(String(b.data || '').replace(/^data:[^,]+,/, ''), 'base64')
     if (!buf.length || buf.length > 5 * 1024 * 1024)
       return { ok: false, message: '图片太大（最多 5MB）或是空的' }
-    if (!mimeOf(buf).startsWith('image/')) return { ok: false, message: '只支持 PNG、JPG、GIF、WebP 图片' }
+    if (!mimeOf(buf).startsWith('image/'))
+      return { ok: false, message: '只支持 PNG、JPG、GIF、WebP 图片' }
     ensureDir(dataDir())
     writeFileSync(AVATAR(), buf)
     log.info('换了面板头像')

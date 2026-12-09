@@ -4,7 +4,20 @@ import { dirname } from 'node:path'
 import { dataDir, ensureDir } from '../../../../src/core/store/index.ts'
 
 type CreateOutboxOptions = Partial<Record<'file' | 'log' | 'now' | 'maxItems' | 'maxBytes', any>>
-type AddOptions = Partial<Record<'message' | 'chatId' | 'note' | 'kind' | 'ttlMs' | 'replySenders' | 'incomingReply' | 'deliveryScope' | 'proactive', any>>
+type AddOptions = Partial<
+  Record<
+    | 'message'
+    | 'chatId'
+    | 'note'
+    | 'kind'
+    | 'ttlMs'
+    | 'replySenders'
+    | 'incomingReply'
+    | 'deliveryScope'
+    | 'proactive',
+    any
+  >
+>
 
 const DEFAULT_TTL = 5 * 60_000
 const DEFAULT_MAX_ITEMS = 100
@@ -33,48 +46,68 @@ const ttlForKind = (kind) => {
   return DEFAULT_TTL
 }
 
-export function createOutbox ({ file = dataDir('outbox', 'queue.json'), log, now = Date.now, maxItems = DEFAULT_MAX_ITEMS, maxBytes = DEFAULT_MAX_BYTES } : CreateOutboxOptions = {}) {
+export function createOutbox({
+  file = dataDir('outbox', 'queue.json'),
+  log,
+  now = Date.now,
+  maxItems = DEFAULT_MAX_ITEMS,
+  maxBytes = DEFAULT_MAX_BYTES,
+}: CreateOutboxOptions = {}) {
   let items: OutboxItem[] = []
   let loaded = false
 
-  function load () {
+  function load() {
     if (loaded) return
     loaded = true
     try {
       if (!existsSync(file)) return
       const parsed = JSON.parse(readFileSync(file, 'utf8'))
-      items = Array.isArray(parsed) ? parsed.filter((x) => x && x.id && Array.isArray(x.message) && x.chatId) : []
+      items = Array.isArray(parsed)
+        ? parsed.filter((x) => x && x.id && Array.isArray(x.message) && x.chatId)
+        : []
     } catch (error) {
       log?.warn?.('发送队列读不出来，已忽略旧文件：', error.message)
       items = []
     }
   }
 
-  function save () {
+  function save() {
     try {
       ensureDir(dirname(file))
       const tmp = `${file}.${process.pid}.tmp`
       writeFileSync(tmp, JSON.stringify(items), { encoding: 'utf8', mode: 0o600 })
-      try { chmodSync(tmp, 0o600) } catch (error) {}
+      try {
+        chmodSync(tmp, 0o600)
+      } catch (error) {}
       renameSync(tmp, file)
     } catch (error) {
       log?.warn?.('发送队列落盘失败：', error.message)
     }
   }
 
-  function prune (at = now()) {
+  function prune(at = now()) {
     load()
     const before = items.length
     items = items.filter((x) => Number(x.expiresAt) > at)
     if (items.length !== before) save()
   }
 
-  function list () {
+  function list() {
     prune()
     return items.map((x) => ({ ...x }))
   }
 
-  function add ({ message, chatId = '', note = '', kind = 'reply', ttlMs, incomingReply = false, replySenders, deliveryScope, proactive = '' } : AddOptions = {}) {
+  function add({
+    message,
+    chatId = '',
+    note = '',
+    kind = 'reply',
+    ttlMs,
+    incomingReply = false,
+    replySenders,
+    deliveryScope,
+    proactive = '',
+  }: AddOptions = {}) {
     const parts = Array.isArray(message) ? message : []
     if (!chatId || !parts.length) return { ok: false, message: '不是可补发的消息' }
     if (parts.some((part) => !part || !['text', 'at', 'quote', 'face'].includes(part.type))) {
@@ -82,10 +115,10 @@ export function createOutbox ({ file = dataDir('outbox', 'queue.json'), log, now
     }
     load()
     const text = JSON.stringify(parts)
-    if (Buffer.byteLength(text, 'utf8') > maxBytes) return { ok: false, message: '消息太大，不放进补发队列' }
+    if (Buffer.byteLength(text, 'utf8') > maxBytes)
+      return { ok: false, message: '消息太大，不放进补发队列' }
     prune()
     if (items.length >= maxItems) {
-      // 丢最旧的一条，保证不无限增长
       items.shift()
       log?.warn?.(`发送队列已满（${maxItems}），丢弃最旧一条`)
     }
@@ -109,7 +142,7 @@ export function createOutbox ({ file = dataDir('outbox', 'queue.json'), log, now
     return { ok: true, id: item.id, expiresAt: item.expiresAt }
   }
 
-  function remove (id) {
+  function remove(id) {
     load()
     const before = items.length
     items = items.filter((x) => x.id !== id)
@@ -118,13 +151,15 @@ export function createOutbox ({ file = dataDir('outbox', 'queue.json'), log, now
 
   function discardReplies(chatId: string, senderId: string) {
     load()
-    const remaining = items.filter(item => item.chatId !== chatId || !item.replySenders?.includes(senderId))
+    const remaining = items.filter(
+      (item) => item.chatId !== chatId || !item.replySenders?.includes(senderId),
+    )
     if (remaining.length === items.length) return
     items = remaining
     save()
   }
 
-  async function flush (
+  async function flush(
     call: (item: OutboxItem) => Promise<unknown>,
     maySend: (item: OutboxItem) => boolean = () => true,
     onFlushed?: (item: OutboxItem, result: unknown) => void,
@@ -133,7 +168,7 @@ export function createOutbox ({ file = dataDir('outbox', 'queue.json'), log, now
     let sent = 0
     let dropped = 0
     for (const item of list()) {
-      if (!items.some(current => current.id === item.id)) continue
+      if (!items.some((current) => current.id === item.id)) continue
       const at = now()
       if (item.expiresAt <= at) {
         remove(item.id)
@@ -156,7 +191,11 @@ export function createOutbox ({ file = dataDir('outbox', 'queue.json'), log, now
         }
         sent++
         log?.info?.(`补发成功：${item.note || item.chatId}`)
-        try { onFlushed?.(item, result) } catch (error) { log?.warn?.('补发回执通知失败：', error?.message || error) }
+        try {
+          onFlushed?.(item, result)
+        } catch (error) {
+          log?.warn?.('补发回执通知失败：', error?.message || error)
+        }
       } catch (error) {
         if (error?.uncertain) {
           remove(item.id)
@@ -185,9 +224,12 @@ export function createOutbox ({ file = dataDir('outbox', 'queue.json'), log, now
     return { sent, dropped, left: list().length }
   }
 
-  function status () {
+  function status() {
     prune()
-    return { count: items.length, oldestAt: items.length ? Math.min(...items.map((x) => x.createdAt)) : 0 }
+    return {
+      count: items.length,
+      oldestAt: items.length ? Math.min(...items.map((x) => x.createdAt)) : 0,
+    }
   }
 
   return { add, list, remove, discardReplies, prune, flush, status }

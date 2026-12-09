@@ -3,14 +3,28 @@ import { defaultModel, pickReasoningEffort } from '../../../../src/core/llm/inde
 import { resolveChatModel } from '../../../../src/core/config/chat-model.ts'
 import { chatEffortFor } from '../../../../src/core/config/chat-effort.ts'
 
-export function createSessionModels({ dsh, getConfig, availableModels, hooks, controller, log, resolveBot }) {
+export function createSessionModels({
+  dsh,
+  getConfig,
+  availableModels,
+  hooks,
+  controller,
+  log,
+  resolveBot,
+}) {
   function targetModel(sessionChat) {
     const target = sessionChat?.roomTarget
-    const chat = target ? {
-      ...sessionChat, chatId: roomKey(target), botId: target.botId, platform: target.platform,
-      kind: target.type === 'private' ? 'private' : 'group',
-      userId: target.type === 'private' ? target.id : '', groupId: target.type === 'private' ? '' : target.id,
-    } : sessionChat
+    const chat = target
+      ? {
+          ...sessionChat,
+          chatId: roomKey(target),
+          botId: target.botId,
+          platform: target.platform,
+          kind: target.type === 'private' ? 'private' : 'group',
+          userId: target.type === 'private' ? target.id : '',
+          groupId: target.type === 'private' ? '' : target.id,
+        }
+      : sessionChat
     const cfg = getConfig()
     const t = defaultModel(dsh, cfg)
     let sel = t
@@ -20,7 +34,11 @@ export function createSessionModels({ dsh, getConfig, availableModels, hooks, co
     try {
       const room = target || roomOf(chat?.chatId)
       const account = resolveBot?.(room?.botId || chat?.botId, room?.platform || chat?.platform)
-      const r = resolveChatModel(cfg, { ...chat, platform: account?.platform, botId: account?.id, selfId: account?.selfId }, typeof availableModels === 'function' ? availableModels() : null)
+      const r = resolveChatModel(
+        cfg,
+        { ...chat, platform: account?.platform, botId: account?.id, selfId: account?.selfId },
+        typeof availableModels === 'function' ? availableModels() : null,
+      )
       if (r)
         sel = {
           provider: r.provider,
@@ -57,7 +75,8 @@ export function createSessionModels({ dsh, getConfig, availableModels, hooks, co
       if (target.reasoningEffort) sel.reasoningEffort = target.reasoningEffort
 
       const agents = controller().agents
-      if (agents && typeof agents.selectForNextRequest === 'function') agents.selectForNextRequest(agent, sel)
+      if (agents && typeof agents.selectForNextRequest === 'function')
+        agents.selectForNextRequest(agent, sel)
       else agent.session.append('model/selection', sel)
       return true
     } catch (error) {

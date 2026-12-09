@@ -26,7 +26,12 @@ function mountMarket(respond) {
       const inst = active
       const i = inst.cursor++
       if (!(i in inst.cells)) inst.cells[i] = typeof initial === 'function' ? initial() : initial
-      return [inst.cells[i], (value) => { inst.cells[i] = typeof value === 'function' ? value(inst.cells[i]) : value }]
+      return [
+        inst.cells[i],
+        (value) => {
+          inst.cells[i] = typeof value === 'function' ? value(inst.cells[i]) : value
+        },
+      ]
     },
     useRef(initial) {
       const inst = active
@@ -54,7 +59,13 @@ function mountMarket(respond) {
   }
   const source = injectExports(clientBundleText(), '{ Market }')
   new Script(source).runInNewContext({
-    window: { __ModuleLoader__: { load: (v) => { loader = v } } },
+    window: {
+      __ModuleLoader__: {
+        load: (v) => {
+          loader = v
+        },
+      },
+    },
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     fetch: async (url, init = {}) => {
       const call = {
@@ -91,7 +102,9 @@ function mountMarket(respond) {
       const merged = Object.assign(
         {},
         node.props,
-        kids.length || !node.props.children ? { children: kids.length ? kids : node.props.children } : {},
+        kids.length || !node.props.children
+          ? { children: kids.length ? kids : node.props.children }
+          : {},
       )
       const out = node.type(merged)
       active = prev
@@ -105,7 +118,9 @@ function mountMarket(respond) {
   const props = {
     st: { modules: [], config: { persona: { current: 'dafeiyu' } } },
     toast: (msg, kind) => toasts.push({ msg, kind }),
-    reload: async () => { reloads++ },
+    reload: async () => {
+      reloads++
+    },
     go() {},
   }
   const render = () => {
@@ -115,7 +130,14 @@ function mountMarket(respond) {
     jobs.forEach((fn) => fn())
     return tree
   }
-  return { render, calls, toasts, get reloads() { return reloads } }
+  return {
+    render,
+    calls,
+    toasts,
+    get reloads() {
+      return reloads
+    },
+  }
 }
 
 function findAll(node, pred, out = []) {
@@ -178,7 +200,8 @@ test('Spec 65 & 64：顶部大标题切换无重复标题，详情页结构化�
     ].join('\n'),
   }
   const ui = mountMarket((call) => {
-    if (call.path.startsWith('/modules/community')) return { ok: true, list: [], generatedAt: '2026-12-08T06:00:00.000Z' }
+    if (call.path.startsWith('/modules/community'))
+      return { ok: true, list: [], generatedAt: '2026-12-08T06:00:00.000Z' }
     if (call.path === '/modules/builtins') return { ok: true, list: [] }
     if (call.path === '/modules/registry') return { ok: true, url: '', default: '', presets: [] }
     if (call.path.startsWith('/persona/market/preview')) {
@@ -197,7 +220,6 @@ test('Spec 65 & 64：顶部大标题切换无重复标题，详情页结构化�
     return { ok: true }
   })
 
-  // 1) Spec 65: 顶部大标题 role="tab" / aria-selected，不使用 Seg 控件切换
   let tree = ui.render()
   await flush()
   tree = ui.render()
@@ -210,7 +232,6 @@ test('Spec 65 & 64：顶部大标题切换无重复标题，详情页结构化�
   assert.equal(text(tree).includes('模块市场地址'), false, '插件市场不应再展示模块市场地址选择卡片')
   assert.match(text(tree), /此数据最后更新于/, '插件市场应展示最后更新时间')
 
-  // 点击大标题切换到人格市场
   tabs[1].props.onClick()
   tree = ui.render()
   await flush()
@@ -220,18 +241,19 @@ test('Spec 65 & 64：顶部大标题切换无重复标题，详情页结构化�
   assert.equal(tabsAfter[1].props['aria-selected'], true)
   assert.match(text(tree), /此数据最后更新于/, '人格市场应展示最后更新时间')
 
-  // 人格市场内部不应有重复的 <h2>人格市场</h2>
   const duplicateHeadings = findAll(tree, (n) => n.type === 'h2' && text(n).trim() === '人格市场')
   assert.equal(duplicateHeadings.length, 0, '移除人格市场内部重复大标题')
 
-  // 2) Spec 64: 点击“查看原文”进入结构化详情页（含 wakeWords）
   const viewBtns = findAll(tree, (n) => n.type === 'button' && text(n) === '查看原文')
   assert.equal(viewBtns.length, 2)
   await viewBtns[0].props.onClick()
   await flush()
   tree = ui.render()
 
-  const detail = findAll(tree, (n) => n.type === 'section' && String(n.props?.className || '').includes('ps-detail'))[0]
+  const detail = findAll(
+    tree,
+    (n) => n.type === 'section' && String(n.props?.className || '').includes('ps-detail'),
+  )[0]
   assert.ok(detail, '应渲染详情页')
   const detailText = text(detail)
   assert.match(detailText, /人格名称/)
@@ -245,22 +267,24 @@ test('Spec 65 & 64：顶部大标题切换无重复标题，详情页结构化�
   assert.match(detailText, /正文/)
   assert.match(detailText, /你喜欢听海浪声。/)
 
-  // 原始 Markdown 保留在“查看原始 Markdown”折叠区
-  const rawBox = findAll(detail, (n) => n.type === 'details' && String(n.props?.className || '').includes('ps-raw-box'))[0]
+  const rawBox = findAll(
+    detail,
+    (n) => n.type === 'details' && String(n.props?.className || '').includes('ps-raw-box'),
+  )[0]
   assert.ok(rawBox, '应有原始 Markdown 折叠区')
   assert.match(text(rawBox), /查看原始 Markdown/)
   const pre = findAll(rawBox, (n) => n.type === 'pre')[0]
   assert.equal(text(pre), raws.seabreeze)
 
-  // 左上角返回按钮为明显按钮（ps-button ps-back-btn），位于详情页顶部工具条中
-  const topBar = findAll(detail, (n) => String(n.props?.className || '').includes('ps-detail-bar'))[0]
+  const topBar = findAll(detail, (n) =>
+    String(n.props?.className || '').includes('ps-detail-bar'),
+  )[0]
   assert.ok(topBar, '返回按钮应置于顶部工具条')
   const backBtn = findAll(topBar, (n) => n.type === 'button' && text(n).includes('返回人格市场'))[0]
   assert.ok(backBtn, '顶部应存在返回人格市场按钮')
   assert.match(String(backBtn.props.className || ''), /\bps-button\b/)
   assert.match(String(backBtn.props.className || ''), /\bps-back-btn\b/)
 
-  // 保留“使用本机人格”和“另存为新人格”按钮并正常工作
   const useLocalBtn = findAll(topBar, (n) => n.type === 'button' && text(n) === '使用本机人格')[0]
   const saveAsBtn = findAll(topBar, (n) => n.type === 'button' && text(n) === '另存为新人格')[0]
   assert.ok(useLocalBtn, '应保留“使用本机人格”按钮')
@@ -273,11 +297,12 @@ test('Spec 65 & 64：顶部大标题切换无重复标题，详情页结构化�
   await saveCopyBtn.props.onClick()
   await flush()
   assert.ok(
-    ui.calls.some((c) => c.path === '/persona/market/install' && c.body?.localId === 'seabreeze-copy'),
+    ui.calls.some(
+      (c) => c.path === '/persona/market/install' && c.body?.localId === 'seabreeze-copy',
+    ),
     '另存为新人格应调用 /persona/market/install',
   )
 
-  // 3) 查看无唤醒词的卡片：唤醒词显示“未配置”，点击返回按钮回到市场列表
   tree = ui.render()
   const viewBtns2 = findAll(tree, (n) => n.type === 'button' && text(n) === '查看原文')
   await viewBtns2[1].props.onClick()
@@ -291,10 +316,16 @@ test('Spec 65 & 64：顶部大标题切换无重复标题，详情页结构化�
   const backBtn2 = findAll(tree, (n) => n.type === 'button' && text(n).includes('返回人格市场'))[0]
   backBtn2.props.onClick()
   tree = ui.render()
-  assert.equal(findAll(tree, (n) => String(n.props?.className || '').includes('ps-detail')).length, 0, '点击返回后退出详情页')
+  assert.equal(
+    findAll(tree, (n) => String(n.props?.className || '').includes('ps-detail')).length,
+    0,
+    '点击返回后退出详情页',
+  )
 
-  // CSS 窄屏规则检查：允许换行且有顶部返回按钮样式
-  const css = readFileSync(new URL('../../client/tabs/system/personas.css', import.meta.url), 'utf8')
+  const css = readFileSync(
+    new URL('../../client/tabs/system/personas.css', import.meta.url),
+    'utf8',
+  )
   assert.match(css, /\.ab-market-tabs[\s\S]*flex-wrap:\s*wrap/)
   assert.match(css, /\.ps-detail-bar[\s\S]*position:\s*sticky/)
 })

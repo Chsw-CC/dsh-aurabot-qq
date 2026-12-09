@@ -2,7 +2,15 @@ import { PasswordInput } from '../../../../client/core/ui/PasswordInput.tsx'
 import React, { useState, Fragment } from '../../../../client/core/ui/react.ts'
 import { get, post } from '../../../../client/core/api/api.ts'
 import { getPath, setPath } from '../../../../client/core/ui/format.ts'
-import { BoundField, Btn, Card, Range, Row, Select, useField } from '../../../../client/core/ui/ui.ts'
+import {
+  BoundField,
+  Btn,
+  Card,
+  Range,
+  Row,
+  Select,
+  useField,
+} from '../../../../client/core/ui/ui.ts'
 import { PickerScope, SchemaPath } from '../../../../client/tabs/system/SchemaPath.tsx'
 import { pitchLabel, pitchNum, pitchText } from './SongVoice.tsx'
 import { ExtPage } from '../../../../client/tabs/system/modules.ts'
@@ -51,9 +59,7 @@ function FishBalance() {
                         pack.remaining.toLocaleString() +
                           ' / ' +
                           pack.total.toLocaleString() +
-                          (pack.extra
-                            ? '，额外 ' + pack.extra.toLocaleString()
-                            : '')}
+                          (pack.extra ? '，额外 ' + pack.extra.toLocaleString() : '')}
                     </div>
                   )),
                   <small className="ab-muted" key="note">
@@ -81,8 +87,7 @@ export function VoiceKeyPool({ id, draft, setDraft }) {
       if (u.protocol === 'https:') origin = u.origin
     } catch {}
   }
-  const update = (field, value) =>
-    setDraft(setPath(draft, path + '.' + field, value))
+  const update = (field, value) => setDraft(setPath(draft, path + '.' + field, value))
   const edit = (row, patch) =>
     update(
       'accounts',
@@ -90,10 +95,7 @@ export function VoiceKeyPool({ id, draft, setDraft }) {
     )
   return (
     <details className="ab-card ab-pool" open>
-      <summary>
-        {'多账号设置' +
-          (rows.length ? ' · ' + rows.length + ' 个附加账号' : '')}
-      </summary>
+      <summary>{'多账号设置' + (rows.length ? ' · ' + rows.length + ' 个附加账号' : '')}</summary>
       <Row label="分配方式">
         <Select
           ariaLabel="分配方式"
@@ -109,10 +111,7 @@ export function VoiceKeyPool({ id, draft, setDraft }) {
             {
               value: 'ordered',
               label: id === 'http' ? '按添加顺序' : '优先主账号',
-              desc:
-                id === 'http'
-                  ? '先用排在前面的账号'
-                  : '主账号不可用时，按添加顺序使用',
+              desc: id === 'http' ? '先用排在前面的账号' : '主账号不可用时，按添加顺序使用',
             },
           ]}
         />
@@ -121,11 +120,7 @@ export function VoiceKeyPool({ id, draft, setDraft }) {
         <Row
           key={row.id}
           label={'附加账号 ' + (i + 1)}
-          hint={
-            id === 'http' && row.origin !== origin
-              ? '服务地址已更换，请重新填写密钥。'
-              : ''
-          }
+          hint={id === 'http' && row.origin !== origin ? '服务地址已更换，请重新填写密钥。' : ''}
         >
           <input
             className="ab-input"
@@ -135,10 +130,15 @@ export function VoiceKeyPool({ id, draft, setDraft }) {
             maxLength={80}
             onChange={(e) => edit(row, { name: e.target.value })}
           />
-          <PasswordInput className="ab-input" aria-label={'附加密钥 ' + (i + 1)}
-            source={{ kind: 'voice', provider: id, row: row.id }} saved={row.apiKeySet}
-            value={row.apiKey} placeholder="粘贴 API Key"
-            onValue={apiKey => edit(row, { apiKey, ...(id === 'http' && { origin }) })} />
+          <PasswordInput
+            className="ab-input"
+            aria-label={'附加密钥 ' + (i + 1)}
+            source={{ kind: 'voice', provider: id, row: row.id }}
+            saved={row.apiKeySet}
+            value={row.apiKey}
+            placeholder="粘贴 API Key"
+            onValue={(apiKey) => edit(row, { apiKey, ...(id === 'http' && { origin }) })}
+          />
           <Btn
             small
             onClick={() =>
@@ -163,10 +163,7 @@ export function VoiceKeyPool({ id, draft, setDraft }) {
               {
                 id:
                   globalThis.crypto?.randomUUID?.() ||
-                  'k-' +
-                    Date.now().toString(36) +
-                    '-' +
-                    Math.random().toString(36).slice(2),
+                  'k-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2),
                 name: '',
                 apiKey: '',
                 ...(id === 'http' && { origin }),
@@ -200,8 +197,7 @@ export function VoiceServices({
   ]
   const active = options.find((o) => o.value === selected) || options[0]
   const httpPool =
-    active.value === 'http' &&
-    String(draft.voice.http?.headers || '').includes('{apiKey}')
+    active.value === 'http' && String(draft.voice.http?.headers || '').includes('{apiKey}')
   const poolId = httpPool
     ? 'http'
     : ['fish-free', 'minimax', 'volcano'].includes(active.value) ||
@@ -232,11 +228,7 @@ export function VoiceServices({
           embedded
         />
       ) : (
-        <Card
-          key={active.value}
-          className="ab-voice-service"
-          title={active.label}
-        >
+        <Card key={active.value} className="ab-voice-service" title={active.label}>
           <VoiceServiceFields
             id={active.value}
             st={st}
@@ -248,12 +240,7 @@ export function VoiceServices({
         </Card>
       )}
       {poolId ? (
-        <VoiceKeyPool
-          key={'pool:' + poolId}
-          id={poolId}
-          draft={draft}
-          setDraft={setDraft}
-        />
+        <VoiceKeyPool key={'pool:' + poolId} id={poolId} draft={draft} setDraft={setDraft} />
       ) : null}
     </div>
   )
@@ -264,7 +251,8 @@ export function VoiceServiceFields({ id, st, draft, setDraft, toast, reload, go 
   if (id === 'voxcpm')
     return [
       <div key="note" className="ab-note">
-        开箱即用：默认使用内置大肥鱼参考音频与字幕，无需额外配置即可直接试听和发语音；也可换成自己的参考音频或 Hugging Face / 自建 Gradio 地址。
+        开箱即用：默认使用内置大肥鱼参考音频与字幕，无需额外配置即可直接试听和发语音；也可换成自己的参考音频或
+        Hugging Face / 自建 Gradio 地址。
       </div>,
       <Row
         key="origin"
@@ -300,11 +288,7 @@ export function VoiceServiceFields({ id, st, draft, setDraft, toast, reload, go 
           </BoundField>
         </PickerScope.Provider>
       </Row>,
-      <Row
-        key="tr"
-        label="参考音频字幕"
-        hint="对应参考音频里的逐字稿，默认已预填大肥鱼台词。"
-      >
+      <Row key="tr" label="参考音频字幕" hint="对应参考音频里的逐字稿，默认已预填大肥鱼台词。">
         {f.area('voice.voxcpm.transcript', {
           size: 'wide',
           rows: 4,
@@ -315,11 +299,7 @@ export function VoiceServiceFields({ id, st, draft, setDraft, toast, reload, go 
   if (id === 'edge')
     return [
       !st.voice.edgeInstalled ? (
-        <Row
-          key="i"
-          label="edge-tts"
-          hint="装在插件自己的 Python 环境里，不影响系统"
-        >
+        <Row key="i" label="edge-tts" hint="装在插件自己的 Python 环境里，不影响系统">
           <Btn
             small
             onClick={async () => {
@@ -397,9 +377,7 @@ export function VoiceServiceFields({ id, st, draft, setDraft, toast, reload, go 
           step={10}
           value={pitchNum(draft.voice.pitch)}
           fmt={pitchLabel}
-          onChange={(v) =>
-            setDraft(setPath(draft, 'voice.pitch', pitchText(v)))
-          }
+          onChange={(v) => setDraft(setPath(draft, 'voice.pitch', pitchText(v)))}
         />
       </Row>,
     ]
@@ -429,11 +407,7 @@ export function VoiceServiceFields({ id, st, draft, setDraft, toast, reload, go 
           {f.text('voice.cosyvoice.instruct', { size: 'wide' })}
         </Row>
       ) : null,
-      <Row
-        key="r"
-        label="采样率"
-        hint="CosyVoice 1 是 22050，CosyVoice 2 是 24000"
-      >
+      <Row key="r" label="采样率" hint="CosyVoice 1 是 22050，CosyVoice 2 是 24000">
         {f.select(
           'voice.cosyvoice.sampleRate',
           [
@@ -446,11 +420,7 @@ export function VoiceServiceFields({ id, st, draft, setDraft, toast, reload, go 
     ]
   if (id === 'gptsovits')
     return [
-      <Row
-        key="u"
-        label="服务地址"
-        hint="填写已启动的 GPT-SoVITS v2 服务地址。"
-      >
+      <Row key="u" label="服务地址" hint="填写已启动的 GPT-SoVITS v2 服务地址。">
         {f.text('voice.gptsovits.url', {
           size: 'wide',
           placeholder: 'http://127.0.0.1:9880',
@@ -466,14 +436,16 @@ export function VoiceServiceFields({ id, st, draft, setDraft, toast, reload, go 
   if (id === 'fish-free')
     return (
       <Fragment>
-        <Row
-          label="API 密钥"
-          hint={draft.voice.fishApiKeySet ? '' : '已在 DSH 配过密钥可留空。'}
-        >
-          <PasswordInput className="ab-input wide" aria-label="Fish API Key"
-            source={{ path: 'voice.fishApiKey' }} saved={draft.voice.fishApiKeySet} value={draft.voice.fishApiKey}
+        <Row label="API 密钥" hint={draft.voice.fishApiKeySet ? '' : '已在 DSH 配过密钥可留空。'}>
+          <PasswordInput
+            className="ab-input wide"
+            aria-label="Fish API Key"
+            source={{ path: 'voice.fishApiKey' }}
+            saved={draft.voice.fishApiKeySet}
+            value={draft.voice.fishApiKey}
             placeholder={draft.voice.fishApiKey === null ? '保存后移除' : '粘贴 Fish API Key'}
-            onValue={v => setDraft(current => setPath(current, 'voice.fishApiKey', v))} />
+            onValue={(v) => setDraft((current) => setPath(current, 'voice.fishApiKey', v))}
+          />
           <a
             href="https://fish.audio/app/developers/get-started/"
             target="_blank"
@@ -487,11 +459,7 @@ export function VoiceServiceFields({ id, st, draft, setDraft, toast, reload, go 
               small
               onClick={() =>
                 setDraft(
-                  setPath(
-                    draft,
-                    'voice.fishApiKey',
-                    draft.voice.fishApiKey === null ? '' : null,
-                  ),
+                  setPath(draft, 'voice.fishApiKey', draft.voice.fishApiKey === null ? '' : null),
                 )
               }
             >
@@ -508,12 +476,10 @@ export function VoiceServiceFields({ id, st, draft, setDraft, toast, reload, go 
         </Row>
       </Fragment>
     )
-  if (id === 'volcano')
-    return <VolcanoVoice key="volcano" draft={draft} setDraft={setDraft} />
+  if (id === 'volcano') return <VolcanoVoice key="volcano" draft={draft} setDraft={setDraft} />
   if (id === 'breeze')
     return [
       (() => {
-        // 缺东西时先提示（不拦保存）：不然只有点「试听」才报错，还看不懂缺哪个
         const b = draft.voice.breeze || {}
         const miss =
           b.mode === 'local'
@@ -523,9 +489,7 @@ export function VoiceServiceFields({ id, st, draft, setDraft, toast, reload, go 
             : [
                 !String(b.key || '').trim() &&
                 !b.keySet &&
-                !draft.voice.keyPools?.breeze?.accounts?.some(
-                  (a) => a.apiKeySet || a.apiKey,
-                )
+                !draft.voice.keyPools?.breeze?.accounts?.some((a) => a.apiKeySet || a.apiKey)
                   ? 'API Key'
                   : '',
                 !String(b.voiceId || '').trim() ? '音色 id' : '',
@@ -542,11 +506,7 @@ export function VoiceServiceFields({ id, st, draft, setDraft, toast, reload, go 
           </div>
         ) : null
       })(),
-      <Row
-        key="mode"
-        label="模式"
-        hint="云端走 BreezeBlue 官方接口；本地走自己跑的 breeze_infer"
-      >
+      <Row key="mode" label="模式" hint="云端走 BreezeBlue 官方接口；本地走自己跑的 breeze_infer">
         <Select
           width={240}
           value={draft.voice.breeze?.mode || 'cloud'}
@@ -556,42 +516,24 @@ export function VoiceServiceFields({ id, st, draft, setDraft, toast, reload, go 
           ]}
           onChange={(v) => {
             const cur = String(draft.voice.breeze?.url || '').trim()
-            const defaults = [
-              '',
-              'https://api.breeze.blue',
-              'http://127.0.0.1:7860',
-            ]
+            const defaults = ['', 'https://api.breeze.blue', 'http://127.0.0.1:7860']
             const url = defaults.includes(cur)
               ? v === 'local'
                 ? 'http://127.0.0.1:7860'
                 : 'https://api.breeze.blue'
               : cur
-            setDraft(
-              setPath(
-                setPath(draft, 'voice.breeze.mode', v),
-                'voice.breeze.url',
-                url,
-              ),
-            )
+            setDraft(setPath(setPath(draft, 'voice.breeze.mode', v), 'voice.breeze.url', url))
           }}
         />
       </Row>,
-      <Row
-        key="u"
-        label="服务地址"
-        hint="云端填 https://api.breeze.blue；自建就填自己的地址"
-      >
+      <Row key="u" label="服务地址" hint="云端填 https://api.breeze.blue；自建就填自己的地址">
         {f.text('voice.breeze.url', {
           size: 'wide',
           placeholder: 'https://api.breeze.blue',
         })}
       </Row>,
       draft.voice.breeze?.mode === 'local' ? null : (
-        <Row
-          key="k"
-          label="API Key"
-          hint="Breeze 控制台 → API Keys 生成，brz_ 开头"
-        >
+        <Row key="k" label="API Key" hint="Breeze 控制台 → API Keys 生成，brz_ 开头">
           {f.text('voice.breeze.key', {
             type: 'password',
             placeholder: 'brz_…',
@@ -600,11 +542,7 @@ export function VoiceServiceFields({ id, st, draft, setDraft, toast, reload, go 
         </Row>
       ),
       draft.voice.breeze?.mode === 'local' ? null : (
-        <Row
-          key="v"
-          label="音色 id"
-          hint="从音色库复制，或点下方「列出音色」选择。"
-        >
+        <Row key="v" label="音色 id" hint="从音色库复制，或点下方「列出音色」选择。">
           {f.text('voice.breeze.voiceId', {
             size: 'wide',
             placeholder: 'voc_…',
@@ -612,12 +550,7 @@ export function VoiceServiceFields({ id, st, draft, setDraft, toast, reload, go 
         </Row>
       ),
       draft.voice.breeze?.mode === 'local' ? null : (
-        <BreezeVoices
-          key="voices"
-          b={draft.voice.breeze}
-          draft={draft}
-          setDraft={setDraft}
-        />
+        <BreezeVoices key="voices" b={draft.voice.breeze} draft={draft} setDraft={setDraft} />
       ),
       <details key="tuning" className="ab-voice-options" open>
         <summary>Breeze 声音微调</summary>
@@ -640,45 +573,27 @@ export function VoiceServiceFields({ id, st, draft, setDraft, toast, reload, go 
           </Row>
         ) : null}
         {draft.voice.breeze?.mode === 'local' ? (
-          <Row
-            key="g"
-            label="指令遵循强度"
-            hint="数值越高，声音越接近你的描述。"
-          >
-            {f.range('voice.breeze.guidanceScale', 0, 10, 0.5, (v) =>
-              String(v || '4'),
-            )}
+          <Row key="g" label="指令遵循强度" hint="数值越高，声音越接近你的描述。">
+            {f.range('voice.breeze.guidanceScale', 0, 10, 0.5, (v) => String(v || '4'))}
           </Row>
         ) : null}
       </details>,
       draft.voice.breeze?.mode === 'local' ? null : (
         <details key="quota-settings" className="ab-voice-options" open>
           <summary>每日额度与签到</summary>
-          <Row
-            key="em"
-            label="账号邮箱"
-            hint="填了才能自动领每日额度（免费额度约 250 句短话）"
-          >
+          <Row key="em" label="账号邮箱" hint="填了才能自动领每日额度（免费额度约 250 句短话）">
             {f.text('voice.breeze.email', {
               size: 'wide',
               placeholder: 'you@example.com',
             })}
           </Row>
-          <Row
-            key="pw"
-            label="账号密码"
-            hint="用于自动领取 Breeze 每日额度"
-          >
+          <Row key="pw" label="账号密码" hint="用于自动领取 Breeze 每日额度">
             {f.text('voice.breeze.password', {
               type: 'password',
               placeholder: '不填就不自动领额度',
             })}
           </Row>
-          <Row
-            key="ac"
-            label="自动领每日额度"
-            hint="每小时醒一次，一天最多领一次；失败只记日志"
-          >
+          <Row key="ac" label="自动领每日额度" hint="每小时醒一次，一天最多领一次；失败只记日志">
             {f.sw('voice.breeze.autoClaim')}
           </Row>
           <BreezeQuota key="quota" b={draft.voice.breeze} toast={toast} />
@@ -688,14 +603,11 @@ export function VoiceServiceFields({ id, st, draft, setDraft, toast, reload, go 
   if (id === 'minimax')
     return [
       (() => {
-        // 缺东西时先提示（不拦保存）：不然只有点「试听」才报错，还看不懂缺哪个
         const m = draft.voice.minimax || {}
         const miss = [
           !String(m.apiKey || '').trim() &&
           !m.apiKeySet &&
-          !draft.voice.keyPools?.minimax?.accounts?.some(
-            (a) => a.apiKeySet || a.apiKey,
-          )
+          !draft.voice.keyPools?.minimax?.accounts?.some((a) => a.apiKeySet || a.apiKey)
             ? 'API Key'
             : '',
           !String(m.voiceId || '').trim() ? 'Voice ID' : '',
@@ -708,36 +620,20 @@ export function VoiceServiceFields({ id, st, draft, setDraft, toast, reload, go 
           </div>
         ) : null
       })(),
-      <Row
-        key="k"
-        label="API Key"
-        hint="MiniMax 开放平台「接口密钥」里创建；只存在本机"
-      >
+      <Row key="k" label="API Key" hint="MiniMax 开放平台「接口密钥」里创建；只存在本机">
         {f.text('voice.minimax.apiKey', {
           size: 'wide',
           type: 'password',
           placeholder: 'sk-api-…',
         })}
       </Row>,
-      <Row
-        key="l"
-        label="开放平台"
-        hint="还没注册就先注册；拿 Key 在「接口密钥」页"
-      >
+      <Row key="l" label="开放平台" hint="还没注册就先注册；拿 Key 在「接口密钥」页">
         <div className="ab-flex">
-          <a
-            href="https://platform.minimax.cn/console/home"
-            target="_blank"
-            rel="noreferrer"
-          >
+          <a href="https://platform.minimax.cn/console/home" target="_blank" rel="noreferrer">
             注册 / 登录开放平台 ↗
           </a>
           <span className="ab-muted">·</span>
-          <a
-            href="https://platform.minimax.cn/audio/voices"
-            target="_blank"
-            rel="noreferrer"
-          >
+          <a href="https://platform.minimax.cn/audio/voices" target="_blank" rel="noreferrer">
             音色库（试听后复制 Voice ID）↗
           </a>
         </div>
@@ -783,13 +679,7 @@ export function VoiceServiceFields({ id, st, draft, setDraft, toast, reload, go 
           )}
         </Row>
         <Row key="s" label="语速">
-          {f.range(
-            'voice.minimax.speed',
-            0.5,
-            2,
-            0.05,
-            (v) => (Number(v) || 1).toFixed(2) + '×',
-          )}
+          {f.range('voice.minimax.speed', 0.5, 2, 0.05, (v) => (Number(v) || 1).toFixed(2) + '×')}
         </Row>
         <Row key="p" label="语调">
           {f.range(
@@ -800,11 +690,7 @@ export function VoiceServiceFields({ id, st, draft, setDraft, toast, reload, go 
             (v) => (Number(v) > 0 ? '+' : '') + (Number(v) || 0),
           )}
         </Row>
-        <Row
-          key="b"
-          label="服务地址"
-          hint="国内用 api.minimax.cn；海外账号改 api.minimax.io"
-        >
+        <Row key="b" label="服务地址" hint="国内用 api.minimax.cn；海外账号改 api.minimax.io">
           {f.text('voice.minimax.baseUrl', {
             size: 'wide',
             placeholder: 'https://api.minimax.cn',

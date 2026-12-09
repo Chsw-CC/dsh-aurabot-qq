@@ -2,8 +2,6 @@ import React, { useState, useEffect } from '../../../../client/core/ui/react.ts'
 import { get, post } from '../../../../client/core/api/api.ts'
 import { Btn, Card, Row, cx, useField } from '../../../../client/core/ui/ui.ts'
 
-/** 语音识别（听语音）：直接挂载在「语音识别」插件页中。 */
-
 export function Asr({ draft, setDraft, toast }) {
   const f = useField(draft, setDraft)
   const provider = draft.voice.asrApi?.provider
@@ -15,10 +13,7 @@ export function Asr({ draft, setDraft, toast }) {
         right={f.sw('voice.asr')}
         desc="别人发来的语音会先转成文字再交给ta：本地接口 → 平台自带转文字 → 云端识别（可选）→ DSH 自带识别。任何一层失败都会继续试下一层。"
       >
-        <Row
-          label="云端识别"
-          hint="可选；不选就维持原来的顺序（本地 → 平台 → DSH）"
-        >
+        <Row label="云端识别" hint="可选；不选就维持原来的顺序（本地 → 平台 → DSH）">
           {f.select(
             'voice.asrApi.provider',
             [
@@ -32,57 +27,62 @@ export function Asr({ draft, setDraft, toast }) {
             { width: 220 },
           )}
         </Row>
-        {provider === 'modelscope' && <Row label="ModelScope Token" hint="填写后优先发往魔搭；留空或魔搭调用失败时，录音会发往 Hugging Face 公共空间。">
-          {f.text('voice.asrApi.modelscopeToken', { type: 'password', placeholder: '可留空' })}
-        </Row>}
-        {provider === 'huggingface' && <p className="ab-note">录音将发往 Hugging Face 的 SenseVoice 公共空间，无需密钥。</p>}
+        {provider === 'modelscope' && (
+          <Row
+            label="ModelScope Token"
+            hint="填写后优先发往魔搭；留空或魔搭调用失败时，录音会发往 Hugging Face 公共空间。"
+          >
+            {f.text('voice.asrApi.modelscopeToken', { type: 'password', placeholder: '可留空' })}
+          </Row>
+        )}
+        {provider === 'huggingface' && (
+          <p className="ab-note">录音将发往 Hugging Face 的 SenseVoice 公共空间，无需密钥。</p>
+        )}
         {provider
           ? [
-              !community && <Row
-                key="u"
-                label="服务地址"
-                hint="只填到 /v1，不要带 /audio/transcriptions；留空用预置：硅基 https://api.siliconflow.cn/v1；OpenAI https://api.openai.com/v1"
-              >
-                {f.text('voice.asrApi.baseUrl', {
-                  size: 'wide',
-                  placeholder:
-                    draft.voice.asrApi.provider === 'siliconflow'
-                      ? 'https://api.siliconflow.cn/v1'
-                      : draft.voice.asrApi.provider === 'openai'
-                        ? 'https://api.openai.com/v1'
-                        : 'http://127.0.0.1:8000/v1',
-                })}
-              </Row>,
-              !community && <Row
-                key="m"
-                label="模型"
-                hint="留空用预置：硅基 FunAudioLLM/SenseVoiceSmall；OpenAI whisper-1。换 XingChenASR 要带完整 ID：XingChenAGI/XingChenASR-V3.2-Ultra"
-              >
-                {f.text('voice.asrApi.model', {
-                  size: 'wide',
-                  placeholder:
-                    draft.voice.asrApi.provider === 'siliconflow'
-                      ? 'FunAudioLLM/SenseVoiceSmall'
-                      : draft.voice.asrApi.provider === 'openai'
-                        ? 'whisper-1'
-                        : 'whisper-1',
-                })}
-              </Row>,
-              !community && <Row
-                key="k"
-                label="API Key"
-                hint="使用本地服务时可留空"
-              >
-                {f.text('voice.asrApi.apiKey', {
-                  type: 'password',
-                  placeholder: '没有就留空',
-                })}
-              </Row>,
-              <Row
-                key="l"
-                label="语言"
-                hint="可留空；只对支持 language 的模型有效"
-              >
+              !community && (
+                <Row
+                  key="u"
+                  label="服务地址"
+                  hint="只填到 /v1，不要带 /audio/transcriptions；留空用预置：硅基 https://api.siliconflow.cn/v1；OpenAI https://api.openai.com/v1"
+                >
+                  {f.text('voice.asrApi.baseUrl', {
+                    size: 'wide',
+                    placeholder:
+                      draft.voice.asrApi.provider === 'siliconflow'
+                        ? 'https://api.siliconflow.cn/v1'
+                        : draft.voice.asrApi.provider === 'openai'
+                          ? 'https://api.openai.com/v1'
+                          : 'http://127.0.0.1:8000/v1',
+                  })}
+                </Row>
+              ),
+              !community && (
+                <Row
+                  key="m"
+                  label="模型"
+                  hint="留空用预置：硅基 FunAudioLLM/SenseVoiceSmall；OpenAI whisper-1。换 XingChenASR 要带完整 ID：XingChenAGI/XingChenASR-V3.2-Ultra"
+                >
+                  {f.text('voice.asrApi.model', {
+                    size: 'wide',
+                    placeholder:
+                      draft.voice.asrApi.provider === 'siliconflow'
+                        ? 'FunAudioLLM/SenseVoiceSmall'
+                        : draft.voice.asrApi.provider === 'openai'
+                          ? 'whisper-1'
+                          : 'whisper-1',
+                  })}
+                </Row>
+              ),
+              !community && (
+                <Row key="k" label="API Key" hint="使用本地服务时可留空">
+                  {f.text('voice.asrApi.apiKey', {
+                    type: 'password',
+                    placeholder: '没有就留空',
+                  })}
+                </Row>
+              ),
+              <Row key="l" label="语言" hint="可留空；只对支持 language 的模型有效">
                 {f.text('voice.asrApi.language', { placeholder: 'zh' })}
               </Row>,
               <Row
@@ -112,11 +112,7 @@ export function Asr({ draft, setDraft, toast }) {
                       text: '今天想吃白米饭',
                       voice: draft.voice,
                     })
-                    toast(
-                      r.ok
-                        ? '念的是「' + r.said + '」，听成了「' + r.heard + '」'
-                        : r.message,
-                    )
+                    toast(r.ok ? '念的是「' + r.said + '」，听成了「' + r.heard + '」' : r.message)
                   }}
                 >
                   测试云端识别
@@ -186,11 +182,7 @@ function AsrStatus({ toast }) {
           onClick={async () => {
             toast('正在测试…')
             const r = await post('/voice/asr-test', { text: '今天想吃白米饭' })
-            toast(
-              r.ok
-                ? '念的是「' + r.said + '」，听成了「' + r.heard + '」'
-                : r.message,
-            )
+            toast(r.ok ? '念的是「' + r.said + '」，听成了「' + r.heard + '」' : r.message)
           }}
         >
           测试一下

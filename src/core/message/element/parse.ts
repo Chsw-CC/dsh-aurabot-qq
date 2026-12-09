@@ -6,23 +6,50 @@ export function decodeEntities(value: string): string {
   return value.replace(/&(amp|quot|apos|lt|gt|#\d+|#x[\da-f]+);/gi, (original, name: string) => {
     if (!name.startsWith('#')) return entities[name] ?? original
     const code = name[1].toLowerCase() === 'x' ? parseInt(name.slice(2), 16) : Number(name.slice(1))
-    return code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : original
+    return code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff)
+      ? String.fromCodePoint(code)
+      : original
   })
 }
 
-type Frame = { start: number; contentStart: number; type: string; attrs: Record<string, unknown>; children: Element[] }
+type Frame = {
+  start: number
+  contentStart: number
+  type: string
+  attrs: Record<string, unknown>
+  children: Element[]
+}
 
 function finish({ type, attrs, children }: Frame): Element {
-  if (['img', 'image', 'audio', 'voice', 'video', 'file'].includes(type) && attrs.src !== undefined) {
+  if (
+    ['img', 'image', 'audio', 'voice', 'video', 'file'].includes(type) &&
+    attrs.src !== undefined
+  ) {
     attrs.url = attrs.src
     delete attrs.src
   }
   if (type === 'translatevoice') type = 'translateVoice'
   if (type === 'img') type = 'image'
   if (type === 'audio') type = 'voice'
-  if (type === 'text') return { type, attrs: { content: String(attrs.content ?? children.map(child => child.attrs.content ?? '').join('')) } }
-  if (type === 'file' && !attrs.url && !attrs.src && children.every(child => child.type === 'text')) {
-    const url = children.map(child => child.attrs.content).join('').trim()
+  if (type === 'text')
+    return {
+      type,
+      attrs: {
+        content: String(
+          attrs.content ?? children.map((child) => child.attrs.content ?? '').join(''),
+        ),
+      },
+    }
+  if (
+    type === 'file' &&
+    !attrs.url &&
+    !attrs.src &&
+    children.every((child) => child.type === 'text')
+  ) {
+    const url = children
+      .map((child) => child.attrs.content)
+      .join('')
+      .trim()
     if (url) return { type, attrs: { ...attrs, url } }
   }
   return children.length ? { type, attrs, children } : { type, attrs }
@@ -40,16 +67,25 @@ export function discardedElementRanges(source: string, accept?: (type: string) =
   return ranges
 }
 
-export interface MessageRange { start: number; contentStart: number; contentEnd: number; end: number }
+export interface MessageRange {
+  start: number
+  contentStart: number
+  contentEnd: number
+  end: number
+}
 
-/** Source boundaries for top-level message envelopes. Forwarded messages remain ordinary content. */
 export function messageRanges(source: string): MessageRange[] {
   const ranges: MessageRange[] = []
-  parseElements(source, undefined, range => ranges.push(range))
+  parseElements(source, undefined, (range) => ranges.push(range))
   return ranges
 }
 
-function parseElements(source: string, discard?: Discard, message?: (range: MessageRange) => void, accept?: (type: string) => boolean): Element[] {
+function parseElements(
+  source: string,
+  discard?: Discard,
+  message?: (range: MessageRange) => void,
+  accept?: (type: string) => boolean,
+): Element[] {
   const input = String(source ?? '')
   const root: Element[] = []
   const stack: Frame[] = []
@@ -74,17 +110,24 @@ function parseElements(source: string, discard?: Discard, message?: (range: Mess
 
   for (const match of input.matchAll(opening)) {
     if (match.index < cursor) continue
-    if (!ignored) append({ type: 'text', attrs: { content: decodeEntities(input.slice(cursor, match.index)) } })
+    if (!ignored)
+      append({ type: 'text', attrs: { content: decodeEntities(input.slice(cursor, match.index)) } })
     if (match[0] === '<!--') {
       const close = input.indexOf('-->', match.index + 4)
-      if (close < 0) { discard?.(stack[0]?.start ?? ignored?.start ?? match.index, input.length); return root }
+      if (close < 0) {
+        discard?.(stack[0]?.start ?? ignored?.start ?? match.index, input.length)
+        return root
+      }
       discard?.(match.index, close + 3)
       cursor = close + 3
       continue
     }
     end.lastIndex = match.index + match[0].length
     const tail = end.exec(input)
-    if (!tail) { discard?.(stack[0]?.start ?? ignored?.start ?? match.index, input.length); return root }
+    if (!tail) {
+      discard?.(stack[0]?.start ?? ignored?.start ?? match.index, input.length)
+      return root
+    }
     cursor = end.lastIndex
     const name = match[2]
     const type = accept?.(name) ? name : name.toLowerCase()
@@ -95,19 +138,26 @@ function parseElements(source: string, discard?: Discard, message?: (range: Mess
       if (ignored.type === type && closing && !body && --ignored.depth === 0) {
         discard?.(ignored.start, cursor)
         ignored = undefined
-      }
-      else if (ignored.type === type && !closing && !empty) ignored.depth++
+      } else if (ignored.type === type && !closing && !empty) ignored.depth++
       continue
     }
     if (closing) {
-      if (body) { discard?.(match.index, cursor); continue }
-      const index = stack.findLastIndex(frame => frame.type === type)
+      if (body) {
+        discard?.(match.index, cursor)
+        continue
+      }
+      const index = stack.findLastIndex((frame) => frame.type === type)
       if (index >= 0) {
         const frame = stack[index]
         if (stack[index + 1]) discard?.(stack[index + 1].start, match.index)
         stack.length = index
         if (message && !stack.length && type === 'message' && !Object.keys(frame.attrs).length) {
-          message({ start: frame.start, contentStart: frame.contentStart, contentEnd: match.index, end: cursor })
+          message({
+            start: frame.start,
+            contentStart: frame.contentStart,
+            contentEnd: match.index,
+            end: cursor,
+          })
         }
         append(finish(frame))
       } else discard?.(match.index, cursor)
@@ -118,7 +168,7 @@ function parseElements(source: string, discard?: Discard, message?: (range: Mess
     const attrs: Record<string, unknown> = Object.create(null)
     let offset = 0
     attribute.lastIndex = 0
-    for (let field; (field = attribute.exec(sourceAttrs));) {
+    for (let field; (field = attribute.exec(sourceAttrs)); ) {
       if (field[2] === undefined && field[3] === undefined && field[4] === undefined) {
         if (field[1].startsWith('no-') && field[1].length > 3) attrs[field[1].slice(3)] = false
         else attrs[field[1]] = true
@@ -132,7 +182,13 @@ function parseElements(source: string, discard?: Discard, message?: (range: Mess
       else discard?.(match.index, cursor)
       continue
     }
-    const frame = { start: match.index, contentStart: cursor, type, attrs: { ...attrs }, children: [] }
+    const frame = {
+      start: match.index,
+      contentStart: cursor,
+      type,
+      attrs: { ...attrs },
+      children: [],
+    }
     if (empty && message && !stack.length && type === 'message' && !Object.keys(attrs).length) {
       message({ start: frame.start, contentStart: cursor, contentEnd: cursor, end: cursor })
     }

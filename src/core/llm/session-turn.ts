@@ -45,7 +45,11 @@ export function sessionOwner(sessionId: string): boolean | undefined {
   if (!value) return undefined
   return value.active && value.sessionId === sessionId && value.owner()
 }
-export async function withSessionOwner<T>(sessionId: string, owner: () => boolean, run: (live: () => boolean) => Promise<T>): Promise<T> {
+export async function withSessionOwner<T>(
+  sessionId: string,
+  owner: () => boolean,
+  run: (live: () => boolean) => Promise<T>,
+): Promise<T> {
   const current = { sessionId, owner, active: true }
   try {
     return await scope.run(current, () => run(() => current.active))
@@ -59,7 +63,7 @@ export function createDialogue(options: Options): Dialogue {
     async respond(session, prompt, active, extras = () => [], beforeTool) {
       const { sessionId } = prompt
       const owner = () => active() && options.isOwner(session)
-      return withSessionOwner(sessionId, owner, live =>
+      return withSessionOwner(sessionId, owner, (live) =>
         options.generate(prompt, {
           active: () => live() && active(),
           beforeTool,

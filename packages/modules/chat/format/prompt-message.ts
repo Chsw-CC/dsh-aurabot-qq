@@ -2,7 +2,7 @@ import { clockLabel } from '../../../../src/chat/reply/format/sanitize.ts'
 import { h, type Element } from '../../../../src/core/message/element/element.ts'
 
 export function textElements(text: string): Element[] {
-  return text.split('\n').flatMap((line, i) => i ? [h('br'), h.text(line)] : [h.text(line)])
+  return text.split('\n').flatMap((line, i) => (i ? [h('br'), h.text(line)] : [h.text(line)]))
 }
 
 export function escapeXmlAttr(value: unknown): string {
@@ -18,7 +18,9 @@ export function formatXmlAttrs(entries: Array<[string, unknown]>): string {
   const parts: string[] = []
   for (const [key, val] of entries) {
     if (val === undefined || val === null) continue
-    const str = String(val).replace(/[\r\n]+/g, ' ').trim()
+    const str = String(val)
+      .replace(/[\r\n]+/g, ' ')
+      .trim()
     if (!str) continue
     parts.push(`${key}="${escapeXmlAttr(str)}"`)
   }
@@ -32,25 +34,30 @@ function formatTimeAttr(time: number): string {
 }
 
 function renderBody(body: Element[]): string {
-  return body.map(el => {
-    if (el.type === 'br') return '\n'
-    if (el.type === 'at') {
-      const id = String(el.attrs?.id ?? '').trim()
-      const name = String(el.attrs?.name ?? '').trim()
-      if (id) {
-        return `<at${formatXmlAttrs([['id', id], ['name', name]])}/> `
+  return body
+    .map((el) => {
+      if (el.type === 'br') return '\n'
+      if (el.type === 'at') {
+        const id = String(el.attrs?.id ?? '').trim()
+        const name = String(el.attrs?.name ?? '').trim()
+        if (id) {
+          return `<at${formatXmlAttrs([
+            ['id', id],
+            ['name', name],
+          ])}/> `
+        }
+        return '@' + (name || '全体成员') + ' '
       }
-      return '@' + (name || '全体成员') + ' '
-    }
-    return String(el.attrs?.content ?? '')
-  }).join('')
+      return String(el.attrs?.content ?? '')
+    })
+    .join('')
 }
 
 export function promptMessage(row, body: Element[], quote?: string, prefix = '') {
   const text = renderBody(body)
   const seqMatch = typeof prefix === 'string' ? prefix.match(/^\s*\[(\d+)\]\s*$/) : null
   const seq = seqMatch ? seqMatch[1] : ''
-  const leading = seqMatch ? '' : (prefix || '')
+  const leading = seqMatch ? '' : prefix || ''
   const rawId = String(row?.mid ?? '').trim()
   const id = rawId && rawId !== '0' ? rawId : ''
   const uid = String(row?.uid ?? '').trim()
@@ -75,7 +82,9 @@ export function promptMessage(row, body: Element[], quote?: string, prefix = '')
 }
 
 export function promptQuote(id: string, q): string {
-  const cleanId = String(id ?? '').replace(/[\r\n]/g, '').trim()
+  const cleanId = String(id ?? '')
+    .replace(/[\r\n]/g, '')
+    .trim()
   if (!q?.ok) return `<quote${formatXmlAttrs([['id', cleanId]])}/>`
   const content = q.text || (q.records ? '[语音]' : '')
   const attrs = formatXmlAttrs([

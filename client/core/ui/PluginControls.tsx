@@ -61,7 +61,8 @@ export function PluginControls({
   const [account, setAccount] = useState('')
   const accounts = (st.connections || []).filter((row) => row.selfId && row.status === 'online')
   const accountKey = (row) => JSON.stringify([row.platform, row.id, row.selfId])
-  const chosen = accounts.find((row) => accountKey(row) === account) || (accounts.length === 1 && accounts[0])
+  const chosen =
+    accounts.find((row) => accountKey(row) === account) || (accounts.length === 1 && accounts[0])
   const service = instance ? mod.instances?.find((item) => item.id === instance) : mod
   const probe = async () => {
     setBusy(true)
@@ -120,7 +121,10 @@ export function PluginControls({
           <option value="">选择测试账号</option>
           {accounts.map((row) => (
             <option key={accountKey(row)} value={accountKey(row)}>
-              {row.platform + ' · ' + (row.nickname || row.appId || row.selfId) + (row.appId ? '' : ' · ' + row.id)}
+              {row.platform +
+                ' · ' +
+                (row.nickname || row.appId || row.selfId) +
+                (row.appId ? '' : ' · ' + row.id)}
             </option>
           ))}
         </select>
@@ -151,7 +155,13 @@ export function PluginControls({
           <Switch
             on={pluginEnabled(mod)}
             disabled={busy}
-            title={mod.serviceState ? '手动开启时会实际测试服务，可能消耗额度' : instance ? '同时启停此插件的所有实例' : '插件总开关'}
+            title={
+              mod.serviceState
+                ? '手动开启时会实际测试服务，可能消耗额度'
+                : instance
+                  ? '同时启停此插件的所有实例'
+                  : '插件总开关'
+            }
             onChange={toggle}
           />
         </label>

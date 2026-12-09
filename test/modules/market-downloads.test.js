@@ -5,28 +5,53 @@ import { createCommunity } from '../../src/core/module/market/community.ts'
 
 const url = 'https://example.test/market.json'
 function entry(owner, name, metadata = {}) {
-  return { id: `${owner}/${name}`, owner, name, version: '1.0.0', api: 3, minPluginVersion: '1.0.0',
+  return {
+    id: `${owner}/${name}`,
+    owner,
+    name,
+    version: '1.0.0',
+    api: 3,
+    minPluginVersion: '1.0.0',
     source: `https://github.com/${owner}/${name}/blob/main/package.json`,
-    artifact: { url: `https://example.test/${name}.zip`, size: 1, sha256: '0'.repeat(64) }, ...metadata }
+    artifact: { url: `https://example.test/${name}.zip`, size: 1, sha256: '0'.repeat(64) },
+    ...metadata,
+  }
 }
 function setup(entries) {
   const requests = []
-  const community = createCommunity({ mods: { status: () => [] }, getConfig: () => ({}), version: '2.0.0', registryUrl: url,
-    fetcher: async target => { requests.push(String(target)); assert.equal(String(target), url); return Response.json({schema: 2, entries}) } })
+  const community = createCommunity({
+    mods: { status: () => [] },
+    getConfig: () => ({}),
+    version: '2.0.0',
+    registryUrl: url,
+    fetcher: async (target) => {
+      requests.push(String(target))
+      assert.equal(String(target), url)
+      return Response.json({ schema: 2, entries })
+    },
+  })
   return { requests, community }
 }
 
 test('市场读取索引聚合的下载量，区分同名插件的作者并保留零次', async () => {
-  const entries = [entry('first', 'song', {downloads: 17}), entry('second', 'song', {downloads: 0})]
+  const entries = [
+    entry('first', 'song', { downloads: 17 }),
+    entry('second', 'song', { downloads: 0 }),
+  ]
   const { community, requests } = setup(entries)
   const { list } = await community.list()
-  assert.deepEqual(list.map(m => [m.id, m.downloads, m.source]), entries.map(m => [m.id, m.downloads, m.source]))
+  assert.deepEqual(
+    list.map((m) => [m.id, m.downloads, m.source]),
+    entries.map((m) => [m.id, m.downloads, m.source]),
+  )
   assert.deepEqual(requests, [url])
 })
 
 test('缺少下载统计的条目仍可浏览', async () => {
   const { community } = setup([entry('first', 'pet')])
-  const { list: [item] } = await community.list()
+  const {
+    list: [item],
+  } = await community.list()
   assert.equal(item.id, 'first/pet')
   assert.equal(item.downloads, undefined)
   assert.equal(item.blocked, '')
@@ -43,15 +68,24 @@ test('索引缓存下载量，强制刷新读回新统计', async () => {
 })
 
 test('索引提供发布日期与更新时间，缺省时间保持缺省', async () => {
-  const publishedAt = '2025-10-02T01:00:00Z', updatedAt = '2026-04-03T00:00:00Z'
-  const { community } = setup([entry('first', 'pet', { publishedAt, updatedAt }), entry('first', 'other')])
-  const { list: [pet, other] } = await community.list()
+  const publishedAt = '2025-10-02T01:00:00Z',
+    updatedAt = '2026-04-03T00:00:00Z'
+  const { community } = setup([
+    entry('first', 'pet', { publishedAt, updatedAt }),
+    entry('first', 'other'),
+  ])
+  const {
+    list: [pet, other],
+  } = await community.list()
   assert.equal(pet.publishedAt, publishedAt)
   assert.equal(pet.updatedAt, updatedAt)
   assert.equal(other.publishedAt, undefined)
 })
 
-const panel = readFileSync(new URL('../../client/tabs/system/ModulePanels.tsx', import.meta.url), 'utf8')
+const panel = readFileSync(
+  new URL('../../client/tabs/system/ModulePanels.tsx', import.meta.url),
+  'utf8',
+)
 test('市场面板显示下载量并可按热度排序', () => {
   assert.match(panel, /m\.downloads/)
   assert.match(panel, /按热度/)

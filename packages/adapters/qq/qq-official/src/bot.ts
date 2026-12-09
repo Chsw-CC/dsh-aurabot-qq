@@ -1,30 +1,30 @@
-/**
- * QQ 官方机器人（QQ 开放平台的群机器人 / 单聊机器人）。
- *
- * 和频道机器人不是一回事：会话 id 是 `group_openid` / `user_openid`（不是 QQ 号），
- * 被动回复必须带 `msg_id` + 递增的 `msg_seq`，否则会被平台拒掉。
- */
-
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { InboundMessage } from '../../../../../src/types/adapter/adapter.ts'
-import type { BotStatus, Capability, ReplyElements, SendOptions } from '../../../../../src/types/adapter/bot.ts'
+import type {
+  BotStatus,
+  Capability,
+  ReplyElements,
+  SendOptions,
+} from '../../../../../src/types/adapter/bot.ts'
 import type { QQOpenApi } from './common/openapi.ts'
 import { Bot, BotStateError } from '../../../../../src/core/bot/index.ts'
 import { MessageEncoder } from '../../../../../src/core/message/element/encoder.ts'
 import { readImageSource } from '../../../messaging.ts'
 import { mimeOf } from '../../../../../src/core/message/media/inspect.ts'
 import { renderQQText } from './common/render.ts'
-import { select, type Element, type ElementSource } from '../../../../../src/core/message/element/element.ts'
+import {
+  select,
+  type Element,
+  type ElementSource,
+} from '../../../../../src/core/message/element/element.ts'
 
-/** QQ 官方机器人 `POST /v2/groups/{group_openid}/messages` 的入参。 */
 export interface QQOfficialMessageParams {
-  /** 文本内容；markdown 时放 markdown 源。 */
   content?: string
-  /** 0 文本 / 2 markdown / 3 ark / 7 富媒体。 */
+
   msg_type: 0 | 2 | 3 | 7
-  /** 被动回复必填：收到的那条消息 id。 */
+
   msg_id?: string
-  /** 同一条 msg_id 的第几条回复，从 1 递增；重复会报错。 */
+
   msg_seq?: number
   markdown?: { custom_template_id?: string; content?: string }
   keyboard?: Record<string, unknown>
@@ -62,7 +62,9 @@ export class QQOfficialBot extends Bot {
   private readonly voiceAvailable?: () => boolean
   private readonly key: string
   private readonly log?: { warn: (...args: any[]) => void }
-  private readonly incoming = new AsyncLocalStorage<Pick<InboundMessage, 'type' | 'channelId' | 'messageId'>>()
+  private readonly incoming = new AsyncLocalStorage<
+    Pick<InboundMessage, 'type' | 'channelId' | 'messageId'>
+  >()
   private readonly sequences = new Map<string, number>()
   private profile: { name?: string; avatar?: string } = {}
   private self = ''
@@ -101,15 +103,21 @@ export class QQOfficialBot extends Bot {
     this.profile = { name: user?.username?.trim(), avatar: user?.avatar }
   }
 
-  get user() { return { id: this.selfId, ...this.profile } }
+  get user() {
+    return { id: this.selfId, ...this.profile }
+  }
 
   override async getSelf() {
     const id = this.self
     if (id && !this.profile.name && this.state === 'online') {
       try {
-        const me = await this.api.request<{ id: string; username?: string; avatar?: string }>('GET', '/users/@me')
-        if (this.self === id && me.id === id) this.profile = { name: me.username?.trim(), avatar: me.avatar || this.profile.avatar }
-      } catch { /* 部分机器人没有资料读取权限，控制台将显示 AppID。 */ }
+        const me = await this.api.request<{ id: string; username?: string; avatar?: string }>(
+          'GET',
+          '/users/@me',
+        )
+        if (this.self === id && me.id === id)
+          this.profile = { name: me.username?.trim(), avatar: me.avatar || this.profile.avatar }
+      } catch {}
     }
     return this.user
   }
@@ -130,8 +138,12 @@ export class QQOfficialBot extends Bot {
   }
 
   supports(capability: Capability): boolean {
-    return capability === 'text' || capability === 'br' || Boolean(mediaType(capability, this.canSendVoice)) ||
+    return (
+      capability === 'text' ||
+      capability === 'br' ||
+      Boolean(mediaType(capability, this.canSendVoice)) ||
       Boolean(this.replyElements && Object.hasOwn(this.replyElements, capability))
+    )
   }
 
   private get canSendVoice() {
@@ -149,7 +161,10 @@ export class QQOfficialBot extends Bot {
     const send = (body: QQOfficialMessageParams) => {
       options?.signal?.throwIfAborted()
       this.assertOnline('sendMessage')
-      return this.api.request('POST', path + '/messages', { ...body, ...this.replyFields(type, id, options) })
+      return this.api.request('POST', path + '/messages', {
+        ...body,
+        ...this.replyFields(type, id, options),
+      })
     }
     const upload = async (type: 'image' | 'voice', source: string) => {
       let data: string
@@ -162,13 +177,21 @@ export class QQOfficialBot extends Bot {
       }
       options?.signal?.throwIfAborted()
       const result = await this.api.request<{ file_info?: string }>('POST', path + '/files', {
-        file_type: type === 'image' ? 1 : 3, file_data: data, srv_send_msg: false,
+        file_type: type === 'image' ? 1 : 3,
+        file_data: data,
+        srv_send_msg: false,
       })
       if (!result.file_info) throw Error('QQ 富媒体上传未返回 file_info')
       return result.file_info
     }
-    return new QQOfficialMessageEncoder(send, element => renderQQText(element, { supports: cap => this.supports(cap) }),
-      upload, this.canSendVoice, this.supports('qq:markdown'), this.log)
+    return new QQOfficialMessageEncoder(
+      send,
+      (element) => renderQQText(element, { supports: (cap) => this.supports(cap) }),
+      upload,
+      this.canSendVoice,
+      this.supports('qq:markdown'),
+      this.log,
+    )
   }
 
   async sendPrivateMessage(userId: string, content: unknown, options?: SendOptions) {
@@ -178,7 +201,9 @@ export class QQOfficialBot extends Bot {
   private replyFields(type: 'group' | 'private', id: string, options?: SendOptions) {
     const body: Pick<QQOfficialMessageParams, 'msg_id' | 'msg_seq'> = {}
     const incoming = this.incoming.getStore()
-    const replyTo = options?.replyTo || (incoming?.type === type && incoming.channelId === id ? incoming.messageId : undefined)
+    const replyTo =
+      options?.replyTo ||
+      (incoming?.type === type && incoming.channelId === id ? incoming.messageId : undefined)
     if (replyTo) {
       body.msg_id = replyTo
       body.msg_seq = (this.sequences.get(replyTo) ?? 0) + 1
@@ -208,8 +233,14 @@ class QQOfficialMessageEncoder extends MessageEncoder {
   private readonly voiceEnabled: boolean
   private readonly markdownEnabled: boolean
 
-  constructor(submit: (body: QQOfficialMessageParams) => Promise<unknown>, renderText: (element: Element) => string,
-    upload: (type: 'image' | 'voice', source: string) => Promise<string>, voiceEnabled: boolean, markdownEnabled: boolean, log?: QQOfficialBotInit['log']) {
+  constructor(
+    submit: (body: QQOfficialMessageParams) => Promise<unknown>,
+    renderText: (element: Element) => string,
+    upload: (type: 'image' | 'voice', source: string) => Promise<string>,
+    voiceEnabled: boolean,
+    markdownEnabled: boolean,
+    log?: QQOfficialBotInit['log'],
+  ) {
     super()
     this.submit = submit
     this.renderText = renderText
@@ -219,12 +250,12 @@ class QQOfficialMessageEncoder extends MessageEncoder {
     this.log = log
   }
 
-
   protected async visit(element: Element) {
     if (element.type === 'qq:markdown' && this.markdownEnabled) {
       await this.flushText()
       const content = this.renderText(element)
-      if (content.trim()) this.receipts.push(await this.submit({ msg_type: 2, markdown: { content } }))
+      if (content.trim())
+        this.receipts.push(await this.submit({ msg_type: 2, markdown: { content } }))
       return
     }
     const type = mediaType(element.type, this.voiceEnabled)
@@ -242,7 +273,15 @@ class QQOfficialMessageEncoder extends MessageEncoder {
         return
       }
       this.receipts.push(await this.submit({ msg_type: 7, media: { file_info } }))
-    } else if (element.children && select(element.children, child => mediaType(child.type, this.voiceEnabled) != null || (this.markdownEnabled && child.type === 'qq:markdown')).length) {
+    } else if (
+      element.children &&
+      select(
+        element.children,
+        (child) =>
+          mediaType(child.type, this.voiceEnabled) != null ||
+          (this.markdownEnabled && child.type === 'qq:markdown'),
+      ).length
+    ) {
       await this.render(element.children)
     } else this.text += this.renderText(element)
   }

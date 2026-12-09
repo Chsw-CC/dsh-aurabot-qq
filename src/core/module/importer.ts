@@ -33,16 +33,22 @@ export function createImporter(root: string) {
           if (!existsSync(fileURLToPath(js)) && existsSync(fileURLToPath(ts))) specifier = ts.href
         }
         const result = next(specifier, context)
-        if (!result.url.startsWith(directory) || result.url.includes('/node_modules/')) return result
+        if (!result.url.startsWith(directory) || result.url.includes('/node_modules/'))
+          return result
         const url = new URL(result.url)
         url.searchParams.set('aurabot', version)
         return { ...result, url: url.href }
       },
       load(url, context, next) {
-        if (!url.startsWith(prefix) || !versions.has(new URL(url).searchParams.get('aurabot'))) return next(url, context)
+        if (!url.startsWith(prefix) || !versions.has(new URL(url).searchParams.get('aurabot')))
+          return next(url, context)
         const path = fileURLToPath(url)
         if (path.endsWith('.ts')) {
-          return { format: 'module', shortCircuit: true, source: stripTypeScriptTypes(readFileSync(path, 'utf8'), { mode: 'transform' }) }
+          return {
+            format: 'module',
+            shortCircuit: true,
+            source: stripTypeScriptTypes(readFileSync(path, 'utf8'), { mode: 'transform' }),
+          }
         }
         if (path.endsWith('.js')) {
           return { format: 'module', shortCircuit: true, source: readFileSync(path, 'utf8') }
@@ -73,13 +79,23 @@ export function createImporter(root: string) {
     async load(source: Source) {
       if (closed) throw new Error('插件加载器已关闭')
       pending++
-      try { return await importSource(source) }
-      catch (error) {
-        if (error instanceof ReferenceError && /(?:^|\s)(module|exports|require) is not defined/.test(error.message))
+      try {
+        return await importSource(source)
+      } catch (error) {
+        if (
+          error instanceof ReferenceError &&
+          /(?:^|\s)(module|exports|require) is not defined/.test(error.message)
+        )
           throw new Error('插件只支持 ESM；请使用 import 与具名 export', { cause: error })
         throw error
-      } finally { pending--; cleanup() }
+      } finally {
+        pending--
+        cleanup()
+      }
     },
-    dispose() { closed = true; cleanup() },
+    dispose() {
+      closed = true
+      cleanup()
+    },
   }
 }

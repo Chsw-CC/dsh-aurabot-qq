@@ -1,5 +1,3 @@
-// 群聊里一段回复最多 3 条（防刷屏）。以前超出的直接 slice 掉、不留痕：
-// 2026-11-16 20:53 那次，②③ 和结尾一句就是这么没的。现在改成整段并成一条发。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
@@ -17,9 +15,8 @@ const { createHub } = await import('../helpers/hub.js')
 const OWNER = '10000001'
 const OTHER = '10000002'
 const GROUP = '685164226'
-const log = { info () {}, warn () {}, debug () {}, error () {} }
+const log = { info() {}, warn() {}, debug() {}, error() {} }
 
-// 真实那次回复（会话原文，219 字），parseReply 会拆成 5 条
 const REPLY = `翻了，三格：
 
 ① 右边：哎——见过赫尔塔本体之后，再看人偶赫尔塔，真是乖得可爱呀！
@@ -35,22 +32,41 @@ const REPLY = `翻了，三格：
 
 就是赫尔塔在逗人，趁她要东西的时候讨价还价，看完感觉自己被绕进去了。`
 
-function config () {
+function config() {
   return normalize({
-    enabled: true, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
-    allow: { private: [OTHER], groups: [GROUP] }, voice: { enabled: false }, merge: { enabled: false },
-    stickers: { collect: false, autoChance: 0 }, onebot: {},
+    enabled: true,
+    setupDone: true,
+    owners: [{ platform: 'qq', userId: String(OWNER) }],
+    allow: { private: [OTHER], groups: [GROUP] },
+    voice: { enabled: false },
+    merge: { enabled: false },
+    stickers: { collect: false, autoChance: 0 },
+    onebot: {},
   })
 }
 
-async function deliver (t, chatId) {
+async function deliver(t, chatId) {
   const sent = []
-  const onebot = { connected: true, async call (action, params) { sent.push(params); return { message_id: sent.length } } }
+  const onebot = {
+    connected: true,
+    async call(action, params) {
+      sent.push(params)
+      return { message_id: sent.length }
+    },
+  }
   const fake = createFakeDsh({ brain: async () => '' })
   const hub = createHub({ dsh: fake.ctx, getConfig: () => config(), log, onebot })
-  t.after(() => { try { hub.dispose?.() } finally { fake.dispose() } })
+  t.after(() => {
+    try {
+      hub.dispose?.()
+    } finally {
+      fake.dispose()
+    }
+  })
   await hub.deliver(chatId, REPLY, { own: true })
-  const texts = sent.map((p) => (p.message || []).map((s) => s.data?.text ?? `[${s.type}]`).join(''))
+  const texts = sent.map((p) =>
+    (p.message || []).map((s) => s.data?.text ?? `[${s.type}]`).join(''),
+  )
   return { sent, texts }
 }
 

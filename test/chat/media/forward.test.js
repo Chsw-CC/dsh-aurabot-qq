@@ -1,11 +1,21 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { FORWARD_NOT_EXPANDED, forwardBody, MAX_FORWARD_DEPTH, MAX_FORWARD_IMAGES, MAX_FORWARD_LINES, readForward } from '../../../packages/adapters/qq/onebot-v11/src/message/forward.ts'
+import {
+  FORWARD_NOT_EXPANDED,
+  forwardBody,
+  MAX_FORWARD_DEPTH,
+  MAX_FORWARD_IMAGES,
+  MAX_FORWARD_LINES,
+  readForward,
+} from '../../../packages/adapters/qq/onebot-v11/src/message/forward.ts'
 
 const node = (name, message) => ({ sender: { nickname: name, user_id: 2 }, message })
 const text = (t) => ({ type: 'text', data: { text: t } })
 const image = (n) => ({ type: 'image', data: { url: `https://x/${n}.png`, sub_type: 0 } })
-const sticker = { type: 'image', data: { url: 'https://x/s.gif', sub_type: 1, summary: '[动画表情]' } }
+const sticker = {
+  type: 'image',
+  data: { url: 'https://x/s.gif', sub_type: 1, summary: '[动画表情]' },
+}
 const forward = (id) => ({ type: 'forward', data: { id } })
 const gateway = (map) => ({ call: async (action, { id }) => ({ messages: map[id] || [] }) })
 
@@ -27,14 +37,17 @@ test('嵌套转发逐层展开，图片和表情都收上来', async () => {
 
 test('层数有上限，超过的说明没展开', async () => {
   const map = {}
-  for (let i = 0; i < 9; i++) map['f' + i] = [node('甲', [text('第 ' + i + ' 层'), forward('f' + (i + 1))])]
+  for (let i = 0; i < 9; i++)
+    map['f' + i] = [node('甲', [text('第 ' + i + ' 层'), forward('f' + (i + 1))])]
   const r = await readForward(gateway(map), 'f0', { selfId: 9 })
   assert.equal(r.lines.filter((l) => l.includes(' 层')).length, MAX_FORWARD_DEPTH)
   assert.ok(r.lines.some((l) => l.includes('太深')))
 })
 
 test('转发套自己不会转圈', async () => {
-  const r = await readForward(gateway({ a: [node('甲', [text('x'), forward('a')])] }), 'a', { selfId: 9 })
+  const r = await readForward(gateway({ a: [node('甲', [text('x'), forward('a')])] }), 'a', {
+    selfId: 9,
+  })
   assert.equal(r.lines.length, 1)
 })
 
@@ -46,14 +59,31 @@ test('条数和图片数有上限', async () => {
 })
 
 test('拉不到时不抛错', async () => {
-  const onebot = { call: async () => { throw new Error('断网') } }
+  const onebot = {
+    call: async () => {
+      throw new Error('断网')
+    },
+  }
   const r = await readForward(onebot, 'a', { selfId: 9 })
-  // 占位文案要说清可能的原因（过期 / 风控 / 内层消息），不能只写「内容没拉到」
+
   assert.equal(forwardBody(r), FORWARD_NOT_EXPANDED)
 })
 
 test('转发里的无正文、语音和图片分别按实际消息段展示', async () => {
-  const r = await readForward(gateway({ a: [node('甲', [{ type: 'at', data: { qq: '9' } }]), node('乙', [{ type: 'record', data: {} }]), node('丙', [image(1)])] }), 'a', { selfId: 9 })
-  assert.deepEqual(r.lines.map(s => s.trim()), ['甲：（没有文字）', '乙：[语音]', '丙：[图片]'])
+  const r = await readForward(
+    gateway({
+      a: [
+        node('甲', [{ type: 'at', data: { qq: '9' } }]),
+        node('乙', [{ type: 'record', data: {} }]),
+        node('丙', [image(1)]),
+      ],
+    }),
+    'a',
+    { selfId: 9 },
+  )
+  assert.deepEqual(
+    r.lines.map((s) => s.trim()),
+    ['甲：（没有文字）', '乙：[语音]', '丙：[图片]'],
+  )
   assert.equal(r.images.length, 1)
 })

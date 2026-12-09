@@ -8,7 +8,7 @@ export async function importWorkspaceFile(cfg, input: unknown) {
   if (!cfg.files?.enabled) throw Error('请先开启文件发送。')
   if (typeof input !== 'string' || !isAbsolute(input)) throw Error('请提供源文件的绝对路径。')
   const source = await realpath(input)
-  const limit = (Math.max(1, Number(cfg.files.maxMB) || 50)) * 1024 * 1024
+  const limit = Math.max(1, Number(cfg.files.maxMB) || 50) * 1024 * 1024
   const info = await stat(source)
   if (!info.isFile() || info.size > limit) throw Error('请选择大小在文件发送上限以内的普通文件。')
   const workspace = workspaceDirOf(cfg)

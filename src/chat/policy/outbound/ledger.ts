@@ -1,5 +1,3 @@
-// 出站账本：deliveryId → 条目，负责落盘、过期清理、上限裁剪与作废。
-
 import fs from 'node:fs'
 import { join } from 'node:path'
 import { KNOWN_STATES, LEDGER_FILE, LEDGER_MAX_ITEMS, LEDGER_VERSION } from './constants.ts'
@@ -14,10 +12,16 @@ export interface CreateLedgerOptions {
   stats: OutboundStats
 }
 
-export function createLedger({ dataDir, log, now, fsEnabled, stats, onDiscard }: CreateLedgerOptions) {
+export function createLedger({
+  dataDir,
+  log,
+  now,
+  fsEnabled,
+  stats,
+  onDiscard,
+}: CreateLedgerOptions) {
   const items = new Map<string, LedgerItem>()
 
-  /** 读账本文件；任何异常都退回空账本（服务不因磁盘问题挂掉）。 */
   function loadLedger(): void {
     items.clear()
     if (!fsEnabled) return
@@ -34,12 +38,13 @@ export function createLedger({ dataDir, log, now, fsEnabled, stats, onDiscard }:
       }
     } catch (err) {
       stats.errors++
-      log(`[outbound-policy] 账本读取失败，按空账本继续：${err instanceof Error ? err.message : err}`)
+      log(
+        `[outbound-policy] 账本读取失败，按空账本继续：${err instanceof Error ? err.message : err}`,
+      )
       items.clear()
     }
   }
 
-  /** 同步落盘账本；失败只记日志不抛（契约：持久化不得阻塞/打断调用）。 */
   function saveLedger(): void {
     if (!fsEnabled) return
     try {
@@ -69,8 +74,11 @@ export function createLedger({ dataDir, log, now, fsEnabled, stats, onDiscard }:
     return entry
   }
 
-  /** 状态迁移：只改内存，调用方决定何时落盘。 */
-  function setState(item: LedgerItem | null, state: string, extra: Record<string, unknown> = {}): LedgerItem | null {
+  function setState(
+    item: LedgerItem | null,
+    state: string,
+    extra: Record<string, unknown> = {},
+  ): LedgerItem | null {
     if (!item) return null
     item.state = state
     item.updatedAt = now()
@@ -78,7 +86,6 @@ export function createLedger({ dataDir, log, now, fsEnabled, stats, onDiscard }:
     return item
   }
 
-  /** TTL 过期清理：pending 超 TTL 置 expired。 */
   function sweepExpired(): boolean {
     const t = now()
     let dirty = false
@@ -94,7 +101,6 @@ export function createLedger({ dataDir, log, now, fsEnabled, stats, onDiscard }:
     return dirty
   }
 
-  /** 上限裁剪：超 200 条时优先清最老的非 pending（pending 受 TTL 保护）。 */
   function trimLedger(): boolean {
     if (items.size <= LEDGER_MAX_ITEMS) return false
     const all = ledgerArray()
@@ -112,7 +118,6 @@ export function createLedger({ dataDir, log, now, fsEnabled, stats, onDiscard }:
     return removed
   }
 
-  /** 作废：模块卸载 / ownerQQ 变更 → 相关 pending 置 dropped。predicate 为真且仍 pending 的条目才动。 */
   function dropPending(predicate: (item: LedgerItem) => boolean, reason: string): number {
     let changed = 0
     for (const it of items.values()) {
@@ -125,12 +130,23 @@ export function createLedger({ dataDir, log, now, fsEnabled, stats, onDiscard }:
     return changed
   }
 
-  /** 同源合并：同幂等键且旧条目仍 pending → 旧条目 dropped(superseded)。 */
   function supersede(key: string): number {
-    return dropPending(it => it.key === key, 'superseded')
+    return dropPending((it) => it.key === key, 'superseded')
   }
 
   loadLedger()
 
-  return { items, loadLedger, saveLedger, getItem, ledgerArray, putItem, setState, sweepExpired, trimLedger, dropPending, supersede }
+  return {
+    items,
+    loadLedger,
+    saveLedger,
+    getItem,
+    ledgerArray,
+    putItem,
+    setState,
+    sweepExpired,
+    trimLedger,
+    dropPending,
+    supersede,
+  }
 }

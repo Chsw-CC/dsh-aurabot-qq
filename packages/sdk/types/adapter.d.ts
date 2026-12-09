@@ -13,7 +13,7 @@ export interface InboundMessage {
   content?: string
   elements?: Element[]
   messageId?: string
-  /** 此入站消息要求回包发往的父消息或线程 ID。 */
+
   replyTo?: string
   sn?: number
   guildId?: string
@@ -32,7 +32,6 @@ export interface AdapterRuntime {
 }
 
 export interface AdapterSpec {
-  /** 可投递的标准事件；省略表示上游没有声明。 */
   events?: readonly string[]
   name?: string
   platform: string

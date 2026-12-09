@@ -9,10 +9,19 @@ export interface Login {
   status: 0 | 1 | 2 | 3 | 4
 }
 
-export interface Page<T> { data: T[]; next?: string }
-export interface GuildRole { id: string; name?: string }
+export interface Page<T> {
+  data: T[]
+  next?: string
+}
+export interface GuildRole {
+  id: string
+  name?: string
+}
 export type NativeOptions = { timeoutMs?: number }
-export type NativeMethod = <T = any>(params?: Record<string, unknown>, options?: NativeOptions) => Promise<T>
+export type NativeMethod = <T = any>(
+  params?: Record<string, unknown>,
+  options?: NativeOptions,
+) => Promise<T>
 export interface NativeApi {
   <T = any>(action: string, params?: Record<string, unknown>, options?: NativeOptions): Promise<T>
   [action: string]: NativeMethod
@@ -41,7 +50,12 @@ export interface ProtocolMethods {
   setGuildMemberRole(guildId: string, userId: string, roleId: string): Promise<void>
   unsetGuildMemberRole(guildId: string, userId: string, roleId: string): Promise<void>
   clearReaction(channelId: string, messageId: string, emoji?: string): Promise<void>
-  getReactionList(channelId: string, messageId: string, emoji: string, next?: string): Promise<Page<User>>
+  getReactionList(
+    channelId: string,
+    messageId: string,
+    emoji: string,
+    next?: string,
+  ): Promise<Page<User>>
   getFriendPage(next?: string): Promise<Page<User>>
   getGuildPage(next?: string): Promise<Page<Guild>>
   getChannelPage(guildId: string, next?: string): Promise<Page<Channel>>
@@ -55,18 +69,27 @@ export interface ProtocolMethods {
   broadcast(channels: readonly string[], content: unknown, delay?: number): Promise<string[]>
 }
 
-export type ConnectedBot = BotLike & ProtocolMethods & {
-  internal: NativeApi
-  readonly sid: `${string}:${string}`
-  readonly userId: string
-  readonly user: Readonly<User>
-  readonly name?: string
-  readonly nick?: string
-  readonly avatar?: string
-  readonly isActive: boolean
-}
-type RequiredAdapterFields = 'id' | 'platform' | 'selfId' | 'status' | 'supports' | 'sendMessage' | 'sendPrivateMessage'
-export type AdapterBot = Pick<BotLike, RequiredAdapterFields>
-  & Partial<Omit<BotLike, RequiredAdapterFields | 'internal'> & ProtocolMethods>
-  & Partial<Pick<ConnectedBot, 'user' | 'name' | 'nick' | 'avatar'>>
-  & { internal?: BotLike['internal'] | Record<string, NativeMethod> }
+export type ConnectedBot = BotLike &
+  ProtocolMethods & {
+    internal: NativeApi
+    readonly sid: `${string}:${string}`
+    readonly userId: string
+    readonly user: Readonly<User>
+    readonly name?: string
+    readonly nick?: string
+    readonly avatar?: string
+    readonly isActive: boolean
+  }
+type RequiredAdapterFields =
+  | 'id'
+  | 'platform'
+  | 'selfId'
+  | 'status'
+  | 'supports'
+  | 'sendMessage'
+  | 'sendPrivateMessage'
+export type AdapterBot = Pick<BotLike, RequiredAdapterFields> &
+  Partial<Omit<BotLike, RequiredAdapterFields | 'internal'> & ProtocolMethods> &
+  Partial<Pick<ConnectedBot, 'user' | 'name' | 'nick' | 'avatar'>> & {
+    internal?: BotLike['internal'] | Record<string, NativeMethod>
+  }

@@ -101,7 +101,11 @@ function ManageTools({ mods, st, go }) {
                 go(
                   tool.instance.includes('@')
                     ? 'ext:' + tool.instance
-                    : pluginSettingsTab(tool.moduleId, mods.find((m) => m.id === tool.moduleId)?.kind, st),
+                    : pluginSettingsTab(
+                        tool.moduleId,
+                        mods.find((m) => m.id === tool.moduleId)?.kind,
+                        st,
+                      ),
                 )
               }
             >

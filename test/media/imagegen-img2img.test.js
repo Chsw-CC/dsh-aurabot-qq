@@ -1,11 +1,15 @@
 import { tempV2Dir } from '../helpers/v2-data.js'
-// 参考图沿用 draw_image：请求形状、短期媒体来源、安全边界及原有发送 / 经历流程。
+
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
-import { createImageGen, customRequest, resolveDrawImage } from '../../packages/modules/imagegen/engine.ts'
+import {
+  createImageGen,
+  customRequest,
+  resolveDrawImage,
+} from '../../packages/modules/imagegen/engine.ts'
 import { createHub } from '../helpers/hub.js'
 import { normalize } from '../../src/core/config/index.ts'
 import { createLocal } from '../../src/local/index.ts'
@@ -14,16 +18,30 @@ import { apply as installImageGen } from '../../packages/modules/imagegen/index.
 import { cleanupDir } from '../helpers/cleanup.js'
 import { hostCtx } from '../helpers/chat-facade.js'
 
-const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64)])
+const PNG = Buffer.concat([
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  Buffer.alloc(64),
+])
 const OTHER = Buffer.from(PNG)
 OTHER[40] = 1
 const b64 = PNG.toString('base64')
 const log = { info() {}, warn() {}, debug() {}, error() {} }
-const OWNER = '10000001', BOT = '20000002'
+const OWNER = '10000001',
+  BOT = '20000002'
 const privateChat = { kind: 'private', chatId: `private:${OWNER}#qq/adapter-onebot`, userId: OWNER }
 const groupChat = { kind: 'group', chatId: 'group:123#qq/adapter-onebot', groupId: '123' }
 const unsupported = { message: '这个生图服务不支持参考图' }
-const config = (extra = {}) => normalize({ imageGen: { enabled: true, baseUrl: 'https://image.example/v1', apiKey: 'key', model: 'image-test', stylePrompt: '水彩', ...extra } })
+const config = (extra = {}) =>
+  normalize({
+    imageGen: {
+      enabled: true,
+      baseUrl: 'https://image.example/v1',
+      apiKey: 'key',
+      model: 'image-test',
+      stylePrompt: '水彩',
+      ...extra,
+    },
+  })
 const result = () => new Response(JSON.stringify({ data: [{ b64_json: b64 }] }))
 function sandbox(t) {
   const previous = process.env.AURABOT_DATA_DIR
@@ -38,8 +56,16 @@ function sandbox(t) {
 }
 
 test('OpenAI 参考图：只请求 edits，multipart 包含图片、完整提示词、模型和本次尺寸', async () => {
-  const seen = [], cfg = config()
-  const gen = createImageGen({ getConfig: () => cfg, log, fetchImpl: async (url, init) => { seen.push({ url, init }); return result() } })
+  const seen = [],
+    cfg = config()
+  const gen = createImageGen({
+    getConfig: () => cfg,
+    log,
+    fetchImpl: async (url, init) => {
+      seen.push({ url, init })
+      return result()
+    },
+  })
   assert.deepEqual(await gen.generate('把猫改成蓝色', { image: PNG, shape: 'portrait' }), PNG)
   assert.equal(seen.length, 1)
   const { url, init } = seen[0]
@@ -62,17 +88,23 @@ test('OpenAI 参考图：只请求 edits，multipart 包含图片、完整提示
 
 test('OpenAI 不支持 edits / 参考图时明确报错，只发一次请求；其他失败保留原因', async () => {
   for (const [status, message, expected] of [
-    [404, 'Not found', unsupported], [405, 'Method not allowed', unsupported],
+    [404, 'Not found', unsupported],
+    [405, 'Method not allowed', unsupported],
     [400, 'This model does not support image edits', unsupported],
     [422, 'Unknown parameter: image', unsupported],
-    [400, 'unsupported size', /unsupported size/], [401, 'invalid API key', /invalid API key/],
+    [400, 'unsupported size', /unsupported size/],
+    [401, 'invalid API key', /invalid API key/],
   ]) {
     let calls = 0
-    const gen = createImageGen({ getConfig: () => config(), log, fetchImpl: async (url) => {
-      calls++
-      assert.match(url, /\/images\/edits$/)
-      return new Response(JSON.stringify({ error: { message } }), { status })
-    } })
+    const gen = createImageGen({
+      getConfig: () => config(),
+      log,
+      fetchImpl: async (url) => {
+        calls++
+        assert.match(url, /\/images\/edits$/)
+        return new Response(JSON.stringify({ error: { message } }), { status })
+      },
+    })
     await assert.rejects(gen.generate('猫', { image: PNG }), expected)
     assert.equal(calls, 1, '不退回 generations，也不丢掉 image 重试')
   }
@@ -81,23 +113,54 @@ test('OpenAI 不支持 edits / 参考图时明确报错，只发一次请求；�
 test('custom JSON / 表单：{image} 是原始 base64，继续沿用提示词和尺寸占位符', async () => {
   for (const bodyType of ['json', 'form']) {
     let seen
-    const cfg = config({ provider: 'custom', custom: { method: 'POST', url: 'https://image.example/edit', bodyType, params: [
-      { key: 'reference', value: '{image}' }, { key: 'text', value: '{prompt}' }, { key: 'size', value: '{size}' },
-    ] } })
-    const gen = createImageGen({ getConfig: () => cfg, log, fetchImpl: async (_url, init) => {
-      seen = init
-      return new Response(PNG, { headers: { 'content-type': 'image/png' } })
-    } })
+    const cfg = config({
+      provider: 'custom',
+      custom: {
+        method: 'POST',
+        url: 'https://image.example/edit',
+        bodyType,
+        params: [
+          { key: 'reference', value: '{image}' },
+          { key: 'text', value: '{prompt}' },
+          { key: 'size', value: '{size}' },
+        ],
+      },
+    })
+    const gen = createImageGen({
+      getConfig: () => cfg,
+      log,
+      fetchImpl: async (_url, init) => {
+        seen = init
+        return new Response(PNG, { headers: { 'content-type': 'image/png' } })
+      },
+    })
     assert.deepEqual(await gen.generate('猫', { image: PNG, shape: 'wide' }), PNG)
-    const body = bodyType === 'json' ? JSON.parse(seen.body) : Object.fromEntries(new URLSearchParams(seen.body))
+    const body =
+      bodyType === 'json'
+        ? JSON.parse(seen.body)
+        : Object.fromEntries(new URLSearchParams(seen.body))
     assert.deepEqual(body, { reference: b64, text: '水彩，猫', size: '1536x864' })
-    assert.equal(seen.headers['content-type'], bodyType === 'json' ? 'application/json' : 'application/x-www-form-urlencoded')
+    assert.equal(
+      seen.headers['content-type'],
+      bodyType === 'json' ? 'application/json' : 'application/x-www-form-urlencoded',
+    )
   }
 })
 
 test('custom GET：URL 和参数里的参考图都正确编码，包括 + / =', () => {
   const image = Buffer.from([0xfb, 0xff])
-  const req = customRequest({ size: '1024x1024', custom: { method: 'GET', url: 'https://image.example/edit?img={image}', params: [{ key: 'reference', value: '{image}' }] } }, '猫', image)
+  const req = customRequest(
+    {
+      size: '1024x1024',
+      custom: {
+        method: 'GET',
+        url: 'https://image.example/edit?img={image}',
+        params: [{ key: 'reference', value: '{image}' }],
+      },
+    },
+    '猫',
+    image,
+  )
   const url = new URL(req.url)
   assert.equal(url.searchParams.get('img'), image.toString('base64'))
   assert.equal(url.searchParams.get('reference'), image.toString('base64'))
@@ -106,11 +169,24 @@ test('custom GET：URL 和参数里的参考图都正确编码，包括 + / =', 
 
 test('custom 没有有效 {image} 占位时拒绝请求，服务拒绝参考图也不退回文生图', async () => {
   let calls = 0
-  const cfg = config({ provider: 'custom', custom: { method: 'POST', url: 'https://image.example/edit', params: [{ key: '', value: '{image}' }] } })
-  const gen = createImageGen({ getConfig: () => cfg, log, fetchImpl: async () => {
-    calls++
-    return new Response(JSON.stringify({ message: 'image input is not supported' }), { status: 400 })
-  } })
+  const cfg = config({
+    provider: 'custom',
+    custom: {
+      method: 'POST',
+      url: 'https://image.example/edit',
+      params: [{ key: '', value: '{image}' }],
+    },
+  })
+  const gen = createImageGen({
+    getConfig: () => cfg,
+    log,
+    fetchImpl: async () => {
+      calls++
+      return new Response(JSON.stringify({ message: 'image input is not supported' }), {
+        status: 400,
+      })
+    },
+  })
   await assert.rejects(gen.generate('猫', { image: PNG }), unsupported)
   assert.equal(calls, 0)
   cfg.imageGen.custom.params = [{ key: 'image', value: '{image}' }]
@@ -119,36 +195,73 @@ test('custom 没有有效 {image} 占位时拒绝请求，服务拒绝参考图�
 })
 
 test('本地 call(image) 收到纯 base64 image 和原有 prompt / size；无图时不增加字段', async () => {
-  const seen = [], cfg = config()
-  const local = { active: () => true, call: async (slot, args) => { seen.push({ slot, args }); return PNG } }
+  const seen = [],
+    cfg = config()
+  const local = {
+    active: () => true,
+    call: async (slot, args) => {
+      seen.push({ slot, args })
+      return PNG
+    },
+  }
   const gen = createImageGen({ getConfig: () => cfg, log, local })
   assert.deepEqual(await gen.generate('猫', { image: PNG, shape: 'landscape' }), PNG)
-  assert.deepEqual(seen[0], { slot: 'image', args: { prompt: '水彩，猫', size: '1536x1024', image: b64 } })
+  assert.deepEqual(seen[0], {
+    slot: 'image',
+    args: { prompt: '水彩，猫', size: '1536x1024', image: b64 },
+  })
   await gen.generate('猫')
   assert.deepEqual(seen[1].args, { prompt: '水彩，猫', size: '1024x1024' })
 })
 
 test('本地旧脚本未声明支持时，在执行前报错；已适配脚本可收到参考图', async (t) => {
-  const dir = sandbox(t), cfg = config()
+  const dir = sandbox(t),
+    cfg = config()
   cfg.local.image = true
   const local = createLocal({ getConfig: () => cfg, log })
   mkdirSync(join(dir, 'local'), { recursive: true })
-  writeFileSync(local.pathOf('image'), 'export default async () => { throw new Error("不该执行旧脚本") }')
+  writeFileSync(
+    local.pathOf('image'),
+    'export default async () => { throw new Error("不该执行旧脚本") }',
+  )
   const gen = createImageGen({ getConfig: () => cfg, log, local })
   await assert.rejects(gen.generate('猫', { image: PNG }), unsupported)
-  // 新的目录避免依赖文件系统的 mtime 精度，不运行计时等待。
+
   process.env.AURABOT_DATA_DIR = join(dir, 'adapted', 'v2')
   mkdirSync(join(dir, 'adapted', 'v2', 'local'), { recursive: true })
-  writeFileSync(local.pathOf('image'), 'export const supportsImage = true; export default async ({ image }) => ({ base64: image })')
+  writeFileSync(
+    local.pathOf('image'),
+    'export const supportsImage = true; export default async ({ image }) => ({ base64: image })',
+  )
   assert.deepEqual(await gen.generate('猫', { image: PNG }), PNG)
 })
 
 test('图库只接受文件名；任意路径、URL、base64 输入、伪图片一律拒绝', async (t) => {
   sandbox(t)
-  const path = savePainting(PNG, '旧画'), file = basename(path)
-  const context = { chat: privateChat, hub: { referenceImage: () => { throw new Error('不该查询聊天') } } }
+  const path = savePainting(PNG, '旧画'),
+    file = basename(path)
+  const context = {
+    chat: privateChat,
+    hub: {
+      referenceImage: () => {
+        throw new Error('不该查询聊天')
+      },
+    },
+  }
   assert.deepEqual(await resolveDrawImage(file, context), PNG)
-  for (const ref of [path, '../secret.png', '..\\secret.png', 'C:\\secret.png', 'C:/secret.png', '/tmp/secret.png', 'https://image.example/a.png', 'file:///tmp/secret.png', 'base64://' + b64, 'a.png\0', { file }]) {
+  for (const ref of [
+    path,
+    '../secret.png',
+    '..\\secret.png',
+    'C:\\secret.png',
+    'C:/secret.png',
+    '/tmp/secret.png',
+    'https://image.example/a.png',
+    'file:///tmp/secret.png',
+    'base64://' + b64,
+    'a.png\0',
+    { file },
+  ]) {
     await assert.rejects(resolveDrawImage(ref, context), /只接受/)
   }
   writeFileSync(path, '不是图片')
@@ -158,16 +271,30 @@ test('图库只接受文件名；任意路径、URL、base64 输入、伪图片�
 
 function mediaHub(t) {
   sandbox(t)
-  const cfg = normalize({ owners: [{ platform: 'qq', userId: String(OWNER) }], enabled: false, titleFilter: { enabled: false }, stickers: { collect: false }, inboundAccess: { privateUsers: ['10000002'].map(id => ({ platform: 'qq', botId: 'adapter-onebot', id })), groups: ['123'].map(id => ({ platform: 'qq', botId: 'adapter-onebot', id })) } })
+  const cfg = normalize({
+    owners: [{ platform: 'qq', userId: String(OWNER) }],
+    enabled: false,
+    titleFilter: { enabled: false },
+    stickers: { collect: false },
+    inboundAccess: {
+      privateUsers: ['10000002'].map((id) => ({ platform: 'qq', botId: 'adapter-onebot', id })),
+      groups: ['123'].map((id) => ({ platform: 'qq', botId: 'adapter-onebot', id })),
+    },
+  })
   const hub = createHub({ dsh: {}, getConfig: () => cfg, log, onebot: {}, stickers: {} })
   t.after(() => hub.dispose())
   return hub
 }
-const send = (hub, buf, user = OWNER, group = '') => hub.onMessage({
-  message_type: group ? 'group' : 'private', self_id: BOT, user_id: user, sender: { nickname: '测试' },
-  ...(group ? { group_id: group } : {}), message_id: 1,
-  message: [{ type: 'image', data: { file: 'base64://' + buf.toString('base64') } }],
-})
+const send = (hub, buf, user = OWNER, group = '') =>
+  hub.onMessage({
+    message_type: group ? 'group' : 'private',
+    self_id: BOT,
+    user_id: user,
+    sender: { nickname: '测试' },
+    ...(group ? { group_id: group } : {}),
+    message_id: 1,
+    message: [{ type: 'image', data: { file: 'base64://' + buf.toString('base64') } }],
+  })
 
 test('last 复用 hub 最近图片：群 / 私聊隔离，取当前聊天最新一张，不限定主人', async (t) => {
   const hub = mediaHub(t)
@@ -176,12 +303,20 @@ test('last 复用 hub 最近图片：群 / 私聊隔离，取当前聊天最新�
   await send(hub, OTHER, '10000002', '123')
   assert.deepEqual(await resolveDrawImage('last', { hub, chat: privateChat }), PNG)
   assert.deepEqual(await resolveDrawImage('对方最近发的图', { hub, chat: groupChat }), OTHER)
-  await assert.rejects(resolveDrawImage('last', { hub, chat: { chatId: 'group:999#qq/adapter-onebot' } }), /没有收到图片/)
+  await assert.rejects(
+    resolveDrawImage('last', { hub, chat: { chatId: 'group:999#qq/adapter-onebot' } }),
+    /没有收到图片/,
+  )
 })
 
 test('last 保留同一条消息中照片 / 表情的先后顺序，不把更早的照片当最后一张', async (t) => {
   const hub = mediaHub(t)
-  await hub.onMessage({ message_type: 'private', self_id: BOT, user_id: OWNER, sender: { nickname: '测试' }, message_id: 2,
+  await hub.onMessage({
+    message_type: 'private',
+    self_id: BOT,
+    user_id: OWNER,
+    sender: { nickname: '测试' },
+    message_id: 2,
     message: [
       { type: 'image', data: { file: 'base64://' + b64 } },
       { type: 'image', data: { file: 'base64://' + OTHER.toString('base64'), sub_type: 1 } },
@@ -196,66 +331,166 @@ test('last 沿用 30 分钟有效期，取不到图就报错', async (t) => {
   t.mock.method(Date, 'now', () => now)
   await send(hub, PNG)
   now += 30 * 60_000
-  await assert.rejects(resolveDrawImage('last', { hub, chat: privateChat }), /最近半小时没有收到图片/)
+  await assert.rejects(
+    resolveDrawImage('last', { hub, chat: privateChat }),
+    /最近半小时没有收到图片/,
+  )
 })
 
 test('quote 复用 hub 引用解析缓存，按聊天隔离，支持私聊并保留短期有效期', async (t) => {
   sandbox(t)
-  let now = 1_800_000_000_000, gets = 0
+  let now = 1_800_000_000_000,
+    gets = 0
   t.mock.method(Date, 'now', () => now)
-  const cfg = normalize({ enabled: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
+  const cfg = normalize({
+    enabled: true,
+    owners: [{ platform: 'qq', userId: String(OWNER) }],
     merge: { enabled: true, waitSec: 3600, maxSec: 3600 },
-    titleFilter: { enabled: false }, stickers: { collect: false }, inboundAccess: { groups: ['123', '456'].map(id => ({ platform: 'qq', botId: 'adapter-onebot', id })) },
+    titleFilter: { enabled: false },
+    stickers: { collect: false },
+    inboundAccess: {
+      groups: ['123', '456'].map((id) => ({ platform: 'qq', botId: 'adapter-onebot', id })),
+    },
   })
-  const hub = createHub({ dsh: {}, getConfig: () => cfg, log, stickers: {},
+  const hub = createHub({
+    dsh: {},
+    getConfig: () => cfg,
+    log,
+    stickers: {},
     hooks: { groupDecide: () => ({ reply: false }) },
-    onebot: { call: async (action) => {
-      assert.equal(action, 'get_msg')
-      gets++
-      return { message_id: '42', message_type: gets < 3 ? 'group' : 'private', group_id: gets === 1 ? '123' : gets === 2 ? '456' : undefined,
-        user_id: OWNER, sender: { user_id: OWNER }, message: [{ type: 'image', data: { file: 'base64://' + (gets === 2 ? OTHER : PNG).toString('base64') } }] }
-    } },
+    onebot: {
+      call: async (action) => {
+        assert.equal(action, 'get_msg')
+        gets++
+        return {
+          message_id: '42',
+          message_type: gets < 3 ? 'group' : 'private',
+          group_id: gets === 1 ? '123' : gets === 2 ? '456' : undefined,
+          user_id: OWNER,
+          sender: { user_id: OWNER },
+          message: [
+            {
+              type: 'image',
+              data: { file: 'base64://' + (gets === 2 ? OTHER : PNG).toString('base64') },
+            },
+          ],
+        }
+      },
+    },
   })
   t.after(() => hub.dispose())
-  const quote = (group = '', id = '42') => hub.onMessage({
-    message_type: group ? 'group' : 'private', self_id: BOT, user_id: OWNER, sender: { nickname: '测试' },
-    ...(group ? { group_id: group } : {}), message_id: '99',
-    message: [{ type: 'reply', data: { id } }, { type: 'text', data: { text: '参考引用的图' } }],
-  })
+  const quote = (group = '', id = '42') =>
+    hub.onMessage({
+      message_type: group ? 'group' : 'private',
+      self_id: BOT,
+      user_id: OWNER,
+      sender: { nickname: '测试' },
+      ...(group ? { group_id: group } : {}),
+      message_id: '99',
+      message: [
+        { type: 'reply', data: { id } },
+        { type: 'text', data: { text: '参考引用的图' } },
+      ],
+    })
   await quote('123')
-  await quote('456') // 相同 message_id 在另一个聊天必须重新按该聊天解析。
+  await quote('456')
   assert.equal(gets, 2)
   assert.deepEqual(await hub.referenceImage(groupChat, 'quote'), PNG)
-  assert.deepEqual(await hub.referenceImage({ chatId: 'group:456#qq/adapter-onebot' }, 'quote'), OTHER)
+  assert.deepEqual(
+    await hub.referenceImage({ chatId: 'group:456#qq/adapter-onebot' }, 'quote'),
+    OTHER,
+  )
   await assert.rejects(hub.referenceImage(privateChat, 'quote'), /没有可用的引用图片/)
   await quote()
   assert.deepEqual(await hub.referenceImage(privateChat, 'quote'), PNG)
   assert.equal(gets, 3)
-  assert.deepEqual(hub.recentMedia(privateChat.chatId), [], '引用图仍放原有引用缓存，不另存一份最近媒体')
+  assert.deepEqual(
+    hub.recentMedia(privateChat.chatId),
+    [],
+    '引用图仍放原有引用缓存，不另存一份最近媒体',
+  )
   now += 30 * 60_000
   await assert.rejects(hub.referenceImage(privateChat, 'quote'), /没有可用的引用图片/)
 })
 
 function drawTool(cfg, overrides = {}) {
   let build
-  const generated = [], sent = [], events = [], references = [], prompts = []
+  const generated = [],
+    sent = [],
+    events = [],
+    references = [],
+    prompts = []
   const hub = {
     turnSendersAllOwner: () => true,
     sendText: async () => ({ message_id: 1 }),
-    referenceImage: async (chat, source) => { references.push({ chat, source }); return PNG },
-    sendSegments: async (...args) => { sent.push(args); return { message_id: 1 } },
+    referenceImage: async (chat, source) => {
+      references.push({ chat, source })
+      return PNG
+    },
+    sendSegments: async (...args) => {
+      sent.push(args)
+      return { message_id: 1 }
+    },
     canSeeImages: async () => false,
     ...overrides,
   }
-  installImageGen({ root: { config: cfg, read: () => cfg }, logger: log, harness: {}, effect() {}, provide() {}, prompt() {}, lazy: () => ({ addEvent: (event) => events.push(event) }),
-    server: { get() {}, post() {} }, on: (event, fn) => { if (event === 'prompt') prompts.push(fn) }, tool: (fn) => { build = fn },
-    ...hostCtx({ hub, local: { active: () => true, call: async (slot, args) => { generated.push({ slot, args }); return OTHER } } }),
+  installImageGen({
+    root: { config: cfg, read: () => cfg },
+    logger: log,
+    harness: {},
+    effect() {},
+    provide() {},
+    prompt() {},
+    lazy: () => ({ addEvent: (event) => events.push(event) }),
+    server: { get() {}, post() {} },
+    on: (event, fn) => {
+      if (event === 'prompt') prompts.push(fn)
+    },
+    tool: (fn) => {
+      build = fn
+    },
+    ...hostCtx({
+      hub,
+      local: {
+        active: () => true,
+        call: async (slot, args) => {
+          generated.push({ slot, args })
+          return OTHER
+        },
+      },
+    }),
   })
-  return { tool: build({ target: { platform: 'qq', botId: 'adapter-onebot', type: 'private', id: privateChat.userId }, chat: privateChat, sessionId: 'img-test' }), generated, sent, events, references, prompt: (content, chat) => prompts.reduce((out, fn) => fn(out, { chat, target: { platform: 'qq', botId: 'adapter-onebot', type: chat.kind, id: chat.groupId ?? chat.userId }, sessionId: 'img-test' }), content) }
+  return {
+    tool: build({
+      target: { platform: 'qq', botId: 'adapter-onebot', type: 'private', id: privateChat.userId },
+      chat: privateChat,
+      sessionId: 'img-test',
+    }),
+    generated,
+    sent,
+    events,
+    references,
+    prompt: (content, chat) =>
+      prompts.reduce(
+        (out, fn) =>
+          fn(out, {
+            chat,
+            target: {
+              platform: 'qq',
+              botId: 'adapter-onebot',
+              type: chat.kind,
+              id: chat.groupId ?? chat.userId,
+            },
+            sessionId: 'img-test',
+          }),
+        content,
+      ),
+  }
 }
 
 test('draw_image 的 image 可选；quote 来源传递；沿用发送、存盘、经历和 seeOwn', async (t) => {
-  const dir = sandbox(t), cfg = config({ seeOwn: false })
+  const dir = sandbox(t),
+    cfg = config({ seeOwn: false })
   const s = drawTool(cfg)
   assert.ok(!s.tool.parameters.required.includes('image'))
   const out = await s.tool.execute({ prompt: '换个颜色', image: 'quote' })
@@ -291,7 +526,17 @@ test('ownerOnly 和 img2img 在读图前检查；拒绝时不生成、不发送�
     assert.equal(s.references.length + s.generated.length + s.sent.length + s.events.length, 0)
   }
   let calls = 0
-  const gen = createImageGen({ getConfig: () => config({ img2img: false }), log, local: { active: () => true, call: async () => { calls++; return PNG } } })
+  const gen = createImageGen({
+    getConfig: () => config({ img2img: false }),
+    log,
+    local: {
+      active: () => true,
+      call: async () => {
+        calls++
+        return PNG
+      },
+    },
+  })
   await assert.rejects(gen.generate('猫', { image: PNG }), /参考图功能已关闭/)
   assert.equal(calls, 0)
   assert.equal(normalize({}).imageGen.img2img, true)
@@ -307,7 +552,8 @@ test('工具拒绝任意路径，不调用生成服务，也不发送或记成�
 })
 
 test('发送失败沿用原流程：不保存画作、不记成功经历', async (t) => {
-  const dir = sandbox(t), s = drawTool(config(), { sendSegments: async () => false })
+  const dir = sandbox(t),
+    s = drawTool(config(), { sendSegments: async () => false })
   const out = await s.tool.execute({ prompt: '猫', image: 'last' })
   assert.equal(out.ok, false)
   assert.match(out.message, /没有发出去/)
@@ -315,7 +561,7 @@ test('发送失败沿用原流程：不保存画作、不记成功经历', async
   assert.ok(!readdirSync(dir).includes('imagegen'))
 })
 
-test('绘图说明区分本轮权限与参考图来源，工具定义不随请求者改变', t => {
+test('绘图说明区分本轮权限与参考图来源，工具定义不随请求者改变', (t) => {
   sandbox(t)
   const owner = drawTool(config()).tool
   const guest = drawTool(config(), { turnSendersAllOwner: () => false }).tool
@@ -324,17 +570,22 @@ test('绘图说明区分本轮权限与参考图来源，工具定义不随请�
   assert.match(owner.description, /群聊和私聊都支持绘图/)
   assert.match(owner.description, /不要沿用旧轮次的拒绝结论/)
   assert.match(owner.parameters.properties.image.description, /引用机器人的文字回复不等于引用原图/)
-  assert.match(owner.parameters.properties.image.description, /只有确定最近一张就是目标图时才用 last/)
+  assert.match(
+    owner.parameters.properties.image.description,
+    /只有确定最近一张就是目标图时才用 last/,
+  )
 })
 
-test('引用文字缺图时不静默改用 last 或无参考生成；新请求可使用明确底图', async t => {
+test('引用文字缺图时不静默改用 last 或无参考生成；新请求可使用明确底图', async (t) => {
   sandbox(t)
   const sources = []
-  const s = drawTool(config(), { referenceImage: async (_chat, source) => {
-    sources.push(source)
-    if (source === 'quote') throw new Error('当前聊天没有可用的引用图片，请引用带图的消息再试')
-    return PNG
-  } })
+  const s = drawTool(config(), {
+    referenceImage: async (_chat, source) => {
+      sources.push(source)
+      if (source === 'quote') throw new Error('当前聊天没有可用的引用图片，请引用带图的消息再试')
+      return PNG
+    },
+  })
   const missing = await s.tool.execute({ prompt: '修改这张图', image: 'quote' })
   assert.equal(missing.ok, false)
   assert.match(missing.message, /没有可用的引用图片/)
@@ -347,13 +598,17 @@ test('引用文字缺图时不静默改用 last 或无参考生成；新请求�
   assert.equal(s.generated[0].args.image, b64)
 })
 
-
-test('参考图提示追加在本条消息后，不改原消息、不改历史或工具前缀', t => {
+test('参考图提示追加在本条消息后，不改原消息、不改历史或工具前缀', (t) => {
   sandbox(t)
   const cfg = config()
-  const owner = drawTool(cfg), guest = drawTool(cfg, { turnSendersAllOwner: () => false })
-  const original = [{ type: 'text', text: '请改这张图' }, { type: 'image', attachment: 'test-image' }]
-  const out = owner.prompt(original, groupChat), text = out.at(-1).text
+  const owner = drawTool(cfg),
+    guest = drawTool(cfg, { turnSendersAllOwner: () => false })
+  const original = [
+    { type: 'text', text: '请改这张图' },
+    { type: 'image', attachment: 'test-image' },
+  ]
+  const out = owner.prompt(original, groupChat),
+    text = out.at(-1).text
   assert.match(text, /新画以请求者指定的人物或作品为准.*优先用目标图旁的 msg 编号/)
   assert.match(text, /不能省略参考图生成一张新图来代替/)
   assert.deepEqual(out.slice(0, -1), original)
@@ -364,13 +619,21 @@ test('参考图提示追加在本条消息后，不改原消息、不改历史�
   assert.deepEqual(owner.prompt(original, { kind: 'system' }), original)
 })
 
-const sendReference = (hub, mid, buffers, user = OWNER, group = '123') => hub.onMessage({
-  message_type: group ? 'group' : 'private', self_id: BOT, user_id: user, sender: { nickname: '测试' },
-  ...(group ? { group_id: group } : {}), message_id: mid,
-  message: buffers.map((buf, i) => ({ type: 'image', data: { file: 'base64://' + buf.toString('base64'), sub_type: i ? 1 : 0 } })),
-})
+const sendReference = (hub, mid, buffers, user = OWNER, group = '123') =>
+  hub.onMessage({
+    message_type: group ? 'group' : 'private',
+    self_id: BOT,
+    user_id: user,
+    sender: { nickname: '测试' },
+    ...(group ? { group_id: group } : {}),
+    message_id: mid,
+    message: buffers.map((buf, i) => ({
+      type: 'image',
+      data: { file: 'base64://' + buf.toString('base64'), sub_type: i ? 1 : 0 },
+    })),
+  })
 
-test('msg 绑定具体消息图片；群友插图后仍取原图，last 保持旧语义', async t => {
+test('msg 绑定具体消息图片；群友插图后仍取原图，last 保持旧语义', async (t) => {
   const hub = mediaHub(t)
   await sendReference(hub, '-101', [PNG])
   await sendReference(hub, '102', [OTHER], '10000002')
@@ -382,7 +645,7 @@ test('msg 绑定具体消息图片；群友插图后仍取原图，last 保持�
   await assert.rejects(resolveDrawImage('msg:999999:1', { hub, chat: groupChat }), /指定图片/)
 })
 
-test('msg 按原消息顺序区分照片与表情，失效后不回退到其他图片', async t => {
+test('msg 按原消息顺序区分照片与表情，失效后不回退到其他图片', async (t) => {
   const hub = mediaHub(t)
   let now = 1_800_000_000_000
   t.mock.method(Date, 'now', () => now)
@@ -399,19 +662,35 @@ test('msg 按原消息顺序区分照片与表情，失效后不回退到其他�
   await assert.rejects(resolveDrawImage('msg:203:1', { hub, chat: groupChat }), /缓存淘汰/)
 })
 
-test('msg 随原缓存恢复；旧格式缓存仍支持 last，不凭空补编号', async t => {
+test('msg 随原缓存恢复；旧格式缓存仍支持 last，不凭空补编号', async (t) => {
   const hub = mediaHub(t)
   await sendReference(hub, '401', [PNG, OTHER])
   hub.dispose()
-  const cfg = normalize({ owners: [{ platform: 'qq', userId: String(OWNER) }], enabled: false, inboundAccess: { groups: ['123'].map(id => ({ platform: 'qq', botId: 'adapter-onebot', id })) } })
+  const cfg = normalize({
+    owners: [{ platform: 'qq', userId: String(OWNER) }],
+    enabled: false,
+    inboundAccess: {
+      groups: ['123'].map((id) => ({ platform: 'qq', botId: 'adapter-onebot', id })),
+    },
+  })
   const restored = createHub({ dsh: {}, getConfig: () => cfg, log, onebot: {}, stickers: {} })
   t.after(() => restored.dispose())
   assert.deepEqual(await resolveDrawImage('msg:401:1', { hub: restored, chat: groupChat }), PNG)
   assert.deepEqual(await resolveDrawImage('msg:401:2', { hub: restored, chat: groupChat }), OTHER)
   restored.dispose()
-  const file = join(process.env.AURABOT_DATA_DIR, 'bots', 'qq-adapter-onebot', 'media', BOT, 'recent-media.json')
+  const file = join(
+    process.env.AURABOT_DATA_DIR,
+    'bots',
+    'qq-adapter-onebot',
+    'media',
+    BOT,
+    'recent-media.json',
+  )
   const legacy = JSON.parse(readFileSync(file, 'utf8'))
-  for (const item of legacy[groupChat.chatId]) { delete item.messageId; delete item.imageIndex }
+  for (const item of legacy[groupChat.chatId]) {
+    delete item.messageId
+    delete item.imageIndex
+  }
   writeFileSync(file, JSON.stringify(legacy))
   const old = createHub({ dsh: {}, getConfig: () => cfg, log, onebot: {}, stickers: {} })
   t.after(() => old.dispose())
@@ -419,7 +698,7 @@ test('msg 随原缓存恢复；旧格式缓存仍支持 last，不凭空补编�
   await assert.rejects(resolveDrawImage('msg:401:1', { hub: old, chat: groupChat }), /指定图片/)
 })
 
-test('精确图片编号沿用权限、发送和存图流程，不获权不读图', async t => {
+test('精确图片编号沿用权限、发送和存图流程，不获权不读图', async (t) => {
   sandbox(t)
   const allowed = drawTool(config())
   const result = await allowed.tool.execute({ prompt: '改这张图', image: 'msg:-501:2' })
@@ -430,7 +709,7 @@ test('精确图片编号沿用权限、发送和存图流程，不获权不读�
   assert.equal(denied.references.length + denied.generated.length, 0)
 })
 
-test('标签紧贴对应图片，发送者/编号只进入新消息，未知来源不误标', t => {
+test('标签紧贴对应图片，发送者/编号只进入新消息，未知来源不误标', (t) => {
   sandbox(t)
   const recent = [
     { messageId: '-601', imageIndex: 1, userId: OWNER },
@@ -451,7 +730,8 @@ test('标签紧贴对应图片，发送者/编号只进入新消息，未知来�
   assert.equal(out[4], original[2])
   assert.equal(out[5], original[3], '未绑定的合并转发图不借用同名附件编号')
   assert.equal(original.length, 4)
-  const description = s.tool.description, parameters = JSON.stringify(s.tool.parameters)
+  const description = s.tool.description,
+    parameters = JSON.stringify(s.tool.parameters)
   recent.push({ messageId: '603', imageIndex: 1, userId: '10000003' })
   s.prompt([{ type: 'image', name: 'qqref-603-1' }], groupChat)
   assert.equal(s.tool.description, description)
@@ -460,8 +740,19 @@ test('标签紧贴对应图片，发送者/编号只进入新消息，未知来�
 
 test('构图：OpenAI 兼容接口用真实尺寸（1024x1536 / 1536x1024）', async () => {
   const seen = []
-  const fetchImpl = async (url, init) => { seen.push({ url, body: JSON.parse(init.body) }); return new Response(JSON.stringify({ data: [{ b64_json: b64 }] }), { status: 200 }) }
-  const cfg = normalize({ imageGen: { enabled: true, provider: 'openai', baseUrl: 'https://api.example.com/v1', model: 'img-1', size: '1024x1024' } })
+  const fetchImpl = async (url, init) => {
+    seen.push({ url, body: JSON.parse(init.body) })
+    return new Response(JSON.stringify({ data: [{ b64_json: b64 }] }), { status: 200 })
+  }
+  const cfg = normalize({
+    imageGen: {
+      enabled: true,
+      provider: 'openai',
+      baseUrl: 'https://api.example.com/v1',
+      model: 'img-1',
+      size: '1024x1024',
+    },
+  })
   const gen = createImageGen({ getConfig: () => cfg, log, fetchImpl })
   await gen.generate('猫', { shape: 'portrait' })
   assert.equal(seen[0].body.size, '1024x1536')

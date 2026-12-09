@@ -1,4 +1,3 @@
-// SVG paths use the same 24 × 24 coordinate system as registered console pages.
 export const configIcons = {
   manage: 'M4 5h6v6H4zM14 5h6v6h-6zM4 15h6v5H4zM14 15h6v5h-6z',
   connect: 'M3 7h7l2 2h9v11H3zM3 7V5h7l2 2',

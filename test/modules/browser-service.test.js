@@ -11,22 +11,38 @@ test('配置无效的浏览器路径时显示错误并保留自动发现的候�
   assert.match(status.message, /自定义路径/)
 })
 
-test('本机浏览器服务使用原生页面，回收闲置页并保留活动页', async t => {
-  if (!browserStatus().found) { t.skip('本机没有安装 Chromium'); return }
+test('本机浏览器服务使用原生页面，回收闲置页并保留活动页', async (t) => {
+  if (!browserStatus().found) {
+    t.skip('本机没有安装 Chromium')
+    return
+  }
   const services = new Map()
   let sweep, dispose
   const config = { browser: { idleMinutes: 10, executablePath: '' } }
   const lifetime = new AbortController()
   apply({
     scope: createPluginScope(lifetime.signal),
-    root: { config }, provide: (name, value) => services.set(name, value),
-    on: (event, fn) => { dispose = () => { lifetime.abort(); return fn() } }, setInterval: (fn, _ms) => { sweep = fn },
+    root: { config },
+    provide: (name, value) => services.set(name, value),
+    on: (event, fn) => {
+      dispose = () => {
+        lifetime.abort()
+        return fn()
+      }
+    },
+    setInterval: (fn, _ms) => {
+      sweep = fn
+    },
   })
   t.after(() => dispose())
   const service = services.get('puppeteer')
   const browser = await service.launch({ headless: true })
-  const idle = await browser.newPage(), active = await browser.newPage()
-  await Promise.all([idle.goto('data:text/html,<title>Idle</title>'), active.goto('data:text/html,<title>Active</title>')])
+  const idle = await browser.newPage(),
+    active = await browser.newPage()
+  await Promise.all([
+    idle.goto('data:text/html,<title>Idle</title>'),
+    active.goto('data:text/html,<title>Active</title>'),
+  ])
   assert.equal(await active.title(), 'Active')
   const start = Date.now()
   let time = start

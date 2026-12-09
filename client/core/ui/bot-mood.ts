@@ -103,11 +103,17 @@ export function resolveBotPersonaId(
     const matched = boundPersona(cfg || {}, { platform, botId: instanceId, type: 'group', id: '' })
     if (matched && matched !== fallback) return matched
   }
-  return boundPersona(cfg || {}, { platform, botId: botId || instanceId, type: 'group', id: '' }) || fallback
+  return (
+    boundPersona(cfg || {}, { platform, botId: botId || instanceId, type: 'group', id: '' }) ||
+    fallback
+  )
 }
 
 function normalizeMoodSummary(raw: any): BotMoodSummary {
-  const value = Math.max(0, Math.min(100, Number.isFinite(Number(raw?.value)) ? Math.round(Number(raw.value)) : 60))
+  const value = Math.max(
+    0,
+    Math.min(100, Number.isFinite(Number(raw?.value)) ? Math.round(Number(raw.value)) : 60),
+  )
   return {
     value,
     label: String(raw?.label || '平平常常'),
@@ -119,10 +125,11 @@ function normalizeMoodSummary(raw: any): BotMoodSummary {
   }
 }
 
-/** 概览页与心情页共用的 bot 心情数据源（复用框架级 bot 列表 + /mood/bots 实时数据）。 */
 export function buildBotMoodRows(st: any, draft?: any, fetchedBots?: any[] | null): BotMoodRow[] {
   const cfg = st?.config || {}
-  const personas: Array<{ id: string; name?: string }> = Array.isArray(st?.personas) ? st.personas : []
+  const personas: Array<{ id: string; name?: string }> = Array.isArray(st?.personas)
+    ? st.personas
+    : []
   const connections: any[] = (Array.isArray(st?.connections) ? st.connections : []).filter(
     (row) => row && row.instanceId !== sandboxAdapterId && row.platform !== 'sandbox',
   )
@@ -136,7 +143,6 @@ export function buildBotMoodRows(st: any, draft?: any, fetchedBots?: any[] | nul
     moodMap.set(botMoodKey(item.platform, item.botId), item)
   }
 
-  // 复用 59 提供的框架级 bot 列表能力，补齐已保存覆盖但暂未出现在 connections 的条目
   const scopeOptions = collectBotScopeOptions(st, draft || cfg, 'mood')
   const ordered = new Map<string, { platform: string; botId: string; conn?: any; moodRaw?: any }>()
 
@@ -152,7 +158,8 @@ export function buildBotMoodRows(st: any, draft?: any, fetchedBots?: any[] | nul
     ordered.set(key, { platform: item.platform, botId: item.botId, moodRaw: item })
   }
   for (const opt of scopeOptions) {
-    if (!opt.platform || !opt.botId || opt.platform === 'sandbox' || opt.botId === sandboxAdapterId) continue
+    if (!opt.platform || !opt.botId || opt.platform === 'sandbox' || opt.botId === sandboxAdapterId)
+      continue
     const key = botMoodKey(opt.platform, opt.botId)
     if (ordered.has(key)) continue
     ordered.set(key, { platform: opt.platform, botId: opt.botId, moodRaw: moodMap.get(key) })
@@ -178,7 +185,9 @@ export function buildBotMoodRows(st: any, draft?: any, fetchedBots?: any[] | nul
     const displayId = String(accountNumber(pseudoRow) || botId)
     const isDisabled = !isAccountEnabled(pseudoRow)
     const status = String(pseudoRow.status || (isDisabled ? 'disabled' : 'offline'))
-    const stage = String(pseudoRow.stage || (status === 'online' ? 'connected' : isDisabled ? 'disabled' : 'offline'))
+    const stage = String(
+      pseudoRow.stage || (status === 'online' ? 'connected' : isDisabled ? 'disabled' : 'offline'),
+    )
     const isOnline = !isDisabled && status === 'online' && stage === 'connected'
     const statusText = isDisabled
       ? '已停用'
@@ -186,11 +195,13 @@ export function buildBotMoodRows(st: any, draft?: any, fetchedBots?: any[] | nul
         ? '在线'
         : STATUS_TEXT[status] || pseudoRow.reason || '离线'
     const statusDot = isDisabled ? '' : STATUS_DOT[status] || ''
-    const personaId = moodRaw?.personaId || resolveBotPersonaId(cfg, {
-      platform,
-      botId,
-      instanceId: pseudoRow.instanceId,
-    })
+    const personaId =
+      moodRaw?.personaId ||
+      resolveBotPersonaId(cfg, {
+        platform,
+        botId,
+        instanceId: pseudoRow.instanceId,
+      })
     const personaName =
       moodRaw?.personaName ||
       personas.find((item) => item.id === personaId)?.name ||
@@ -225,13 +236,16 @@ export function buildBotMoodRows(st: any, draft?: any, fetchedBots?: any[] | nul
     if (!row.personaId) continue
     row.sharedPersonaPeers = rows
       .filter((other) => other.key !== row.key && other.personaId === row.personaId)
-      .map((other) => ({ key: other.key, displayName: other.displayName, displayId: other.displayId }))
+      .map((other) => ({
+        key: other.key,
+        displayName: other.displayName,
+        displayId: other.displayId,
+      }))
   }
 
   return rows
 }
 
-/** 解析某一行 bot 可用的在线主人私聊列表：主主人（role=5）排在最前。 */
 export function onlineOwnersForBot(cfg: any, row: BotMoodRow): BotOwnerOption[] {
   if (!row.isOnline || !row.selfId || !row.platform || !row.botId) return []
   const matched: Array<{ userId: string; role: 4 | 5; note: string; order: number }> = []
@@ -250,7 +264,7 @@ export function onlineOwnersForBot(cfg: any, row: BotMoodRow): BotOwnerOption[] 
       order,
     })
   })
-  matched.sort((a, b) => (b.role - a.role) || (a.order - b.order))
+  matched.sort((a, b) => b.role - a.role || a.order - b.order)
   return matched.map((owner) => {
     const roleTag = owner.role === 5 ? '主主人' : '主人'
     const noteText = owner.note ? `${owner.note}（${owner.userId}）` : owner.userId

@@ -9,7 +9,12 @@ function key(target: Target, selfId: string) {
   return JSON.stringify([target.platform, target.botId, selfId, target.type, target.id])
 }
 
-export function modelPreferences(file: string, list: ChatModelConfig['list'], active = () => true, writeEffort?: (target: Target, choice: ChatModelChoice, effort: string) => void): ChatModelConfig {
+export function modelPreferences(
+  file: string,
+  list: ChatModelConfig['list'],
+  active = () => true,
+  writeEffort?: (target: Target, choice: ChatModelChoice, effort: string) => void,
+): ChatModelConfig {
   let choices: Record<string, ChatModelChoice> = readJson(file, {})
   let available: Set<string> | undefined
   const modelKey = (choice: ChatModelChoice) => JSON.stringify([choice.provider, choice.model])
@@ -25,7 +30,8 @@ export function modelPreferences(file: string, list: ChatModelConfig['list'], ac
     },
     setEffort(target, selfId, choice, effort) {
       const selected = choices[key(target, selfId)]
-      if (!active() || !selected || modelKey(selected) !== modelKey(choice)) throw Error('会话模型已更改')
+      if (!active() || !selected || modelKey(selected) !== modelKey(choice))
+        throw Error('会话模型已更改')
       if (!writeEffort) throw Error('当前宿主没有提供思考强度设置')
       writeEffort(target, choice, effort)
     },

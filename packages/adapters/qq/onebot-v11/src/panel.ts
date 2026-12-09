@@ -7,7 +7,11 @@ import { buildFaceIndex } from './face/index.ts'
 
 type Connection = ReturnType<typeof createOneBotConnection>
 type Warmup = ReturnType<typeof createWarmup>
-interface Endpoint { wsUrl: string; httpUrl?: string; selfId?: string }
+interface Endpoint {
+  wsUrl: string
+  httpUrl?: string
+  selfId?: string
+}
 
 const REACT_EMOJIS = [
   { char: '👍', name: '赞', id: '128077' },
@@ -27,9 +31,12 @@ const REACT_EMOJIS = [
 ]
 
 function portOpen(port: number, timeoutMs = 800) {
-  return new Promise<boolean>(resolve => {
+  return new Promise<boolean>((resolve) => {
     const socket = new net.Socket()
-    const finish = (value: boolean) => { socket.destroy(); resolve(value) }
+    const finish = (value: boolean) => {
+      socket.destroy()
+      resolve(value)
+    }
     socket.setTimeout(timeoutMs)
     socket.once('connect', () => finish(true))
     socket.once('timeout', () => finish(false))
@@ -38,7 +45,11 @@ function portOpen(port: number, timeoutMs = 800) {
   })
 }
 
-export function oneBotState(connection: Connection | undefined, warmup: Warmup, endpoint: Endpoint) {
+export function oneBotState(
+  connection: Connection | undefined,
+  warmup: Warmup,
+  endpoint: Endpoint,
+) {
   const state = connection?.client.state ?? (endpoint.wsUrl ? 'stopped' : 'unconfigured')
   const verified = Boolean(connection?.verified)
   const snap = warmup.snapshot()
@@ -48,40 +59,89 @@ export function oneBotState(connection: Connection | undefined, warmup: Warmup, 
     login: verified ? { uin: connection!.login.uin, nickname: connection!.login.nickname } : null,
     wrongAccount: connection?.wrongAccount ?? '',
     endpoint: { wsUrl: endpoint.wsUrl || '', httpUrl: endpoint.httpUrl || '' },
-    warmup: snap.since ? { since: snap.since, seconds: Math.max(0, Math.round((Date.now() - snap.since) / 1000)), phase: snap.phase, label: snap.label } : null,
+    warmup: snap.since
+      ? {
+          since: snap.since,
+          seconds: Math.max(0, Math.round((Date.now() - snap.since) / 1000)),
+          phase: snap.phase,
+          label: snap.label,
+        }
+      : null,
   }
 }
 
 export function oneBotProblem(view: ReturnType<typeof oneBotState>, endpoint: Endpoint) {
   if (view.state === 'connected' && view.verified) return ''
-  if (!endpoint.wsUrl) return '还没填 OneBot 的 WebSocket 地址：填你的 OneBot v11 正向 WebSocket 地址（收消息要靠它；HTTP 可以不填）'
-  if (view.wrongAccount) return `连上的是 ${view.wrongAccount}，不是限定的机器人号 ${endpoint.selfId}，已经断开：让 OneBot 服务登录机器人号，再点「重新连接」`
-  if (view.warmup && view.warmup.seconds < 300) return `网关预热中（已等 ${Math.max(1, view.warmup.seconds)} 秒）：${view.warmup.label || '正在等 OneBot 会话'}`
+  if (!endpoint.wsUrl)
+    return '还没填 OneBot 的 WebSocket 地址：填你的 OneBot v11 正向 WebSocket 地址（收消息要靠它；HTTP 可以不填）'
+  if (view.wrongAccount)
+    return `连上的是 ${view.wrongAccount}，不是限定的机器人号 ${endpoint.selfId}，已经断开：让 OneBot 服务登录机器人号，再点「重新连接」`
+  if (view.warmup && view.warmup.seconds < 300)
+    return `网关预热中（已等 ${Math.max(1, view.warmup.seconds)} 秒）：${view.warmup.label || '正在等 OneBot 会话'}`
   return `连 ${endpoint.wsUrl} 没连上：确认 OneBot 服务开着、地址和 token 填对了（Docker 里要用 DSH 能访问到的主机名 / 端口）`
 }
 
-export function registerOneBotPanel(ctx: PluginContext, endpoint: () => Endpoint, connection: () => Connection | undefined, warmup: Warmup) {
+export function registerOneBotPanel(
+  ctx: PluginContext,
+  endpoint: () => Endpoint,
+  connection: () => Connection | undefined,
+  warmup: Warmup,
+  napukettoState?: () => { mode: 'external' | 'napuketto'; qr: string },
+) {
   const view = () => oneBotState(connection(), warmup, endpoint())
   const bot = () => connection()?.bot
   ctx.server.get('/status', () => {
     const current = view()
-    return { ok: true, ...current, problem: oneBotProblem(current, endpoint()) }
+    const napuketto = napukettoState?.()
+    return {
+      ok: true,
+      ...current,
+      ...(napuketto
+        ? { connectionMode: napuketto.mode, napukettoQr: napuketto.qr || undefined }
+        : {}),
+      problem: oneBotProblem(current, endpoint()),
+    }
   })
   ctx.server.get('/diagnose', async () => {
     const ep = endpoint()
-    const items: Array<{ id: string; label: string; ok: boolean; detail: string; hint: string }> = []
-    const add = (id: string, label: string, ok: unknown, detail: string, hint = '') => items.push({ id, label, ok: Boolean(ok), detail, hint })
-    add('onebot-config', 'OneBot 地址', ep.wsUrl, `WS ${ep.wsUrl || '—'} / HTTP ${ep.httpUrl || '—'}`, '填 OneBot v11 正向 WebSocket 地址（收消息靠它；HTTP 可选）')
-    for (const [kind, url, label] of [['http', ep.httpUrl, 'OneBot HTTP'], ['ws', ep.wsUrl, 'OneBot WebSocket']]) {
+    const items: Array<{ id: string; label: string; ok: boolean; detail: string; hint: string }> =
+      []
+    const add = (id: string, label: string, ok: unknown, detail: string, hint = '') =>
+      items.push({ id, label, ok: Boolean(ok), detail, hint })
+    add(
+      'onebot-config',
+      'OneBot 地址',
+      ep.wsUrl,
+      `WS ${ep.wsUrl || '—'} / HTTP ${ep.httpUrl || '—'}`,
+      '填 OneBot v11 正向 WebSocket 地址（收消息靠它；HTTP 可选）',
+    )
+    for (const [kind, url, label] of [
+      ['http', ep.httpUrl, 'OneBot HTTP'],
+      ['ws', ep.wsUrl, 'OneBot WebSocket'],
+    ]) {
       let port = 0
-      try { port = url ? Number(new URL(url).port || 80) : 0 } catch {}
+      try {
+        port = url ? Number(new URL(url).port || 80) : 0
+      } catch {}
       if (!port) continue
       const open = await portOpen(port)
-      add(`${kind}-port`, `${label} 端口 ${port}`, open, open ? '端口正在监听' : '端口没有监听', '确认 OneBot 服务（NapCat / LLOneBot / Lagrange 等）已启动并监听该端口')
+      add(
+        `${kind}-port`,
+        `${label} 端口 ${port}`,
+        open,
+        open ? '端口正在监听' : '端口没有监听',
+        '确认 OneBot 服务（NapCat / LLOneBot / Lagrange 等）已启动并监听该端口',
+      )
     }
     const current = view()
-    add('gateway', 'OneBot 网关', current.state === 'connected', current.state === 'connected' ? '已连接' : current.state, '连不上时看上面几项，或者点「重新连接」')
-    return { ok: items.every(item => item.ok), items, problem: oneBotProblem(current, ep) }
+    add(
+      'gateway',
+      'OneBot 网关',
+      current.state === 'connected',
+      current.state === 'connected' ? '已连接' : current.state,
+      '连不上时看上面几项，或者点「重新连接」',
+    )
+    return { ok: items.every((item) => item.ok), items, problem: oneBotProblem(current, ep) }
   })
   ctx.server.get('/test', async () => {
     const target = bot()
@@ -91,13 +151,19 @@ export function registerOneBotPanel(ctx: PluginContext, endpoint: () => Endpoint
       const uin = String(info?.user_id ?? '')
       const expected = endpoint().selfId
       const ok = !expected || uin === expected
-      return { ok, message: ok ? `连上了：${info.nickname}（${uin}）` : `连上的是 ${uin}，不是限定的机器人号 ${expected}`, info }
+      return {
+        ok,
+        message: ok
+          ? `连上了：${info.nickname}（${uin}）`
+          : `连上的是 ${uin}，不是限定的机器人号 ${expected}`,
+        info,
+      }
     } catch (error) {
       return { ok: false, message: (error as Error).message }
     }
   })
   ctx.server.get('/faces', async () => {
-    let byId = new Map(FACE_TABLE.map(f => [String(f.id), f.name]))
+    let byId = new Map(FACE_TABLE.map((f) => [String(f.id), f.name]))
     try {
       const r: any = await bot()?.internal('fetch_sys_faces', {}, { timeoutMs: 8000 })
       const built = buildFaceIndex(r?.packs ? r : r?.data)
@@ -105,7 +171,13 @@ export function registerOneBotPanel(ctx: PluginContext, endpoint: () => Endpoint
     } catch (error) {
       ctx.logger.debug('取系统表情目录失败，只用内置的：', (error as Error).message)
     }
-    const faces = [...byId.entries()].map(([id, name]) => ({ id, name, image: 'https://face.viki.moe/png/' + encodeURIComponent(id) + '.png' })).sort((a, b) => Number(a.id) - Number(b.id))
+    const faces = [...byId.entries()]
+      .map(([id, name]) => ({
+        id,
+        name,
+        image: 'https://face.viki.moe/png/' + encodeURIComponent(id) + '.png',
+      }))
+      .sort((a, b) => Number(a.id) - Number(b.id))
     return { ok: true, faces, emojis: REACT_EMOJIS }
   })
   ctx.server.post('/avatar', async (req) => {

@@ -20,7 +20,10 @@ function setup(t, patch = {}, dsh) {
     else process.env.AURABOT_DATA_DIR = previous
   })
   t.mock.timers.enable({ apis: ['Date'], now })
-  const cfg = normalize({ mood: { enabled: true, halfLifeHours: 24, ...patch }, model: { provider: 'p', model: 'm' } })
+  const cfg = normalize({
+    mood: { enabled: true, halfLifeHours: 24, ...patch },
+    model: { provider: 'p', model: 'm' },
+  })
   return { mood: createMood({ getConfig: () => cfg, dsh }), cfg, file: join(dir, 'mood.json') }
 }
 
@@ -54,14 +57,16 @@ test('内联标签 delta=0 且无情绪变动时不刷新旧理由，有实际�
   const { mood } = setup(t)
   mood.nudge(30, '被调侃了')
   t.mock.timers.setTime(now + HOUR)
-  // 无标签或 delta=0 且未指定 mood 时不改理由时间
+
   assert.equal(mood.applyReplyTag('<message>嗯嗯</message>'), null)
   assert.equal(mood.applyReplyTag('<message>好</message><mood delta="0" reason="没波动" />'), null)
   assert.equal(mood.state().reasonAt, now)
   assert.match(mood.contextLine(), /1 小时前因为被调侃了/)
   t.mock.timers.setTime(now + 3 * HOUR)
   assert.doesNotMatch(mood.contextLine(), /因为|被调侃/)
-  const applied = mood.applyReplyTag('<message>嘿嘿</message><mood delta="+5" mood="happy" reason="主人夸她" />')
+  const applied = mood.applyReplyTag(
+    '<message>嘿嘿</message><mood delta="+5" mood="happy" reason="主人夸她" />',
+  )
   assert.ok(applied)
   assert.equal(mood.state().reasonAt, now + 3 * HOUR)
   assert.match(mood.contextLine(), /1 分钟前因为主人夸她/)
@@ -71,7 +76,10 @@ test('旧 mood.json 使用原 at，缺失或无效时间不把旧理由当作新
   const { mood, file } = setup(t)
   writeFileSync(file, JSON.stringify({ value: 95, at: now - HOUR, reason: '旧事', history: [] }))
   assert.match(mood.contextLine(), /1 小时前因为旧事/)
-  writeFileSync(file, JSON.stringify({ value: 95, at: now - 4 * HOUR, reason: '旧事', history: [] }))
+  writeFileSync(
+    file,
+    JSON.stringify({ value: 95, at: now - 4 * HOUR, reason: '旧事', history: [] }),
+  )
   assert.doesNotMatch(mood.contextLine(), /旧事|因为/)
   for (const reasonAt of [0, 'bad', now + 1]) {
     assert.equal(moodReason({ reason: '旧事', at: now, reasonAt }, 90, 60, now), '')
@@ -86,7 +94,10 @@ test('心情衰减回基线、平常状态、关闭模块时都不注入理由�
   assert.equal(mood.current(), 80)
   assert.doesNotMatch(mood.contextLine(), /因为|夸奖/)
   cfg.mood.base = 60
-  writeFileSync(file, JSON.stringify({ value: 60, at: Date.now(), reasonAt: Date.now(), reason: '旧事' }))
+  writeFileSync(
+    file,
+    JSON.stringify({ value: 60, at: Date.now(), reasonAt: Date.now(), reason: '旧事' }),
+  )
   assert.doesNotMatch(mood.contextLine(), /因为|旧事/, '基线附近只保留标签说明，不注入旧理由')
   assert.match(mood.contextLine(), /<mood delta=/)
   cfg.mood.enabled = false
@@ -97,10 +108,16 @@ test('普通聊天和主动搭话共用有时效的心情提示，统一通过 c
   const { cfg } = setup(t)
   const handlers = new Map()
   const reminders = []
-  const mood = moodModule.apply({ scope: { isActive: true }, root: { config: cfg, read: () => cfg }, logger: {}, harness: null,
-    effect: () => {}, services: { has: () => false }, server: { get() {} },
+  const mood = moodModule.apply({
+    scope: { isActive: true },
+    root: { config: cfg, read: () => cfg },
+    logger: {},
+    harness: null,
+    effect: () => {},
+    services: { has: () => false },
+    server: { get() {} },
     on: (event, handler) => handlers.set(event, handler),
-    reminder: { add: fn => reminders.push(fn) },
+    reminder: { add: (fn) => reminders.push(fn) },
     route: () => {},
     context: () => assert.fail('动态心情不得进入常驻上下文'),
   })

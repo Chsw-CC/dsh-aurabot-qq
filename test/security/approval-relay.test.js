@@ -2,17 +2,33 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createApprovalRelay } from '../../src/security/approval.ts'
 
-
 function setup({ over = {}, timeoutMs = 60_000 } = {}) {
   const sent = []
-  const cfg = { enabled: true, approvalViaChat: true, owners: [{ platform: 'qq', userId: '1' }], ...over }
+  const cfg = {
+    enabled: true,
+    approvalViaChat: true,
+    owners: [{ platform: 'qq', userId: '1' }],
+    ...over,
+  }
   const relay = createApprovalRelay({
     getConfig: () => cfg,
-    deliver: async (chatId, text) => { sent.push({ chatId, text }) },
-    chatOfSession: (id) => ({ own: 'private:1#qq/adapter-onebot', group: 'group:9#qq/adapter-onebot', other: 'private:2#qq/adapter-onebot' })[id] || '',
+    deliver: async (chatId, text) => {
+      sent.push({ chatId, text })
+    },
+    chatOfSession: (id) =>
+      ({
+        own: 'private:1#qq/adapter-onebot',
+        group: 'group:9#qq/adapter-onebot',
+        other: 'private:2#qq/adapter-onebot',
+      })[id] || '',
     timeoutMs,
   })
-  const req = (session = 'own', extra = {}) => ({ agent: { session: { id: session } }, toolName: 'bash', reason: '写工作区外的文件', ...extra })
+  const req = (session = 'own', extra = {}) => ({
+    agent: { session: { id: session } },
+    toolName: 'bash',
+    reason: '写工作区外的文件',
+    ...extra,
+  })
   const never = () => new Promise(() => {})
   const unavailable = async () => 'unavailable'
   return { relay, sent, cfg, req, never, unavailable }
@@ -39,7 +55,8 @@ test('回复「取消」就拒绝', async () => {
 test('平时聊天的话不算批准，继续交给她', async () => {
   const { relay, req, unavailable } = setup()
   const p = relay.onRequest(req(), unavailable)
-  for (const word of ['可以', 'ok', '好', '确认一下这个是什么', '不确认']) assert.equal(relay.handleReply('private:1#qq/adapter-onebot', '1', word), false, word)
+  for (const word of ['可以', 'ok', '好', '确认一下这个是什么', '不确认'])
+    assert.equal(relay.handleReply('private:1#qq/adapter-onebot', '1', word), false, word)
   assert.equal(relay.pending(), 1)
   relay.handleReply('private:1#qq/adapter-onebot', '1', '确认')
   await p
@@ -57,7 +74,8 @@ test('别人和群里的回复都批不了', async () => {
 
 test('群聊、别人的私聊、DSH 自己的会话都交回 DSH', async () => {
   const { relay, sent, req } = setup()
-  for (const id of ['group', 'other', 'unknown']) assert.equal(await relay.onRequest(req(id), async () => 'unavailable'), 'unavailable')
+  for (const id of ['group', 'other', 'unknown'])
+    assert.equal(await relay.onRequest(req(id), async () => 'unavailable'), 'unavailable')
   assert.equal(sent.length, 0)
 })
 
@@ -125,19 +143,33 @@ test('问过才算 askedRecently：没走到插件时通知照常发', async () 
 
 test('QQ 不问的 QQ 会话：网页一直没人点，到时间按没批准处理', async () => {
   const relay = createApprovalRelay({
-    getConfig: () => ({ enabled: true, owners: [{ platform: 'qq', userId: '1' }], approvalViaChat: false }),
-    deliver: async () => {}, chatOfSession: (id) => (id === 'dsh' ? '' : 'group:9#qq/adapter-onebot'), timeoutMs: 20,
+    getConfig: () => ({
+      enabled: true,
+      owners: [{ platform: 'qq', userId: '1' }],
+      approvalViaChat: false,
+    }),
+    deliver: async () => {},
+    chatOfSession: (id) => (id === 'dsh' ? '' : 'group:9#qq/adapter-onebot'),
+    timeoutMs: 20,
   })
   const never = () => new Promise(() => {})
   const req = (id) => ({ toolName: 'bash', agent: { session: { id } } })
   assert.equal(await relay.onRequest(req('qq'), never), 'unavailable')
   assert.equal(await relay.onRequest(req('qq'), async () => 'allowed-once'), 'allowed-once')
   let waited = false
-  const dsh = relay.onRequest(req('dsh'), () => new Promise((r) => setTimeout(() => { waited = true; r('rejected') }, 60)))
+  const dsh = relay.onRequest(
+    req('dsh'),
+    () =>
+      new Promise((r) =>
+        setTimeout(() => {
+          waited = true
+          r('rejected')
+        }, 60),
+      ),
+  )
   assert.equal(await dsh, 'rejected')
   assert.ok(waited, 'DSH 自己的会话不加时限')
 })
-
 
 test('等待时长可配：30 秒按「秒」显示，不会出现「0 分钟」', async () => {
   const { relay, sent, req, unavailable } = setup({ timeoutMs: 30_000 })

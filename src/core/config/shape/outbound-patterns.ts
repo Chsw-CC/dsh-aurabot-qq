@@ -10,11 +10,14 @@ export const defaultPatterns = [
   String.raw`-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----`,
 ]
 
-// 已原样保存过整套默认值的实例也应跟随新默认；自定义的顺序和规则由用户维护。
-const previousDefaultPatterns = defaultPatterns.map(pattern =>
-  pattern === credentialPattern ? previousCredentialPattern : pattern)
+const previousDefaultPatterns = defaultPatterns.map((pattern) =>
+  pattern === credentialPattern ? previousCredentialPattern : pattern,
+)
 
 export function usesPreviousDefaultPatterns(patterns: unknown): boolean {
-  return Array.isArray(patterns) && patterns.length === previousDefaultPatterns.length
-    && patterns.every((pattern, i) => pattern === previousDefaultPatterns[i])
+  return (
+    Array.isArray(patterns) &&
+    patterns.length === previousDefaultPatterns.length &&
+    patterns.every((pattern, i) => pattern === previousDefaultPatterns[i])
+  )
 }

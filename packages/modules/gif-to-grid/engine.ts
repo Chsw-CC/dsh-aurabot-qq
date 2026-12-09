@@ -1,10 +1,3 @@
-/**
- * GIF 画面变化智能抽帧与自适应网格拼图引擎：
- * 1. 先以 64x64 灰度快速解码全部帧，按帧间视觉差异（MAD）跳过静止重复片段；
- * 2. 选取动作变化最显著的最多 9 帧关键帧（保序）；
- * 3. 按关键帧数自动选择 1xN / 2x2 / 3x2 / 3x3 紧凑布局，尽量减少空白；
- * 4. 自适应调节质量与格边长，确保输出静态大图体积严格 <= maxSizeKb（上限 1MB）。
- */
 import { execFile } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -24,7 +17,10 @@ export interface GifGridOptions {
   cellMaxSide?: number
   format?: 'jpeg' | 'webp'
   ffmpegPath?: string
-  runFfmpeg?: (args: string[], opts?: { timeoutMs?: number }) => Promise<{ stdout: Buffer; stderr: Buffer }>
+  runFfmpeg?: (
+    args: string[],
+    opts?: { timeoutMs?: number },
+  ) => Promise<{ stdout: Buffer; stderr: Buffer }>
   timeoutMs?: number
 }
 
@@ -48,8 +44,12 @@ export function computeGridLayout(frameCount: number): { cols: number; rows: num
   return { cols: 3, rows: 3 }
 }
 
-/** 计算两帧 64x64 灰度图的归一化平均绝对像素差（0..1）。 */
-export function frameDiff(buf: Buffer, offsetA: number, offsetB: number, pixelCount = FRAME_PIXELS): number {
+export function frameDiff(
+  buf: Buffer,
+  offsetA: number,
+  offsetB: number,
+  pixelCount = FRAME_PIXELS,
+): number {
   let sum = 0
   for (let i = 0; i < pixelCount; i++) {
     sum += Math.abs(buf[offsetA + i] - buf[offsetB + i])
@@ -57,14 +57,13 @@ export function frameDiff(buf: Buffer, offsetA: number, offsetB: number, pixelCo
   return sum / (pixelCount * 255)
 }
 
-/**
- * 按画面变化幅度智能选择关键帧索引（非机械均分）：
- * - 连续几乎静止的片段（diff < threshold）只保留 1 帧代表图；
- * - 候选帧超出 maxFrames 时，保留首尾并按变化幅度峰值均匀覆盖整段动作。
- */
 export function selectMotionKeyframes(
   grayStream: Buffer,
-  { maxFrames = 9, changeThreshold = 0.06, framePixels = FRAME_PIXELS }: { maxFrames?: number; changeThreshold?: number; framePixels?: number } = {},
+  {
+    maxFrames = 9,
+    changeThreshold = 0.06,
+    framePixels = FRAME_PIXELS,
+  }: { maxFrames?: number; changeThreshold?: number; framePixels?: number } = {},
 ): { totalFrames: number; indices: number[] } {
   const totalFrames = Math.floor(grayStream.length / framePixels)
   if (totalFrames <= 0) return { totalFrames: 0, indices: [] }
@@ -96,7 +95,12 @@ export function selectMotionKeyframes(
   } else if (candidates.length > 1) {
     const lastFrame = totalFrames - 1
     if (candidates[candidates.length - 1].index !== lastFrame) {
-      const tailDiff = frameDiff(grayStream, candidates[candidates.length - 1].index * framePixels, lastFrame * framePixels, framePixels)
+      const tailDiff = frameDiff(
+        grayStream,
+        candidates[candidates.length - 1].index * framePixels,
+        lastFrame * framePixels,
+        framePixels,
+      )
       if (tailDiff >= threshold * 0.65) {
         candidates.push({ index: lastFrame, score: tailDiff })
       }
@@ -104,7 +108,7 @@ export function selectMotionKeyframes(
   }
 
   if (candidates.length <= cap) {
-    return { totalFrames, indices: candidates.map(c => c.index) }
+    return { totalFrames, indices: candidates.map((c) => c.index) }
   }
 
   const chosen = new Set<number>([candidates[0].index, candidates[candidates.length - 1].index])
@@ -132,7 +136,7 @@ export class Semaphore {
   }
   async run<T>(task: () => Promise<T>): Promise<T> {
     if (this.active >= this.limit) {
-      await new Promise<void>(resolve => this.queue.push(resolve))
+      await new Promise<void>((resolve) => this.queue.push(resolve))
     }
     this.active++
     try {
@@ -162,8 +166,10 @@ async function invokeFfmpeg(
   return { stdout: Buffer.from(res.stdout), stderr: Buffer.from(res.stderr) }
 }
 
-/** 将 GIF 二进制转为按画面变化抽帧拼接的静态网格大图（体积严格 <= maxSizeKb，最大 1MB）。 */
-export async function gifBufferToGrid(input: Buffer, options: GifGridOptions = {}): Promise<GifGridResult> {
+export async function gifBufferToGrid(
+  input: Buffer,
+  options: GifGridOptions = {},
+): Promise<GifGridResult> {
   if (!Buffer.isBuffer(input) || input.length < 6) throw Error('无效的 GIF 数据')
   const header = input.subarray(0, 6).toString('ascii')
   if (header !== 'GIF87a' && header !== 'GIF89a') throw Error('输入内容不是 GIF 格式')
@@ -200,10 +206,13 @@ export async function gifBufferToGrid(input: Buffer, options: GifGridOptions = {
       options,
     )
 
-    const { totalFrames, indices } = selectMotionKeyframes(grayStream, { maxFrames, changeThreshold })
+    const { totalFrames, indices } = selectMotionKeyframes(grayStream, {
+      maxFrames,
+      changeThreshold,
+    })
     const safeIndices = indices.length ? indices : [0]
     const { cols, rows } = computeGridLayout(safeIndices.length)
-    const selectExpr = safeIndices.map(idx => `eq(n\\,${idx})`).join('+')
+    const selectExpr = safeIndices.map((idx) => `eq(n\\,${idx})`).join('+')
 
     const attempts: Array<{ side: number; quality: number }> =
       format === 'webp'

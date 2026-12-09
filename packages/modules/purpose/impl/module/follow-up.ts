@@ -1,23 +1,74 @@
 import { tokenSet } from '../engine/plan/materials.ts'
 
-/** 根据同一私聊的原话识别明确的拒谈或结果。含糊的线索留给原有生成回合。 */
-const closeTopic = /(?:不想|不要|不用|不必|别再?|不再|先不)(?:跟我|和我)?(?:再)?(?:说|讲|聊|谈|提|问)|不(?:聊|谈|说)(?:这个|这件事)?了|(?:说|聊|谈)到这里|换个话题/
-const reportedOutcome = /(?:很|挺|蛮|非常|特别|一切|比较)顺利|(?:已经|终于)(?:结束|通过|完成|取消)|(?:通过|结束|取消|完成|落选|过关|搞定)了|(?:有|出了)结果了/
+const closeTopic =
+  /(?:不想|不要|不用|不必|别再?|不再|先不)(?:跟我|和我)?(?:再)?(?:说|讲|聊|谈|提|问)|不(?:聊|谈|说)(?:这个|这件事)?了|(?:说|聊|谈)到这里|换个话题/
+const reportedOutcome =
+  /(?:很|挺|蛮|非常|特别|一切|比较)顺利|(?:已经|终于)(?:结束|通过|完成|取消)|(?:通过|结束|取消|完成|落选|过关|搞定)了|(?:有|出了)结果了/
 const stillOpen = /[?？]|如果|希望|但|不过|不知道|还没|不太|并不|仍然|担心|紧张/
 const pointsBack = /这(?:个|事|件事|话题)|刚才的/
-const common = new Set(['今天', '明天', '昨天', '现在', '刚刚', '刚才', '这个', '那个', '事情', '后来', '一下', '有点', '已经', '怎么', '时候', '主人', '自己', '想问', '知道', '还是', '就是', '这件', '件事', '好了', '感觉', '关于', '再说', '我们', '我的', '你的', '他的', '第一', '一次', '一个', '真的', '有个', '这次', '有些'])
+const common = new Set([
+  '今天',
+  '明天',
+  '昨天',
+  '现在',
+  '刚刚',
+  '刚才',
+  '这个',
+  '那个',
+  '事情',
+  '后来',
+  '一下',
+  '有点',
+  '已经',
+  '怎么',
+  '时候',
+  '主人',
+  '自己',
+  '想问',
+  '知道',
+  '还是',
+  '就是',
+  '这件',
+  '件事',
+  '好了',
+  '感觉',
+  '关于',
+  '再说',
+  '我们',
+  '我的',
+  '你的',
+  '他的',
+  '第一',
+  '一次',
+  '一个',
+  '真的',
+  '有个',
+  '这次',
+  '有些',
+])
 
-export function followUpStatus(lines: { at?: number, role: string, text: string }[], topic: string, origin: number, now = Date.now()) {
+export function followUpStatus(
+  lines: { at?: number; role: string; text: string }[],
+  topic: string,
+  origin: number,
+  now = Date.now(),
+) {
   if (!topic) return
   const words = tokenSet(topic)
-  const related = (text: string) => [...tokenSet(text)].some(word => !common.has(word) && words.has(word))
+  const related = (text: string) =>
+    [...tokenSet(text)].some((word) => !common.has(word) && words.has(word))
   let status: 'declined' | 'answered' | undefined
   for (const [i, line] of lines.entries()) {
     if (line.role !== 'user' || !line.at || line.at < origin) continue
     if (closeTopic.test(line.text)) {
-      if (/今天/.test(line.text) && new Date(line.at).toDateString() !== new Date(now).toDateString()) continue
+      if (
+        /今天/.test(line.text) &&
+        new Date(line.at).toDateString() !== new Date(now).toDateString()
+      )
+        continue
       const previous = lines[i - 1]
-      if (related(line.text) || (pointsBack.test(line.text) && previous && related(previous.text))) status = 'declined'
+      if (related(line.text) || (pointsBack.test(line.text) && previous && related(previous.text)))
+        status = 'declined'
     } else if (related(line.text)) {
       if (reportedOutcome.test(line.text) && !stillOpen.test(line.text)) status ??= 'answered'
       else status = undefined

@@ -1,56 +1,135 @@
 import { followUpStatus } from './follow-up.ts'
 import { isOn } from '../../../../../src/core/config/state/switch.ts'
-import { ownerRoom, personRoom, ownerId as configOwner } from '../../../../../src/core/config/owners.ts'
+import {
+  ownerRoom,
+  personRoom,
+  ownerId as configOwner,
+} from '../../../../../src/core/config/owners.ts'
 import { isSharedRoom, roomKey, roomOf } from '../../../../../src/core/bot/room.ts'
 import type { OwnerChannel } from '../../owners.ts'
 import { dataDir, readJson, writeJson } from '../../../../../src/core/store/index.ts'
 import { isSessionBackoff } from '../../../../../src/chat/session-backoff.ts'
 import { followUpHint } from '../../../../../src/chat/memory-text.ts'
-import { selfName, selfNames, personaDataDir, personaNow } from '../../../../../src/persona/personas.ts'
 import {
-  DEFAULT_PURPOSE_CONFIG, PURPOSE_NEEDS, NEED_LABELS,
-  normalizePurposeConfig, createPurposeState, normalizePurposeState,
-  ensurePurposeDay, ensurePurposeSchedule, planNextFire, evaluatePurposeTick,
-  markPurposeDelivered, markPurposeSkip, applyPurposeOutcome,
-  collectMaterials, analyzePersona, deriveDrives, formGoalHypotheses, applyPersonaOverrides,
+  selfName,
+  selfNames,
+  personaDataDir,
+  personaNow,
+} from '../../../../../src/persona/personas.ts'
+import {
+  DEFAULT_PURPOSE_CONFIG,
+  PURPOSE_NEEDS,
+  NEED_LABELS,
+  normalizePurposeConfig,
+  createPurposeState,
+  normalizePurposeState,
+  ensurePurposeDay,
+  ensurePurposeSchedule,
+  planNextFire,
+  evaluatePurposeTick,
+  markPurposeDelivered,
+  markPurposeSkip,
+  applyPurposeOutcome,
+  collectMaterials,
+  analyzePersona,
+  deriveDrives,
+  formGoalHypotheses,
+  applyPersonaOverrides,
   inQuietHours,
-  minePurposeSeeds, selectPurpose, buildPurposePrompt, parsePurposeMemo, emotionProfile,
-  summarizePurposeState, recordOwnerReplyHours, formatMaterialLine,
+  minePurposeSeeds,
+  selectPurpose,
+  buildPurposePrompt,
+  parsePurposeMemo,
+  emotionProfile,
+  summarizePurposeState,
+  recordOwnerReplyHours,
+  formatMaterialLine,
 } from '../engine/index.ts'
 import { normalizeEmotions, resolveEmotion } from '../../../../../src/persona/emotions.ts'
 
-type PurposeConfigOptions = Partial<Record<'speakUp' | 'ext' | 'enabled' | 'owners' | 'ownerName', any>>
+type PurposeConfigOptions = Partial<
+  Record<'speakUp' | 'ext' | 'enabled' | 'owners' | 'ownerName', any>
+>
 type RunOnceOptions = Partial<Record<'reason' | 'config' | 'state' | 'force' | 'friend', any>>
 type BrokerReviewOptions = Partial<Record<'to' | 'text' | 'moduleId' | 'itemId', any>>
 
-import { MINUTE, MOOD_PREFIX, SILENCE, clip, clampInt, purposeConfig, cleanPurposeMessages } from './config.ts'
+import {
+  MINUTE,
+  MOOD_PREFIX,
+  SILENCE,
+  clip,
+  clampInt,
+  purposeConfig,
+  cleanPurposeMessages,
+} from './config.ts'
 export { purposeConfig, cleanReply } from './config.ts'
 import { createReminders } from './reminders.ts'
 
 import { createNudge } from './nudge.ts'
 import { createBroker } from './broker.ts'
-export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, personaText, use, channel = undefined as OwnerChannel | undefined }) {
-  const moodOf = () => { try { return mood?.() || null } catch { return null } }
-  // 心情项：用户配的情绪表（心情页可增删改名）。引擎只读，不自己存一份。
+export function createPurpose({
+  getConfig,
+  hub,
+  log,
+  isMuted,
+  mood,
+  memory,
+  personaText,
+  use,
+  channel = undefined as OwnerChannel | undefined,
+}) {
+  const moodOf = () => {
+    try {
+      return mood?.() || null
+    } catch {
+      return null
+    }
+  }
+
   const emotionItems = () => normalizeEmotions(getConfig().mood?.emotions)
-  const memoryOf = () => { try { return memory?.() || null } catch { return null } }
-  // 下面的 friend 是主动搭话白名单里的 QQ 号，不传就是主人。朋友各有各的状态，素材只看和这个人的私聊、关于这个人的记忆。
-  const ownerId = cfg => channel?.target.id || configOwner(cfg)
-  const chatIdOf = (cfg, friend?) => channel ? roomKey(channel.target) : friend ? personRoom(cfg, friend) : ownerRoom(cfg)
-  const lastPrivateAt = (cfg, friend) => channel ? (channel.recent().at(-1)?.at || 0) : friend ? hub.lastPrivateAt(friend) : Math.max(hub.lastOwnerChatAt, hub.lastBotToOwner.at)
-  // 内驱力、目标、惦记的事是她自己的，跟着人格走（根目录人格还是老位置，见 personas.js）。
-  // 人格卡片段做的目标依据也就只留在原人格的状态里，不会被换上的人格读到。出站额度在 outbound-policy，仍共用。
-  const purposeDir = (...parts) => personaDataDir(getConfig(), personaNow(getConfig()), 'purpose', ...(channel ? ['rooms', channel.namespace] : []), ...parts)
-  const stateFile = (friend?) => purposeDir(...(!channel && friend ? ['friends', `${friend}.json`] : ['purpose-state.json']))
+  const memoryOf = () => {
+    try {
+      return memory?.() || null
+    } catch {
+      return null
+    }
+  }
+
+  const ownerId = (cfg) => channel?.target.id || configOwner(cfg)
+  const chatIdOf = (cfg, friend?) =>
+    channel ? roomKey(channel.target) : friend ? personRoom(cfg, friend) : ownerRoom(cfg)
+  const lastPrivateAt = (cfg, friend) =>
+    channel
+      ? channel.recent().at(-1)?.at || 0
+      : friend
+        ? hub.lastPrivateAt(friend)
+        : Math.max(hub.lastOwnerChatAt, hub.lastBotToOwner.at)
+
+  const purposeDir = (...parts) =>
+    personaDataDir(
+      getConfig(),
+      personaNow(getConfig()),
+      'purpose',
+      ...(channel ? ['rooms', channel.namespace] : []),
+      ...parts,
+    )
+  const stateFile = (friend?) =>
+    purposeDir(...(!channel && friend ? ['friends', `${friend}.json`] : ['purpose-state.json']))
   const nudgeFile = () => purposeDir('nudge.json')
 
-  const { addReminder, closeReminder, reminderList, tickReminders, claimCare } = createReminders({ getConfig, log, hub, purposeDir, channel, clean: raw => cleanPurposeMessages(raw, {}, getConfig()) })
+  const { addReminder, closeReminder, reminderList, tickReminders, claimCare } = createReminders({
+    getConfig,
+    log,
+    hub,
+    purposeDir,
+    channel,
+    clean: (raw) => cleanPurposeMessages(raw, {}, getConfig()),
+  })
 
-  // ---------- 状态 ----------
   function loadState(config, now = Date.now(), friend = '') {
     const raw = readJson(stateFile(friend), null)
     const state = normalizePurposeState(raw, now)
-    if (state.lastOutcome === 'pending') { // 重启不补发：上次在途改判 interrupted，归零重排
+    if (state.lastOutcome === 'pending') {
       state.lastOutcome = 'interrupted'
       state.nextFireAt = 0
     }
@@ -60,42 +139,77 @@ export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, pers
   }
   const saveState = (state, friend = '') => writeJson(stateFile(friend), state)
 
-  // ---------- 素材（记忆 importance 0~1 → 引擎 0~100） ----------
   async function memoryRecords(friend = '') {
-    if (channel) return (await channel.facts()).map(fact => ({
-      id: fact.id, text: fact.text, importance: 65, lastSeenAt: fact.changed, createdAt: fact.changed,
-    }))
+    if (channel)
+      return (await channel.facts()).map((fact) => ({
+        id: fact.id,
+        text: fact.text,
+        importance: 65,
+        lastSeenAt: fact.changed,
+        createdAt: fact.changed,
+      }))
     try {
       const items = memoryOf()?.list?.('') || []
       return items
-        .filter((m) => m && !m.invalidAt && !m.followUp && m.text && !['hearsay', 'guess'].includes(m.status) && (!friend || (m.scope !== 'group' && String(m.about) === friend)))
+        .filter(
+          (m) =>
+            m &&
+            !m.invalidAt &&
+            !m.followUp &&
+            m.text &&
+            !['hearsay', 'guess'].includes(m.status) &&
+            (!friend || (m.scope !== 'group' && String(m.about) === friend)),
+        )
         .map((m) => ({
           id: m.id,
           title: '',
           text: String(m.text),
           importance: Math.round((Number(m.importance) || 0) * 100),
-          emotional: 0, // aurabot 记忆没有情绪分字段，留 0
+          emotional: 0,
           lastSeenAt: m.saidAt || m.at,
           createdAt: m.at,
-          pinned: false, anchor: false, isInitial: false,
+          pinned: false,
+          anchor: false,
+          isInitial: false,
         }))
     } catch {
       return []
     }
   }
 
-  // 聊天流水（hub.logOf）→ 引擎的 conversations 结构：只看主人私聊 + 最近群；朋友只看 TA 自己的私聊
   function conversations(cfg, now = Date.now(), friend = '') {
     const ownerKey = chatIdOf(cfg, friend)
-    if (channel) return [{
-      key: ownerKey, type: 'private', platform: channel.target.platform,
-      recentMessages: channel.recent().map(row => ({ text: row.text, time: row.at,
-        isSelf: row.role === 'assistant', isOwner: row.role === 'user', sender: row.speaker })),
-    }]
+    if (channel)
+      return [
+        {
+          key: ownerKey,
+          type: 'private',
+          platform: channel.target.platform,
+          recentMessages: channel
+            .recent()
+            .map((row) => ({
+              text: row.text,
+              time: row.at,
+              isSelf: row.role === 'assistant',
+              isOwner: row.role === 'user',
+              sender: row.speaker,
+            })),
+        },
+      ]
     const per = new Map()
     const pick = (chatId) => {
       let c = per.get(chatId)
-      if (!c) { c = { key: chatId, type: roomOf(chatId)?.kind ?? (chatId === ownerKey ? 'private' : 'group'), platform: roomOf(chatId)?.platform ?? '', recentMessages: [], activeTopics: [], pendingThoughts: [] }; per.set(chatId, c) }
+      if (!c) {
+        c = {
+          key: chatId,
+          type: roomOf(chatId)?.kind ?? (chatId === ownerKey ? 'private' : 'group'),
+          platform: roomOf(chatId)?.platform ?? '',
+          recentMessages: [],
+          activeTopics: [],
+          pendingThoughts: [],
+        }
+        per.set(chatId, c)
+      }
       return c
     }
     try {
@@ -103,7 +217,11 @@ export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, pers
       for (const day of days.slice(-2)) {
         for (const e of hub.chatLogOf?.(day) || []) {
           if (!e?.chatId || e.forgottenAt) continue
-          if (e.chatId !== ownerKey && (friend || !(isSharedRoom(e.chatId) || String(e.chatId).startsWith('group:')))) continue
+          if (
+            e.chatId !== ownerKey &&
+            (friend || !(isSharedRoom(e.chatId) || String(e.chatId).startsWith('group:')))
+          )
+            continue
           pick(e.chatId).recentMessages.push({
             text: String(e.text || ''),
             time: Number(e.t) || 0,
@@ -114,24 +232,25 @@ export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, pers
         }
       }
     } catch {}
-    // 只保留窗口内有内容的会话
+
     const windowStart = now - 72 * 60 * MINUTE
     return [...per.values()].filter((c) => c.recentMessages.some((m) => m.time >= windowStart))
   }
 
   const personaOf = (cfg) => {
-    try { return analyzePersona(personaText?.() || '') } catch { return analyzePersona('') }
+    try {
+      return analyzePersona(personaText?.() || '')
+    } catch {
+      return analyzePersona('')
+    }
   }
 
-  // ---------- 素材打分（可选：面板下拉配了「打分模型」才启用） ----------
-  // 一次后台回合把整批素材交给模型定 need 与情绪，替换关键词法的粗判。
-  // 没配模型、回合出错或回包解析不出，都静默回退关键词亲和（enrichMaterial 已算好），零额外成本。
   async function scoreMaterials(config, materials, now = Date.now()) {
     const sel = config.scoringModel
     if (channel || !sel || !Array.isArray(materials) || !materials.length) return materials
     const list = materials.slice(0, 28)
     const lines = list.map((m, i) => `${i + 1}. ${formatMaterialLine(m, now)}`)
-    // 情绪候选按「用户配的心情项」给——删掉的项不该再让模型产出（也给不出标签）。
+
     const emotionItemsList = emotionItems()
     const prompt = [
       `下面是 AI 伙伴「${selfName(getConfig())}」最近看到/经历的事情列表（已脱敏）。给每一条判断：`,
@@ -143,7 +262,10 @@ export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, pers
     ].join('\n')
     try {
       const raw = await hub.runSystemTurn('purpose-score', 'QQ · 素材打分', prompt, {
-        timeoutMs: 90000, noTools: true, key: 'score', model: sel,
+        timeoutMs: 90000,
+        noTools: true,
+        key: 'score',
+        model: sel,
       })
       const arr = parseScoreReply(raw)
       let hit = 0
@@ -152,33 +274,40 @@ export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, pers
         if (!m || !PURPOSE_NEEDS.includes(item?.need)) continue
         hit += 1
         m.needAffinity = Object.fromEntries(PURPOSE_NEEDS.map((n) => [n, n === item.need ? 1 : 0]))
-        // 模型可能仍吐出已删除的键（旧提示词缓存/自由发挥）：按画像映射到最接近的一项
-        const emotion = emotionItemsList.some((e) => e.key === item?.emotion) ? item.emotion : resolveEmotion(emotionItemsList, item?.emotion)
+
+        const emotion = emotionItemsList.some((e) => e.key === item?.emotion)
+          ? item.emotion
+          : resolveEmotion(emotionItemsList, item?.emotion)
         if (emotion) {
           m.scoredEmotion = emotion
-          // 情绪画像回写 cues：后续 appraiseMaterial 直接吃模型判的情绪强弱。
+
           const p = emotionProfile(emotion, emotionItemsList)
           m.cues = { positive: p.valence > 0.1, negative: p.valence < -0.1, arousal: p.arousal }
         }
       }
-      log.info?.(`目的：素材打分完成（模型 ${sel.provider}/${sel.model}，命中 ${hit}/${list.length}）`)
+      log.info?.(
+        `目的：素材打分完成（模型 ${sel.provider}/${sel.model}，命中 ${hit}/${list.length}）`,
+      )
     } catch (error) {
       log.warn?.('目的：素材打分失败，回退关键词法：', error?.message)
     }
     return materials
   }
 
-  // 回包清洗：剥掉代码围栏与前后杂文，取第一个 JSON 数组；解析不出返回 null。
   function parseScoreReply(raw) {
     const s = String(raw ?? '').replace(/```(?:json)?/gi, '')
     const start = s.indexOf('[')
     const end = s.lastIndexOf(']')
     if (start < 0 || end <= start) return null
-    try { return JSON.parse(s.slice(start, end + 1)) } catch { return null }
+    try {
+      return JSON.parse(s.slice(start, end + 1))
+    } catch {
+      return null
+    }
   }
 
   function rssEntries(friend = '') {
-    if (friend || channel) return [] // 朋友的线不喂全站浏览素材：那是主人自己的阅读兴趣
+    if (friend || channel) return []
     try {
       const mod = typeof use === 'function' ? use('rss-reader') : null
       const list = typeof mod?.materials === 'function' ? mod.materials() : null
@@ -200,7 +329,8 @@ export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, pers
   async function prepare(cfg, config, state, now = Date.now(), friend = '') {
     const followUp = channel ? null : memoryOf()?.dueFollowUp?.(friend || ownerId(cfg), now) || null
     const materials = collectMaterials({
-      now, config,
+      now,
+      config,
       ownerUin: friend || ownerId(cfg),
       roleName: selfName(cfg),
       roleAliases: selfNames(cfg),
@@ -214,55 +344,103 @@ export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, pers
     const persona = friend ? null : personaOf(cfg)
     const lastMasterAt = lastPrivateAt(cfg, friend)
     const { drives } = deriveDrives({
-      drives: state.drives, drivesAt: state.drivesAt,
-      materials: materials.items, now, lastMasterAt, personaBias: persona?.bias,
-      needFeedback: state.needFeedback, halfLifeHours: config.driveHalfLifeHours,
+      drives: state.drives,
+      drivesAt: state.drivesAt,
+      materials: materials.items,
+      now,
+      lastMasterAt,
+      personaBias: persona?.bias,
+      needFeedback: state.needFeedback,
+      halfLifeHours: config.driveHalfLifeHours,
       connectFloor: persona?.overrides?.connectFloor,
     })
     const { goals, observations, needFeedback } = formGoalHypotheses({
-      materials: materials.items.filter((m) => m.kind !== 'memory-follow-up'), goals: state.goals, observations: state.observations,
-      drives, now, lastMasterAt, config, roleName: selfName(cfg), persona,
+      materials: materials.items.filter((m) => m.kind !== 'memory-follow-up'),
+      goals: state.goals,
+      observations: state.observations,
+      drives,
+      now,
+      lastMasterAt,
+      config,
+      roleName: selfName(cfg),
+      persona,
     })
     const seeds = minePurposeSeeds({
-      materials: materials.items, now, roleName: selfName(cfg), config,
-      drives, history: state.history, lastMasterAt,
+      materials: materials.items,
+      now,
+      roleName: selfName(cfg),
+      config,
+      drives,
+      history: state.history,
+      lastMasterAt,
     })
-    return { materials, persona, lastMasterAt, drives, goals, observations, seeds, needFeedback, followUp }
+    return {
+      materials,
+      persona,
+      lastMasterAt,
+      drives,
+      goals,
+      observations,
+      seeds,
+      needFeedback,
+      followUp,
+    }
   }
 
   const friendName = (friend) => {
-    try { return memoryOf()?.profiles?.().find((p) => p.qq === friend)?.name || '这位朋友' } catch { return '这位朋友' }
+    try {
+      return (
+        memoryOf()
+          ?.profiles?.()
+          .find((p) => p.qq === friend)?.name || '这位朋友'
+      )
+    } catch {
+      return '这位朋友'
+    }
   }
 
   function promptFor(cfg, config, selected, ctx, state, now = Date.now(), friend = '') {
     const name = friend ? (channel ? '这位朋友' : friendName(friend)) : cfg.ownerName || '主人'
-    const prompt = buildPurposePrompt({
-      now, config, mode: 'auto', // 模型直接输出那句话（Aurabot 没有 QQ 发送工具）
-      ownerUin: friend || ownerId(cfg),
-      ownerName: name,
-      contextBlocks: [],
-      materials: ctx.materials.items,
-      candidates: ctx.candidates,
-      selected,
-      pending: state.pending,
-      history: state.history,
-      stats: ctx.materials.stats,
-      drives: ctx.drives,
-      emotions: emotionItems(),
-    }) + `\n6) 这一轮不能用任何工具：直接输出你要发的那句话即可（会自动转发给${name}）。不想说就整段只输出 ${SILENCE}。`
-    const body = friend ? prompt.replaceAll('主人', name) : prompt // 朋友不是她的主人
-    return [`你是「${selfName(cfg)}」。`, body, selected?.kind === 'memory-follow-up' ? followUpHint(ctx.followUp) : ''].filter(Boolean).join('\n')
+    const prompt =
+      buildPurposePrompt({
+        now,
+        config,
+        mode: 'auto',
+        ownerUin: friend || ownerId(cfg),
+        ownerName: name,
+        contextBlocks: [],
+        materials: ctx.materials.items,
+        candidates: ctx.candidates,
+        selected,
+        pending: state.pending,
+        history: state.history,
+        stats: ctx.materials.stats,
+        drives: ctx.drives,
+        emotions: emotionItems(),
+      }) +
+      `\n6) 这一轮不能用任何工具：直接输出你要发的那句话即可（会自动转发给${name}）。不想说就整段只输出 ${SILENCE}。`
+    const body = friend ? prompt.replaceAll('主人', name) : prompt
+    return [
+      `你是「${selfName(cfg)}」。`,
+      body,
+      selected?.kind === 'memory-follow-up' ? followUpHint(ctx.followUp) : '',
+    ]
+      .filter(Boolean)
+      .join('\n')
   }
 
-  // ---------- 生成 + 投递 + 回执（hub.deliver 内部吞错，成功判定看返回值） ----------
-  async function runOnce({ reason = '定时', config, state, force = false, friend = '' } : RunOnceOptions = {}) {
+  async function runOnce({
+    reason = '定时',
+    config,
+    state,
+    force = false,
+    friend = '',
+  }: RunOnceOptions = {}) {
     if (channel && !channel.available()) return { outcome: 'unavailable' }
     if (channel?.busy()) return { outcome: 'skipped-busy' }
     const cooldown = !channel && hub.systemSessionCooldown?.('purpose', { key: friend })
     if (cooldown) return { outcome: 'skipped-cooldown', retryAt: cooldown.retryAt }
-    // 迁进私聊会话之后，会话故障的退避是记在 `private:<QQ>` 上的，不是 `system:purpose`。
-    // 这里必须先查它：否则第一次挂载失败之后每个 tick 都会重新 prepare、重算驱动力/目标并落盘，
-    // 把状态文件改得面目全非（实测会把 drives 一路推高），而实际一条消息都发不出去。
+
     const cfg = getConfig()
     const roomCooldown = friend || channel ? null : hub.chatCooldown?.(chatIdOf(cfg))
     if (roomCooldown) return { outcome: 'skipped-cooldown', retryAt: roomCooldown.retryAt }
@@ -273,54 +451,131 @@ export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, pers
     state.drivesAt = now
     state.goals = ctx.goals
     state.observations = ctx.observations
-    // 行为学习账本：回复时段直方图 + 需要维度正反馈率（都在真回合里落盘；preview 不走这里）。
+
     recordOwnerReplyHours(state, ctx.materials.items, now)
     mergeNeedFeedback(state, ctx.needFeedback)
 
-    // 朋友没聊过就别凭人设硬找：没有素材时她只能瞎编由头
-    const planner = channel && !friend && !channel.friend && cfg.speakUp?.reminderEnabled && use?.('upcoming-care')
-    const upcoming = planner?.suggest?.(reminderList(now).filter(row => row.owner === channel.target.id), now)
+    const planner =
+      channel &&
+      !friend &&
+      !channel.friend &&
+      cfg.speakUp?.reminderEnabled &&
+      use?.('upcoming-care')
+    const upcoming = planner?.suggest?.(
+      reminderList(now).filter((row) => row.owner === channel.target.id),
+      now,
+    )
     const careSeed = upcoming && {
-      kind: 'care', need: 'connect', action: 'care', text: upcoming.careTopic,
-      source: 'reminder', sourceId: upcoming.id, weight: 3, at: upcoming.createdAt || 0,
+      kind: 'care',
+      need: 'connect',
+      action: 'care',
+      text: upcoming.careTopic,
+      source: 'reminder',
+      sourceId: upcoming.id,
+      weight: 3,
+      at: upcoming.createdAt || 0,
       evidence: upcoming.careTopic,
     }
-    const hasEnough = Boolean(careSeed || ctx.followUp) || (friend
-      ? ctx.materials.items.length >= Math.max(1, config.minMaterials)
-      : ctx.materials.items.length >= config.minMaterials || state.pending.length > 0 || ctx.persona.hasText)
+    const hasEnough =
+      Boolean(careSeed || ctx.followUp) ||
+      (friend
+        ? ctx.materials.items.length >= Math.max(1, config.minMaterials)
+        : ctx.materials.items.length >= config.minMaterials ||
+          state.pending.length > 0 ||
+          ctx.persona.hasText)
     if (!hasEnough) {
-      markPurposeSkip(state, { now, reason: 'materials', nextFireAt: planNextFire({ now, config, lastRunAt: state.lastRunAt, countToday: state.countToday, replyHours: state.replyHours, replyWeekday: state.replyWeekday }) })
+      markPurposeSkip(state, {
+        now,
+        reason: 'materials',
+        nextFireAt: planNextFire({
+          now,
+          config,
+          lastRunAt: state.lastRunAt,
+          countToday: state.countToday,
+          replyHours: state.replyHours,
+          replyWeekday: state.replyWeekday,
+        }),
+      })
       saveState(state, friend)
       log.info?.(`目的（${reason}）：素材太少，改约下一次`)
       return { outcome: 'skipped-materials' }
     }
 
-    const select = (seeds, goals, pending) => selectPurpose({
-      seeds, goals, pending, history: state.history,
-      config, drives: ctx.drives, now, lastMasterAt: ctx.lastMasterAt, emotions: emotionItems(),
-    })
+    const select = (seeds, goals, pending) =>
+      selectPurpose({
+        seeds,
+        goals,
+        pending,
+        history: state.history,
+        config,
+        drives: ctx.drives,
+        now,
+        lastMasterAt: ctx.lastMasterAt,
+        emotions: emotionItems(),
+      })
     const suggestion = careSeed && select([careSeed], [], [])
     const picked = suggestion?.purpose ? suggestion : select(ctx.seeds, ctx.goals, state.pending)
     state.lastMaterialCount = ctx.materials.items.length
     state.lastCandidateCount = picked.candidates.length
     if (!picked.purpose) {
-      markPurposeSkip(state, { now, reason: 'no-candidate', nextFireAt: planNextFire({ now, config, lastRunAt: state.lastRunAt, countToday: state.countToday, replyHours: state.replyHours, replyWeekday: state.replyWeekday }) })
+      markPurposeSkip(state, {
+        now,
+        reason: 'no-candidate',
+        nextFireAt: planNextFire({
+          now,
+          config,
+          lastRunAt: state.lastRunAt,
+          countToday: state.countToday,
+          replyHours: state.replyHours,
+          replyWeekday: state.replyWeekday,
+        }),
+      })
       saveState(state, friend)
       log.info?.(`目的（${reason}）：这轮没选出目的，改约下一次`)
       return { outcome: 'skipped-no-candidate' }
     }
 
-    if (channel && followUpStatus(channel.recent(), picked.purpose.evidence || picked.purpose.text, picked.purpose.at || 0, now)) {
-      markPurposeSkip(state, { now, reason: 'topic-closed', nextFireAt: planNextFire({ now, config, lastRunAt: state.lastRunAt, countToday: state.countToday, replyHours: state.replyHours, replyWeekday: state.replyWeekday }) })
+    if (
+      channel &&
+      followUpStatus(
+        channel.recent(),
+        picked.purpose.evidence || picked.purpose.text,
+        picked.purpose.at || 0,
+        now,
+      )
+    ) {
+      markPurposeSkip(state, {
+        now,
+        reason: 'topic-closed',
+        nextFireAt: planNextFire({
+          now,
+          config,
+          lastRunAt: state.lastRunAt,
+          countToday: state.countToday,
+          replyHours: state.replyHours,
+          replyWeekday: state.replyWeekday,
+        }),
+      })
       saveState(state, friend)
       return { outcome: 'skipped-topic-closed' }
     }
 
     const care = upcoming && picked.purpose.sourceId === upcoming.id
     if (care && !claimCare(upcoming.id)) return { outcome: 'skipped-no-candidate' }
-    const careInstruction = care ? '\n这是明天的安排，可以自然关心一句或保持沉默。正式提醒尚未到点，仍会按预约单独发送。' : ''
-    const prompt = promptFor(cfg, config, picked.purpose, { ...ctx, candidates: picked.candidates }, state, now, friend) + careInstruction
-    // 投递即占今日次数（模型回合已经花钱了）；引擎随后按真结局结算
+    const careInstruction = care
+      ? '\n这是明天的安排，可以自然关心一句或保持沉默。正式提醒尚未到点，仍会按预约单独发送。'
+      : ''
+    const prompt =
+      promptFor(
+        cfg,
+        config,
+        picked.purpose,
+        { ...ctx, candidates: picked.candidates },
+        state,
+        now,
+        friend,
+      ) + careInstruction
+
     const beforeAttempt = { ...state }
     markPurposeDelivered(state, { now, planned: picked.purpose })
     saveState(state, friend)
@@ -333,29 +588,31 @@ export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, pers
       if (channel) {
         raw = await channel.generate(prompt)
       } else if (inChat) {
-        // 在这一轮真正的私聊会话里生成：她看到的上下文就是这段聊天本身，
-        // DSH 注入的 elapsed 也就天然是这段私聊的真实静默时长。
-        // suppressDelivery：原文末尾带「内部备忘」（【目的】/【状态】/【待续】），
-        // 直接让 hub 投递会把备忘泄到 QQ 里；所以拿回原文，照旧过 cleanReply 再由下面选载体投递。
         const r = await hub.runTurnInChat(chatIdOf(cfg, friend), prompt, {
-          // userText 只喂检索/存档，别把这一大段提示词当成用户消息记进她的对话档案。
-          noTools: true, timeoutMs: 180000, kind: 'purpose', suppressDelivery: true, userText: MOOD_PREFIX,
+          noTools: true,
+          timeoutMs: 180000,
+          kind: 'purpose',
+          suppressDelivery: true,
+          userText: MOOD_PREFIX,
         })
         if (r && r.ok === false && r.reason === 'busy') {
-          // 主人正在说话：不插队，也不占次数（与追问让位同一口径）
           Object.assign(state, beforeAttempt)
           saveState(state, friend)
           log.info?.(`目的（${reason}）：主人在说话，这一轮让位`)
           return { outcome: 'skipped-busy' }
         }
-        if (r && r.ok === false) throw Object.assign(new Error(r.error || '在私聊里生成失败'), { code: 'IN_CHAT_FAILED' })
+        if (r && r.ok === false)
+          throw Object.assign(new Error(r.error || '在私聊里生成失败'), { code: 'IN_CHAT_FAILED' })
         raw = String(r?.raw || '')
       } else {
-        raw = await hub.runSystemTurn('purpose', 'QQ · 主动搭话（目的回合）', prompt, { timeoutMs: 180000, noTools: true, key: friend })
+        raw = await hub.runSystemTurn('purpose', 'QQ · 主动搭话（目的回合）', prompt, {
+          timeoutMs: 180000,
+          noTools: true,
+          key: friend,
+        })
       }
     } catch (error) {
       if (isSessionBackoff(error)) {
-        // 查询与真正调用之间也可能进入冷却；这一轮没启动，不占次数或失败账。
         Object.assign(state, beforeAttempt)
         saveState(state, friend)
         return { outcome: 'skipped-cooldown', retryAt: error.retryAt }
@@ -364,37 +621,49 @@ export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, pers
       log.warn?.('目的：生成出错：', error?.message)
     }
     const memo = parsePurposeMemo(raw)
-    const text = cleanPurposeMessages(raw, { warn: (message) => log.warn?.(`目的：${message}`) }, getConfig())
+    const text = cleanPurposeMessages(
+      raw,
+      { warn: (message) => log.warn?.(`目的：${message}`) },
+      getConfig(),
+    )
     let outcome
     const topicClosed = text && channel && followUpStatus(channel.recent(), text, 0) === 'declined'
     if (!text || topicClosed) {
-      outcome = genError ? 'failed' : 'silent' // 模型有权跳过（【状态】跳过 / [沉默]），silent 不硬发
+      outcome = genError ? 'failed' : 'silent'
     } else {
       const live = getConfig()
-      const careCancelled = care && (!live.speakUp?.reminderEnabled || use?.('upcoming-care') !== planner ||
-        !reminderList().some(row => row.id === upcoming.id && row.at > Date.now()))
-      if (careCancelled || !live.enabled || live.debug || (!channel && !friend && ownerId(cfg) !== ownerId(live))) {
+      const careCancelled =
+        care &&
+        (!live.speakUp?.reminderEnabled ||
+          use?.('upcoming-care') !== planner ||
+          !reminderList().some((row) => row.id === upcoming.id && row.at > Date.now()))
+      if (
+        careCancelled ||
+        !live.enabled ||
+        live.debug ||
+        (!channel && !friend && ownerId(cfg) !== ownerId(live))
+      ) {
         Object.assign(state, beforeAttempt)
         saveState(state, friend)
         return { outcome: 'unavailable' }
       }
       if (channel) {
-        const sent = await channel.send(text).catch(error => { log.warn('主动投递失败', error.message); return false })
+        const sent = await channel.send(text).catch((error) => {
+          log.warn('主动投递失败', error.message)
+          return false
+        })
         outcome = sent ? 'sent' : 'delivery-failed'
       } else {
         try {
-          // 引擎自发发言走 §5.3 私有凭据（enginePolicy）：tickOne 已经用 evaluatePurposeTick
-          // 做过全部排程/额度判定，投递时不再过模块包装层门闸——否则策略源账本与引擎账本
-          // 双轨漂移（2026-11-04 实测：引擎到点开口反被策略账本旧排程以 cooldown 拦死）。
-          // hub 的 enginePolicy 路径自己向策略源 reserve/commit（sent/failed/uncertain），
-          // 同时仍照旧走总开关 / 调试模式 / 禁言。
-          const cred = friend ? null : engineCredential() // 朋友各有各的账本，仍走引擎自己直投
-          // 不带 own:true：这条是别处（目的回合）发的，hub 只把「实际成功发出」的文本记进 saidElsewhere，
-          // 主人私聊回复时补进她的上下文，按真发出结果记。
+          const cred = friend ? null : engineCredential()
+
           const deliverOpts: Record<string, any> = { userText: MOOD_PREFIX, modelReply: true }
-          if (cred) { deliverOpts.enginePolicy = cred; deliverOpts.enginePolicyName = 'purpose' }
+          if (cred) {
+            deliverOpts.enginePolicy = cred
+            deliverOpts.enginePolicyName = 'purpose'
+          }
           const r = await hub.deliver(chatIdOf(cfg, friend), text, deliverOpts)
-          // 真发出去过才算 sent：deliver 返回 {sent, failed}，sent 空 = 一条都没发出去（吞错/拦截）
+
           outcome = r && typeof r === 'object' && String(r.sent || '').trim() ? 'sent' : 'silent'
         } catch (error) {
           outcome = 'delivery-failed'
@@ -404,18 +673,25 @@ export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, pers
     }
     const following = picked.purpose.kind === 'memory-follow-up'
     if (following && outcome === 'sent') memoryOf()?.markFollowUpAsked?.(ctx.followUp.id)
-    // 模型的「待续」不能把事实跟进再复制进 purpose.pending。
-    applyPurposeOutcome(state, { now: Date.now(), config, outcome, text, memo: following || care || topicClosed ? null : memo, planned: picked.purpose })
+
+    applyPurposeOutcome(state, {
+      now: Date.now(),
+      config,
+      outcome,
+      text,
+      memo: following || care || topicClosed ? null : memo,
+      planned: picked.purpose,
+    })
     if (!friend) reportMood(picked.purpose, outcome, memo, chatIdOf(cfg, friend))
     saveState(state, friend)
     log.info?.(`目的：回合结束 ${outcome}（今天第 ${state.countToday} 次）`)
     return { outcome, text, memo }
   }
 
-  // 把 formGoalHypotheses 刚结算的反馈计数并进长期账本（状态文件按 normalize 洗字段）。
   function mergeNeedFeedback(state, stats) {
     if (!stats || typeof stats !== 'object') return
-    const cur = state.needFeedback && typeof state.needFeedback === 'object' ? state.needFeedback : {}
+    const cur =
+      state.needFeedback && typeof state.needFeedback === 'object' ? state.needFeedback : {}
     for (const need of PURPOSE_NEEDS) {
       const s = stats[need]
       if (!s || typeof s !== 'object') continue
@@ -426,29 +702,62 @@ export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, pers
     }
     state.needFeedback = cur
   }
-  const { brokerReview } = createBroker({ channel, moodOf, memoryOf, chatIdOf, getConfig, hub, log, mood, memory, personaText })
-  // 心情模块关着时 feel/nudge 自己静默（旧行为：mood 关闭 nudge 自静默）。
+  const { brokerReview } = createBroker({
+    channel,
+    moodOf,
+    memoryOf,
+    chatIdOf,
+    getConfig,
+    hub,
+    log,
+    mood,
+    memory,
+    personaText,
+  })
+
   function reportMood(purpose, outcome, memo = null, chatId = '') {
     if (outcome !== 'sent') return
     const m = moodOf()
     if (!m) return
     const emotion = resolveEmotion(emotionItems(), purpose?.emotion)
-    // 向量：这一轮的情绪抬一手（它自己会按心情的半衰期衰减）
+
     if (emotion && typeof m.feel === 'function') {
-      try { m.feel(emotion, { weight: 0.45 }) } catch {}
+      try {
+        m.feel(emotion, { weight: 0.45 })
+      } catch {}
     }
     if (typeof m.nudge !== 'function') return
-    const table = { happy: 5, warm: 5, calm: 0, down: -3, annoyed: -3, affectionate: 5, excited: 5, proud: 4, amused: 4, lonely: -3, bored: -2, worried: -2, envious: -2, content: 0 }
+    const table = {
+      happy: 5,
+      warm: 5,
+      calm: 0,
+      down: -3,
+      annoyed: -3,
+      affectionate: 5,
+      excited: 5,
+      proud: 4,
+      amused: 4,
+      lonely: -3,
+      bored: -2,
+      worried: -2,
+      envious: -2,
+      content: 0,
+    }
     const delta = table[emotion] || 0
     const feel = Math.max(-10, Math.min(10, Number(memo?.feelings?.moodDelta) || 0))
     const total = delta + feel
     if (!total) return
-    try { m.nudge(total, `主动搭话：${String(purpose?.text || '').slice(0, 20)}`, chatId) } catch {}
+    try {
+      m.nudge(total, `主动搭话：${String(purpose?.text || '').slice(0, 20)}`, chatId)
+    } catch {}
   }
 
-  /** 主人（或朋友）最近真的发过来的几句话，越靠后越新。追问的提示词要拿它当真实上下文。 */
   function recentInbound(cfg, friend = '', limit = 2) {
-    if (channel) return channel.recent().filter(row => row.role === 'user').slice(-limit)
+    if (channel)
+      return channel
+        .recent()
+        .filter((row) => row.role === 'user')
+        .slice(-limit)
     const ownerKey = chatIdOf(cfg, friend)
     try {
       const rows = []
@@ -456,41 +765,63 @@ export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, pers
         for (const e of hub.chatLogOf?.(day) || []) {
           if (!e || e.forgottenAt) continue
           if (String(e.chatId) !== ownerKey) continue
-          if (e.who === 'bot') continue // 只看对方说的话，她自己说的上面已经有了
-          const text = String(e.text || '').replace(/\s+/g, ' ').trim()
+          if (e.who === 'bot') continue
+          const text = String(e.text || '')
+            .replace(/\s+/g, ' ')
+            .trim()
           if (text) rows.push({ text, at: Number(e.t) || 0 })
         }
       }
       return rows.slice(-limit)
-    } catch { return [] }
+    } catch {
+      return []
+    }
   }
 
-  const { maybeNudge } = createNudge({ channel, chatIdOf, nudgeFile, recentInbound, state, getConfig, hub, log })
-  // ---------- 对外 ----------
-  /**
-   * 引擎自发发言的 §5.3 私有凭据：deliver 的 enginePolicy 路径会直接向这个策略源对象
-   * reserve（走策略源账本：安静时段/额度/在途串行，不再有第二本排程），结算由 hub 按
-   * 真实发送结果 commit。宿主装配策略源后经 setEnginePolicySource 注入；没注入时
-   * enginePolicy=null → deliver 走旧路径直投（与改造前行为一致）。
-   */
-  let enginePolicySource = null
-  function setEnginePolicySource(p) { enginePolicySource = p || null }
-  function engineCredential() { return enginePolicySource }
+  const { maybeNudge } = createNudge({
+    channel,
+    chatIdOf,
+    nudgeFile,
+    recentInbound,
+    state,
+    getConfig,
+    hub,
+    log,
+  })
 
-  /** 到点就跑一轮，跑了返回 true。 */
+  let enginePolicySource = null
+  function setEnginePolicySource(p) {
+    enginePolicySource = p || null
+  }
+  function engineCredential() {
+    return enginePolicySource
+  }
+
   async function tickOne(cfg, config, friend = '') {
     const now = Date.now()
     const state = loadState(config, now, friend)
-    if (!friend && await maybeNudge(cfg, config, state, now)) return true
-    if (channel ? channel.busy() : hub.systemSessionCooldown?.('purpose', { key: friend })) return false
+    if (!friend && (await maybeNudge(cfg, config, state, now))) return true
+    if (channel ? channel.busy() : hub.systemSessionCooldown?.('purpose', { key: friend }))
+      return false
     const env = {
-      enabled: true, modeOk: true, dshReady: true, paused: false, ownerAllowed: true,
-      busy: false, friendOk: true, budgetBlocked: false, // Aurabot 无 token 预算/好友探测服务，恒可用（留 env 位）
+      enabled: true,
+      modeOk: true,
+      dshReady: true,
+      paused: false,
+      ownerAllowed: true,
+      busy: false,
+      friendOk: true,
+      budgetBlocked: false,
       ownerIdleMs: now - lastPrivateAt(cfg, friend),
     }
     const verdict = evaluatePurposeTick({ now, config, state, env })
     if (verdict.action !== 'run') {
-      if (verdict.reason !== 'waiting') markPurposeSkip(state, { now, reason: verdict.reason, nextFireAt: verdict.nextFireAt || state.nextFireAt })
+      if (verdict.reason !== 'waiting')
+        markPurposeSkip(state, {
+          now,
+          reason: verdict.reason,
+          nextFireAt: verdict.nextFireAt || state.nextFireAt,
+        })
       saveState(state, friend)
       return false
     }
@@ -498,25 +829,32 @@ export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, pers
     return true
   }
 
-  /** 主人和白名单的朋友各算各的，一次最多找一个人，不一口气群发。
-   *  人格卡的性格覆写（胆量/话多/黏人地板）只作用于主人这条线；朋友的排程沿用基础配置。 */
   async function tick() {
-    // 小闹钟优先：到点的闹钟先于目的回合同；闸门（总开关/目的引擎/小闹钟开关）在 tickReminders 内判
     if (channel && (!channel.available() || isMuted?.(roomKey(channel.target)))) return false
-    if (!channel?.friend && await tickReminders()) return true
+    if (!channel?.friend && (await tickReminders())) return true
     const cfg = getConfig()
     const config = purposeConfig(cfg)
     if (!config.enabled || !ownerId(cfg)) return false
     const ownerConfig = applyPersonaOverrides(config, personaOf(cfg))
-    if (channel) return channel.friend ? tickOne(cfg, config, channel.target.id) : tickOne(cfg, ownerConfig)
-    if (!isMuted?.(chatIdOf(cfg)) && !memoryOf()?.dislikes?.(ownerId(cfg)) && await tickOne(cfg, ownerConfig)) return true
+    if (channel)
+      return channel.friend ? tickOne(cfg, config, channel.target.id) : tickOne(cfg, ownerConfig)
+    if (
+      !isMuted?.(chatIdOf(cfg)) &&
+      !memoryOf()?.dislikes?.(ownerId(cfg)) &&
+      (await tickOne(cfg, ownerConfig))
+    )
+      return true
     for (const qq of cfg.speakUp?.allow || []) {
-      if (String(qq) === String(ownerId(cfg)) || isMuted?.(chatIdOf(cfg, qq)) || memoryOf()?.dislikes?.(qq)) continue
+      if (
+        String(qq) === String(ownerId(cfg)) ||
+        isMuted?.(chatIdOf(cfg, qq)) ||
+        memoryOf()?.dislikes?.(qq)
+      )
+        continue
       if (await tickOne(cfg, config, String(qq))) return true
     }
   }
 
-  /** 手动触发（面板「现在就让她来找我」）：跳过排程类闸门，不跳过总开关/禁言。 */
   async function fire(reason = '手动') {
     const cfg = getConfig()
     const config = applyPersonaOverrides(purposeConfig(cfg), personaOf(cfg))
@@ -528,10 +866,7 @@ export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, pers
     return runOnce({ reason, config, state, force: true })
   }
 
-  /** 同步返回（host.js:401 / 概览页依赖），至少含 count。 */
   function state() {
-    // 走 loadState 而不是裸 readJson：心情向量的一次性迁移挂在 loadState 上，
-    // 面板/命令先调 state() 的路径也必须触发它（否则只有主动搭话才会迁移）。
     const normalized = loadState(purposeConfig(getConfig()))
     return {
       count: normalized.countToday,
@@ -540,18 +875,16 @@ export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, pers
       nextFireAt: normalized.nextFireAt,
       lastOutcome: normalized.lastOutcome,
       lastPurpose: normalized.lastPurpose,
-      // 小闹钟：面板/调试要看「她现在挂着哪些闹钟」
+
       reminders: reminderList(),
     }
   }
 
-  /** 面板摘要（不含提示词全文）。 */
   function status() {
     const config = purposeConfig(getConfig())
     return summarizePurposeState(loadState(config), { config, emotions: emotionItems() })
   }
 
-  /** 零副作用预览：真收素材、真拼提示词，但不写状态、不生成、不投递。 */
   async function preview() {
     const cfg = getConfig()
     const config = purposeConfig(cfg)
@@ -560,33 +893,79 @@ export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, pers
     const ctx = await prepare(cfg, config, state, now)
     const lastMasterAt = ctx.lastMasterAt
     const picked = selectPurpose({
-      seeds: ctx.seeds, goals: ctx.goals, pending: state.pending, history: state.history,
-      config, drives: ctx.drives, now, lastMasterAt, emotions: emotionItems(),
+      seeds: ctx.seeds,
+      goals: ctx.goals,
+      pending: state.pending,
+      history: state.history,
+      config,
+      drives: ctx.drives,
+      now,
+      lastMasterAt,
+      emotions: emotionItems(),
     })
-    const prompt = picked.purpose ? promptFor(cfg, config, picked.purpose, { ...ctx, candidates: picked.candidates }, state, now) : ''
+    const prompt = picked.purpose
+      ? promptFor(
+          cfg,
+          config,
+          picked.purpose,
+          { ...ctx, candidates: picked.candidates },
+          state,
+          now,
+        )
+      : ''
     return {
       stats: ctx.materials.stats,
-      materials: ctx.materials.items.map((m) => ({ kind: m.kind, source: m.source, who: m.who, text: m.text, scoredEmotion: m.scoredEmotion || '' })),
+      materials: ctx.materials.items.map((m) => ({
+        kind: m.kind,
+        source: m.source,
+        who: m.who,
+        text: m.text,
+        scoredEmotion: m.scoredEmotion || '',
+      })),
       drives: ctx.drives,
-      goals: ctx.goals.slice(0, 5).map((g) => ({ owner: g.owner, domain: g.domain, intent: g.intent, confidence: g.confidence, risk: g.risk, status: g.status })),
-      candidates: picked.candidates.map((c) => ({ owner: c.goalOwner, need: c.need, action: c.action, text: c.text, confidence: c.confidence, risk: c.risk })),
-      selected: picked.purpose && { text: picked.purpose.text, need: picked.purpose.need, action: pAction(picked.purpose), owner: picked.purpose.goalOwner, confidence: picked.purpose.confidence },
+      goals: ctx.goals
+        .slice(0, 5)
+        .map((g) => ({
+          owner: g.owner,
+          domain: g.domain,
+          intent: g.intent,
+          confidence: g.confidence,
+          risk: g.risk,
+          status: g.status,
+        })),
+      candidates: picked.candidates.map((c) => ({
+        owner: c.goalOwner,
+        need: c.need,
+        action: c.action,
+        text: c.text,
+        confidence: c.confidence,
+        risk: c.risk,
+      })),
+      selected: picked.purpose && {
+        text: picked.purpose.text,
+        need: picked.purpose.need,
+        action: pAction(picked.purpose),
+        owner: picked.purpose.goalOwner,
+        confidence: picked.purpose.confidence,
+      },
       prompt,
     }
   }
   const pAction = (p) => p.action || ''
 
-  /** 每轮附在消息末尾的驱动提示（零风险的提示层对接：只影响语气倾向，不改变工具与权限）。 */
   function drivesRule() {
     const cfg = getConfig()
     if (cfg.enabled === false) return ''
-    // 默认开：键缺省（undefined）也掺驱动；只有主人显式关过（false）才静默。
+
     if (!isOn(cfg.ext?.purpose)) return ''
     const s = readJson(stateFile(), null)
     if (!s) return ''
     const drives = s.drives || {}
-    const top = PURPOSE_NEEDS
-      .map((need) => ({ need, label: NEED_LABELS[need] || need, score: Number(drives[need]) || 0 }))
+    const top = PURPOSE_NEEDS.map((need) => ({
+      need,
+      label: NEED_LABELS[need] || need,
+      score: Number(drives[need]) || 0,
+    }))
       .filter((x) => x.score >= 0.35)
       .sort((a, b) => b.score - a.score)
       .slice(0, 2)
@@ -594,15 +973,25 @@ export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, pers
     return `（你最近心里比较想要：${top.map((t) => t.label).join('、')}。它会自然影响你想聊什么，不用说出来。）`
   }
 
-  // ---------- 安静时段派生观察哨（模块装配时打一次） ----------
-  // purposeConfig 派生出安静时段后在这里 log 出来，防「配置语义≠代码语义」再犯：
-  // 2026-11-16 用户设醒着 7~24 被旧派生当成全天、整夜唤醒的报障回归观察哨。
-  // 刻意只在 createPurpose（模块 setup）时打一次、不在每分钟 tick 里打——
-  // 冷却路径有「不记自己的日志」契约（system-session-backoff.test.js 锁的行为）。
   {
     const bootConfig = purposeConfig(getConfig())
-    log.info?.(`目的：醒着窗口派生安静时段 ${bootConfig.quietStart} ~ ${bootConfig.quietEnd}（起止相同 = 不启用安静时段）`)
+    log.info?.(
+      `目的：醒着窗口派生安静时段 ${bootConfig.quietStart} ~ ${bootConfig.quietEnd}（起止相同 = 不启用安静时段）`,
+    )
   }
 
-  return { tick, fire, state, status, preview, run: fire, drivesRule, brokerReview, setEnginePolicySource, addReminder, closeReminder, reminders: reminderList }
+  return {
+    tick,
+    fire,
+    state,
+    status,
+    preview,
+    run: fire,
+    drivesRule,
+    brokerReview,
+    setEnginePolicySource,
+    addReminder,
+    closeReminder,
+    reminders: reminderList,
+  }
 }

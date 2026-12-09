@@ -10,33 +10,57 @@ function loginForm(nonce: string) {
   return formTemplate.replaceAll('{{nonce}}', nonce)
 }
 
-// DSH owns token exchange and signs its own host-bound cookie. The frontend
-// still authenticates the index independently on the subsequent request.
 export function registerBrowserLogin(ctx, instanceId: string) {
   const connection = ctx.get?.('connection')
   if (typeof connection?.authorizeIndex !== 'function') return
-  ctx.effect(() => ctx.webServer.register({kind:'exact', path:'/aurabot/login', handler(req,res) {
-    res.setHeader('X-AuraBot-Instance', instanceId)
-    if (!['GET','HEAD'].includes(req.method)) {
-      res.writeHead(405,{Allow:'GET, HEAD'}); res.end(); return
-    }
-    let showForm = false
-    const authenticated = connection.authorizeIndex(req,{
-      writeHead(status,headers) {
-        showForm = status === 401
-        if (!showForm) res.writeHead(status,headers)
-      },
-      end(body) {
-        if (!showForm) { res.end(body); return }
-        const nonce = randomBytes(16).toString('base64')
-        res.writeHead(401,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer',
-          'Content-Security-Policy':"default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; connect-src 'self'; style-src 'nonce-"+nonce+"'; script-src 'nonce-"+nonce+"'"})
-        res.end(req.method === 'HEAD' ? undefined : loginForm(nonce))
-      }
-    })
-    if (authenticated) {
-      res.writeHead(302,{Location:'/?aurabotTab=overview','Cache-Control':'no-store','Referrer-Policy':'no-referrer'})
-      res.end()
-    }
-  }}),'aurabot: 控制台登录')
+  ctx.effect(
+    () =>
+      ctx.webServer.register({
+        kind: 'exact',
+        path: '/aurabot/login',
+        handler(req, res) {
+          res.setHeader('X-AuraBot-Instance', instanceId)
+          if (!['GET', 'HEAD'].includes(req.method)) {
+            res.writeHead(405, { Allow: 'GET, HEAD' })
+            res.end()
+            return
+          }
+          let showForm = false
+          const authenticated = connection.authorizeIndex(req, {
+            writeHead(status, headers) {
+              showForm = status === 401
+              if (!showForm) res.writeHead(status, headers)
+            },
+            end(body) {
+              if (!showForm) {
+                res.end(body)
+                return
+              }
+              const nonce = randomBytes(16).toString('base64')
+              res.writeHead(401, {
+                'Content-Type': 'text/html; charset=utf-8',
+                'Cache-Control': 'no-store',
+                'Referrer-Policy': 'no-referrer',
+                'Content-Security-Policy':
+                  "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; connect-src 'self'; style-src 'nonce-" +
+                  nonce +
+                  "'; script-src 'nonce-" +
+                  nonce +
+                  "'",
+              })
+              res.end(req.method === 'HEAD' ? undefined : loginForm(nonce))
+            },
+          })
+          if (authenticated) {
+            res.writeHead(302, {
+              Location: '/?aurabotTab=overview',
+              'Cache-Control': 'no-store',
+              'Referrer-Policy': 'no-referrer',
+            })
+            res.end()
+          }
+        },
+      }),
+    'aurabot: 控制台登录',
+  )
 }

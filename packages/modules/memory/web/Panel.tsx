@@ -63,7 +63,10 @@ function MemoryTab({ memoryView, setMemoryView, st, draft, setDraft, toast }) {
             </Row>
           )}
           {draft.memory.sharing !== 'off' && (
-            <Row label="参与共享的群或频道" hint="每行一个 ID。留空时使用该机器人白名单里的所有群。">
+            <Row
+              label="参与共享的群或频道"
+              hint="每行一个 ID。留空时使用该机器人白名单里的所有群。"
+            >
               {f.list('memory.sharedGroups', { placeholder: '群或频道 ID' })}
             </Row>
           )}
@@ -87,26 +90,30 @@ function MemoryPage({ st, draft, setDraft, toast }) {
   const capacity = memoryCapacity(draft.memory.capacity)
   const capacityTotal = Object.values(capacity).reduce((sum, n) => sum + n, 0)
   const [adding, setAdding] = useState({ text: '', aboutName: '', importance: 0.6 })
-  // 分页：首屏只取一页，点「加载更多」再按 offset 增量加载。
+
   const [memMore, setMemMore] = useState(false)
   const [memTotal, setMemTotal] = useState(0)
-  // 已加载条数单独记：不能拿 mem.length 当 offset——
-  // 删掉一条之后列表会变短，offset 就对不上，会重复取回已经看过的条目。
+
   const [memLoaded, setMemLoaded] = useState(0)
   const load = (query?) =>
-    get('/memories?q=' + encodeURIComponent(query ?? q) + '&limit=' + MEMORY_PAGE_SIZE + '&offset=0').then(
-      (r) => {
-        const items = r.items || []
-        setMem(items)
-        setStats(r.stats || null)
-        setMemMore(!!r.hasMore)
-        setMemTotal(r.total ?? items.length)
-        setMemLoaded(items.length)
-      },
-    )
+    get(
+      '/memories?q=' + encodeURIComponent(query ?? q) + '&limit=' + MEMORY_PAGE_SIZE + '&offset=0',
+    ).then((r) => {
+      const items = r.items || []
+      setMem(items)
+      setStats(r.stats || null)
+      setMemMore(!!r.hasMore)
+      setMemTotal(r.total ?? items.length)
+      setMemLoaded(items.length)
+    })
   const loadMore = async () => {
     const r = await get(
-      '/memories?q=' + encodeURIComponent(q) + '&limit=' + MEMORY_PAGE_SIZE + '&offset=' + memLoaded,
+      '/memories?q=' +
+        encodeURIComponent(q) +
+        '&limit=' +
+        MEMORY_PAGE_SIZE +
+        '&offset=' +
+        memLoaded,
     )
     if (!r || r.ok === false) return
     const items = r.items || []
@@ -153,10 +160,14 @@ function MemoryPage({ st, draft, setDraft, toast }) {
       {f.sw('memory.mergeGroups')}
     </Row>
   )
-  // 「更多设置（N 项）」折叠子卡：与聊天页同口径——可见区只放少数高频组行，其余全收进来
+
   const more = (title, items) =>
     items.length ? (
-      <Card title={(title || '更多设置') + '（' + items.length + ' 项）'} collapsible className="ab-fold-sub">
+      <Card
+        title={(title || '更多设置') + '（' + items.length + ' 项）'}
+        collapsible
+        className="ab-fold-sub"
+      >
         {items}
       </Card>
     ) : null
@@ -221,7 +232,8 @@ function MemoryPage({ st, draft, setDraft, toast }) {
           <div className="ab-card ab-stat">
             <div className="n">{stats ? stats.auto : '–'}</div>
             <div className="l">
-              {'条来自每日整理' + (stats && stats.outdated ? '（另有 ' + stats.outdated + ' 条已过时）' : '')}
+              {'条来自每日整理' +
+                (stats && stats.outdated ? '（另有 ' + stats.outdated + ' 条已过时）' : '')}
             </div>
           </div>
           <div className="ab-card ab-stat">
@@ -375,7 +387,11 @@ function MemoryPage({ st, draft, setDraft, toast }) {
               { value: 'trigger', label: '提到过去时才查' },
             ])}
           </Row>,
-          <Row key="tg" label="翻旧账的触发词" hint="一行一个，也可用逗号分隔；主动查记忆的工具不受影响">
+          <Row
+            key="tg"
+            label="翻旧账的触发词"
+            hint="一行一个，也可用逗号分隔；主动查记忆的工具不受影响"
+          >
             {f.list('memory.recallTriggers')}
           </Row>,
           <Row
@@ -436,7 +452,9 @@ function MemoryPage({ st, draft, setDraft, toast }) {
         draft.memory.assoc?.enabled !== false
           ? [
               <div className="ab-note">
-                {'⏳ 还没有可用的关联：已经有 ' + stats.count + ' 条记忆，系统会在下一分钟自动建边。'}
+                {'⏳ 还没有可用的关联：已经有 ' +
+                  stats.count +
+                  ' 条记忆，系统会在下一分钟自动建边。'}
               </div>,
             ]
           : []}
@@ -447,7 +465,9 @@ function MemoryPage({ st, draft, setDraft, toast }) {
               '已建 ' +
               (stats && stats.assoc ? stats.assoc : '–') +
               ' 条关联' +
-              (stats && stats.assocAt ? '（' + new Date(stats.assocAt).toLocaleString() + ' 更新）' : '')
+              (stats && stats.assocAt
+                ? '（' + new Date(stats.assocAt).toLocaleString() + ' 更新）'
+                : '')
             }
           >
             {f.sw('memory.assoc.enabled')}
@@ -483,7 +503,11 @@ function MemoryPage({ st, draft, setDraft, toast }) {
             {f.num('memory.assoc.limit', { min: 1, max: 8 })}
             <span className="ab-muted">条</span>
           </Row>,
-          <Row key="hd" label="每多跳一次打几折" hint="跳得越远越不可信，分数乘以这个系数；默认 55%">
+          <Row
+            key="hd"
+            label="每多跳一次打几折"
+            hint="跳得越远越不可信，分数乘以这个系数；默认 55%"
+          >
             {f.range('memory.assoc.hopDecay', 0.1, 1, 0.05, (v) => Math.round(v * 100) + '%')}
           </Row>,
           <Row
@@ -501,10 +525,18 @@ function MemoryPage({ st, draft, setDraft, toast }) {
             {f.num('memory.tierGrow.assocPerHitDay', { min: 1, max: 20 })}
             <span className="ab-muted">次/天</span>
           </Row>,
-          <Row key="pd" label="被反复想起后每天涨多少" hint="默认 0.02/天；要到下面「最少想起几天」才会计入">
+          <Row
+            key="pd"
+            label="被反复想起后每天涨多少"
+            hint="默认 0.02/天；要到下面「最少想起几天」才会计入"
+          >
             {f.num('memory.tierGrow.perDay', { min: 0, max: 0.2, step: 0.01 })}
           </Row>,
-          <Row key="mh" label="最少想起几天才开始算" hint="默认 3 天；偶然想起一两次不该把她记的事推到重要档">
+          <Row
+            key="mh"
+            label="最少想起几天才开始算"
+            hint="默认 3 天；偶然想起一两次不该把她记的事推到重要档"
+          >
             {f.num('memory.tierGrow.minHitDays', { min: 0, max: 60 })}
             <span className="ab-muted">天</span>
           </Row>,
@@ -533,7 +565,9 @@ function MemoryPage({ st, draft, setDraft, toast }) {
           key="vec"
           title="向量检索（实验性）"
           icon="🧭"
-          summary={stats ? '已同步 ' + (stats.vector || 0) + ' / ' + (stats.count || 0) + ' 条' : ''}
+          summary={
+            stats ? '已同步 ' + (stats.vector || 0) + ' / ' + (stats.count || 0) + ' 条' : ''
+          }
         >
           <div className="ab-note">
             默认关闭。打开后可以按意思找记忆：推荐用自带的本地小模型（纯离线、不联网、不花钱）；也可以改成自己的在线服务，那时会把记忆文字和查询文字发给你填的地址。
@@ -548,7 +582,11 @@ function MemoryPage({ st, draft, setDraft, toast }) {
           ) : null}
           <Row
             label="向量检索（实验性）"
-            hint={'补充按意思找记忆；已同步 ' + (stats ? stats.vector || 0 : '–') + ' 条（可刷新页面查看）'}
+            hint={
+              '补充按意思找记忆；已同步 ' +
+              (stats ? stats.vector || 0 : '–') +
+              ' 条（可刷新页面查看）'
+            }
           >
             {f.sw('memory.vector.enabled')}
           </Row>
@@ -627,9 +665,16 @@ function MemoryPage({ st, draft, setDraft, toast }) {
                   label="自定义请求头"
                   hint="一行一个「Key: Value」；给 OneAPI/NewAPI 之类加额外头。填了 Authorization 就不再自动加 Bearer"
                 >
-                  {f.area('memory.vector.headers', { size: 'wide', rows: 2, placeholder: 'X-Api-Key: ...' })}
+                  {f.area('memory.vector.headers', {
+                    size: 'wide',
+                    rows: 2,
+                    placeholder: 'X-Api-Key: ...',
+                  })}
                 </Row>,
-                <Row label="向量维度" hint="0 = 不传；Qwen3 / OpenAI 的 MRL 模型可以截断，改完建议重建索引">
+                <Row
+                  label="向量维度"
+                  hint="0 = 不传；Qwen3 / OpenAI 的 MRL 模型可以截断，改完建议重建索引"
+                >
                   {f.num('memory.vector.dimensions', { min: 0, max: 8192 })}
                 </Row>,
                 <Row label="每批多少条" hint="方舟等单次 input 上限小，默认 10；本地服务可以调大">
@@ -668,8 +713,9 @@ function MemoryPage({ st, draft, setDraft, toast }) {
               ]
             : [
                 <div className="ab-note">
-                  本地模型：bge-small-zh-v1.5（512 维），第一次使用时自动下载（约 23 MB，存到插件数据目录的
-                  models 文件夹）。没装向量运行时会自动退回关键词检索，不影响其他功能。
+                  本地模型：bge-small-zh-v1.5（512 维），第一次使用时自动下载（约 23
+                  MB，存到插件数据目录的 models
+                  文件夹）。没装向量运行时会自动退回关键词检索，不影响其他功能。
                 </div>,
                 ...(stats && stats.vectorModel && stats.vectorModel.running
                   ? [
@@ -691,9 +737,7 @@ function MemoryPage({ st, draft, setDraft, toast }) {
                       </div>,
                     ]
                   : []),
-                // 模型「还没有」且不正在下载、也没有报错 —— 这时联想是静默失效的，
-                // 以前面板一句话都不说，用户只会觉得「联想怎么没反应」。
-                // 这正是从 Release 安装、assets 缺失时的真实状态。
+
                 ...(stats &&
                 stats.vectorLocal?.wanted &&
                 !stats.vectorLocal.ready &&
@@ -715,12 +759,16 @@ function MemoryPage({ st, draft, setDraft, toast }) {
                 stats.vectorReady
                   ? [
                       <div className="ab-note">
-                        {'⏳ 等待开始建索引：' + (stats.count || 0) + ' 条记忆还没同步，下一分钟会自动开始。'}
+                        {'⏳ 等待开始建索引：' +
+                          (stats.count || 0) +
+                          ' 条记忆还没同步，下一分钟会自动开始。'}
                       </div>,
                     ]
                   : []),
                 ...(draft.memory.vector?.enabled &&
-                (stats ? (stats.vector || 0) < (stats.count || 0) && (stats.vector || 0) > 0 : false)
+                (stats
+                  ? (stats.vector || 0) < (stats.count || 0) && (stats.vector || 0) > 0
+                  : false)
                   ? [
                       <div className="ab-note">
                         {'⏳ 正在后台建立索引：' +
@@ -745,10 +793,16 @@ function MemoryPage({ st, draft, setDraft, toast }) {
             {f.sw('memory.rerank.enabled')}
           </Row>
           <Row label="服务地址" hint="留空复用 embedding 的地址">
-            {f.text('memory.rerank.baseUrl', { size: 'wide', placeholder: 'https://api.siliconflow.cn/v1' })}
+            {f.text('memory.rerank.baseUrl', {
+              size: 'wide',
+              placeholder: 'https://api.siliconflow.cn/v1',
+            })}
           </Row>
           <Row label="重排模型">
-            {f.text('memory.rerank.model', { size: 'wide', placeholder: 'BAAI/bge-reranker-v2-m3' })}
+            {f.text('memory.rerank.model', {
+              size: 'wide',
+              placeholder: 'BAAI/bge-reranker-v2-m3',
+            })}
           </Row>
           <Row label="API Key" hint="留空复用 embedding 的 Key">
             {f.text('memory.rerank.apiKey', { type: 'password', placeholder: '没有就留空' })}
@@ -767,7 +821,10 @@ function MemoryPage({ st, draft, setDraft, toast }) {
               onClick={async () => {
                 const r = await post('/memory/rerank/test', { text: '主人喜欢吃什么' })
                 if (r.moduleOff) toast('重排接口还没生效：把 DSH 完全退出再打开，不是刷新页面')
-                else toast(r.ok ? `重排正常：${r.model}，最高分 ${Number(r.score).toFixed(3)}` : r.message)
+                else
+                  toast(
+                    r.ok ? `重排正常：${r.model}，最高分 ${Number(r.score).toFixed(3)}` : r.message,
+                  )
               }}
             >
               测试重排
@@ -778,7 +835,6 @@ function MemoryPage({ st, draft, setDraft, toast }) {
           </div>
         </Fold>,
 
-        // 人物与群印象：低频画像开关与字数上限，收进折叠（保留 7 项）
         more('人物与群印象', [
           <Row
             key="oa"
@@ -820,7 +876,9 @@ function MemoryPage({ st, draft, setDraft, toast }) {
           <Row label="每天最多压缩多少批" hint="压缩同时占用下面的每日整理批次">
             {f.num('memory.gistDailyBatches', { min: 0 })}
           </Row>
-          <Row label="每天整理和压缩共用批次">{f.num('memory.extractDailyBatches', { min: 0 })}</Row>
+          <Row label="每天整理和压缩共用批次">
+            {f.num('memory.extractDailyBatches', { min: 0 })}
+          </Row>
           {(stats?.factTiers || [])
             .filter((t) => t.days !== null)
             .map((t) => (
@@ -986,7 +1044,12 @@ function MemoryImport({ toast, onDone }) {
               ))}
             </div>
             <div className="ab-flex" style={{ marginTop: 8 }}>
-              <Btn small kind="primary" onClick={commit} disabled={!Object.values(pick).some(Boolean)}>
+              <Btn
+                small
+                kind="primary"
+                onClick={commit}
+                disabled={!Object.values(pick).some(Boolean)}
+              >
                 {'存进记忆库（' + Object.values(pick).filter(Boolean).length + ' 条）'}
               </Btn>
               <Btn small kind="ghost" onClick={() => setCands(null)}>
@@ -1000,8 +1063,6 @@ function MemoryImport({ toast, onDone }) {
   )
 }
 
-// 从另一个人格继承记忆：先看要整理多少、确认会花 token，再一批批交给模型改人称（进度按批走，失败只重试那一批）；
-// 预览勾选后存进当前人格。样式照「导入旧档案」，进度条照表情包「AI 起名中」。
 const INHERIT_OPS = { keep: '原样', rewrite: '改写', drop: '丢掉', missing: '模型没处理' }
 
 function MemoryInherit({ st, toast, onDone }) {
@@ -1009,8 +1070,8 @@ function MemoryInherit({ st, toast, onDone }) {
   const others = (st.personas || []).filter((p) => p.id !== current)
   const [from, setFrom] = useState(others[0]?.id || '')
   const [busy, setBusy] = useState(false)
-  const [job, setJob] = useState(null) // 整理中：{ plan, index, acc, token, label, error }
-  const [preview, setPreview] = useState(null) // 预览：{ plan, list: [{ id, label, note, text, op, next, reason, pick }] }
+  const [job, setJob] = useState(null)
+  const [preview, setPreview] = useState(null)
   if (!others.length || st.persona?.claimPending) return null
   const run = async (plan, start, acc, token) => {
     for (let i = start; i < plan.batches.length; i++) {
@@ -1022,7 +1083,11 @@ function MemoryInherit({ st, toast, onDone }) {
       if (!r.ok) return setJob({ plan, index: i, acc, token, label, error: r.message })
       acc = [
         ...acc,
-        ...r.results.map((x) => ({ ...x, label: b.label, pick: x.op === 'keep' || x.op === 'rewrite' })),
+        ...r.results.map((x) => ({
+          ...x,
+          label: b.label,
+          pick: x.op === 'keep' || x.op === 'rewrite',
+        })),
       ]
     }
     setJob(null)
@@ -1063,12 +1128,18 @@ function MemoryInherit({ st, toast, onDone }) {
   }
   const set = (i, patch) =>
     setPreview({ ...preview, list: preview.list.map((x, j) => (j === i ? { ...x, ...patch } : x)) })
-  const picked = preview ? preview.list.filter((x) => x.pick && String(x.next || '').trim()).length : 0
+  const picked = preview
+    ? preview.list.filter((x) => x.pick && String(x.next || '').trim()).length
+    : 0
   const commit = async () => {
     const items = preview.list
       .filter((x) => x.pick && String(x.next || '').trim())
       .map((x) => ({ id: x.id, text: x.next }))
-    const r = await post('/memory/inherit/commit', { from: preview.plan.from, to: preview.plan.to, items })
+    const r = await post('/memory/inherit/commit', {
+      from: preview.plan.from,
+      to: preview.plan.to,
+      items,
+    })
     toast(r.message, r.ok ? 'ok' : 'err')
     if (r.ok) {
       setPreview(null)
@@ -1110,7 +1181,13 @@ function MemoryInherit({ st, toast, onDone }) {
           <div className="ab-small">
             {job.error
               ? job.label + '：' + job.error
-              : '整理中 ' + job.label + '（' + (job.index + 1) + ' / ' + job.plan.batches.length + '）'}
+              : '整理中 ' +
+                job.label +
+                '（' +
+                (job.index + 1) +
+                ' / ' +
+                job.plan.batches.length +
+                '）'}
           </div>
           {job.error ? null : (
             <div className="ab-progress">
@@ -1119,7 +1196,11 @@ function MemoryInherit({ st, toast, onDone }) {
           )}
           <div className="ab-flex" style={{ marginTop: 8 }}>
             {job.error ? (
-              <Btn small kind="primary" onClick={() => run(job.plan, job.index, job.acc, job.token)}>
+              <Btn
+                small
+                kind="primary"
+                onClick={() => run(job.plan, job.index, job.acc, job.token)}
+              >
                 重试这一批
               </Btn>
             ) : null}
@@ -1188,10 +1269,17 @@ function MemoryInherit({ st, toast, onDone }) {
   )
 }
 
-function MemoryRow({ m, onChanged, onDeleted = undefined, onEdited = undefined, onRestored = undefined, toast }) {
+function MemoryRow({
+  m,
+  onChanged,
+  onDeleted = undefined,
+  onEdited = undefined,
+  onRestored = undefined,
+  toast,
+}) {
   const [edit, setEdit] = useState(false)
   const [text, setText] = useState(m.text)
-  // 删除后只从当前列表移除，不重拉第一页（保持分页位置）
+
   const remove = async () => {
     const r = await post('/memory/delete', { id: m.id })
     if (!r.ok) return
@@ -1277,7 +1365,5 @@ function MemoryRow({ m, onChanged, onDeleted = undefined, onEdited = undefined, 
     </div>
   )
 }
-
-/** 导入音色：把 .zip / .pth / .index 拖进来或点选，自动识别；下面列出已有的音色，可以删。 */
 
 export { MemoryTab, MemoryPage, MemoryImport, INHERIT_OPS, MemoryInherit, MemoryRow }

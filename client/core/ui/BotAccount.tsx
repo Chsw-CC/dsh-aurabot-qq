@@ -17,7 +17,11 @@ export const STATUS_DOT: Record<string, string> = {
   error: 'err',
 }
 
-export function isAccountEnabled(row: { enabled?: boolean; stage?: string; adapterEnabled?: boolean }) {
+export function isAccountEnabled(row: {
+  enabled?: boolean
+  stage?: string
+  adapterEnabled?: boolean
+}) {
   return row.enabled !== false && row.stage !== 'disabled' && row.adapterEnabled !== false
 }
 
@@ -115,7 +119,9 @@ export function AccountIdentity({ row, rows }) {
       </span>
       <span className="ab-account-name">
         <b>{name}</b>
-        <small>{[row.platform, accountNumber(row) || row.instanceId].filter(Boolean).join(' · ')}</small>
+        <small>
+          {[row.platform, accountNumber(row) || row.instanceId].filter(Boolean).join(' · ')}
+        </small>
       </span>
     </span>
   )

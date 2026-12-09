@@ -1,7 +1,6 @@
 export function registerBridgeRoutes({ http, getConfig, bridge }) {
   const { route, query, readBody } = http
 
-  // 联动
   route('/bridge/token', async () => ({
     ok: true,
     token: getConfig().bridge.http ? bridge.ensureToken() : '',
@@ -15,8 +14,7 @@ export function registerBridgeRoutes({ http, getConfig, bridge }) {
     ok: true,
     ...bridge.examples(String(query(req).base || 'http://127.0.0.1:端口')),
   }))
-  // 开放接口：都要带密钥。/open/* 给外部程序（curl/脚本）用，跨机 + 自定义 Host 是正常用法，
-  // 且有自己的 Bearer 鉴权——跳过管理面的 Host 允许名单。
+
   const open = (path, fn) =>
     route(
       '/open' + path,

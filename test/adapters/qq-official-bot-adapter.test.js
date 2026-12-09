@@ -1,4 +1,3 @@
-// QQ 官方机器人适配器：群 @ 事件 → 群消息 API；单聊事件 → 用户消息 API。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
@@ -11,7 +10,10 @@ import { normalize } from '../../src/core/config/index.ts'
 import { createQQOfficialBotSpec } from '../../packages/adapters/qq/qq-official/src/index.ts'
 
 function jsonResponse(body, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  })
 }
 
 class FakeGatewaySocket {
@@ -31,7 +33,12 @@ class FakeGatewaySocket {
     this.sent.push(payload)
     if (payload.op === 2) {
       queueMicrotask(() =>
-        this.push({ op: 0, s: 1, t: 'READY', d: { session_id: 'sess-2', user: { id: 'bot-openid' } } }),
+        this.push({
+          op: 0,
+          s: 1,
+          t: 'READY',
+          d: { session_id: 'sess-2', user: { id: 'bot-openid' } },
+        }),
       )
     }
   }
@@ -56,13 +63,22 @@ function createHarness(uploadResult = { file_info: 'image-ticket' }, options = {
 
   const fetchImpl = async (url, init = {}) => {
     const path = new URL(String(url)).pathname
-    assert.equal(new URL(String(url)).hostname, path === '/app/getAppAccessToken' ? 'bots.qq.com' : 'api.sgroup.qq.com')
-    requests.push({ url: String(url), method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : null })
-    if (path === '/app/getAppAccessToken') return jsonResponse({ access_token: 'tok-2', expires_in: 7200 })
+    assert.equal(
+      new URL(String(url)).hostname,
+      path === '/app/getAppAccessToken' ? 'bots.qq.com' : 'api.sgroup.qq.com',
+    )
+    requests.push({
+      url: String(url),
+      method: init.method || 'GET',
+      body: init.body ? JSON.parse(init.body) : null,
+    })
+    if (path === '/app/getAppAccessToken')
+      return jsonResponse({ access_token: 'tok-2', expires_in: 7200 })
     if (path === '/users/@me') return jsonResponse({ id: 'bot-openid', username: '机器人资料昵称' })
     if (path === '/gateway') return jsonResponse({ url: 'wss://gateway.test/events' })
     if (path.endsWith('/files')) return jsonResponse(uploadResult)
-    if (path.endsWith('/messages')) return jsonResponse({ id: 'm-out', timestamp: '2026-11-26T08:00:00Z' })
+    if (path.endsWith('/messages'))
+      return jsonResponse({ id: 'm-out', timestamp: '2026-11-26T08:00:00Z' })
     return jsonResponse({ message: 'not found' }, 404)
   }
 
@@ -71,7 +87,7 @@ function createHarness(uploadResult = { file_info: 'image-ticket' }, options = {
     appId: 'app-2',
     clientSecret: 'secret-2',
     fetchImpl,
-    socketFactory: url => {
+    socketFactory: (url) => {
       assert.equal(url, 'wss://gateway.test/events')
       socket = new FakeGatewaySocket()
       return socket
@@ -128,7 +144,9 @@ test('官方机器人：群 @ 消息走 group_openid，回复带 msg_id 与递�
   await bot.sendMessage('group-openid-1', '收到', { replyTo: 'in-1' })
   await bot.sendMessage('group-openid-1', '马上', { replyTo: 'in-1' })
 
-  const sends = harness.requests.filter((request) => request.url.endsWith('/v2/groups/group-openid-1/messages'))
+  const sends = harness.requests.filter((request) =>
+    request.url.endsWith('/v2/groups/group-openid-1/messages'),
+  )
   assert.equal(sends.length, 2)
   assert.deepEqual(sends[0].body, { content: '收到', msg_type: 0, msg_id: 'in-1', msg_seq: 1 })
   assert.equal(sends[1].body.msg_seq, 2)
@@ -159,23 +177,41 @@ test('官方机器人：单聊事件用 user_openid 当会话 id', async (t) => 
   assert.equal(send.body.content, '你好呀')
 })
 
-test('异步回复携带触发消息的 ID，交错的私聊与群聊各自计数', async t => {
+test('异步回复携带触发消息的 ID，交错的私聊与群聊各自计数', async (t) => {
   const harness = createHarness()
   const bot = await harness.spec.connect({}, harness.runtime)
   t.after(() => harness.spec.disconnect(bot, {}))
   const replies = []
-  harness.runtime.emitMessage = message => {
-    replies.push(Promise.resolve().then(async () => {
-      if (message.type === 'group') await bot.sendMessage(message.channelId, '群回复')
-      else await bot.sendPrivateMessage(message.userId, '私聊回复')
-      await bot.sendPrivateMessage('another-user', '另一个会话')
-    }))
+  harness.runtime.emitMessage = (message) => {
+    replies.push(
+      Promise.resolve().then(async () => {
+        if (message.type === 'group') await bot.sendMessage(message.channelId, '群回复')
+        else await bot.sendPrivateMessage(message.userId, '私聊回复')
+        await bot.sendPrivateMessage('another-user', '另一个会话')
+      }),
+    )
   }
-  harness.socket.push({ op: 0, t: 'GROUP_AT_MESSAGE_CREATE', d: { id: 'group-in', group_openid: 'group', author: { member_openid: 'member' } } })
-  harness.socket.push({ op: 0, t: 'C2C_MESSAGE_CREATE', d: { id: 'user-in', author: { user_openid: 'user' } } })
+  harness.socket.push({
+    op: 0,
+    t: 'GROUP_AT_MESSAGE_CREATE',
+    d: { id: 'group-in', group_openid: 'group', author: { member_openid: 'member' } },
+  })
+  harness.socket.push({
+    op: 0,
+    t: 'C2C_MESSAGE_CREATE',
+    d: { id: 'user-in', author: { user_openid: 'user' } },
+  })
   await Promise.all(replies)
-  const sends = harness.requests.filter(r => r.url.endsWith('/messages')).map(r => r.body)
-  assert.deepEqual(sends.map(r => [r.msg_id, r.msg_seq]), [['group-in', 1], ['user-in', 1], [undefined, undefined], [undefined, undefined]])
+  const sends = harness.requests.filter((r) => r.url.endsWith('/messages')).map((r) => r.body)
+  assert.deepEqual(
+    sends.map((r) => [r.msg_id, r.msg_seq]),
+    [
+      ['group-in', 1],
+      ['user-in', 1],
+      [undefined, undefined],
+      [undefined, undefined],
+    ],
+  )
 })
 
 test('官方机器人：断开后 socket 关闭，发送抛错', async () => {
@@ -187,25 +223,45 @@ test('官方机器人：断开后 socket 关闭，发送抛错', async () => {
   await assert.rejects(() => bot.sendMessage('group-openid-1', 'hi'))
 })
 
-const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
+const png =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
 
-test('send_file 将工作区图片按字节交给官方 QQ，并向工具返回上传结果', async t => {
+test('send_file 将工作区图片按字节交给官方 QQ，并向工具返回上传结果', async (t) => {
   const dir = tempV2Dir(join(tmpdir(), 'aurabot-qq-resend-'))
   const file = join(dir, '原图.png')
   writeFileSync(file, Buffer.from(png, 'base64'))
-  const cfg = normalize({ enabled: true, workspaceDir: dir, files: { enabled: true, imageByPath: true } })
+  const cfg = normalize({
+    enabled: true,
+    workspaceDir: dir,
+    files: { enabled: true, imageByPath: true },
+  })
   const ticket = { file_info: 'image-ticket' }
   const { spec, runtime, requests } = createHarness(ticket)
   const bot = await spec.connect({}, runtime)
   t.after(() => spec.disconnect(bot, {}))
   const scope = { platform: 'qq', botId: 'adapter-qq-official' }
-  const hub = createHub({ scope, dsh: {}, getConfig: () => cfg, bot: () => bot, log: { info() {}, warn() {}, debug() {}, error() {} } })
+  const hub = createHub({
+    scope,
+    dsh: {},
+    getConfig: () => cfg,
+    bot: () => bot,
+    log: { info() {}, warn() {}, debug() {}, error() {} },
+  })
   t.after(() => hub.dispose())
-  const chat = { kind: 'private', userId: 'target', chatId: 'private:target#qq/adapter-qq-official' }
-  const tool = chatToolsFor({ config: cfg, hub, where: { chat } }).find(tool => tool.name === 'aura-tool-send_file')
+  const chat = {
+    kind: 'private',
+    userId: 'target',
+    chatId: 'private:target#qq/adapter-qq-official',
+  }
+  const tool = chatToolsFor({ config: cfg, hub, where: { chat } }).find(
+    (tool) => tool.name === 'aura-tool-send_file',
+  )
   requests.length = 0
   assert.equal((await tool.execute({ file })).ok, true)
-  assert.deepEqual(requests.map(r => new URL(r.url).pathname), ['/v2/users/target/files', '/v2/users/target/messages'])
+  assert.deepEqual(
+    requests.map((r) => new URL(r.url).pathname),
+    ['/v2/users/target/files', '/v2/users/target/messages'],
+  )
   assert.equal(requests[0].body.file_data, png)
   assert.equal(requests[1].body.msg_type, 7)
   ticket.file_info = ''
@@ -213,38 +269,60 @@ test('send_file 将工作区图片按字节交给官方 QQ，并向工具返回�
   const failed = await tool.execute({ file })
   assert.equal(failed.ok, false)
   assert.match(failed.message, /file_info/)
-  assert.deepEqual(requests.map(r => new URL(r.url).pathname), ['/v2/users/target/files'])
+  assert.deepEqual(
+    requests.map((r) => new URL(r.url).pathname),
+    ['/v2/users/target/files'],
+  )
 })
 
-test('生图内容在单聊和群聊先上传再发送，保留图文顺序和回复序号', async t => {
+test('生图内容在单聊和群聊先上传再发送，保留图文顺序和回复序号', async (t) => {
   const { spec, runtime, requests } = createHarness()
   const bot = await spec.connect({}, runtime)
   t.after(() => spec.disconnect(bot, {}))
   assert.ok(bot.supports('image'))
   for (const [dest, send, prefix] of [
-    ['users', 'sendPrivateMessage', 'base64://'], ['groups', 'sendMessage', 'data:image/png;base64,'],
+    ['users', 'sendPrivateMessage', 'base64://'],
+    ['groups', 'sendMessage', 'data:image/png;base64,'],
   ]) {
     requests.length = 0
-    await bot[send]('target', [{ type: 'message', attrs: {}, children: [
-      { type: 'text', attrs: { content: '图来了' } },
-      { type: 'image', attrs: { url: prefix + png } },
-      { type: 'text', attrs: { content: '画好了' } },
-    ] }], { replyTo: dest })
-    assert.deepEqual(requests.map(r => new URL(r.url).pathname), ['messages', 'files', 'messages', 'messages'].map(
-      endpoint => '/v2/' + dest + '/target/' + endpoint))
-    assert.deepEqual(requests.map(r => r.body), [
-      { msg_type: 0, content: '图来了', msg_id: dest, msg_seq: 1 },
-      { file_type: 1, file_data: png, srv_send_msg: false },
-      { msg_type: 7, media: { file_info: 'image-ticket' }, msg_id: dest, msg_seq: 2 },
-      { msg_type: 0, content: '画好了', msg_id: dest, msg_seq: 3 },
-    ])
+    await bot[send](
+      'target',
+      [
+        {
+          type: 'message',
+          attrs: {},
+          children: [
+            { type: 'text', attrs: { content: '图来了' } },
+            { type: 'image', attrs: { url: prefix + png } },
+            { type: 'text', attrs: { content: '画好了' } },
+          ],
+        },
+      ],
+      { replyTo: dest },
+    )
+    assert.deepEqual(
+      requests.map((r) => new URL(r.url).pathname),
+      ['messages', 'files', 'messages', 'messages'].map(
+        (endpoint) => '/v2/' + dest + '/target/' + endpoint,
+      ),
+    )
+    assert.deepEqual(
+      requests.map((r) => r.body),
+      [
+        { msg_type: 0, content: '图来了', msg_id: dest, msg_seq: 1 },
+        { file_type: 1, file_data: png, srv_send_msg: false },
+        { msg_type: 7, media: { file_info: 'image-ticket' }, msg_id: dest, msg_seq: 2 },
+        { msg_type: 0, content: '画好了', msg_id: dest, msg_seq: 3 },
+      ],
+    )
   }
 })
 
-test('QQ 语音能力与编码器随 Silk 服务热启停', async t => {
+test('QQ 语音能力与编码器随 Silk 服务热启停', async (t) => {
   let ready = false
   const { spec, runtime, requests } = createHarness(undefined, {
-    voiceData: async () => 'ABCD', voiceAvailable: () => ready,
+    voiceData: async () => 'ABCD',
+    voiceAvailable: () => ready,
   })
   const bot = await spec.connect({}, runtime)
   t.after(() => spec.disconnect(bot, {}))
@@ -252,11 +330,14 @@ test('QQ 语音能力与编码器随 Silk 服务热启停', async t => {
     assert.equal(bot.supports('voice'), ready)
     requests.length = 0
     await bot.sendPrivateMessage('u', [{ type: 'voice', attrs: { url: 'base64://ABCD' } }])
-    assert.equal(requests.some(r => r.url.endsWith('/files') && r.body.file_type === 3), ready)
+    assert.equal(
+      requests.some((r) => r.url.endsWith('/files') && r.body.file_type === 3),
+      ready,
+    )
   }
 })
 
-test('QQ 原生 Markdown 按账号启用，模型声明与编码器投递一致', async t => {
+test('QQ 原生 Markdown 按账号启用，模型声明与编码器投递一致', async (t) => {
   for (const enabled of [false, true]) {
     const { spec, runtime, requests } = createHarness(undefined, { markdownEnabled: enabled })
     const bot = await spec.connect({}, runtime)
@@ -266,27 +347,45 @@ test('QQ 原生 Markdown 按账号启用，模型声明与编码器投递一致'
     assert.equal(bot.supports('markdown'), false)
     assert.equal(bot.supports('quote'), false)
     assert.equal(bot.supports('voice'), false)
-    await bot.sendPrivateMessage('target', '<message>开头<qq:markdown>**正文**</qq:markdown>结尾</message>', { replyTo: 'incoming' })
-    const sends = requests.filter(r => r.url.endsWith('/messages')).map(r => r.body)
+    await bot.sendPrivateMessage(
+      'target',
+      '<message>开头<qq:markdown>**正文**</qq:markdown>结尾</message>',
+      { replyTo: 'incoming' },
+    )
+    const sends = requests.filter((r) => r.url.endsWith('/messages')).map((r) => r.body)
     if (enabled) {
-      assert.deepEqual(sends.map(r => r.msg_type), [0, 2, 0])
-      assert.deepEqual(sends[1], { markdown: { content: '**正文**' }, msg_type: 2, msg_id: 'incoming', msg_seq: 2 })
-    } else assert.deepEqual(sends, [{ content: '开头**正文**结尾', msg_type: 0, msg_id: 'incoming', msg_seq: 1 }])
+      assert.deepEqual(
+        sends.map((r) => r.msg_type),
+        [0, 2, 0],
+      )
+      assert.deepEqual(sends[1], {
+        markdown: { content: '**正文**' },
+        msg_type: 2,
+        msg_id: 'incoming',
+        msg_seq: 2,
+      })
+    } else
+      assert.deepEqual(sends, [
+        { content: '开头**正文**结尾', msg_type: 0, msg_id: 'incoming', msg_seq: 1 },
+      ])
   }
 })
 
-test('图片上传缺少凭据时，先前文字的成功回执不能使图片投递成功', async t => {
+test('图片上传缺少凭据时，先前文字的成功回执不能使图片投递成功', async (t) => {
   const { spec, runtime, requests } = createHarness({})
   const bot = await spec.connect({}, runtime)
   t.after(() => spec.disconnect(bot, {}))
-  await assert.rejects(bot.sendPrivateMessage('target', [
-    { type: 'text', attrs: { content: '正在画' } },
-    { type: 'image', attrs: { url: 'base64://' + png } },
-  ]), /file_info/)
-  assert.equal(requests.filter(r => r.url.endsWith('/messages')).length, 1)
+  await assert.rejects(
+    bot.sendPrivateMessage('target', [
+      { type: 'text', attrs: { content: '正在画' } },
+      { type: 'image', attrs: { url: 'base64://' + png } },
+    ]),
+    /file_info/,
+  )
+  assert.equal(requests.filter((r) => r.url.endsWith('/messages')).length, 1)
 })
 
-test('网关掉线、恢复与迟到的旧连接事件只影响原实例', async t => {
+test('网关掉线、恢复与迟到的旧连接事件只影响原实例', async (t) => {
   const { BotRegistry } = await import('../../src/core/bot/instance/registry.ts')
   const { AdapterRegistry } = await import('../../src/core/bot/adapter/registry.ts')
   const harness = createHarness()
@@ -294,7 +393,7 @@ test('网关掉线、恢复与迟到的旧连接事件只影响原实例', async
   const adapters = new AdapterRegistry({ bots, log() {} })
   t.after(() => adapters.stopAll())
   const states = []
-  bots.on('online', bot => states.push(bot.status))
+  bots.on('online', (bot) => states.push(bot.status))
   bots.on('offline', () => states.push('offline'))
   const { bot } = await adapters.start(harness.spec)
   const first = harness.socket
@@ -302,7 +401,7 @@ test('网关掉线、恢复与迟到的旧连接事件只影响原实例', async
   first.emit('close', {})
   assert.equal(adapters.list()[0].status, 'offline')
   assert.equal(bots.get(bot.id, 'qq'), bot)
-  await new Promise(resolve => setTimeout(resolve, 1100))
+  await new Promise((resolve) => setTimeout(resolve, 1100))
   assert.notEqual(harness.socket, first)
   harness.socket.push({ op: 0, t: 'RESUMED' })
   first.push({ op: 7 })

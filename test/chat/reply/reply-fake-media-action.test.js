@@ -1,9 +1,10 @@
-// 回归 #33：这台机器没有拍照硬件，模型会在正文里写「（图片发出）」「（拍了一张新的）」
-// 这类假动作描写。它们不是真正的图片消息段，不能当正文发到 QQ；清洗要只剥这类短动作短语，
-// 普通括号动作、颜文字、占位符和代码示例都不能误伤。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseReply, cleanOutboundText, cleanOutboundSegments } from '../../../src/chat/reply/index.ts'
+import {
+  parseReply,
+  cleanOutboundText,
+  cleanOutboundSegments,
+} from '../../../src/chat/reply/index.ts'
 
 const texts = (r) => r.items.filter((i) => i.kind === 'text').map((i) => i.value)
 const text = (value) => ({ type: 'text', data: { text: value } })
@@ -55,7 +56,10 @@ test('cleanOutboundText 是共用出口：非 parseReply 路径也要剥', () =>
 
 test('cleanOutboundSegments 相邻文字段跨段剥干净，图片段保留', () => {
   const image = { type: 'image', data: { file: 'https://example.com/a.png' } }
-  assert.deepEqual(cleanOutboundSegments([text('看图'), text('（图片发出）'), image]), [text('看图'), image])
+  assert.deepEqual(cleanOutboundSegments([text('看图'), text('（图片发出）'), image]), [
+    text('看图'),
+    image,
+  ])
   assert.deepEqual(cleanOutboundSegments([text('（图片'), text('发出）'), image]), [image])
 })
 
@@ -70,8 +74,17 @@ test('cleanOutboundSegments 不跨 image/at 段拼括号，避免误删真实图
 
 test('普通括号动作、颜文字和 [图片] 占位不误伤', () => {
   for (const value of [
-    '（笑）', '（凑近看了看）', '（揉了揉眼睛）', '（￣▽￣）', '(๑•̀ㅂ•́)و✧', '（图片）', '（拍照）',
-    '（照了）', '（拍好了）', '（拍到了）', '（拍完了）',
+    '（笑）',
+    '（凑近看了看）',
+    '（揉了揉眼睛）',
+    '（￣▽￣）',
+    '(๑•̀ㅂ•́)و✧',
+    '（图片）',
+    '（拍照）',
+    '（照了）',
+    '（拍好了）',
+    '（拍到了）',
+    '（拍完了）',
   ]) {
     assert.deepEqual(texts(parseReply(value)), [value], value)
   }

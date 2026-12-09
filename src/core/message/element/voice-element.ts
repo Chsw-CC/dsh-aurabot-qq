@@ -1,17 +1,9 @@
-// `<voice>要念的话</voice>` 的出站处理。
-//
-// 模型只会写字，不会给音频文件；所以 voice 元素允许只带文字：
-//   出站前由框架调 `ctx.tts` 合成音频，把文字换成文件地址，再交给适配器。
-// 合成不出来就降级成一条普通文字（别整条消息发不出去），并记一条 warn。
-
 import { isElement, normalize, toText, type Element, type ElementSource } from './element.ts'
 
-/** 文字 → 音频地址（本地绝对路径或 URL）。 */
 export type VoiceResolver = (text: string) => Promise<string>
 
 const VOICE_TAG_RE = /<voice[\s>/]/i
 
-/** 粗筛：一段文本里有没有可能需要合成的 voice 块。 */
 export function hasVoiceText(source: string): boolean {
   return VOICE_TAG_RE.test(String(source ?? ''))
 }
@@ -22,12 +14,6 @@ function voiceTextOf(element: Element): string {
   return String(element.attrs.content ?? element.attrs.text ?? '').trim()
 }
 
-/**
- * 把所有「只有文字、没有地址」的 voice 元素换成带地址的 voice。
- *
- * - 已经有 `url` / `file` 的原样不动（调用方自己给了音频）
- * - 合成失败 → 换成 text 元素，正文就是原来要念的字
- */
 export async function resolveVoice(
   source: ElementSource,
   speak: VoiceResolver,
@@ -38,7 +24,11 @@ export async function resolveVoice(
     const out: Element[] = []
     for (const element of list) {
       if (element.type !== 'voice') {
-        out.push(element.children?.length ? { ...element, children: await walk(element.children) } : element)
+        out.push(
+          element.children?.length
+            ? { ...element, children: await walk(element.children) }
+            : element,
+        )
         continue
       }
       if (element.attrs.url || element.attrs.file) {
@@ -64,7 +54,6 @@ export async function resolveVoice(
   return walk(elements)
 }
 
-/** 已经是元素树时用这个判断要不要走合成（省一次无意义的遍历）。 */
 export function needsVoiceResolve(source: ElementSource): boolean {
   if (typeof source === 'string') return hasVoiceText(source)
   const list = Array.isArray(source) ? source : source ? [source] : []

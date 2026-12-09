@@ -1,7 +1,6 @@
 const GROUP_IMAGE_WINDOW_MS = 5 * 60_000
 const SERIES_GAP_MS = 60_000
 
-// 按每个发言者自己的发送顺序归组，群友中途插一句不会拆散同一人的连图。
 export function groupImageBatches(fresh: any[], triggers: any[]) {
   const cutoff = Date.now() - GROUP_IMAGE_WINDOW_MS
   const batches: any[][] = []
@@ -22,7 +21,8 @@ export function groupImageBatches(fresh: any[], triggers: any[]) {
   const anchor = triggers.at(-1) || fresh.at(-1)
   if (!anchor) return []
   const rank = (batch: any[]) => {
-    if (batch.some(entry => entry === anchor || (anchor.replyId && entry.mid === anchor.replyId))) return 3
+    if (batch.some((entry) => entry === anchor || (anchor.replyId && entry.mid === anchor.replyId)))
+      return 3
     if (batch.at(-1).t <= anchor.t) return batch[0].uid === anchor.uid ? 2 : 1
     return 0
   }

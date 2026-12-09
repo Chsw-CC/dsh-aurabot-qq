@@ -12,8 +12,8 @@ export interface NoticeHandlerDeps {
   allowed: (notice: any) => boolean
 }
 
-export function createNoticeHandler (deps: NoticeHandlerDeps) {
-  async function onNotice (ev: any) {
+export function createNoticeHandler(deps: NoticeHandlerDeps) {
+  async function onNotice(ev: any) {
     if (!deps.allowed(ev)) return
     const account = deps.bot()
     const groupId = ev.type === 'private' ? '' : String(ev.channelId)
@@ -22,16 +22,25 @@ export function createNoticeHandler (deps: NoticeHandlerDeps) {
       try {
         const name = await deps.userName(String(id), groupId)
         names.set(String(id), (name || '用户') + '(' + id + ')')
-      } catch (error) { names.set(String(id), `用户(${id})`) }
+      } catch (error) {
+        names.set(String(id), `用户(${id})`)
+      }
     }
     if (deps.isDisposed()) return
     const note = deps.noticeText(ev, {
-      selfId: account?.selfId, platform: account?.platform, botId: account?.id,
-      name: (id) => names.get(String(id)) || String(id), ownMessage: (id) => deps.sentIds.has(String(id)), faceName: deps.faces.nameOf,
+      selfId: account?.selfId,
+      platform: account?.platform,
+      botId: account?.id,
+      name: (id) => names.get(String(id)) || String(id),
+      ownMessage: (id) => deps.sentIds.has(String(id)),
+      faceName: deps.faces.nameOf,
     })
     if (!note) return
     await deps.logChat(note.chatId, '系统', `【系统】${note.text}`)
-    deps.noticesFor.set(note.chatId, [...(deps.noticesFor.get(note.chatId) || []), note.text].slice(-8))
+    deps.noticesFor.set(
+      note.chatId,
+      [...(deps.noticesFor.get(note.chatId) || []), note.text].slice(-8),
+    )
   }
 
   return { onNotice }

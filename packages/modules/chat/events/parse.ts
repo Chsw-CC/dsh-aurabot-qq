@@ -17,7 +17,14 @@ export interface InboundInput {
   quoteDeleted?: boolean
 }
 
-export interface ParsedFile { name: string; size: number; id: string; url: string; hash: string; busid: number }
+export interface ParsedFile {
+  name: string
+  size: number
+  id: string
+  url: string
+  hash: string
+  busid: number
+}
 
 export interface ParsedMessage {
   kind: 'private' | 'group'
@@ -28,7 +35,7 @@ export interface ParsedMessage {
   nickname: string
   messageId: string
   text: string
-  /** Present on a forward, empty when the sender added no words of their own. */
+
   forwardCaption?: string
   body: Element[]
   wakeText: string
@@ -46,14 +53,17 @@ export interface ParsedMessage {
   botId: string
 }
 
-export const isSticker = (el: Element) => el.type === 'image' && (el.attrs.sticker === true || el.attrs.sticker === 'true')
+export const isSticker = (el: Element) =>
+  el.type === 'image' && (el.attrs.sticker === true || el.attrs.sticker === 'true')
 
 export function cardText(raw: unknown) {
   try {
-    const card = typeof raw === 'string' ? JSON.parse(raw) : raw as any
+    const card = typeof raw === 'string' ? JSON.parse(raw) : (raw as any)
     const meta = card?.meta || {}
     if (card?.app === 'com.tencent.map' && meta.Location) {
-      const parts = [meta.Location.title, meta.Location.address].filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim())
+      const parts = [meta.Location.title, meta.Location.address]
+        .filter((x) => typeof x === 'string' && x.trim())
+        .map((x) => x.trim())
       return `[位置${parts.length ? '：' + parts.join(' ') : ''}]`
     }
     if (card?.app === 'com.tencent.contact.lua' && meta.contact) {
@@ -71,7 +81,10 @@ export function cardText(raw: unknown) {
   }
 }
 
-export function parseInbound(input: InboundInput, faceName: (id: string) => string | undefined = () => undefined): ParsedMessage {
+export function parseInbound(
+  input: InboundInput,
+  faceName: (id: string) => string | undefined = () => undefined,
+): ParsedMessage {
   const self = String(input.bot.selfId || '')
   const kind = input.type === 'private' ? 'private' : 'group'
   const userId = String(input.userId)
@@ -80,11 +93,33 @@ export function parseInbound(input: InboundInput, faceName: (id: string) => stri
   const mentions = new Map<number, Element>()
   const allAt = new Set<number>()
   const out: ParsedMessage = {
-    kind, userId, groupId, channelId: input.channelId, platform: input.bot.platform, botId: input.bot.id,
-    chatId: roomKey({ platform: input.bot.platform, botId: input.bot.id, type: input.type, id: kind === 'group' ? groupId : userId }),
-    nickname: String(input.userName || userId), messageId: String(input.messageId ?? ''),
-    body: [], text: '', wakeText: '', mentioned: false, atOthers: false, atTargets: [], quote: input.quote, replyId: input.quote?.id || '',
-    media: [], images: [], stickers: [], records: [], files: [],
+    kind,
+    userId,
+    groupId,
+    channelId: input.channelId,
+    platform: input.bot.platform,
+    botId: input.bot.id,
+    chatId: roomKey({
+      platform: input.bot.platform,
+      botId: input.bot.id,
+      type: input.type,
+      id: kind === 'group' ? groupId : userId,
+    }),
+    nickname: String(input.userName || userId),
+    messageId: String(input.messageId ?? ''),
+    body: [],
+    text: '',
+    wakeText: '',
+    mentioned: false,
+    atOthers: false,
+    atTargets: [],
+    quote: input.quote,
+    replyId: input.quote?.id || '',
+    media: [],
+    images: [],
+    stickers: [],
+    records: [],
+    files: [],
   }
   const caption: string[] = []
   let hasForward = false
@@ -101,28 +136,55 @@ export function parseInbound(input: InboundInput, faceName: (id: string) => stri
         }
         case 'at': {
           const id = String(attrs.id ?? '')
-          mentions.set(texts.length, h('at', { id: id || undefined, name: attrs.name || undefined, type: attrs.type || undefined }))
-          if (id === 'all' || attrs.type === 'all') { allAt.add(texts.length); texts.push('@全体成员 ') }
-          else if (self && id === self) { out.mentioned = true; texts.push('') }
-          else {
+          mentions.set(
+            texts.length,
+            h('at', {
+              id: id || undefined,
+              name: attrs.name || undefined,
+              type: attrs.type || undefined,
+            }),
+          )
+          if (id === 'all' || attrs.type === 'all') {
+            allAt.add(texts.length)
+            texts.push('@全体成员 ')
+          } else if (self && id === self) {
+            out.mentioned = true
+            texts.push('')
+          } else {
             out.atOthers = true
             out.atTargets.push({ id, name: String(attrs.name || id) })
             texts.push(`@${attrs.name || id} `)
           }
           break
         }
-        case 'quote': out.replyId ||= String(attrs.id ?? ''); break
+        case 'quote':
+          out.replyId ||= String(attrs.id ?? '')
+          break
         case 'face': {
           const id = String(attrs.id ?? '')
           const name = faceName(id)
-          const label = id === '358' ? '骰子' : id === '359' ? '猜拳' : name || String(attrs.name || '') || '表情'
-          texts.push(attrs.resultId != null && String(attrs.resultId) !== '' ? `[${label}：${attrs.resultId}]` : `[${label}]`)
+          const label =
+            id === '358'
+              ? '骰子'
+              : id === '359'
+                ? '猜拳'
+                : name || String(attrs.name || '') || '表情'
+          texts.push(
+            attrs.resultId != null && String(attrs.resultId) !== ''
+              ? `[${label}：${attrs.resultId}]`
+              : `[${label}]`,
+          )
           break
         }
         case 'image':
           out.media.push(el)
-          if (isSticker(el)) { out.stickers.push(el); texts.push(String(attrs.alt || '[表情包]')) }
-          else { out.images.push(el); texts.push('[图片]') }
+          if (isSticker(el)) {
+            out.stickers.push(el)
+            texts.push(String(attrs.alt || '[表情包]'))
+          } else {
+            out.images.push(el)
+            texts.push('[图片]')
+          }
           break
         case 'voice': {
           const heard = el.children?.find((child) => child.type === 'translateVoice')
@@ -130,21 +192,43 @@ export function parseInbound(input: InboundInput, faceName: (id: string) => stri
           else out.records.push(el)
           break
         }
-        case 'video': texts.push(attrs.title || attrs.name ? `[视频 ${attrs.title || attrs.name}]` : '[视频]'); break
+        case 'video':
+          texts.push(attrs.title || attrs.name ? `[视频 ${attrs.title || attrs.name}]` : '[视频]')
+          break
         case 'file': {
           const name = String(attrs.name || attrs.title || attrs.file || '')
           texts.push(`[文件 ${name}]`)
-          out.files.push({ name, size: Number(attrs.size ?? attrs.file_size) || 0, id: String(attrs.id ?? attrs.file_id ?? ''),
-            url: String(attrs.url || ''), hash: String(attrs.file_hash || ''), busid: Number(attrs.busid) || 0 })
+          out.files.push({
+            name,
+            size: Number(attrs.size ?? attrs.file_size) || 0,
+            id: String(attrs.id ?? attrs.file_id ?? ''),
+            url: String(attrs.url || ''),
+            hash: String(attrs.file_hash || ''),
+            busid: Number(attrs.busid) || 0,
+          })
           break
         }
-        case 'flash_file': texts.push(attrs.title ? `[闪传文件：${attrs.title}]` : '[闪传文件]'); break
-        case 'json': texts.push(cardText(attrs.data)); break
-        case 'xml': texts.push('[卡片消息]'); break
-        case 'onebot:poke': texts.push('[戳一戳]'); break
+        case 'flash_file':
+          texts.push(attrs.title ? `[闪传文件：${attrs.title}]` : '[闪传文件]')
+          break
+        case 'json':
+          texts.push(cardText(attrs.data))
+          break
+        case 'xml':
+          texts.push('[卡片消息]')
+          break
+        case 'onebot:poke':
+          texts.push('[戳一戳]')
+          break
         case 'forward':
           hasForward = true
-          if (el.children?.length) walk(el.children.flatMap((child) => child.type === 'message' ? child.children ?? [] : [child]), true)
+          if (el.children?.length)
+            walk(
+              el.children.flatMap((child) =>
+                child.type === 'message' ? (child.children ?? []) : [child],
+              ),
+              true,
+            )
           else texts.push('[合并转发]')
           break
         default:
@@ -154,7 +238,7 @@ export function parseInbound(input: InboundInput, faceName: (id: string) => stri
   }
   walk(input.elements || [])
   const tidy = (list: string[]) => list.join('').replace(/\s+\n/g, '\n').trim()
-  out.body = texts.flatMap((s, i) => mentions.has(i) ? [mentions.get(i)!] : textElements(s))
+  out.body = texts.flatMap((s, i) => (mentions.has(i) ? [mentions.get(i)!] : textElements(s)))
   if (hasForward) out.forwardCaption = tidy(caption)
   out.text = tidy(texts)
   out.wakeText = allAt.size ? tidy(texts.filter((_, index) => !allAt.has(index))) : out.text

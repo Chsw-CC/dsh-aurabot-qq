@@ -1,5 +1,3 @@
-// 内置插件清单（按启动顺序）。id 取文件夹名，入口只有具名导出。
-
 import { fileURLToPath } from 'node:url'
 import { readManifest } from '../src/core/module/manifest.ts'
 import { namedModuleDef, type ModuleDef } from '../src/core/module/loader.ts'
@@ -31,6 +29,7 @@ import * as imagegen from './modules/imagegen/index.ts'
 import * as purpose from './modules/purpose/index.ts'
 import * as outputStyle from './modules/output-style/index.ts'
 import * as memeWiki from './modules/meme-wiki/index.ts'
+import * as moduleWish from './modules/module-wish/index.ts'
 import * as autotelic from './modules/autotelic/index.ts'
 import * as song from './modules/song/index.ts'
 import * as video from './modules/video/index.ts'
@@ -64,6 +63,7 @@ const entries: Array<[string, Record<string, any>]> = [
   ['purpose', purpose],
   ['output-style', outputStyle],
   ['meme-wiki', memeWiki],
+  ['module-wish', moduleWish],
   ['autotelic', autotelic],
   ['song', song],
   ['video', video],
@@ -76,26 +76,44 @@ function builtinAdapter(folder: string, mod: Record<string, unknown>, id?: strin
   const { manifest, error } = readManifest(packageDir, { id })
   if (!manifest || error || manifest.kind !== 'adapter' || !manifest.platforms.length)
     throw new Error('内置适配器清单无效 ' + folder + ' ' + error)
-  return { ...namedModuleDef(mod), id: manifest.id, packageDir, kind: manifest.kind, reusable: manifest.reusable,
-    version: manifest.version, description: manifest.description, platforms: manifest.platforms,
-    reloadOnConfig: manifest.reloadOnConfig, capabilities: manifest.capabilities }
+  return {
+    ...namedModuleDef(mod),
+    id: manifest.id,
+    packageDir,
+    kind: manifest.kind,
+    reusable: manifest.reusable,
+    version: manifest.version,
+    description: manifest.description,
+    platforms: manifest.platforms,
+    reloadOnConfig: manifest.reloadOnConfig,
+    capabilities: manifest.capabilities,
+  }
 }
 
 export const BUILTINS: ModuleDef[] = [
   builtinAdapter('qq/onebot-v11', oneBot, oneBot.name),
-  builtinAdapter('qq/qq-official', official,'adapter-qq-official'),
-  builtinAdapter('satori', satoriPlugin,'adapter-satori'),
+  builtinAdapter('qq/qq-official', official, 'adapter-qq-official'),
+  builtinAdapter('satori', satoriPlugin, 'adapter-satori'),
   builtinAdapter('yunhu', yunhu, yunhu.name),
   builtinAdapter('iirose', iirose, iirose.name),
   builtinAdapter('bilibili', bilibili, bilibili.name),
   builtinAdapter('telegram', telegramPlugin, 'shangxueink/adapter-telegram'),
   ...entries.map(([id, mod]) => {
-  const def = namedModuleDef(mod)
-  if (!def) throw new Error(`内置插件 ${id} 没有 apply`)
-  const packageDir = fileURLToPath(new URL('./modules/' + id + '/', import.meta.url))
-  const { manifest, error } = readManifest(packageDir, {id})
-  if (!manifest || error || manifest.id !== id) throw new Error('内置包清单无效 ' + id + ' ' + error)
-  return { ...def, id, packageDir, inject: def.inject ?? manifest.inject, version: manifest.version, platforms: manifest.platforms, capabilities: manifest.capabilities }
-}),
+    const def = namedModuleDef(mod)
+    if (!def) throw new Error(`内置插件 ${id} 没有 apply`)
+    const packageDir = fileURLToPath(new URL('./modules/' + id + '/', import.meta.url))
+    const { manifest, error } = readManifest(packageDir, { id })
+    if (!manifest || error || manifest.id !== id)
+      throw new Error('内置包清单无效 ' + id + ' ' + error)
+    return {
+      ...def,
+      id,
+      packageDir,
+      inject: def.inject ?? manifest.inject,
+      version: manifest.version,
+      platforms: manifest.platforms,
+      capabilities: manifest.capabilities,
+    }
+  }),
   builtinAdapter('sandbox', sandbox, 'adapter-sandbox'),
 ]

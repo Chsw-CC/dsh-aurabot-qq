@@ -26,7 +26,10 @@ export interface BotScope<C extends RawConfig = RawConfig> {
   readonly signal: AbortSignal
   readonly config: C
   readonly ctx: PluginContext
-  enqueue<T>(task: (scope: BotScope<C>) => T | PromiseLike<T>, options?: { queue?: string }): Promise<T>
+  enqueue<T>(
+    task: (scope: BotScope<C>) => T | PromiseLike<T>,
+    options?: { queue?: string },
+  ): Promise<T>
   state<T>(name: string, init: (scope: BotScope<C>) => T, dispose?: (value: T) => unknown): T
   dataDir(...parts: string[]): string
   tempDir(...parts: string[]): string
@@ -51,7 +54,10 @@ interface InternalBotScope<C extends RawConfig = RawConfig> {
 function safeSegment(value: string): string {
   const cleaned = String(value || '_default').trim()
   if (!cleaned) return '_default'
-  return cleaned.replace(/[^a-zA-Z0-9._-]/g, (ch) => '%' + ch.charCodeAt(0).toString(16).toUpperCase())
+  return cleaned.replace(
+    /[^a-zA-Z0-9._-]/g,
+    (ch) => '%' + ch.charCodeAt(0).toString(16).toUpperCase(),
+  )
 }
 
 export function createBotScopeManager(options: {
@@ -71,7 +77,8 @@ export function createBotScopeManager(options: {
   function resolveTarget(bot?: BotRef) {
     const ref = resolveBotRef(bot)
     if (ref) {
-      const adapterInstance = ref.adapterInstance ?? options.adapterInstanceOf?.(ref.platform, ref.botId)
+      const adapterInstance =
+        ref.adapterInstance ?? options.adapterInstanceOf?.(ref.platform, ref.botId)
       return { ...ref, ...(adapterInstance ? { adapterInstance } : {}) }
     }
     return {
@@ -85,7 +92,8 @@ export function createBotScopeManager(options: {
     const target = resolveTarget(bot)
     const existing = scopes.get(target.key)
     if (existing) {
-      if (target.adapterInstance && !existing.adapterInstance) existing.adapterInstance = target.adapterInstance
+      if (target.adapterInstance && !existing.adapterInstance)
+        existing.adapterInstance = target.adapterInstance
       return existing.publicScope as BotScope<C>
     }
 
@@ -99,7 +107,10 @@ export function createBotScopeManager(options: {
     const isolated = options.native
       .isolate(scopeTag, Symbol(scopeTag))
       .platform(target.platform)
-      .intersect((session: any) => !session?.bot || session.bot.id === target.botId || session.selfId === target.botId)
+      .intersect(
+        (session: any) =>
+          !session?.bot || session.bot.id === target.botId || session.selfId === target.botId,
+      )
     const fork = isolated.plugin(() => {})
     const baseChildCtx = options.scopedView(fork.ctx)
 
@@ -120,13 +131,23 @@ export function createBotScopeManager(options: {
     })
 
     function scopeDataDir(...parts: string[]): string {
-      const dir = options.dataDir('bots', safeSegment(target.platform), safeSegment(target.botId), ...parts)
+      const dir = options.dataDir(
+        'bots',
+        safeSegment(target.platform),
+        safeSegment(target.botId),
+        ...parts,
+      )
       mkdirSync(dir, { recursive: true })
       return dir
     }
 
     function scopeTempDir(...parts: string[]): string {
-      const dir = options.tempDir('bots', safeSegment(target.platform), safeSegment(target.botId), ...parts)
+      const dir = options.tempDir(
+        'bots',
+        safeSegment(target.platform),
+        safeSegment(target.botId),
+        ...parts,
+      )
       mkdirSync(dir, { recursive: true })
       return dir
     }
@@ -165,7 +186,10 @@ export function createBotScopeManager(options: {
         return options.readConfigForBot(currentRef()) as C
       },
       ctx: childCtx,
-      enqueue<T>(task: (scope: BotScope<C>) => T | PromiseLike<T>, queueOpts?: { queue?: string }): Promise<T> {
+      enqueue<T>(
+        task: (scope: BotScope<C>) => T | PromiseLike<T>,
+        queueOpts?: { queue?: string },
+      ): Promise<T> {
         const queueName = queueOpts?.queue || 'default'
         const prev = queues.get(queueName) ?? Promise.resolve()
         const run = prev
@@ -182,7 +206,11 @@ export function createBotScopeManager(options: {
         queues.set(queueName, settled)
         return run
       },
-      state<T>(name: string, init: (scope: BotScope<C>) => T, disposeFn?: (value: T) => unknown): T {
+      state<T>(
+        name: string,
+        init: (scope: BotScope<C>) => T,
+        disposeFn?: (value: T) => unknown,
+      ): T {
         const slot = states.get(name)
         if (slot) return slot.value as T
         const value = init(publicScope)
@@ -227,9 +255,12 @@ export function createBotScopeManager(options: {
         entry.dispose()
         continue
       }
-      const hitInstance = Boolean(matcher.adapterInstance && entry.adapterInstance === matcher.adapterInstance)
+      const hitInstance = Boolean(
+        matcher.adapterInstance && entry.adapterInstance === matcher.adapterInstance,
+      )
       const hitScope = Boolean(
-        matcher.matchesScope && matcher.matchesScope({ platform: entry.platform, botId: entry.botId }),
+        matcher.matchesScope &&
+          matcher.matchesScope({ platform: entry.platform, botId: entry.botId }),
       )
       if (hitInstance || hitScope) entry.dispose()
     }
@@ -246,7 +277,8 @@ export function createBotScopeManager(options: {
     configForBot<C extends RawConfig = RawConfig>(bot?: BotRef): C {
       const ref = resolveBotRef(bot)
       if (!ref) return options.readConfigForBot(undefined) as C
-      const adapterInstance = ref.adapterInstance ?? options.adapterInstanceOf?.(ref.platform, ref.botId)
+      const adapterInstance =
+        ref.adapterInstance ?? options.adapterInstanceOf?.(ref.platform, ref.botId)
       return options.readConfigForBot(adapterInstance ? { ...ref, adapterInstance } : ref) as C
     },
     botScope: getScope,

@@ -11,7 +11,12 @@ import { ConflictNotice } from '../../core/ui/reset-settings.ts'
 import { PluginUsage } from './plugin-usage.ts'
 import { internalFeatures } from '../../core/nav.ts'
 import { confirmAction, confirmRemoval } from '../../core/ui/dialog.ts'
-import { Schema, schemaDefaults, schemaToField, schemaToSettings } from '../../../src/core/config/shape/schema.ts'
+import {
+  Schema,
+  schemaDefaults,
+  schemaToField,
+  schemaToSettings,
+} from '../../../src/core/config/shape/schema.ts'
 import { SatoriAccount } from '../overview/satori-account.ts'
 import { SchemaField, fieldVisible } from './schema-field.ts'
 import React, { useState, useEffect, useRef } from '../../core/ui/react.ts'
@@ -20,7 +25,6 @@ import { copy } from '../../core/ui/format.ts'
 import { pluginSettingsTab, PanelBoundary } from '../../core/nav.ts'
 import { Btn, Card, Empty, Range, Row, Seg, Select, Switch, cx, h } from '../../core/ui/ui.ts'
 
-// ---------------- 扩展：模块 ----------------
 const MOD_STATE = (m) => {
   if (m.safeSkipped) return { cls: 'dim', text: '安全模式，没加载' }
   if (!m.enabled) return { cls: 'dim', text: '关着' }
@@ -38,12 +42,11 @@ const MOD_STATE = (m) => {
         }
   if (m.running === 'user' && m.builtin) return { cls: 'mine', text: '用的是你的版本' }
   if (m.running === 'user') return { cls: 'mine', text: '在跑' }
-  if (m.running === 'builtin' && m.fallback) return { cls: 'warn', text: '你的版本没加载成功，先用内置的' }
+  if (m.running === 'builtin' && m.fallback)
+    return { cls: 'warn', text: '你的版本没加载成功，先用内置的' }
   if (m.running === 'builtin') return { cls: '', text: '在跑' }
   return { cls: 'err', text: m.error ? '没加载成功' : '没在跑' }
 }
-
-/** 一个模块一行：开关、状态、报错，能复制来改 / 用回内置的 / 重新加载。 */
 
 function ModuleRow({ m, st, draft, setModules, toast, reload, changePlugin, go }) {
   const s = MOD_STATE(m)
@@ -150,7 +153,9 @@ function ModuleRow({ m, st, draft, setModules, toast, reload, changePlugin, go }
                 <Btn
                   small
                   onClick={() =>
-                    post('/modules/open?id=' + encodeURIComponent(m.id)).then((r) => toast(r.message))
+                    post('/modules/open?id=' + encodeURIComponent(m.id)).then((r) =>
+                      toast(r.message),
+                    )
                   }
                 >
                   打开文件夹
@@ -214,7 +219,10 @@ function ModuleRow({ m, st, draft, setModules, toast, reload, changePlugin, go }
           />
         )}
         {m.builtin && m.hasUser ? (
-          <label className="ab-small ab-muted" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <label
+            className="ab-small ab-muted"
+            style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+          >
             用内置的
             <Switch
               disabled={Boolean(saving)}
@@ -251,13 +259,6 @@ const CATEGORY_LABEL = {
 }
 
 const capText = (m) => (m.capabilities || []).map((c) => CAP_LABEL[c] || c)
-/**
- * 模块排序（纯函数，测试可直接调用）：
- * - default：保持索引里的原顺序
- * - hot：按 GitHub 下载次数，同分按名字
- * - latest：按发布时间（索引 publishedAt → GitHub Release 时间），没时间的保持原顺序排最后
- * - updated：按最近更新时间（索引 updatedAt → publishedAt → Release 时间），同上
- */
 
 const marketTimeOf = (m, mode) => {
   const fields =
@@ -289,7 +290,8 @@ const sortMarketModules = (list, mode) => {
   return arr
 }
 
-const marketCategory = (m) => (m.kind === 'adapter' ? 'adapter' : m.builtin ? 'builtin' : m.category)
+const marketCategory = (m) =>
+  m.kind === 'adapter' ? 'adapter' : m.builtin ? 'builtin' : m.category
 const marketName = (m) =>
   m.kind === 'adapter' || m.category === 'adapter'
     ? 'adapter-' + String(m.id.split('/').pop()).replace(/^adapter[-\s·]*/i, '')
@@ -323,11 +325,7 @@ function Market(props) {
           )
         })}
       </div>
-      <div
-        role="tabpanel"
-        id={'market-panel-' + section}
-        aria-labelledby={'market-tab-' + section}
-      >
+      <div role="tabpanel" id={'market-panel-' + section} aria-labelledby={'market-tab-' + section}>
         {section === 'personas' ? (
           <PersonaMarket toast={props.toast} reload={props.reload} />
         ) : section === 'scripts' ? (
@@ -348,14 +346,16 @@ function PluginMarket({ st, toast, reload, go }) {
   const [q, setQ] = useState('')
   const [show, setShow] = useState('all')
   const [cat, setCat] = useState('')
-  const [sort, setSort] = useState('hot') // hot | latest | updated | default
+  const [sort, setSort] = useState('hot')
   const [loading, setLoading] = useState(false)
   const requestId = useRef(0)
   const load = async (force?) => {
     const id = ++requestId.current
     setLoading(true)
     try {
-      const result = await panelGet('/modules/community' + (force ? '?force=1' : ''), { timeout: 25000 })
+      const result = await panelGet('/modules/community' + (force ? '?force=1' : ''), {
+        timeout: 25000,
+      })
       if (id === requestId.current) setData(result)
     } catch (error) {
       if (id === requestId.current)
@@ -368,11 +368,14 @@ function PluginMarket({ st, toast, reload, go }) {
     load()
   }, [])
   const [builtins, setBuiltins] = useState([])
-  const loadBuiltins = () => get('/modules/builtins').then((r) => setBuiltins((r.list || []).filter((m) => !internalFeatures.has(m.id))))
+  const loadBuiltins = () =>
+    get('/modules/builtins').then((r) =>
+      setBuiltins((r.list || []).filter((m) => !internalFeatures.has(m.id))),
+    )
   useEffect(() => {
     loadBuiltins()
   }, [])
-  // 一直查进度：恢复备份、老用户迁移时模块在后台装，不是从这个页面点的
+
   useEffect(() => {
     let was = false
     const tick = () =>
@@ -386,7 +389,8 @@ function PluginMarket({ st, toast, reload, go }) {
     tick()
     return () => clearInterval(t)
   }, [busy])
-  const percent = prog && prog.total ? Math.min(100, Math.round((prog.received / prog.total) * 100)) : 0
+  const percent =
+    prog && prog.total ? Math.min(100, Math.round((prog.received / prog.total) * 100)) : 0
   const stageText = () => {
     if (prog.stage === 'index') return '读取模块列表…'
     if (prog.stage === 'install') return '解压安装…'
@@ -438,12 +442,20 @@ function PluginMarket({ st, toast, reload, go }) {
       '\n能力：' +
       caps +
       '\n\n此插件未经人为审核，未经实践审核，确认安装吗？'
-    if (!(await confirmAction((m.installed ? '更新' : '安装') + '「' + m.name + '」？\n\n' + why))) return
-    if (m.replacesBuiltin && !(await confirmAction('「' + m.name + '」会替换同名内置模块，确定吗？'))) return
+    if (!(await confirmAction((m.installed ? '更新' : '安装') + '「' + m.name + '」？\n\n' + why)))
+      return
+    if (
+      m.replacesBuiltin &&
+      !(await confirmAction('「' + m.name + '」会替换同名内置模块，确定吗？'))
+    )
+      return
     setBusy(m.id)
     try {
       await done(
-        await post('/modules/community/install', { id: m.id, confirmReplace: Boolean(m.replacesBuiltin) }),
+        await post('/modules/community/install', {
+          id: m.id,
+          confirmReplace: Boolean(m.replacesBuiltin),
+        }),
       )
     } finally {
       setBusy('')
@@ -481,14 +493,16 @@ function PluginMarket({ st, toast, reload, go }) {
     }
   }
   const community = data?.list || []
-  const updates = community.filter(m => m.installed && m.update && !m.blocked && !m.foreign)
+  const updates = community.filter((m) => m.installed && m.update && !m.blocked && !m.foreign)
   const list =
     cat === 'builtin'
       ? builtins
       : cat === 'adapter'
         ? [
             ...builtins.filter((m) => m.kind === 'adapter'),
-            ...community.filter((m) => m.kind === 'adapter' && !builtins.some((b) => b.id === m.id)),
+            ...community.filter(
+              (m) => m.kind === 'adapter' && !builtins.some((b) => b.id === m.id),
+            ),
           ]
         : community
   const stats = (data && data.downloads) || {}
@@ -499,16 +513,22 @@ function PluginMarket({ st, toast, reload, go }) {
   }
   const word = q.trim().toLowerCase()
   const cats = [
-    ...new Set(['adapter', ...((data && data.list) || []).map(marketCategory).filter(Boolean), 'builtin']),
+    ...new Set([
+      'adapter',
+      ...((data && data.list) || []).map(marketCategory).filter(Boolean),
+      'builtin',
+    ]),
   ]
-  // 安装量只能从 GitHub 读，读不到时热度排序不可用；最新发布/最近更新不受影响
+
   const canHot = !stats.failed && list.some((m) => Number(m.downloads) > 0)
   const effectiveSort = sort === 'hot' && !canHot ? 'default' : sort
   const timeMode = effectiveSort === 'latest' || effectiveSort === 'updated' ? effectiveSort : ''
   const filtered = list.filter(
     (m) =>
       (!cat || (cat === 'builtin' ? m.builtin : marketCategory(m) === cat)) &&
-      (show === 'all' || (show === 'installed' && m.installed) || (show === 'update' && m.update)) &&
+      (show === 'all' ||
+        (show === 'installed' && m.installed) ||
+        (show === 'update' && m.update)) &&
       (!word ||
         (marketName(m) + ' ' + m.id + ' ' + (m.description || '') + ' ' + (m.tags || []).join(' '))
           .toLowerCase()
@@ -523,16 +543,25 @@ function PluginMarket({ st, toast, reload, go }) {
   }
   const repoUrl = (m) => (/^https?:\/\//i.test(String(m.source || '')) ? m.source : '')
   const num = (n) =>
-    Number(n) >= 10000 ? (Number(n) / 10000).toFixed(1).replace(/\.0$/, '') + ' 万' : String(Number(n) || 0)
+    Number(n) >= 10000
+      ? (Number(n) / 10000).toFixed(1).replace(/\.0$/, '') + ' 万'
+      : String(Number(n) || 0)
   const chip = (id, label) => (
-    <button key={id} type="button" className={cx('ab-chip', show === id && 'on')} onClick={() => setShow(id)}>
+    <button
+      key={id}
+      type="button"
+      className={cx('ab-chip', show === id && 'on')}
+      onClick={() => setShow(id)}
+    >
       <span>{label}</span>
       <span className="n">{counts[id]}</span>
     </button>
   )
   const card = (m) => {
     const settings = m.installed ? () => go(pluginSettingsTab(m.id, m.kind, st)) : null
-    const note = [m.foreign ? '有同名的自己写的文件夹，不会覆盖' : '', m.blocked].filter(Boolean).join(' · ')
+    const note = [m.foreign ? '有同名的自己写的文件夹，不会覆盖' : '', m.blocked]
+      .filter(Boolean)
+      .join(' · ')
     const url = repoUrl(m)
     const displayName = marketName(m)
     const protectedAdapter = builtins.some((item) => item.id === m.id && item.kind === 'adapter')
@@ -634,20 +663,30 @@ function PluginMarket({ st, toast, reload, go }) {
   return (
     <div className="ab-grid">
       {progBar}
-      {updateList && <MarketUpdates items={updateList} progress={prog} onClose={() => setUpdateList(null)}
-        onUpdated={() => Promise.all([load(), reload()])} />}
+      {updateList && (
+        <MarketUpdates
+          items={updateList}
+          progress={prog}
+          onClose={() => setUpdateList(null)}
+          onUpdated={() => Promise.all([load(), reload()])}
+        />
+      )}
       <Card
         title="搜索与筛选"
         desc={updatedAtLabel ? `此数据最后更新于 ${updatedAtLabel}` : undefined}
         right={
           <div className="ab-flex">
-          <Btn small kind="ghost" disabled={loading} onClick={() => load(true)}>
-            {loading ? '刷新中…' : '刷新'}
-          </Btn>
-          <Btn small kind="primary" disabled={Boolean(loading || busy || prog || !updates.length)}
-            onClick={() => setUpdateList(updates)}>
-            {updates.length ? '一键更新（' + updates.length + '）' : '一键更新'}
-          </Btn>
+            <Btn small kind="ghost" disabled={loading} onClick={() => load(true)}>
+              {loading ? '刷新中…' : '刷新'}
+            </Btn>
+            <Btn
+              small
+              kind="primary"
+              disabled={Boolean(loading || busy || prog || !updates.length)}
+              onClick={() => setUpdateList(updates)}
+            >
+              {updates.length ? '一键更新（' + updates.length + '）' : '一键更新'}
+            </Btn>
           </div>
         }
       >
@@ -740,8 +779,6 @@ function PluginMarket({ st, toast, reload, go }) {
   )
 }
 
-/** 扩展页：所有模块（内置的 + 市场装的 + 自己写的）、安全模式。 */
-
 function Modules({ st, draft, toast, reload, go, changePlugin }) {
   const [data, setData] = useState(null)
   const load = () => get('/modules').then(setData)
@@ -780,10 +817,10 @@ function Modules({ st, draft, toast, reload, go, changePlugin }) {
         const text = (await response.text()).trim()
         if (text.startsWith('# AuraBot V2 ')) guide = text
       }
-    } catch {
-      /* 离线时提示词仍包含本地 API 文档路径。 */
-    }
-    const message = guide ? '已复制插件目录和完整开发指南' : '文档站暂不可用，已复制插件目录和指南链接'
+    } catch {}
+    const message = guide
+      ? '已复制插件目录和完整开发指南'
+      : '文档站暂不可用，已复制插件目录和指南链接'
     await copy(guide ? data.prompt + '\n\n' + guide : data.prompt, toast, message)
   }
   return (
@@ -867,12 +904,6 @@ function Modules({ st, draft, toast, reload, go, changePlugin }) {
   )
 }
 
-/** 自己写的模块的面板：自动表单 + 模块自己的 panel.js。 */
-
-// saveOverride：不传就照旧直接 POST 保存（模块自己的面板页）；传了就用调用方的保存流程。
-// 「生图」页把 dsh-image 嵌进「接口格式」时传草稿保存：那里的一切改动都要跟着「保存设置」一起落盘，
-// 否则同一个面板在两处行为不一致（一处即时生效，一处等保存）。
-// The style element belongs to the mounted panel. @scope confines selectors to its root.
 function usePanelStyle(css: string) {
   const ref = React.useRef(null)
   React.useLayoutEffect(() => {
@@ -884,19 +915,30 @@ function usePanelStyle(css: string) {
   }, [css])
   return ref
 }
-function ExtPanel({ m, settings, draftSettings, setSettings, toast, reload, go, accounts = [], saveOverride = undefined }) {
+function ExtPanel({
+  m,
+  settings,
+  draftSettings,
+  setSettings,
+  toast,
+  reload,
+  go,
+  accounts = [],
+  saveOverride = undefined,
+}) {
   const [Comp, setComp] = useState(null)
   const [err, setErr] = useState('')
   useEffect(() => {
     let alive = true
-    fetch(API + '/modules/panel?id=' + encodeURIComponent(m.id) + '&t=' + Date.now(), { cache: 'no-store' })
+    fetch(API + '/modules/panel?id=' + encodeURIComponent(m.id) + '&t=' + Date.now(), {
+      cache: 'no-store',
+    })
       .then((r) => (r.ok ? r.text() : Promise.reject(new Error('读不到 panel.js'))))
       .then((src) => {
-        // 接口挂载位置跟服务端一致：内置模块（以及从内置搬出去的）接口在根路径，别的模块在自己 /ext/<id>/ 下。
-        // 按老写法一律拼 /ext/<id>，内置模块面板里的 call('/x') 会去请求 /ext/<id>/x，直接 404。
         const base = m.routesAtRoot ? '' : '/ext/' + m.id
         const call = async (p, body) => {
-          if (!m.running) return { ok: false, code: 'plugin-disabled', message: '启用插件后可使用此操作。' }
+          if (!m.running)
+            return { ok: false, code: 'plugin-disabled', message: '启用插件后可使用此操作。' }
           return body === undefined ? get(base + p) : post(base + p, body)
         }
         const ui = {
@@ -939,7 +981,13 @@ function ExtPanel({ m, settings, draftSettings, setSettings, toast, reload, go, 
       <div className="ab-plugin-panel">
         <Comp
           running={Boolean(m.running)}
-          accounts={accounts.map(({ platform, id, selfId, nickname, nativeActions }) => ({ platform, id, selfId, nickname, nativeActions }))}
+          accounts={accounts.map(({ platform, id, selfId, nickname, nativeActions }) => ({
+            platform,
+            id,
+            selfId,
+            nickname,
+            nativeActions,
+          }))}
           settings={settings}
           draftSettings={draftSettings}
           setSettings={setSettings}
@@ -992,9 +1040,15 @@ function ExtPage({
   const draftSettings = { ...(m.defaults || {}), ...((draft.ext || {})[m.id] || {}) }
   const supportsBotOverride = m.kind !== 'adapter' && !instance
   const activeBot = supportsBotOverride ? activeBotScope || null : null
-  const savedBotOverride = activeBot ? st.config?.botOverrides?.[m.id]?.[activeBot.key]?.config || {} : {}
-  const draftBotOverride = activeBot ? draft.botOverrides?.[m.id]?.[activeBot.key]?.config || {} : {}
-  const effectiveDraftSettings = activeBot ? { ...draftSettings, ...draftBotOverride } : draftSettings
+  const savedBotOverride = activeBot
+    ? st.config?.botOverrides?.[m.id]?.[activeBot.key]?.config || {}
+    : {}
+  const draftBotOverride = activeBot
+    ? draft.botOverrides?.[m.id]?.[activeBot.key]?.config || {}
+    : {}
+  const effectiveDraftSettings = activeBot
+    ? { ...draftSettings, ...draftBotOverride }
+    : draftSettings
   const effectiveSavedSettings = activeBot ? { ...settings, ...savedBotOverride } : settings
   const setSettings = (patch) =>
     setDraft((previous) => {
@@ -1010,7 +1064,9 @@ function ExtPage({
             [m.id]: {
               ...prevPlugin,
               [activeBot.key]: {
-                ...(activeBot.adapterInstance ? { adapterInstance: activeBot.adapterInstance } : {}),
+                ...(activeBot.adapterInstance
+                  ? { adapterInstance: activeBot.adapterInstance }
+                  : {}),
                 ...(activeBot.platform ? { platform: activeBot.platform } : {}),
                 ...(activeBot.botId ? { botId: activeBot.botId } : {}),
                 config: nextConfig,
@@ -1044,8 +1100,10 @@ function ExtPage({
       return { ...previous, botOverrides: prevOverrides }
     })
   }
-  // 实例列表整块替换：数组用点路径写会变成 {"0":…} 对象，不能走 setPath
-  const instances = Array.isArray((draft.ext || {})[m.id]?.instances) ? draft.ext[m.id].instances : []
+
+  const instances = Array.isArray((draft.ext || {})[m.id]?.instances)
+    ? draft.ext[m.id].instances
+    : []
   const setInstances = (next) =>
     setDraft((previous) => ({
       ...previous,
@@ -1054,7 +1112,9 @@ function ExtPage({
   if (instance) {
     const item = instances.find((row) => row.id === instance)
     if (!item) return <Empty text="该实例已移除" />
-    const savedInstances = Array.isArray((st.config.ext || {})[m.id]?.instances) ? st.config.ext[m.id].instances : []
+    const savedInstances = Array.isArray((st.config.ext || {})[m.id]?.instances)
+      ? st.config.ext[m.id].instances
+      : []
     const savedItem = savedInstances.find((row) => row.id === instance)
     const savedValues = { ...settings, ...(savedItem?.config || {}) }
     const values = { ...draftSettings, ...item.config }
@@ -1068,13 +1128,16 @@ function ExtPage({
         </Row>
         <ConflictNotice mod={runtime} go={go} />
         <SchemaRows
-          requiredLabel="启动时必填" sections={m.configSections}
+          requiredLabel="启动时必填"
+          sections={m.configSections}
           fields={(m.settings || []).filter((s) => fieldVisible(s, values))}
           values={values}
           savedFlags={item.config}
           render={(s) => (
             <SchemaField
-              moduleId={m.id} instanceId={instance} siblings={values}
+              moduleId={m.id}
+              instanceId={instance}
+              siblings={values}
               field={installedField(m.id, s)}
               accounts={st.connections}
               saved={item.config?.[s.key + 'Set']}
@@ -1096,12 +1159,22 @@ function ExtPage({
   }
   const field = (s) => (
     <SchemaField
-      moduleId={m.id} instanceId={instance} siblings={effectiveDraftSettings}
+      moduleId={m.id}
+      instanceId={instance}
+      siblings={effectiveDraftSettings}
       field={installedField(m.id, s)}
       accounts={st.connections}
-      value={activeBot && s.type === 'password' ? draftBotOverride[s.key] : effectiveDraftSettings[s.key]}
-      savedValue={activeBot && s.type === 'password' ? savedBotOverride[s.key] : effectiveSavedSettings[s.key]}
-      saved={activeBot && s.type === 'password' ? savedBotOverride[s.key + 'Set'] : effectiveSavedSettings[s.key + 'Set']}
+      value={
+        activeBot && s.type === 'password' ? draftBotOverride[s.key] : effectiveDraftSettings[s.key]
+      }
+      savedValue={
+        activeBot && s.type === 'password' ? savedBotOverride[s.key] : effectiveSavedSettings[s.key]
+      }
+      saved={
+        activeBot && s.type === 'password'
+          ? savedBotOverride[s.key + 'Set']
+          : effectiveSavedSettings[s.key + 'Set']
+      }
       modifiedOverride={
         activeBot
           ? Boolean(savedBotOverride[s.key + 'Set'] || Object.hasOwn(draftBotOverride, s.key))
@@ -1153,8 +1226,13 @@ function ExtPage({
         </Card>
       ) : null}
       {m.id === 'asr' && <Asr draft={draft} setDraft={setDraft} toast={toast} />}
-      {m.id === 'http' && <HttpRulesPanel rules={draftSettings.rules || []} modules={st.modules || []}
-        onChange={rules => setSettings({ rules })} />}
+      {m.id === 'http' && (
+        <HttpRulesPanel
+          rules={draftSettings.rules || []}
+          modules={st.modules || []}
+          onChange={(rules) => setSettings({ rules })}
+        />
+      )}
       {m.panel ? (
         <ExtPanel
           accounts={st.connections}

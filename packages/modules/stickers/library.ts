@@ -8,17 +8,25 @@ export type StickerStore = ReturnType<typeof createStickerStore>
 type Entry = { store: StickerStore; bot: BotLike; self: string }
 
 export const libraryDir = (platform: string, botId: string, selfId: string) =>
-  createHash('sha256').update(JSON.stringify([platform, botId, selfId])).digest('hex')
+  createHash('sha256')
+    .update(JSON.stringify([platform, botId, selfId]))
+    .digest('hex')
 
 export function stickerLibraries(ctx: PluginContext) {
   const entries = new Map<string, Entry>()
   function source(bot: BotLike) {
     if (!live(bot, bot.selfId)) return
-    const account = ctx.get<{ capture(): StickerSource | undefined }>(stickerService(bot.platform, bot.id))?.capture()
+    const account = ctx
+      .get<{ capture(): StickerSource | undefined }>(stickerService(bot.platform, bot.id))
+      ?.capture()
     if (!account || account.selfId !== bot.selfId || !account.active()) return
     return account
   }
-  const live = (bot: BotLike, self: string) => ctx.scope.isActive && bot.status === 'online' && bot.selfId === self && ctx.bots.get(bot.id, bot.platform) === bot
+  const live = (bot: BotLike, self: string) =>
+    ctx.scope.isActive &&
+    bot.status === 'online' &&
+    bot.selfId === self &&
+    ctx.bots.get(bot.id, bot.platform) === bot
 
   function drop(key: string) {
     entries.get(key)?.store.dispose()
@@ -33,9 +41,12 @@ export function stickerLibraries(ctx: PluginContext) {
     if (known && known.bot === bot && known.self === self) return known.store
     drop(key)
     const store = createStickerStore({
-      dsh: ctx.harness, generate: ctx.ask, getConfig: () => ctx.root.config, log: ctx.logger,
+      dsh: ctx.harness,
+      generate: ctx.ask,
+      getConfig: () => ctx.root.config,
+      log: ctx.logger,
       directory: ctx.dataDir('accounts', libraryDir(bot.platform, bot.id, self)),
-      source: () => live(bot, self) ? source(bot) : undefined,
+      source: () => (live(bot, self) ? source(bot) : undefined),
     })
     entries.set(key, { store, bot, self })
     return store
@@ -43,10 +54,11 @@ export function stickerLibraries(ctx: PluginContext) {
 
   function pick(botId?: unknown, platform?: unknown, selfId?: unknown): BotLike | undefined {
     if (botId == null && platform == null && selfId == null) {
-      const accounts = ctx.bots.list().filter(bot => bot.selfId)
+      const accounts = ctx.bots.list().filter((bot) => bot.selfId)
       return accounts.length === 1 ? accounts[0] : undefined
     }
-    if (typeof botId !== 'string' || typeof platform !== 'string' || !botId || !platform) return undefined
+    if (typeof botId !== 'string' || typeof platform !== 'string' || !botId || !platform)
+      return undefined
     const bot = ctx.bots.get(botId, platform)
     return bot?.selfId && (selfId === undefined || bot.selfId === selfId) ? bot : undefined
   }
@@ -56,6 +68,8 @@ export function stickerLibraries(ctx: PluginContext) {
     const entry = entries.get(key)
     if (entry && !live(entry.bot, entry.self)) drop(key)
   })
-  ctx.on('dispose', () => { for (const key of [...entries.keys()]) drop(key) })
-  return { of, pick, source, live, stores: () => [...entries.values()].map(entry => entry.store) }
+  ctx.on('dispose', () => {
+    for (const key of [...entries.keys()]) drop(key)
+  })
+  return { of, pick, source, live, stores: () => [...entries.values()].map((entry) => entry.store) }
 }

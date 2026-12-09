@@ -1,12 +1,12 @@
-// 自驱引擎 v5 · 保留件回归（原 P2 测试的 v5 口径）：
-// reflect.js（日志刊物：每日一页/做梦）与 audit.js 的 note 通道是保留件，契约不变；
-// 原 runtime.js/createExec 的部分已随 v3 决策管线退役（见 autotelic-fix / autotelic-exec-v5）。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createAuditor, verifyAuditChain } from '../../packages/modules/autotelic/impl/observe/audit.ts'
+import {
+  createAuditor,
+  verifyAuditChain,
+} from '../../packages/modules/autotelic/impl/observe/audit.ts'
 import { createJournal, dayKey } from '../../packages/modules/autotelic/impl/observe/reflect.ts'
 import { cleanupDir } from '../helpers/cleanup.js'
 
@@ -21,8 +21,6 @@ function chainFile(dir) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}.jsonl`
 }
 
-// ---------- 日志刊物（reflect.js 保留件） ----------
-
 test('journal 存取：写读列一致', (t) => {
   const root = tmp(t, 'journal')
   const j = createJournal(root)
@@ -30,7 +28,10 @@ test('journal 存取：写读列一致', (t) => {
   j.write('dreams', '2026-11-04', '- 梦一条')
   assert.equal(j.exists('daily', '2026-11-04'), true)
   assert.match(j.read('daily', '2026-11-04'), /今日一页/)
-  assert.deepEqual(j.list('daily').map((x) => x.day), ['2026-11-04'])
+  assert.deepEqual(
+    j.list('daily').map((x) => x.day),
+    ['2026-11-04'],
+  )
 })
 
 test('journal 按目录隔离：换 base 换刊物（人格隔离的地基）', (t) => {
@@ -50,14 +51,22 @@ test('dayKey：本地时区 YYYY-MM-DD，同一天稳定', () => {
   assert.equal(k, dayKey(new Date('2026-11-17T22:00:00')))
 })
 
-// ---------- 审计 note 通道（§4.1③，保留件） ----------
-
 test('审计 note：模块侧显式记账固定记在她名下，哈希链不断', async (t) => {
   const root = tmp(t, 'note')
   const dir = join(root, 'audit')
-  const a = createAuditor({ dir, chatOfSession: () => '', isOwnedSession: () => true, flushMs: 1, log: { debug: () => {} } })
+  const a = createAuditor({
+    dir,
+    chatOfSession: () => '',
+    isOwnedSession: () => true,
+    flushMs: 1,
+    log: { debug: () => {} },
+  })
   a.note({ kind: 'autotelic/tune', args: { quietFrom: '23:00' }, outcome: '调参进审计' })
-  a.note({ kind: 'autotelic/dream', args: { day: dayKey(new Date()), saved: 4 }, outcome: '做梦本身也进审计' })
+  a.note({
+    kind: 'autotelic/dream',
+    args: { day: dayKey(new Date()), saved: 4 },
+    outcome: '做梦本身也进审计',
+  })
   await a.flush()
   const chain = await verifyAuditChain(dir)
   assert.equal(chain.ok, true)

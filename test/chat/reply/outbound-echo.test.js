@@ -1,4 +1,3 @@
-// S5 出站回写：中间件 / 指令先发的话要能被这一轮的模型看到，且条数与字数有上限。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Pipeline } from '../../../src/core/pipeline/index.ts'
@@ -42,9 +41,16 @@ test('send 成功后记一条纯文本；失败不记', async () => {
   const { bot } = fakeBot()
   const session = sessionOf(bot)
   await session.send('先回一句')
-  assert.deepEqual(session.sentLog.map((item) => item.text), ['先回一句'])
+  assert.deepEqual(
+    session.sentLog.map((item) => item.text),
+    ['先回一句'],
+  )
 
-  const failing = fakeBot({ sendMessage: async () => { throw new Error('没连上网关') } })
+  const failing = fakeBot({
+    sendMessage: async () => {
+      throw new Error('没连上网关')
+    },
+  })
   const broken = sessionOf(failing.bot)
   await assert.rejects(() => broken.send('发不出去'), /没连上网关/)
   assert.deepEqual(broken.sentLog, [], '没发出去的话不能进回写流水')
@@ -53,7 +59,10 @@ test('send 成功后记一条纯文本；失败不记', async () => {
 test('元素树发出去也能回写成文字', async () => {
   const { bot } = fakeBot()
   const session = sessionOf(bot)
-  await session.send([h('text', { content: '视频在这：' }, []), h('text', { content: 'BV1xx' }, [])])
+  await session.send([
+    h('text', { content: '视频在这：' }, []),
+    h('text', { content: 'BV1xx' }, []),
+  ])
   assert.equal(session.sentLog[0].text, '视频在这：BV1xx')
 })
 
@@ -62,7 +71,10 @@ test('回写有上限：最多 5 条、每条 300 字', async () => {
   const session = sessionOf(bot)
   for (let i = 1; i <= SENT_LOG_MAX + 3; i++) await session.send(`第 ${i} 句`)
   assert.equal(session.sentLog.length, SENT_LOG_MAX)
-  assert.deepEqual(session.sentLog.map((item) => item.text), ['第 4 句', '第 5 句', '第 6 句', '第 7 句', '第 8 句'])
+  assert.deepEqual(
+    session.sentLog.map((item) => item.text),
+    ['第 4 句', '第 5 句', '第 6 句', '第 7 句', '第 8 句'],
+  )
 
   const long = sessionOf(fakeBot().bot)
   await long.send('长'.repeat(SENT_TEXT_MAX + 50))

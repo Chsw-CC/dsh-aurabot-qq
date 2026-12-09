@@ -22,7 +22,8 @@ export function MoreApps({ entry, children, active, route }) {
       anchor = row.current.getBoundingClientRect()
     menu.style.removeProperty('max-height')
     menu.showPopover()
-    const gap = 4, edge = 8
+    const gap = 4,
+      edge = 8
     const width = menu.offsetWidth
     const fitsRight = anchor.right + gap + width <= window.innerWidth - edge
     const fitsLeft = anchor.left - gap - width >= edge
@@ -39,7 +40,8 @@ export function MoreApps({ entry, children, active, route }) {
       y = openBelow ? anchor.bottom + gap : anchor.top - gap - menu.offsetHeight
     }
     menu.style.left = Math.max(edge, Math.min(x, window.innerWidth - width - edge)) + 'px'
-    menu.style.top = Math.max(edge, Math.min(y, window.innerHeight - menu.offsetHeight - edge)) + 'px'
+    menu.style.top =
+      Math.max(edge, Math.min(y, window.innerHeight - menu.offsetHeight - edge)) + 'px'
   }
   useEffect(() => {
     const menu = panel.current
@@ -89,7 +91,15 @@ export function MoreApps({ entry, children, active, route }) {
           }
         }}
       >
-        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6">
+        <svg
+          aria-hidden="true"
+          width="14"
+          height="14"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+        >
           <path d="m6 3.5 4.5 4.5L6 12.5" />
         </svg>
       </button>

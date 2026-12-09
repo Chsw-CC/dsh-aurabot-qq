@@ -24,12 +24,10 @@ export function PluginPageFrame({
     const value = pluginPageUrl(page.url)
     const src = new URL(value)
     if (sandboxPage) {
-      // 插件端口会复用。独立的回环来源也能绕开旧版 WebQQ 已注册的根作用域 worker。
       if (src.hostname === '127.0.0.1' || src.hostname === 'localhost')
         src.hostname = 'sandbox.localhost'
       src.hash = new URLSearchParams(params).toString()
-    }
-    else for (const [k, v] of Object.entries(params)) src.searchParams.set(k, v)
+    } else for (const [k, v] of Object.entries(params)) src.searchParams.set(k, v)
     return src
   }, [page.url, sandboxPage])
   const send = () => {
@@ -44,7 +42,10 @@ export function PluginPageFrame({
           css.getPropertyValue('--' + k.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase())).trim(),
         ]),
     )
-    frame.current?.contentWindow?.postMessage({ type: 'aurabot:theme', ...params, colors }, url.origin)
+    frame.current?.contentWindow?.postMessage(
+      { type: 'aurabot:theme', ...params, colors },
+      url.origin,
+    )
   }
   useEffect(send, [key, appearance.accent, url])
   if (!['http:', 'https:'].includes(url.protocol)) return <p>无法打开此地址</p>

@@ -12,9 +12,12 @@ test('聊天默认设置与旧下载配置共用同一份规范化结果', () =>
   assert.equal(defaults.chat.triggers.poke, false)
   assert.equal(defaults.group.ownerTools, 'owner')
   assert.equal(fileLimitBytes(defaults), 50 * 1048576)
-  const old = { security: { downloadMaxMB: 70 }, files: { maxMB: 50 },
+  const old = {
+    security: { downloadMaxMB: 70 },
+    files: { maxMB: 50 },
     media: { receiveImages: false, maxImageMB: 16, maxImages: 3 },
-    ext: { market: { proxyEnabled: false, proxies: ['hk'], registry: 'local' } } }
+    ext: { market: { proxyEnabled: false, proxies: ['hk'], registry: 'local' } },
+  }
   const saved = normalize(old)
   assert.equal(fileLimitBytes(saved), 70 * 1048576)
   assert.deepEqual(saved.media, { maxImages: 3 })
@@ -31,14 +34,33 @@ test('关闭戳触发后，戳机器人和戳群友都只记入下轮上下文',
   const noticesFor = new Map()
   const bot = () => ({ platform: 'sandbox', id: 'sandbox-bot', selfId: 'bot' })
   const notice = createNoticeHandler({
-    bot, noticesFor, noticeText, allowed: () => true, userName: async id => id,
-    logChat() {}, isDisposed: () => false, faces: {}, sentIds: new Set(),
+    bot,
+    noticesFor,
+    noticeText,
+    allowed: () => true,
+    userName: async (id) => id,
+    logChat() {},
+    isDisposed: () => false,
+    faces: {},
+    sentIds: new Set(),
   })
   const events = createGroupEvents({
-    bot, getConfig: () => config, isDisposed: () => false, recordNotice: notice.onNotice,
+    bot,
+    getConfig: () => config,
+    isDisposed: () => false,
+    recordNotice: notice.onNotice,
     onMessage: () => assert.fail('戳一戳不应触发回复'),
   })
   for (const targetId of ['bot', 'Bob'])
-    await events.onPoke({ action: 'poke', type: 'group', channelId: 'room', userId: 'Alice', targetId })
-  assert.deepEqual([...noticesFor.values()], [['Alice(Alice)戳了戳你', 'Alice(Alice)戳了戳Bob(Bob)']])
+    await events.onPoke({
+      action: 'poke',
+      type: 'group',
+      channelId: 'room',
+      userId: 'Alice',
+      targetId,
+    })
+  assert.deepEqual(
+    [...noticesFor.values()],
+    [['Alice(Alice)戳了戳你', 'Alice(Alice)戳了戳Bob(Bob)']],
+  )
 })

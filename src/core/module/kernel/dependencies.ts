@@ -18,7 +18,11 @@ export function trackDependencies(
   const off = services.onChange((name, present) => {
     if (!present) {
       for (const [key, rec] of [...live]) {
-        if (!dependencyEntries(rec.def.inject).some(([id, meta]) => id === name && meta.required) || live.get(key) !== rec) continue
+        if (
+          !dependencyEntries(rec.def.inject).some(([id, meta]) => id === name && meta.required) ||
+          live.get(key) !== rec
+        )
+          continue
         stop(key, { quiet: true })
         const service = new ServiceError(name, true, `等待服务「${name}」重新上线`)
         errors.set(key, { source: rec.source, message: service.message, at: Date.now(), service })

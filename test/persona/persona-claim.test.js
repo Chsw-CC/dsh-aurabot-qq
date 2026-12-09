@@ -1,6 +1,6 @@
 import { dataDir as dataPath } from '../../src/core/store/index.ts'
 import { tempV2Dir } from '../helpers/v2-data.js'
-// 升级用户：根目录已有老数据、还没认领时所有人格共用根目录（和老版本一样）；主人认领后其他人格才分开。
+
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -33,25 +33,65 @@ before(async () => {
   mkdirSync(join(dataDir, 'ws'), { recursive: true })
   mkdirSync(join(dataDir, 'personas'), { recursive: true })
   mkdirSync(join(dataDir, 'chatlog'), { recursive: true })
-  // 老版本留下的数据：主人当时已经切到小星，但根目录里的东西主要是大肥鱼的
+
   mkdirSync(join(dataDir, 'personas', 'xiaoxing'), { recursive: true })
-  writeFileSync(join(dataDir, 'personas', 'xiaoxing', 'xiaoxing.md'), '---\nname: 小星\ntags: []\n---\n\n你是小星。\n')
-  writeFileSync(join(dataDir, 'memories.json'), JSON.stringify({ items: [{ id: 'old1', text: '主人喜欢吃辣', about: '', aboutName: '', importance: 0.6, source: 'panel', at: Date.now() }] }))
+  writeFileSync(
+    join(dataDir, 'personas', 'xiaoxing', 'xiaoxing.md'),
+    '---\nname: 小星\ntags: []\n---\n\n你是小星。\n',
+  )
+  writeFileSync(
+    join(dataDir, 'memories.json'),
+    JSON.stringify({
+      items: [
+        {
+          id: 'old1',
+          text: '主人喜欢吃辣',
+          about: '',
+          aboutName: '',
+          importance: 0.6,
+          source: 'panel',
+          at: Date.now(),
+        },
+      ],
+    }),
+  )
   writeFileSync(join(dataDir, 'sessions.json'), JSON.stringify({ chats: {} }))
-  writeFileSync(join(dataDir,'chatlog','2026-01-01.jsonl'),JSON.stringify({ t: 1, chatId: `private:${OWNER}#qq/adapter-onebot`, who: '主人', text: '老聊天' }))
+  writeFileSync(
+    join(dataDir, 'chatlog', '2026-01-01.jsonl'),
+    JSON.stringify({
+      t: 1,
+      chatId: `private:${OWNER}#qq/adapter-onebot`,
+      who: '主人',
+      text: '老聊天',
+    }),
+  )
   mock = await startMockOneBot({ selfId: BOT })
-  writeFileSync(join(dataDir, 'config.json'), JSON.stringify({
-    enabled: true,
-    setupDone: true,
-    owners: [{ platform: 'qq', botId: 'adapter-onebot', userId: String(OWNER) }],
-    inboundAccess: { privateUsers: [OWNER].map(id => ({ platform: 'qq', botId: 'adapter-onebot', id })) },
-    persona: { current: 'xiaoxing' },
-    modules: { 'adapter-onebot': { enabled: true, instanceBotIds: ['adapter-onebot'] } },
-    ext: { 'adapter-onebot': { selfId: BOT, httpEnabled: true, httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },
-    voice: { engine: 'windows', autoChance: 0 },
-    stickers: { autoChance: 0 },
-    merge: { waitSec: 0.2, maxSec: 1 },
-  }))
+  writeFileSync(
+    join(dataDir, 'config.json'),
+    JSON.stringify({
+      enabled: true,
+      setupDone: true,
+      owners: [{ platform: 'qq', botId: 'adapter-onebot', userId: String(OWNER) }],
+      inboundAccess: {
+        privateUsers: [OWNER].map((id) => ({ platform: 'qq', botId: 'adapter-onebot', id })),
+      },
+      persona: { current: 'xiaoxing' },
+      modules: { 'adapter-onebot': { enabled: true, instanceBotIds: ['adapter-onebot'] } },
+      ext: {
+        'adapter-onebot': {
+          selfId: BOT,
+          httpEnabled: true,
+          httpUrl: mock.httpUrl,
+          wsUrl: mock.wsUrl,
+          httpToken: mock.token,
+          wsToken: mock.token,
+        },
+      },
+      voice: { engine: 'windows', autoChance: 0 },
+      stickers: { autoChance: 0 },
+      merge: { waitSec: 0.2, maxSec: 1 },
+    }),
+  )
   fake = createFakeDsh({ brain: async () => '<message>嗯</message>' })
   const host = await import('../../packages/app/index.ts')
   api = host.apply(fake.ctx)
@@ -66,15 +106,28 @@ after(async () => {
   setTimeout(() => process.exit(0), 200).unref()
 })
 
-const priv = (t) => ({ message_type: 'private', sub_type: 'friend', user_id: Number(OWNER), message_id: Math.floor(Math.random() * 1e6), sender: { user_id: Number(OWNER), nickname: 'xiaoming' }, message: [{ type: 'text', data: { text: t } }] })
+const priv = (t) => ({
+  message_type: 'private',
+  sub_type: 'friend',
+  user_id: Number(OWNER),
+  message_id: Math.floor(Math.random() * 1e6),
+  sender: { user_id: Number(OWNER), nickname: 'xiaoming' },
+  message: [{ type: 'text', data: { text: t } }],
+})
 const replies = () => mock.calls.filter((c) => c.action === 'send_private_msg').length
-// 等回复发出去、这一轮也收完尾（发完才放开），之后才能切人格或认领
+
 async function say(t) {
   const before = replies()
   mock.push(priv(t))
   await until(() => replies() > before && !api.hub.busy())
 }
-const sessionsOf = (dir) => JSON.parse(readFileSync(dir === dataDir ? dataPath('sessions.json') : xiaoxingDir('sessions.json'), 'utf8')).chats
+const sessionsOf = (dir) =>
+  JSON.parse(
+    readFileSync(
+      dir === dataDir ? dataPath('sessions.json') : xiaoxingDir('sessions.json'),
+      'utf8',
+    ),
+  ).chats
 const memories = async () => (await fake.call('/memories')).json().items
 const xiaoxingDir = (...parts) => dataPath('persona-data', 'xiaoxing', ...parts)
 
@@ -106,11 +159,25 @@ test('认领给大肥鱼后：小星换用自己的目录，根目录数据归�
   assert.equal(api.getConfig().persona.dataOwner, 'dafeiyu')
   assert.equal(api.getConfig().persona.current, 'xiaoxing', '认领不改当前人格')
   assert.equal((await fake.call('/personas')).json().claimPending, false)
-  assert.ok((await memories()).some((m) => m.text === '主人喜欢吃辣'), '记忆按机器人隔离，认领/切人格不清空当前机器人的记忆')
+  assert.ok(
+    (await memories()).some((m) => m.text === '主人喜欢吃辣'),
+    '记忆按机器人隔离，认领/切人格不清空当前机器人的记忆',
+  )
   await say('小星来了')
-  assert.notEqual(sessionsOf(xiaoxingDir())[`private:${OWNER}#qq/adapter-onebot`].sessionId, pendingSession)
-  assert.equal(sessionsOf(dataDir)[`private:${OWNER}#qq/adapter-onebot`].sessionId, pendingSession, '根目录会话留给大肥鱼')
-  assert.equal((await fake.call('/persona/data-owner', { id: 'xiaoxing' })).json().ok, false, '认领只能做一次')
+  assert.notEqual(
+    sessionsOf(xiaoxingDir())[`private:${OWNER}#qq/adapter-onebot`].sessionId,
+    pendingSession,
+  )
+  assert.equal(
+    sessionsOf(dataDir)[`private:${OWNER}#qq/adapter-onebot`].sessionId,
+    pendingSession,
+    '根目录会话留给大肥鱼',
+  )
+  assert.equal(
+    (await fake.call('/persona/data-owner', { id: 'xiaoxing' })).json().ok,
+    false,
+    '认领只能做一次',
+  )
 })
 
 test('切换人格不会冲掉认领结果', async () => {

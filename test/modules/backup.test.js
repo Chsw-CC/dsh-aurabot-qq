@@ -3,7 +3,19 @@ import { test, before } from 'node:test'
 import { cleanupDir } from '../helpers/cleanup.js'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -24,8 +36,14 @@ before(async () => {
 })
 
 test('备份、暂存、启动时换上：内容一致，旧文件留底，排除项不进备份', async () => {
-  put('config.json', JSON.stringify({ owners: [{ platform: 'qq', userId: '1' }], song: { root: join(root, 'songs') } }))
-  const memory = {items:[{id:'1',text:'记忆🤔'}]}
+  put(
+    'config.json',
+    JSON.stringify({
+      owners: [{ platform: 'qq', userId: '1' }],
+      song: { root: join(root, 'songs') },
+    }),
+  )
+  const memory = { items: [{ id: '1', text: '记忆🤔' }] }
   put('memories.json', JSON.stringify(memory))
   put('personas/鱼.md', '人设')
   put('stickers/a.png', Buffer.alloc(5000, 7))
@@ -38,26 +56,35 @@ test('备份、暂存、启动时换上：内容一致，旧文件留底，排�
   const b = await api.createBackup({ version: '1.2.0-beta.1' })
   assert.equal(b.files, 7)
   assert.deepEqual(b.skipped, [])
-  assert.deepEqual(api.listBackups().map((x) => x.name), [b.name])
+  assert.deepEqual(
+    api.listBackups().map((x) => x.name),
+    [b.name],
+  )
 
-  // 模拟换了电脑：数据目录里是别的东西
-  put('memories.json', JSON.stringify({items:[]}))
+  put('memories.json', JSON.stringify({ items: [] }))
   put('config.json', '{"ownerQQ":"2"}')
   put('only-here.json', '留着')
 
   const r = await api.stageRestore(b.file)
   assert.equal(r.ok, true)
-  assert.equal(read('memories.json'), JSON.stringify({items:[]}), '运行中不替换')
+  assert.equal(read('memories.json'), JSON.stringify({ items: [] }), '运行中不替换')
   assert.equal(api.pendingRestore().files, 7)
 
-  // 备份来自别的路径：配置里的旧路径要换成这台电脑的
   const pending = join(root, '.restore-pending.json')
   const oldRoot = join(tmpdir(), 'old', 'aurabot')
   const stageConfig = join(root, '.restore', 'config.json')
-  writeFileSync(stageConfig, JSON.stringify({
-    owners: [{ platform: 'qq', userId: '1' }], dir: join(oldRoot, 'songs'), ownerAuthorization: { owner: '1', revision: 'previous' },
-  }))
-  writeFileSync(pending, JSON.stringify({ ...JSON.parse(readFileSync(pending, 'utf8')), dataDir: oldRoot }))
+  writeFileSync(
+    stageConfig,
+    JSON.stringify({
+      owners: [{ platform: 'qq', userId: '1' }],
+      dir: join(oldRoot, 'songs'),
+      ownerAuthorization: { owner: '1', revision: 'previous' },
+    }),
+  )
+  writeFileSync(
+    pending,
+    JSON.stringify({ ...JSON.parse(readFileSync(pending, 'utf8')), dataDir: oldRoot }),
+  )
 
   assert.equal(api.applyPendingRestore(123), 7)
   assert.deepEqual(JSON.parse(read('memory-restore.json')), memory)
@@ -66,7 +93,11 @@ test('备份、暂存、启动时换上：内容一致，旧文件留底，排�
   assert.equal(JSON.parse(read('config.json')).dir, join(root, 'songs'))
   assert.equal(JSON.parse(read('config.json')).ownerAuthorization, undefined)
   assert.equal(read('only-here.json'), '留着')
-  assert.equal(read('backups/pre-restore-123/memories.json'), JSON.stringify({items:[]}), '旧文件留底')
+  assert.equal(
+    read('backups/pre-restore-123/memories.json'),
+    JSON.stringify({ items: [] }),
+    '旧文件留底',
+  )
   assert.equal(api.pendingRestore(), null)
   assert.equal(existsSync(join(root, '.restore')), false)
   assert.equal(api.applyPendingRestore(), 0, '没有待恢复时什么都不做')
@@ -84,7 +115,13 @@ test('恢复整机备份后，同一主人的旧模块授权代次失效', async
   const cfg = saveConfig({ owners: [{ platform: 'qq', userId: '10000001' }] })
   const revision = ownerAuthorizationRevision(cfg)
   assert.ok(revision)
-  saveConfig({ ...cfg, ext: { 'life-advance': { weatherOwnerRevision: revision, newsOwnerRevision: revision } } }, cfg)
+  saveConfig(
+    {
+      ...cfg,
+      ext: { 'life-advance': { weatherOwnerRevision: revision, newsOwnerRevision: revision } },
+    },
+    cfg,
+  )
   const backup = await api.createBackup()
   await api.stageRestore(backup.file)
   api.applyPendingRestore(124)
@@ -120,7 +157,10 @@ test('取消恢复清掉暂存', async () => {
 
 test('会话目录名和 DSH 的规则一致', () => {
   assert.equal(api.sessionDirName('C:\\Aurabot\\qq-chats'), '--C-Aurabot-qq-chats--')
-  assert.equal(api.sessionDirName('C:\\Users\\17018\\.dsh\\profiles\\desktop'), '--C-Users-17018-.dsh-profiles-desktop--')
+  assert.equal(
+    api.sessionDirName('C:\\Users\\17018\\.dsh\\profiles\\desktop'),
+    '--C-Users-17018-.dsh-profiles-desktop--',
+  )
   assert.equal(api.sessionDirName('D:\\dsh插件开发'), '--D-dsh~63D2~4EF6~5F00~53D1--')
   assert.equal(api.sessionDirName('D:\\knorvia studio开发'), '--D-knorvia~0020studio~5F00~53D1--')
 })
@@ -138,11 +178,14 @@ test('市场模块只记名字，会话带上并放回工作区目录，已有�
   put('modules/heybox/index.mjs', 'x')
   put('modules/mine/index.mjs', 'mine')
 
-  const b = await api.createBackup({ version: 'x', workspaceDir: ws, now: new Date(Date.now() + 120000) })
+  const b = await api.createBackup({
+    version: 'x',
+    workspaceDir: ws,
+    now: new Date(Date.now() + 120000),
+  })
   assert.deepEqual(b.market, ['heybox'])
   assert.equal(b.sessions, 2)
 
-  // 新电脑：市场模块没装，自己写的模块被清空，有一个同名会话
   rmSync(join(root, 'modules'), { recursive: true, force: true })
   rmSync(join(sess, 'session-a'), { recursive: true, force: true })
   writeFileSync(join(sess, 'session-b', 'session.v4.jsonl.zstd'), '这台电脑的')
@@ -166,8 +209,16 @@ test('仅配置备份：只带配置/人格，排除画作、表情、截图、�
   const dir = tempV2Dir(join(tmpdir(), 'aurabot-config-only-'))
   try {
     process.env.AURABOT_DATA_DIR = dir
-    const w = (rel, text) => { const f = join(dir, rel); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, text) }
-    const config = {security:{downloadMaxMB:12}, modules:{sample:{enabled:true}}, ext:{sample:{mode:'quiet',instances:{second:{volume:8}}}}}
+    const w = (rel, text) => {
+      const f = join(dir, rel)
+      mkdirSync(dirname(f), { recursive: true })
+      writeFileSync(f, text)
+    }
+    const config = {
+      security: { downloadMaxMB: 12 },
+      modules: { sample: { enabled: true } },
+      ext: { sample: { mode: 'quiet', instances: { second: { volume: 8 } } } },
+    }
     w('config.json', JSON.stringify(config))
     w('module-homes/chat/models/debouncer-small/model.onnx', 'local model')
     w('personas/鱼.md', '人设')
@@ -180,9 +231,9 @@ test('仅配置备份：只带配置/人格，排除画作、表情、截图、�
     assert.equal(b.configOnly, true)
     assert.equal(b.files, 3, '只打包 config、人格和轻量聊天流水')
     w('config.json', '{}')
-    assert.equal((await api.stageRestore(b.file)).ok,true)
+    assert.equal((await api.stageRestore(b.file)).ok, true)
     api.applyPendingRestore()
-    assert.deepEqual(JSON.parse(readFileSync(join(dir,'config.json'),'utf8')),config)
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, 'config.json'), 'utf8')), config)
   } finally {
     process.env.AURABOT_DATA_DIR = prev
     cleanupDir(dir)
@@ -290,7 +341,9 @@ test('LA-17 恢复前预检整批目标及留底路径，拒绝目录链接并�
     assert.throws(() => api.applyPendingRestore(789), /不安全或已变化的备份路径/)
     assert.equal(readFileSync(join(dir, rel), 'utf8'), '当前状态')
     assert.deepEqual(readdirSync(outside), ['sentinel'])
-  } finally { unlinkSync(keep) }
+  } finally {
+    unlinkSync(keep)
+  }
   assert.equal(api.applyPendingRestore(789), 2)
   assert.equal(readFileSync(join(dir, rel), 'utf8'), '归档状态')
   assert.equal(readFileSync(join(keep, rel), 'utf8'), '当前状态')
@@ -326,7 +379,8 @@ test('恢复中途移动失败时回退已完成的移动，保留原文件和�
   const from = join(dir, '.restore', 'state.json')
   const to = join(dir, 'state.json')
   const fault = t.mock.method(fs, 'renameSync', (source, destination) => {
-    if (source === from && destination === to) throw Object.assign(new Error('模拟写入拒绝'), { code: 'EACCES' })
+    if (source === from && destination === to)
+      throw Object.assign(new Error('模拟写入拒绝'), { code: 'EACCES' })
     return rename(source, destination)
   })
   syncBuiltinESMExports()
@@ -369,11 +423,17 @@ test('LA-19 上传和命名下载拒绝链接，正常归档仍可缓存和暂�
   }
   const incoming = join(backups, 'incoming.zip')
   const sentinel = join(fixture, 'sentinel')
-  symlinkSync(process.platform === 'win32' ? fixture : sentinel, incoming, linkType === 'junction' ? linkType : 'file')
+  symlinkSync(
+    process.platform === 'win32' ? fixture : sentinel,
+    incoming,
+    linkType === 'junction' ? linkType : 'file',
+  )
   try {
     await assert.rejects(api.stageReceivedBackup(bytes), /不安全或已变化的备份路径/)
     assert.equal(readFileSync(sentinel, 'utf8'), '原内容')
-  } finally { unlinkSync(incoming) }
+  } finally {
+    unlinkSync(incoming)
+  }
   assert.equal((await api.stageReceivedBackup(bytes)).ok, true)
   assert.deepEqual(readFileSync(incoming), bytes)
   assert.equal((await api.stageReceivedBackup(bytes, archive.name)).ok, true)
@@ -400,7 +460,10 @@ test('LA-20 截断归档保留上次暂存，完整的存储条目可分块恢�
 test('LA-21 提交标记移动失败时回退配置、模块登记和数据，再次恢复可提交', async (t) => {
   const { dir, sandbox, write } = isolatedBackup(t)
   const oldDir = join(sandbox, 'previous-data-location')
-  const config = JSON.stringify({ owners: [{ platform: 'qq', userId: '1' }], media: join(oldDir, 'media') })
+  const config = JSON.stringify({
+    owners: [{ platform: 'qq', userId: '1' }],
+    media: join(oldDir, 'media'),
+  })
   const currentConfig = '{"ownerQQ":"2"}'
   write('config.json', config)
   write('state.json', '归档状态')

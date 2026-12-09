@@ -1,26 +1,19 @@
-// S7：元素树 ⇄ Satori 片段
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { h } from '../../src/core/message/element/element.ts'
 import { toSatori, fromSatori } from '../../src/core/message/satori/satori.ts'
 
 test('转发保留子消息、布尔属性与实体，协议外壳只拆一层', () => {
-  const source = '<message forward><message><author id="A&amp;B"/>&#x732b; &lt;3</message></message>'
+  const source =
+    '<message forward><message><author id="A&amp;B"/>&#x732b; &lt;3</message></message>'
   const expected = [h.forward([h('message', {}, [h('author', { id: 'A&B' }), h.text('猫 <3')])])]
   assert.deepEqual(fromSatori(source), expected)
   assert.deepEqual(fromSatori(toSatori(expected)), expected)
 })
 
 test('toSatori：文本 / 图片 / @ 都映射成 Satori 标签', () => {
-  const xml = toSatori([
-    h.text('你好'),
-    h.at(123),
-    h.image('https://example.com/a.png'),
-  ])
-  assert.equal(
-    xml,
-    '<message>你好<at id="123"/><img src="https://example.com/a.png"/></message>',
-  )
+  const xml = toSatori([h.text('你好'), h.at(123), h.image('https://example.com/a.png')])
+  assert.equal(xml, '<message>你好<at id="123"/><img src="https://example.com/a.png"/></message>')
 })
 
 test('fromSatori：img/audio 换回内部类型，src 改成 url', () => {

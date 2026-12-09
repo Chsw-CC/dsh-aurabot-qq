@@ -4,9 +4,11 @@ import { tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { storageRoot } from './layout.ts'
 
-// Separate users and DSH profiles even when the OS gives them the same temporary directory.
 export function tempRoot() {
-  const key = createHash('sha256').update(JSON.stringify([userInfo().username, storageRoot()])).digest('hex').slice(0, 24)
+  const key = createHash('sha256')
+    .update(JSON.stringify([userInfo().username, storageRoot()]))
+    .digest('hex')
+    .slice(0, 24)
   return join(realpathSync(tmpdir()), 'aurabot-' + key)
 }
 
@@ -14,7 +16,10 @@ export function cacheDirectory(...parts: string[]) {
   const root = tempRoot()
   mkdirSync(root, { recursive: true, mode: 0o700 })
   const stat = lstatSync(root)
-  if (!stat.isDirectory() || (process.getuid && (stat.uid !== process.getuid() || (stat.mode & 0o077) !== 0))) {
+  if (
+    !stat.isDirectory() ||
+    (process.getuid && (stat.uid !== process.getuid() || (stat.mode & 0o077) !== 0))
+  ) {
     throw new Error('AuraBot 临时目录权限不正确')
   }
   const directory = join(root, ...parts)

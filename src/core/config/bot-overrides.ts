@@ -34,7 +34,13 @@ export type BotRef =
       selfId?: string
       adapterInstance?: string
       chatId?: string
-      bot?: { platform?: string; botId?: string; id?: string; selfId?: string; adapterInstance?: string }
+      bot?: {
+        platform?: string
+        botId?: string
+        id?: string
+        selfId?: string
+        adapterInstance?: string
+      }
       target?: { platform?: string; botId?: string }
       chat?: { chatId?: string }
       session?: BotRef
@@ -50,7 +56,12 @@ export function parseBotOverrideKey(key: string): { platform: string; botId: str
   if (typeof key !== 'string' || !key.startsWith('[')) return null
   try {
     const parsed = JSON.parse(key)
-    if (Array.isArray(parsed) && parsed.length === 2 && typeof parsed[0] === 'string' && typeof parsed[1] === 'string') {
+    if (
+      Array.isArray(parsed) &&
+      parsed.length === 2 &&
+      typeof parsed[0] === 'string' &&
+      typeof parsed[1] === 'string'
+    ) {
       const [platform, botId] = parsed
       if (platform && botId) return { platform, botId }
     }
@@ -85,13 +96,14 @@ export function resolveBotRef(bot: BotRef): ResolvedBotRef | null {
     if (nested) return { ...nested, adapterInstance: bot.adapterInstance }
   }
   const platform = typeof bot.platform === 'string' ? bot.platform.trim() : ''
-  const botId = typeof bot.botId === 'string' && bot.botId.trim()
-    ? bot.botId.trim()
-    : typeof bot.id === 'string' && bot.id.trim()
-      ? bot.id.trim()
-      : typeof bot.selfId === 'string' && bot.selfId.trim()
-        ? bot.selfId.trim()
-        : ''
+  const botId =
+    typeof bot.botId === 'string' && bot.botId.trim()
+      ? bot.botId.trim()
+      : typeof bot.id === 'string' && bot.id.trim()
+        ? bot.id.trim()
+        : typeof bot.selfId === 'string' && bot.selfId.trim()
+          ? bot.selfId.trim()
+          : ''
   if (platform && botId) {
     return {
       platform,
@@ -116,15 +128,18 @@ export function normalizeBotOverrides(raw: unknown): BotOverrideTable {
     for (const [rawKey, rawEntry] of Object.entries(rawPlugin)) {
       if (!rawKey || FORBIDDEN_KEYS.has(rawKey) || !isObj(rawEntry)) continue
       const parsed = parseBotOverrideKey(rawKey)
-      const platform = typeof rawEntry.platform === 'string' && rawEntry.platform.trim()
-        ? rawEntry.platform.trim()
-        : parsed?.platform || ''
-      const botId = typeof rawEntry.botId === 'string' && rawEntry.botId.trim()
-        ? rawEntry.botId.trim()
-        : parsed?.botId || ''
-      const adapterInstance = typeof rawEntry.adapterInstance === 'string' && rawEntry.adapterInstance.trim()
-        ? rawEntry.adapterInstance.trim()
-        : ''
+      const platform =
+        typeof rawEntry.platform === 'string' && rawEntry.platform.trim()
+          ? rawEntry.platform.trim()
+          : parsed?.platform || ''
+      const botId =
+        typeof rawEntry.botId === 'string' && rawEntry.botId.trim()
+          ? rawEntry.botId.trim()
+          : parsed?.botId || ''
+      const adapterInstance =
+        typeof rawEntry.adapterInstance === 'string' && rawEntry.adapterInstance.trim()
+          ? rawEntry.adapterInstance.trim()
+          : ''
       const config = isObj(rawEntry.config) ? structuredClone(rawEntry.config) : null
       if (!config || !Object.keys(config).length) continue
       const canonicalKey = platform && botId ? botKey(platform, botId) : rawKey
@@ -144,7 +159,10 @@ export function normalizeBotOverrides(raw: unknown): BotOverrideTable {
 export function pluginDefaultConfig(
   cfg: Partial<AurabotConfig> & Record<string, any>,
   pluginId: string,
-  options?: { defaults?: RawConfig; fields?: readonly Partial<{ key: string; type?: string; fields?: readonly any[] }>[] },
+  options?: {
+    defaults?: RawConfig
+    fields?: readonly Partial<{ key: string; type?: string; fields?: readonly any[] }>[]
+  },
 ): RawConfig {
   const sections = sectionsByPlugin[pluginId]
   if (sections?.length === 1) {
@@ -181,7 +199,8 @@ export function findBotOverrideEntry(
         !isObj(entry.config) ||
         entry.adapterInstance !== ref.adapterInstance ||
         (entry.platform && entry.platform !== ref.platform)
-      ) continue
+      )
+        continue
       if (!entry.botId || entry.botId === entry.adapterInstance) {
         return entry
       }
@@ -196,7 +215,10 @@ export function configForBot<T extends RawConfig = RawConfig>(
   cfg: Partial<AurabotConfig> & Record<string, any>,
   pluginId: string,
   bot?: BotRef,
-  options?: { defaults?: RawConfig; fields?: readonly Partial<{ key: string; type?: string; fields?: readonly any[] }>[] },
+  options?: {
+    defaults?: RawConfig
+    fields?: readonly Partial<{ key: string; type?: string; fields?: readonly any[] }>[]
+  },
 ): T {
   const base = pluginDefaultConfig(cfg, pluginId, options)
   const ref = resolveBotRef(bot)
@@ -219,11 +241,7 @@ function secretPathsForPlugin(pluginId: string): string[][] {
   return paths
 }
 
-function maskEntryConfig(
-  pluginId: string,
-  config: RawConfig,
-  schemas: PluginFields,
-): RawConfig {
+function maskEntryConfig(pluginId: string, config: RawConfig, schemas: PluginFields): RawConfig {
   const masked = structuredClone(config)
   const fields = schemas.get(pluginId)
   if (fields) {
@@ -340,12 +358,14 @@ export function restoreBotOverrides(
       if (!rawKey || FORBIDDEN_KEYS.has(rawKey) || rawEntry === null || !isObj(rawEntry)) continue
       if (!isObj(rawEntry.config) || !Object.keys(rawEntry.config).length) continue
       const parsed = parseBotOverrideKey(rawKey)
-      const platform = typeof rawEntry.platform === 'string' && rawEntry.platform.trim()
-        ? rawEntry.platform.trim()
-        : parsed?.platform || ''
-      const botId = typeof rawEntry.botId === 'string' && rawEntry.botId.trim()
-        ? rawEntry.botId.trim()
-        : parsed?.botId || ''
+      const platform =
+        typeof rawEntry.platform === 'string' && rawEntry.platform.trim()
+          ? rawEntry.platform.trim()
+          : parsed?.platform || ''
+      const botId =
+        typeof rawEntry.botId === 'string' && rawEntry.botId.trim()
+          ? rawEntry.botId.trim()
+          : parsed?.botId || ''
       const canonicalKey = platform && botId ? botKey(platform, botId) : rawKey
       const prevEntry = prevPlugin[canonicalKey] ?? prevPlugin[rawKey]
       const restored = restoreEntryConfig(
@@ -355,9 +375,10 @@ export function restoreBotOverrides(
         schemas,
       )
       if (!Object.keys(restored).length) continue
-      const adapterInstance = typeof rawEntry.adapterInstance === 'string' && rawEntry.adapterInstance.trim()
-        ? rawEntry.adapterInstance.trim()
-        : prevEntry?.adapterInstance
+      const adapterInstance =
+        typeof rawEntry.adapterInstance === 'string' && rawEntry.adapterInstance.trim()
+          ? rawEntry.adapterInstance.trim()
+          : prevEntry?.adapterInstance
       nextPlugin[canonicalKey] = {
         ...(adapterInstance ? { adapterInstance } : {}),
         ...(platform ? { platform } : {}),
@@ -388,8 +409,12 @@ export function pruneBotOverridesForAdapter(
       const parsed = parseBotOverrideKey(key)
       const platform = entry.platform || parsed?.platform || ''
       const botId = entry.botId || parsed?.botId || ''
-      const hitInstance = Boolean(matcher.adapterInstance && entry.adapterInstance === matcher.adapterInstance)
-      const hitScope = Boolean(matcher.matchesScope && platform && matcher.matchesScope({ platform, botId }))
+      const hitInstance = Boolean(
+        matcher.adapterInstance && entry.adapterInstance === matcher.adapterInstance,
+      )
+      const hitScope = Boolean(
+        matcher.matchesScope && platform && matcher.matchesScope({ platform, botId }),
+      )
       if (hitInstance || hitScope) continue
       kept[key] = structuredClone(entry)
     }

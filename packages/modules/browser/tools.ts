@@ -1,5 +1,12 @@
 import type { Browser, Page } from 'puppeteer-core'
-import { bool, defineTool, int, str, type ToolContentBlock, type ToolDefinition } from '../../../src/tools/index.ts'
+import {
+  bool,
+  defineTool,
+  int,
+  str,
+  type ToolContentBlock,
+  type ToolDefinition,
+} from '../../../src/tools/index.ts'
 import { imageToolBlock } from '../../../src/core/message/media/img.ts'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
 
@@ -39,7 +46,14 @@ interface PageSnapshot {
   scrollY: number
   scrollHeight: number
   text: string
-  elements: Array<{ ref: number; tag: string; role: string; text: string; href?: string; type?: string }>
+  elements: Array<{
+    ref: number
+    tag: string
+    role: string
+    text: string
+    href?: string
+    type?: string
+  }>
 }
 
 function validateHttpUrl(raw: string): string {
@@ -57,82 +71,104 @@ async function withNavRetry<T>(task: () => Promise<T>, retries = 2): Promise<T> 
       return await task()
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error)
-      const transient = /Execution context was destroyed|Cannot find context|Frame was detached/i.test(msg)
+      const transient =
+        /Execution context was destroyed|Cannot find context|Frame was detached/i.test(msg)
       if (!transient || attempt >= retries) throw error
-      await new Promise(resolve => setTimeout(resolve, 600))
+      await new Promise((resolve) => setTimeout(resolve, 600))
     }
   }
 }
 
-async function captureSnapshot(page: Page, maxText = 3200, maxElements = 36): Promise<PageSnapshot> {
+async function captureSnapshot(
+  page: Page,
+  maxText = 3200,
+  maxElements = 36,
+): Promise<PageSnapshot> {
   return withNavRetry(() =>
     page.evaluate(
-    (textLimit: number, elemLimit: number) => {
-      const doc = (globalThis as any).document
-      const win = (globalThis as any).window
-      const loc = (globalThis as any).location
-      const prev = doc.querySelectorAll('[data-ab-ref]')
-      for (const el of prev) el.removeAttribute('data-ab-ref')
+      (textLimit: number, elemLimit: number) => {
+        const doc = (globalThis as any).document
+        const win = (globalThis as any).window
+        const loc = (globalThis as any).location
+        const prev = doc.querySelectorAll('[data-ab-ref]')
+        for (const el of prev) el.removeAttribute('data-ab-ref')
 
-      const visible = (el: any): boolean => {
-        const rect = el.getBoundingClientRect()
-        if (rect.width < 2 || rect.height < 2) return false
-        const style = win.getComputedStyle(el)
-        return style.visibility !== 'hidden' && style.display !== 'none' && Number(style.opacity || '1') > 0.05
-      }
+        const visible = (el: any): boolean => {
+          const rect = el.getBoundingClientRect()
+          if (rect.width < 2 || rect.height < 2) return false
+          const style = win.getComputedStyle(el)
+          return (
+            style.visibility !== 'hidden' &&
+            style.display !== 'none' &&
+            Number(style.opacity || '1') > 0.05
+          )
+        }
 
-      const selectors = 'a[href], button, input, textarea, select, [role="button"], [role="link"], [role="textbox"]'
-      const nodes = Array.from(doc.querySelectorAll(selectors) as any[])
-      const elements: Array<{ ref: number; tag: string; role: string; text: string; href?: string; type?: string }> = []
-      let ref = 1
-      for (const el of nodes) {
-        if (elements.length >= elemLimit) break
-        if (!visible(el)) continue
-        const tag = String(el.tagName || '').toLowerCase()
-        const label = (
-          el.getAttribute('aria-label') ||
-          el.placeholder ||
-          (el.textContent || '').replace(/\s+/g, ' ') ||
-          el.value ||
-          el.getAttribute('title') ||
-          ''
-        )
+        const selectors =
+          'a[href], button, input, textarea, select, [role="button"], [role="link"], [role="textbox"]'
+        const nodes = Array.from(doc.querySelectorAll(selectors) as any[])
+        const elements: Array<{
+          ref: number
+          tag: string
+          role: string
+          text: string
+          href?: string
+          type?: string
+        }> = []
+        let ref = 1
+        for (const el of nodes) {
+          if (elements.length >= elemLimit) break
+          if (!visible(el)) continue
+          const tag = String(el.tagName || '').toLowerCase()
+          const label = (
+            el.getAttribute('aria-label') ||
+            el.placeholder ||
+            (el.textContent || '').replace(/\s+/g, ' ') ||
+            el.value ||
+            el.getAttribute('title') ||
+            ''
+          )
+            .trim()
+            .slice(0, 80)
+          if (!label && !['input', 'textarea', 'select'].includes(tag)) continue
+          el.setAttribute('data-ab-ref', String(ref))
+          elements.push({
+            ref,
+            tag,
+            role: el.getAttribute('role') || tag,
+            text: label || `[${tag}]`,
+            ...(tag === 'a' && el.href ? { href: String(el.href).slice(0, 180) } : {}),
+            ...(tag === 'input' && el.type ? { type: String(el.type) } : {}),
+          })
+          ref++
+        }
+
+        const rawText = (doc.body?.innerText || '')
+          .replace(/\r/g, '')
+          .replace(/\n{3,}/g, '\n\n')
+          .replace(/[ \t]{2,}/g, ' ')
           .trim()
-          .slice(0, 80)
-        if (!label && !['input', 'textarea', 'select'].includes(tag)) continue
-        el.setAttribute('data-ab-ref', String(ref))
-        elements.push({
-          ref,
-          tag,
-          role: el.getAttribute('role') || tag,
-          text: label || `[${tag}]`,
-          ...(tag === 'a' && el.href ? { href: String(el.href).slice(0, 180) } : {}),
-          ...(tag === 'input' && el.type ? { type: String(el.type) } : {}),
-        })
-        ref++
-      }
-
-      const rawText = (doc.body?.innerText || '')
-        .replace(/\r/g, '')
-        .replace(/\n{3,}/g, '\n\n')
-        .replace(/[ \t]{2,}/g, ' ')
-        .trim()
-      return {
-        url: loc.href,
-        title: doc.title || '',
-        scrollY: Math.round(win.scrollY || 0),
-        scrollHeight: Math.round(doc.documentElement?.scrollHeight || doc.body?.scrollHeight || 0),
-        text: rawText.slice(0, textLimit),
-        elements,
-      }
-    },
-    maxText,
-    maxElements,
+        return {
+          url: loc.href,
+          title: doc.title || '',
+          scrollY: Math.round(win.scrollY || 0),
+          scrollHeight: Math.round(
+            doc.documentElement?.scrollHeight || doc.body?.scrollHeight || 0,
+          ),
+          text: rawText.slice(0, textLimit),
+          elements,
+        }
+      },
+      maxText,
+      maxElements,
     ),
   )
 }
 
-function formatSnapshot(snap: PageSnapshot, extraResults?: Array<{ title: string; url: string; snippet: string }>): string {
+function formatSnapshot(
+  snap: PageSnapshot,
+  extraResults?: Array<{ title: string; url: string; snippet: string }>,
+): string {
   const lines: string[] = [
     `页面标题：${snap.title || '（无标题）'}`,
     `当前地址：${snap.url}`,
@@ -142,7 +178,9 @@ function formatSnapshot(snap: PageSnapshot, extraResults?: Array<{ title: string
     lines.push('', '【搜索结果】')
     for (let i = 0; i < extraResults.length; i++) {
       const r = extraResults[i]
-      lines.push(`${i + 1}. ${r.title}${r.url ? `\n   链接：${r.url}` : ''}${r.snippet ? `\n   摘要：${r.snippet}` : ''}`)
+      lines.push(
+        `${i + 1}. ${r.title}${r.url ? `\n   链接：${r.url}` : ''}${r.snippet ? `\n   摘要：${r.snippet}` : ''}`,
+      )
     }
   }
   if (snap.elements.length) {
@@ -215,7 +253,7 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
   async function openAndSnapshot(key: string, url: string, waitMs = 900) {
     const page = await ensurePage(key)
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 25_000 })
-    if (waitMs > 0) await new Promise(resolve => setTimeout(resolve, Math.min(waitMs, 5000)))
+    if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, Math.min(waitMs, 5000)))
     service.touch?.(page)
     return { page, snapshot: await captureSnapshot(page) }
   }
@@ -239,39 +277,77 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
     service.touch?.(page)
     const results = await withNavRetry(() =>
       page.evaluate((eng: string) => {
-      const doc = (globalThis as any).document
-      const loc = (globalThis as any).location
-      const list: Array<{ title: string; url: string; snippet: string }> = []
-      if (eng === 'bing') {
-        for (const item of Array.from(doc.querySelectorAll('#b_results li.b_algo') as any[]).slice(0, 8)) {
-          const a = item.querySelector('h2 a')
-          const snippet = (item.querySelector('.b_caption p, p')?.textContent || '').replace(/\s+/g, ' ').trim()
-          if (a?.textContent) list.push({ title: a.textContent.trim(), url: a.href || '', snippet: snippet.slice(0, 220) })
-        }
-      } else if (eng === 'google') {
-        for (const h3 of Array.from(doc.querySelectorAll('#search a h3, #rso a h3') as any[]).slice(0, 8)) {
-          const a = h3.closest('a')
-          const container = h3.closest('.g, [data-snhf], div[data-hveid]')
-          const snippet = (container?.textContent || '').replace(h3.textContent || '', '').replace(/\s+/g, ' ').trim()
-          if (a?.href) list.push({ title: (h3.textContent || '').trim(), url: a.href, snippet: snippet.slice(0, 220) })
-        }
-      } else if (eng === 'moegirl') {
-        const items = doc.querySelectorAll('.mw-search-result')
-        if (items.length) {
-          for (const item of Array.from(items as any[]).slice(0, 8)) {
-            const a = item.querySelector('.mw-search-result-heading a')
-            const snippet = (item.querySelector('.searchresult')?.textContent || '').replace(/\s+/g, ' ').trim()
-            if (a?.textContent) list.push({ title: a.textContent.trim(), url: a.href || '', snippet: snippet.slice(0, 240) })
+        const doc = (globalThis as any).document
+        const loc = (globalThis as any).location
+        const list: Array<{ title: string; url: string; snippet: string }> = []
+        if (eng === 'bing') {
+          for (const item of Array.from(
+            doc.querySelectorAll('#b_results li.b_algo') as any[],
+          ).slice(0, 8)) {
+            const a = item.querySelector('h2 a')
+            const snippet = (item.querySelector('.b_caption p, p')?.textContent || '')
+              .replace(/\s+/g, ' ')
+              .trim()
+            if (a?.textContent)
+              list.push({
+                title: a.textContent.trim(),
+                url: a.href || '',
+                snippet: snippet.slice(0, 220),
+              })
           }
-        } else {
-          const heading = doc.querySelector('#firstHeading')?.textContent?.trim() || doc.title
-          const paras = Array.from(doc.querySelectorAll('#mw-content-text .mw-parser-output > p') as any[])
-            .map((p: any) => (p.textContent || '').replace(/\[\d+\]/g, '').replace(/\s+/g, ' ').trim())
-            .filter(t => t.length > 12)
-          if (heading) list.push({ title: heading, url: loc.href, snippet: paras.slice(0, 2).join(' ').slice(0, 320) })
+        } else if (eng === 'google') {
+          for (const h3 of Array.from(
+            doc.querySelectorAll('#search a h3, #rso a h3') as any[],
+          ).slice(0, 8)) {
+            const a = h3.closest('a')
+            const container = h3.closest('.g, [data-snhf], div[data-hveid]')
+            const snippet = (container?.textContent || '')
+              .replace(h3.textContent || '', '')
+              .replace(/\s+/g, ' ')
+              .trim()
+            if (a?.href)
+              list.push({
+                title: (h3.textContent || '').trim(),
+                url: a.href,
+                snippet: snippet.slice(0, 220),
+              })
+          }
+        } else if (eng === 'moegirl') {
+          const items = doc.querySelectorAll('.mw-search-result')
+          if (items.length) {
+            for (const item of Array.from(items as any[]).slice(0, 8)) {
+              const a = item.querySelector('.mw-search-result-heading a')
+              const snippet = (item.querySelector('.searchresult')?.textContent || '')
+                .replace(/\s+/g, ' ')
+                .trim()
+              if (a?.textContent)
+                list.push({
+                  title: a.textContent.trim(),
+                  url: a.href || '',
+                  snippet: snippet.slice(0, 240),
+                })
+            }
+          } else {
+            const heading = doc.querySelector('#firstHeading')?.textContent?.trim() || doc.title
+            const paras = Array.from(
+              doc.querySelectorAll('#mw-content-text .mw-parser-output > p') as any[],
+            )
+              .map((p: any) =>
+                (p.textContent || '')
+                  .replace(/\[\d+\]/g, '')
+                  .replace(/\s+/g, ' ')
+                  .trim(),
+              )
+              .filter((t) => t.length > 12)
+            if (heading)
+              list.push({
+                title: heading,
+                url: loc.href,
+                snippet: paras.slice(0, 2).join(' ').slice(0, 320),
+              })
+          }
         }
-      }
-      return list
+        return list
       }, engine),
     )
     const snapshot = await captureSnapshot(page, 2600, 30)
@@ -300,8 +376,18 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
         slow: '正在打开网页看一下…',
         execute: async ({ url, waitMs }) => {
           const href = validateHttpUrl(String(url || ''))
-          const { snapshot } = await openAndSnapshot(key, href, Math.max(0, Number(waitMs ?? 900) || 0))
-          return { ok: true, url: snapshot.url, title: snapshot.title, elementsCount: snapshot.elements.length, message: formatSnapshot(snapshot) }
+          const { snapshot } = await openAndSnapshot(
+            key,
+            href,
+            Math.max(0, Number(waitMs ?? 900) || 0),
+          )
+          return {
+            ok: true,
+            url: snapshot.url,
+            title: snapshot.title,
+            elementsCount: snapshot.elements.length,
+            message: formatSnapshot(snapshot),
+          }
         },
       }),
       defineTool({
@@ -311,22 +397,38 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
           fullPage: bool('是否截整页（默认 false）'),
         },
         render: (_args, value) => {
-          const val = (value ?? {}) as { ok?: boolean; message?: string; image?: Record<string, unknown> }
+          const val = (value ?? {}) as {
+            ok?: boolean
+            message?: string
+            image?: Record<string, unknown>
+          }
           const blocks: ToolContentBlock[] = [
-            { type: 'text', text: val.ok === false ? '✗ ' + (val.message || '截图失败') : val.message || '✓ 已截取页面画面' },
+            {
+              type: 'text',
+              text:
+                val.ok === false
+                  ? '✗ ' + (val.message || '截图失败')
+                  : val.message || '✓ 已截取页面画面',
+            },
           ]
           if (val.image && val.image.attachment) blocks.push({ ...val.image, type: 'image' })
           return blocks
         },
         execute: async ({ fullPage }) => {
           const entry = sessions.get(key)
-          if (!entry || entry.page.isClosed()) return { ok: false, message: '当前没有打开的浏览器页面，请先调用 aura-tool-browser_open。' }
+          if (!entry || entry.page.isClosed())
+            return {
+              ok: false,
+              message: '当前没有打开的浏览器页面，请先调用 aura-tool-browser_open。',
+            }
           service.touch?.(entry.page)
           const buf = Buffer.from(
             await entry.page.screenshot({ type: 'jpeg', quality: 75, fullPage: Boolean(fullPage) }),
           )
           const img = ctx.harness
-            ? await imageToolBlock(ctx.harness, buf, { ffmpegPath: ctx.root.config.local?.ffmpegPath })
+            ? await imageToolBlock(ctx.harness, buf, {
+                ffmpegPath: ctx.root.config.local?.ffmpegPath,
+              })
             : null
           const title = await entry.page.title().catch(() => '')
           return {
@@ -346,20 +448,28 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
           ref: int('元素 ref 编号'),
           selector: str('CSS 选择器（无 ref 时用）'),
         },
-        execute: async args => {
+        execute: async (args) => {
           const entry = sessions.get(key)
-          if (!entry || entry.page.isClosed()) return { ok: false, message: '当前没有打开的浏览器页面。' }
+          if (!entry || entry.page.isClosed())
+            return { ok: false, message: '当前没有打开的浏览器页面。' }
           const locator = resolveLocator(args)
           const el = await entry.page.$(locator)
           if (!el) return { ok: false, message: `未找到目标元素：${locator}` }
           await Promise.all([
             el.click(),
-            entry.page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 4_000 }).catch(() => {}),
+            entry.page
+              .waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 4_000 })
+              .catch(() => {}),
           ])
-          await new Promise(resolve => setTimeout(resolve, 600))
+          await new Promise((resolve) => setTimeout(resolve, 600))
           service.touch?.(entry.page)
           const snapshot = await captureSnapshot(entry.page)
-          return { ok: true, url: snapshot.url, title: snapshot.title, message: formatSnapshot(snapshot) }
+          return {
+            ok: true,
+            url: snapshot.url,
+            title: snapshot.title,
+            message: formatSnapshot(snapshot),
+          }
         },
       }),
       defineTool({
@@ -372,9 +482,10 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
           submit: bool('是否按回车提交（默认 false）'),
         },
         required: ['text'],
-        execute: async args => {
+        execute: async (args) => {
           const entry = sessions.get(key)
-          if (!entry || entry.page.isClosed()) return { ok: false, message: '当前没有打开的浏览器页面。' }
+          if (!entry || entry.page.isClosed())
+            return { ok: false, message: '当前没有打开的浏览器页面。' }
           const locator = resolveLocator(args)
           const el = await entry.page.$(locator)
           if (!el) return { ok: false, message: `未找到目标输入框：${locator}` }
@@ -384,25 +495,37 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
           if (args.submit) {
             await Promise.all([
               entry.page.keyboard.press('Enter'),
-              entry.page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 6_000 }).catch(() => {}),
+              entry.page
+                .waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 6_000 })
+                .catch(() => {}),
             ])
           }
-          await new Promise(resolve => setTimeout(resolve, 600))
+          await new Promise((resolve) => setTimeout(resolve, 600))
           service.touch?.(entry.page)
           const snapshot = await captureSnapshot(entry.page)
-          return { ok: true, url: snapshot.url, title: snapshot.title, message: formatSnapshot(snapshot) }
+          return {
+            ok: true,
+            url: snapshot.url,
+            title: snapshot.title,
+            message: formatSnapshot(snapshot),
+          }
         },
       }),
       defineTool({
         name: 'browser_scroll',
         description: '滚动页面并返回新区域快照。',
         properties: {
-          direction: { type: 'string', enum: ['down', 'up', 'top', 'bottom'], description: '滚动方向' },
+          direction: {
+            type: 'string',
+            enum: ['down', 'up', 'top', 'bottom'],
+            description: '滚动方向',
+          },
           amount: int('滚动像素（默认 640）'),
         },
         execute: async ({ direction = 'down', amount = 640 }) => {
           const entry = sessions.get(key)
-          if (!entry || entry.page.isClosed()) return { ok: false, message: '当前没有打开的浏览器页面。' }
+          if (!entry || entry.page.isClosed())
+            return { ok: false, message: '当前没有打开的浏览器页面。' }
           const px = Math.max(100, Math.min(4000, Number(amount) || 640))
           await entry.page.evaluate(
             (dir: string, step: number) => {
@@ -416,10 +539,15 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
             String(direction),
             px,
           )
-          await new Promise(resolve => setTimeout(resolve, 350))
+          await new Promise((resolve) => setTimeout(resolve, 350))
           service.touch?.(entry.page)
           const snapshot = await captureSnapshot(entry.page)
-          return { ok: true, url: snapshot.url, title: snapshot.title, message: formatSnapshot(snapshot) }
+          return {
+            ok: true,
+            url: snapshot.url,
+            title: snapshot.title,
+            message: formatSnapshot(snapshot),
+          }
         },
       }),
       defineTool({
@@ -431,13 +559,20 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
         },
         execute: async ({ ms = 1500, selector }) => {
           const entry = sessions.get(key)
-          if (!entry || entry.page.isClosed()) return { ok: false, message: '当前没有打开的浏览器页面。' }
+          if (!entry || entry.page.isClosed())
+            return { ok: false, message: '当前没有打开的浏览器页面。' }
           const timeout = Math.max(500, Math.min(10_000, Number(ms) || 1500))
-          if (selector) await entry.page.waitForSelector(String(selector), { timeout }).catch(() => {})
-          else await new Promise(resolve => setTimeout(resolve, timeout))
+          if (selector)
+            await entry.page.waitForSelector(String(selector), { timeout }).catch(() => {})
+          else await new Promise((resolve) => setTimeout(resolve, timeout))
           service.touch?.(entry.page)
           const snapshot = await captureSnapshot(entry.page)
-          return { ok: true, url: snapshot.url, title: snapshot.title, message: formatSnapshot(snapshot) }
+          return {
+            ok: true,
+            url: snapshot.url,
+            title: snapshot.title,
+            message: formatSnapshot(snapshot),
+          }
         },
       }),
       defineTool({
@@ -445,12 +580,20 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
         description: '页面后退并返回上一页快照。',
         execute: async () => {
           const entry = sessions.get(key)
-          if (!entry || entry.page.isClosed()) return { ok: false, message: '当前没有打开的浏览器页面。' }
-          await entry.page.goBack({ waitUntil: 'domcontentloaded', timeout: 10_000 }).catch(() => {})
-          await new Promise(resolve => setTimeout(resolve, 400))
+          if (!entry || entry.page.isClosed())
+            return { ok: false, message: '当前没有打开的浏览器页面。' }
+          await entry.page
+            .goBack({ waitUntil: 'domcontentloaded', timeout: 10_000 })
+            .catch(() => {})
+          await new Promise((resolve) => setTimeout(resolve, 400))
           service.touch?.(entry.page)
           const snapshot = await captureSnapshot(entry.page)
-          return { ok: true, url: snapshot.url, title: snapshot.title, message: formatSnapshot(snapshot) }
+          return {
+            ok: true,
+            url: snapshot.url,
+            title: snapshot.title,
+            message: formatSnapshot(snapshot),
+          }
         },
       }),
       defineTool({
@@ -470,7 +613,7 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
           description: '用必应（cn.bing.com）搜索并返回结果与页面快照。',
           properties: { query: str('搜索关键词') },
           required: ['query'],
-          // slow: '正在用必应搜一下…',
+
           execute: async ({ query }) => runSearch(key, 'bing', String(query || '')),
         }),
         defineTool({
@@ -478,7 +621,7 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
           description: '用谷歌（google.com）搜索并返回结果与页面快照。',
           properties: { query: str('搜索关键词') },
           required: ['query'],
-          // slow: '正在用谷歌搜一下…',
+
           execute: async ({ query }) => runSearch(key, 'google', String(query || '')),
         }),
         defineTool({
@@ -486,7 +629,7 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
           description: '在萌娘百科（zh.moegirl.org.cn）搜索或阅读词条。',
           properties: { query: str('二次元/ACG/热梗关键词') },
           required: ['query'],
-          // slow: '正在萌娘百科查一下…',
+
           execute: async ({ query }) => runSearch(key, 'moegirl', String(query || '')),
         }),
       )

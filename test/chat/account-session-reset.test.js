@@ -3,7 +3,11 @@ import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { archiveMappedSessions, migrateSessionTitles, recordHarnessSession } from '../../packages/modules/chat/session/ownership.ts'
+import {
+  archiveMappedSessions,
+  migrateSessionTitles,
+  recordHarnessSession,
+} from '../../packages/modules/chat/session/ownership.ts'
 import { createSessionReset } from '../../packages/modules/chat/session/reset.ts'
 import { createSessionStore } from '../../packages/modules/chat/store/sessions.ts'
 import { cleanupDir } from '../helpers/cleanup.js'
@@ -25,24 +29,38 @@ function createTestStore(t) {
 function resetFor(store, getConfig, workspaceRegistry, pending = new Map()) {
   const noop = () => {}
   return createSessionReset({
-    dsh: { workspaceRegistry }, getConfig,
-    log: { info: noop }, store, sessionToChat: new Map(), turnState: new Map(),
-    bindings: { mounted: new Map(), clearSlowNotices: noop }, clearSeed: noop, stopTyping: noop,
-    outputSources: new Map(), turnGuard: { isBusy: () => false, running: new Set(), pending },
-    sendChain: new Map(), isCreating: () => false,
+    dsh: { workspaceRegistry },
+    getConfig,
+    log: { info: noop },
+    store,
+    sessionToChat: new Map(),
+    turnState: new Map(),
+    bindings: { mounted: new Map(), clearSlowNotices: noop },
+    clearSeed: noop,
+    stopTyping: noop,
+    outputSources: new Map(),
+    turnGuard: { isBusy: () => false, running: new Set(), pending },
+    sendChain: new Map(),
+    isCreating: () => false,
   })
 }
 
-test('重新开始一个账号的会话，保留同平台另一账号和其他平台的同名群', async t => {
+test('重新开始一个账号的会话，保留同平台另一账号和其他平台的同名群', async (t) => {
   const { store, getConfig } = createTestStore(t)
   const target = 'group:room#sandbox/bot'
-  const keep = { 'group:room#sandbox/other': { sessionId: 'other' }, 'group:room#second/bot': { sessionId: 'second' } }
+  const keep = {
+    'group:room#sandbox/other': { sessionId: 'other' },
+    'group:room#second/bot': { sessionId: 'second' },
+  }
   for (const id of ['first', 'another']) {
-    store.saveMap({ chats: { ...keep, [target]: { sessionId: id, sessions: { otherPreset: 'alternate' } } } }, id)
+    store.saveMap(
+      { chats: { ...keep, [target]: { sessionId: id, sessions: { otherPreset: 'alternate' } } } },
+      id,
+    )
   }
   const archived = []
   const pending = new Map([[target, {}]])
-  const reset = resetFor(store, getConfig, { archiveSession: sid => archived.push(sid) }, pending)
+  const reset = resetFor(store, getConfig, { archiveSession: (sid) => archived.push(sid) }, pending)
   const account = { platform: 'sandbox', botId: 'bot' }
   assert.equal((await reset.resetSessions(account)).ok, false)
   for (const id of ['first', 'another']) assert.ok(store.map(id).chats[target])
@@ -52,7 +70,7 @@ test('重新开始一个账号的会话，保留同平台另一账号和其他�
   for (const id of ['first', 'another']) assert.deepEqual(store.map(id).chats, keep)
 })
 
-test('归档失败保留映射，重试只处理失败的会话，也保留其他机器人并发写入的数据', async t => {
+test('归档失败保留映射，重试只处理失败的会话，也保留其他机器人并发写入的数据', async (t) => {
   const { store, getConfig } = createTestStore(t)
   const account = { platform: 'sandbox', botId: 'bot', selfId: 'new-login' }
   const chat = 'private:alice#sandbox/bot'
@@ -90,23 +108,36 @@ test('归档失败保留映射，重试只处理失败的会话，也保留其�
   assert.deepEqual(store.map().bindings, { old: otherLogin })
 })
 
-test('旧标题按原房间的平台迁移，无法确认归属的后台任务单独命名', async t => {
+test('旧标题按原房间的平台迁移，无法确认归属的后台任务单独命名', async (t) => {
   const { store, getConfig } = createTestStore(t)
-  store.saveMap({ chats: {
-    'private:Alice#satori/bot-1': { sessionId: 'satori', title: 'QQ 私聊 · Alice' },
-    'private:Alice#sandbox/bot-2': { sessionId: 'sandbox', title: 'QQ 私聊 · Alice' },
-    'system:legacy': { sessionId: 'background', title: 'QQ · 搜索' },
-  } })
+  store.saveMap({
+    chats: {
+      'private:Alice#satori/bot-1': { sessionId: 'satori', title: 'QQ 私聊 · Alice' },
+      'private:Alice#sandbox/bot-2': { sessionId: 'sandbox', title: 'QQ 私聊 · Alice' },
+      'system:legacy': { sessionId: 'background', title: 'QQ · 搜索' },
+    },
+  })
   const titles = {}
   const dsh = {
-    get: name => name === 'sessionController' && { rename: ({ sessionId, title }) => { titles[sessionId] = title } },
-    workspaceRegistry: { list: () => [{ sessionIds: ['session-satori', 'session-sandbox', 'session-background'] }] },
+    get: (name) =>
+      name === 'sessionController' && {
+        rename: ({ sessionId, title }) => {
+          titles[sessionId] = title
+        },
+      },
+    workspaceRegistry: {
+      list: () => [{ sessionIds: ['session-satori', 'session-sandbox', 'session-background'] }],
+    },
   }
   await migrateSessionTitles(dsh, getConfig, console)
-  assert.deepEqual(titles, { 'session-satori': 'satori 私聊 · Alice', 'session-sandbox': 'sandbox 私聊 · Alice', 'session-background': '后台 · 搜索' })
+  assert.deepEqual(titles, {
+    'session-satori': 'satori 私聊 · Alice',
+    'session-sandbox': 'sandbox 私聊 · Alice',
+    'session-background': '后台 · 搜索',
+  })
 })
 
-test('全局重置前归档各人格登记的 Harness 会话，并核对宿主回执', async t => {
+test('全局重置前归档各人格登记的 Harness 会话，并核对宿主回执', async (t) => {
   const { store } = createTestStore(t)
   recordHarnessSession('detached')
   store.saveMap({ chats: { 'system:ext-subagent-parent': { sessionId: 'background' } } })
@@ -116,18 +147,27 @@ test('全局重置前归档各人格登记的 Harness 会话，并核对宿主�
     archivedSessionIds: [],
     archiveSession() {},
   }
-  const subagents = { listDescendants: async () => [
-    { kind: 'child', id: 'legacy-child', mode: 'spawn' },
-    { kind: 'child', id: 'external', mode: 'external' },
-  ] }
+  const subagents = {
+    listDescendants: async () => [
+      { kind: 'child', id: 'legacy-child', mode: 'spawn' },
+      { kind: 'child', id: 'external', mode: 'external' },
+    ],
+  }
   await assert.rejects(archiveMappedSessions(registry, subagents), /尚未确认/)
-  registry.archiveSession = sid => registry.archivedSessionIds.push(sid)
+  registry.archiveSession = (sid) => registry.archivedSessionIds.push(sid)
   await archiveMappedSessions(registry, subagents)
-  assert.deepEqual(registry.archivedSessionIds.sort(), ['detached', 'legacy-child', 'session-background', 'session-old'])
+  assert.deepEqual(registry.archivedSessionIds.sort(), [
+    'detached',
+    'legacy-child',
+    'session-background',
+    'session-old',
+  ])
 })
 
 test('重置等待已开始的会话登记，归档期间暂停新会话，取消后恢复', async () => {
-  const { openHarnessSession, pauseSessionOpening, resumeSessionOpening } = await import('../../packages/modules/chat/session/reset-guard.ts')
+  const { openHarnessSession, pauseSessionOpening, resumeSessionOpening } = await import(
+    '../../packages/modules/chat/session/reset-guard.ts'
+  )
   const host = {}
   const opened = Promise.withResolvers()
   const order = []
@@ -136,7 +176,10 @@ test('重置等待已开始的会话登记，归档期间暂停新会话，取�
     order.push('registered')
   })
   const pause = pauseSessionOpening(host).then(() => order.push('ready to archive'))
-  await assert.rejects(openHarnessSession(host, async () => {}), /正在重置/)
+  await assert.rejects(
+    openHarnessSession(host, async () => {}),
+    /正在重置/,
+  )
   assert.deepEqual(order, [])
   opened.resolve()
   await Promise.all([create, pause])

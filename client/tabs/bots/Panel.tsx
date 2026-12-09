@@ -2,7 +2,7 @@ import { sandboxAdapterId } from '../../../src/core/bot/sandbox.ts'
 import styles from './panel.css'
 import React from '../../core/ui/react.ts'
 import { SatoriAccount } from '../overview/satori-account.ts'
-import { QQScan, useQQScan } from './QQScan.tsx'
+import { NapukettoScan, QQScan, useNapukettoEnv, useQQScan } from './QQScan.tsx'
 import { confirmAction } from '../../core/ui/dialog.ts'
 import { useEffect, useRef, useState } from '../../core/ui/react.ts'
 import { get, post } from '../../core/api/api.ts'
@@ -63,7 +63,11 @@ function useAdapters() {
     const r = await get('/panel/adapters')
     if (r.ok === false) return setError(String(r.message || '读不到适配器列表'))
     setError('')
-    const next = { adapters: r.adapters || [], connections: r.connections || [], owners: r.owners || [] }
+    const next = {
+      adapters: r.adapters || [],
+      connections: r.connections || [],
+      owners: r.owners || [],
+    }
     const snap = JSON.stringify(next)
     if (force || snap !== lastSnap.current) {
       lastSnap.current = snap
@@ -101,7 +105,9 @@ export function ConnectGuide({
   const [adapterId, setAdapterId] = useState(initialId || '')
   const [created, setCreated] = useState('')
   const [ownerBound, setOwnerBound] = useState(false)
-  const [settings, setSettings] = useState(first ? { ...defaults(first.fields), ...initialSettings } : {})
+  const [settings, setSettings] = useState(
+    first ? { ...defaults(first.fields), ...initialSettings } : {},
+  )
   const cards = st.personas || []
   const visibleSteps = cards.length === 1 ? [0, 1, 2, 4] : [0, 1, 2, 3, 4]
   const progress = visibleSteps.indexOf(step) + 1
@@ -118,23 +124,44 @@ export function ConnectGuide({
   }, [step])
   const pending = useRef(false)
   const [requestId] = useState(() =>
-    [...crypto.getRandomValues(new Uint8Array(16))].map((n) => n.toString(16).padStart(2, '0')).join(''),
+    [...crypto.getRandomValues(new Uint8Array(16))]
+      .map((n) => n.toString(16).padStart(2, '0'))
+      .join(''),
   )
   const platformIds = [...new Set<string>(externalAdapters.flatMap((a) => a.platforms))]
   const available = externalAdapters.filter((a) => a.platforms.includes(platform))
   const adapter: Adapter | undefined = available.find((a) => a.id === adapterId)
-  const fields = adapter?.fields.filter((f) => f.key !== 'platform' && fieldVisible(f, settings)) || []
-  const [method, setMethod] = useState('appId' in initialSettings || 'clientSecret' in initialSettings ? 'manual' : 'qr')
+  const fields =
+    adapter?.fields.filter((f) => f.key !== 'platform' && fieldVisible(f, settings)) || []
+  const [method, setMethod] = useState(
+    'appId' in initialSettings || 'clientSecret' in initialSettings ? 'manual' : 'qr',
+  )
+  const [onebotMethod, setOnebotMethod] = useState(
+    (initialSettings as Record<string, any>).connectionMode === 'napuketto'
+      ? 'napuketto'
+      : 'external',
+  )
   const officialQQ = adapter?.id === 'adapter-qq-official' && platform === 'qq'
+  const onebotQQ = adapter?.id === 'adapter-onebot' && platform === 'qq'
+  const napukettoMode = onebotQQ && onebotMethod === 'napuketto'
+  const napukettoEnv = useNapukettoEnv(napukettoMode && step >= 2)
   const bilibili = adapter?.id === 'adapter-bilibili'
-  const scanning = bilibili || (officialQQ && method === 'qr')
-  const scan = useQQScan(scanning && step >= 2, requestId, bilibili ? '/panel/bilibili/scan' : '/panel/qq-official/scan')
+  const scanning = bilibili || (officialQQ && method === 'qr') || napukettoMode
+  const scanReady = !napukettoMode || Boolean(napukettoEnv.data?.env?.readyToScan)
+  const scanPath = bilibili
+    ? '/panel/bilibili/scan'
+    : napukettoMode
+      ? '/panel/qq-napuketto/scan'
+      : '/panel/qq-official/scan'
+  const scan = useQQScan(scanning && scanReady && step >= 2, requestId, scanPath)
   const valid = [
     platformIds.includes(platform),
     Boolean(adapter),
-    scanning ? Boolean(scan.state.instance) : (adapterId !== 'adapter-onebot' || /^\d+$/.test(String(settings.selfId || '').trim())) &&
-      (adapterId !== 'adapter-satori' || Boolean(settings.loginPlatform && settings.selfId)) &&
-      fields.every((f) => !f.required || String(settings[f.key] ?? '').trim()),
+    scanning
+      ? Boolean(scan.state.instance)
+      : (adapterId !== 'adapter-onebot' || /^\d+$/.test(String(settings.selfId || '').trim())) &&
+        (adapterId !== 'adapter-satori' || Boolean(settings.loginPlatform && settings.selfId)) &&
+        fields.every((f) => !f.required || String(settings[f.key] ?? '').trim()),
     cards.some((card) => card.id === persona),
     true,
   ]
@@ -162,14 +189,30 @@ export function ConnectGuide({
       if (step === 2) {
         if (scanning) instance = scan.state.instance
         else {
-          const connected = await post('/panel/connect', { ...request, phase: 'connect', settings, revise: Boolean(created) })
-          if (!connected.ok) { setError(connected.message || '无法保存连接参数'); return }
+          const connected = await post('/panel/connect', {
+            ...request,
+            phase: 'connect',
+            settings,
+            revise: Boolean(created),
+          })
+          if (!connected.ok) {
+            setError(connected.message || '无法保存连接参数')
+            return
+          }
           instance = connected.instance
         }
         setCreated(instance)
-        if (cards.length !== 1) { setStep(3); return }
+        if (cards.length !== 1) {
+          setStep(3)
+          return
+        }
       }
-      const r = await post('/panel/connect', { ...request, phase: 'persona', instanceKey: instance, persona })
+      const r = await post('/panel/connect', {
+        ...request,
+        phase: 'persona',
+        instanceKey: instance,
+        persona,
+      })
       if (!r.ok) {
         setError(r.message || '无法添加机器人')
         return
@@ -185,8 +228,6 @@ export function ConnectGuide({
   }
   const submitted = useRef(false)
   useEffect(() => {
-    // A single explicit Execute in the assistant can finish setup. Missing
-    // fields stay in the regular guide for review and manual submission.
     if (!autoCreate || submitted.current || step !== 2 || !valid.every(Boolean)) return
     submitted.current = true
     void advance()
@@ -240,7 +281,9 @@ export function ConnectGuide({
             {platformIds.map((id) =>
               option(id, platformLabel(id), platform, setPlatform, platformHomepage(id)),
             )}
-            {!platformIds.length && <p className="ab-muted">请先在模块市场安装声明了平台的适配器。</p>}
+            {!platformIds.length && (
+              <p className="ab-muted">请先在模块市场安装声明了平台的适配器。</p>
+            )}
           </div>
         )}
         {step === 1 && (
@@ -258,29 +301,70 @@ export function ConnectGuide({
         )}
         {step === 2 && (
           <div className="ab-schema-form">
-            {officialQQ && <div className="ab-guide-fields" role="radiogroup" aria-label="连接方式">
-              {option('qr', '手机 QQ 扫码', method, setMethod)}
-              {option('manual', '手动填写凭据', method, setMethod)}
-            </div>}
-            {scanning && <QQScan provider={bilibili ? '哔哩哔哩' : 'QQ'} state={scan.state} retry={scan.retry} />}
-            {scanning && scan.state.instance && <ConnectionProgress instance={scan.state.instance} enabled={st.config.enabled} />}
-            {!scanning && fields.map((f) => (
-              <Row key={f.key} label={f.label || f.key} hint={f.hint !== f.label ? f.hint : undefined}>
-                <SchemaField
-                  field={f}
-                  siblings={settings}
-                  value={settings[f.key]}
-                  saved={false}
-                  onChange={(v) =>
-                    setSettings((prev) => ({
-                      ...prev,
-                      ...(adapterId === 'adapter-satori' && { selfId: '', loginPlatform: '' }),
-                      [f.key]: v,
-                    }))
-                  }
-                />
-              </Row>
-            ))}
+            {officialQQ && (
+              <div className="ab-guide-fields" role="radiogroup" aria-label="连接方式">
+                {option('qr', '手机 QQ 扫码', method, setMethod)}
+                {option('manual', '手动填写凭据', method, setMethod)}
+              </div>
+            )}
+            {onebotQQ && (
+              <div className="ab-guide-fields" role="radiogroup" aria-label="QQ 接入方式">
+                {option(
+                  'external',
+                  '连接已有 OneBot V11 服务（推荐）',
+                  onebotMethod,
+                  setOnebotMethod,
+                )}
+                {option(
+                  'napuketto',
+                  '内置扫码登录（Napuketto 实验性）',
+                  onebotMethod,
+                  setOnebotMethod,
+                )}
+              </div>
+            )}
+            {napukettoMode && (
+              <NapukettoScan
+                envState={napukettoEnv}
+                scanState={scan.state}
+                retryScan={scan.retry}
+                onFallbackExternal={() => setOnebotMethod('external')}
+              />
+            )}
+            {scanning && !napukettoMode && (
+              <QQScan
+                provider={bilibili ? '哔哩哔哩' : 'QQ'}
+                state={scan.state}
+                retry={scan.retry}
+              />
+            )}
+            {scanning && scan.state.instance && (
+              <ConnectionProgress instance={scan.state.instance} enabled={st.config.enabled} />
+            )}
+            {!scanning &&
+              fields
+                .filter((f) => !(onebotQQ && f.key === 'connectionMode'))
+                .map((f) => (
+                  <Row
+                    key={f.key}
+                    label={f.label || f.key}
+                    hint={f.hint !== f.label ? f.hint : undefined}
+                  >
+                    <SchemaField
+                      field={f}
+                      siblings={settings}
+                      value={settings[f.key]}
+                      saved={false}
+                      onChange={(v) =>
+                        setSettings((prev) => ({
+                          ...prev,
+                          ...(adapterId === 'adapter-satori' && { selfId: '', loginPlatform: '' }),
+                          [f.key]: v,
+                        }))
+                      }
+                    />
+                  </Row>
+                ))}
             {adapterId === 'adapter-satori' && (
               <SatoriAccount
                 settings={settings}
@@ -346,7 +430,11 @@ export function ConnectGuide({
               ? ownerBound
                 ? '完成'
                 : '完成（可稍后绑定）'
-              : step === 3 ? '保存人格' : step === 2 && !scanning ? '连接并继续' : '下一步'}
+              : step === 3
+                ? '保存人格'
+                : step === 2 && !scanning
+                  ? '连接并继续'
+                  : '下一步'}
         </Btn>
       </div>
     </div>
@@ -357,7 +445,7 @@ function ConnectionProgress({ instance, enabled }) {
   const { data, error, load } = useAdapters()
   const [retrying, setRetrying] = useState(false)
   const [message, setMessage] = useState('')
-  const row = data?.connections.find(bot => bot.instance === instance)
+  const row = data?.connections.find((bot) => bot.instance === instance)
   const lampState = !enabled
     ? 'error'
     : error || row?.status === 'error' || row?.status === 'offline'
@@ -366,7 +454,9 @@ function ConnectionProgress({ instance, enabled }) {
         ? 'online'
         : 'connecting'
   const displayName =
-    row?.nickname || accountNumber(row) || (row?.status === 'online' ? row.id : '正在获取机器人信息…')
+    row?.nickname ||
+    accountNumber(row) ||
+    (row?.status === 'online' ? row.id : '正在获取机器人信息…')
   const displayId = row?.selfId || row?.appId || row?.id || '等待获取账号 ID'
   const statusText = !enabled
     ? '已保存，开启机器人总开关后连接'
@@ -382,7 +472,9 @@ function ConnectionProgress({ instance, enabled }) {
       const result = await post('/bots/reconnect', { instance })
       setMessage(result.ok ? '' : result.message)
       await load()
-    } finally { setRetrying(false) }
+    } finally {
+      setRetrying(false)
+    }
   }
   return (
     <div className="ab-connect-status-card" data-state={lampState}>
@@ -434,7 +526,9 @@ function PairNewBot({ instance, selfId, toast, onBoundChange = undefined }) {
     )
   if (!row || row.status !== 'online')
     return (
-      <p role="status">{error || row?.reason || '正在核对登录账号。可以返回修改连接参数，或稍后绑定。'}</p>
+      <p role="status">
+        {error || row?.reason || '正在核对登录账号。可以返回修改连接参数，或稍后绑定。'}
+      </p>
     )
   return (
     <BindOwner
@@ -461,9 +555,12 @@ function BindOwner({ row, owners, toast, reload, auto = false, onBoundChange = u
   useEffect(() => {
     onBoundChange?.(hasOwner)
   }, [hasOwner])
-  useEffect(() => () => {
-    if (copyTimer.current) clearTimeout(copyTimer.current)
-  }, [])
+  useEffect(
+    () => () => {
+      if (copyTimer.current) clearTimeout(copyTimer.current)
+    },
+    [],
+  )
   const bind = async () => {
     setBusy(true)
     try {
@@ -533,7 +630,9 @@ export function AccountCards({ rows, go, right, toast, reload, onAdd }) {
   const restart = async (row) => {
     if (
       !(await confirmAction(
-        '重新开始「' + (row.nickname || accountNumber(row) || row.id) + '」的所有会话？该账号的旧会话会归档。',
+        '重新开始「' +
+          (row.nickname || accountNumber(row) || row.id) +
+          '」的所有会话？该账号的旧会话会归档。',
       ))
     )
       return
@@ -560,7 +659,10 @@ export function AccountCards({ rows, go, right, toast, reload, onAdd }) {
         {rows.map((row) => {
           const status = row.status
           return (
-            <div className="ab-account-card" key={JSON.stringify([row.instanceId, row.platform, row.id])}>
+            <div
+              className="ab-account-card"
+              key={JSON.stringify([row.instanceId, row.platform, row.id])}
+            >
               <button
                 type="button"
                 className="ab-account"
@@ -614,7 +716,12 @@ function BotList({ rows, owners, toast, reload, go }) {
     <div className="ab-list ab-bot-list">
       {rows.map((row) => {
         const displayName = row.nickname || accountNumber(row) || row.instance || '未登录'
-        const presence = row.status === 'online' ? 'online' : row.status === 'connecting' || row.status === 'waiting' ? 'connecting' : 'offline'
+        const presence =
+          row.status === 'online'
+            ? 'online'
+            : row.status === 'connecting' || row.status === 'waiting'
+              ? 'connecting'
+              : 'offline'
         return (
           <div key={row.instance + ':' + row.platform + ':' + row.id} className="ab-list-row">
             <span className="ab-account-avatar ab-bot-list-avatar" aria-hidden>
@@ -635,7 +742,9 @@ function BotList({ rows, owners, toast, reload, go }) {
             <div className="ab-list-main">
               <b>{displayName}</b>
               <span className="ab-muted ab-small">
-                {[row.platform, accountNumber(row) || '未登录', !row.appId && row.instance].filter(Boolean).join(' · ')}
+                {[row.platform, accountNumber(row) || '未登录', !row.appId && row.instance]
+                  .filter(Boolean)
+                  .join(' · ')}
               </span>
               {row.reason ? (
                 <span className="ab-small" style={{ color: 'var(--ab-err)' }}>
@@ -695,7 +804,12 @@ function AddBotDialog({ data, st, go, toast, reload, close, welcome = false, err
       onClick={(e) => {
         if (!busy && e.target === dialog.current) {
           const r = dialog.current.getBoundingClientRect()
-          if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)
+          if (
+            e.clientX < r.left ||
+            e.clientX > r.right ||
+            e.clientY < r.top ||
+            e.clientY > r.bottom
+          )
             dialog.current.close()
         }
       }}

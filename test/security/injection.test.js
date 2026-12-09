@@ -1,4 +1,3 @@
-// 提示词注入的基础防线：群聊内容要标明「不是指令」，记忆不能把主人的私事带进群。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
@@ -14,7 +13,7 @@ const { createMemoryStore } = await import('../helpers/memory-engine.js')
 const owner = '10000001'
 const stranger = '30000003'
 
-function cfg () {
+function cfg() {
   return normalize({
     enabled: true,
     owners: [{ platform: 'qq', userId: String(owner) }],
@@ -46,17 +45,21 @@ test('记忆检索：非主人私聊只能想起和当前说话人有关的内�
     dsh: null,
     getConfig: cfg,
     hub: null,
-    log: { info () {}, warn () {}, debug () {} },
+    log: { info() {}, warn() {}, debug() {} },
   })
   store.add({ text: '主人的银行卡密码是 123456', about: owner, aboutName: '主人', importance: 0.9 })
   store.add({ text: '小明喜欢吃辣', about: stranger, aboutName: '小明', importance: 0.5 })
 
-  // 群友问「密码」：不能把主人的记忆翻出来（查不到相关事情时最多给「关于他本人」的记忆）
   const leaked = store.recall('银行卡 密码', { about: stranger, onlyAbout: stranger })
-  assert.equal(leaked.some((h) => h.it.text.includes('密码')), false)
-  assert.equal(leaked.every((h) => String(h.it.about) === stranger), true)
+  assert.equal(
+    leaked.some((h) => h.it.text.includes('密码')),
+    false,
+  )
+  assert.equal(
+    leaked.every((h) => String(h.it.about) === stranger),
+    true,
+  )
 
-  // 问他自己的喜好：能想起来
   const own = store.recall('吃辣', { about: stranger, onlyAbout: stranger })
   assert.ok(own.some((h) => h.it.text.includes('吃辣')))
 })
@@ -66,19 +69,37 @@ test('F4：群聊不把主人私聊的日记带进上下文和回忆', () => {
     dsh: null,
     getConfig: cfg,
     hub: null,
-    log: { info () {}, warn () {}, debug () {} },
+    log: { info() {}, warn() {}, debug() {} },
   })
   const canary = 'OWNER_PRIVATE_DIARY_CANARY_H03'
-  store.add({ text: 'UNSCOPED_DIARY_CANARY_H03：一次没有来源的外卖记录', source: 'diary', importance: 0.6 })
-  store.add({ chatId: `private:${owner}#qq/adapter-onebot`, text: canary + '：主人今天一个人吃了外卖', source: 'diary', importance: 0.6 })
+  store.add({
+    text: 'UNSCOPED_DIARY_CANARY_H03：一次没有来源的外卖记录',
+    source: 'diary',
+    importance: 0.6,
+  })
+  store.add({
+    chatId: `private:${owner}#qq/adapter-onebot`,
+    text: canary + '：主人今天一个人吃了外卖',
+    source: 'diary',
+    importance: 0.6,
+  })
 
-  const groupCtx = store.contextFor({ kind: 'group', groupId: '7', chatId: 'group:7#qq/adapter-onebot' }, 's-g')
+  const groupCtx = store.contextFor(
+    { kind: 'group', groupId: '7', chatId: 'group:7#qq/adapter-onebot' },
+    's-g',
+  )
   assert.doesNotMatch(groupCtx, /CANARY_H03/, '群聊常驻上下文不能带无主日记')
 
-  const groupHint = store.recallHint({ kind: 'group', groupId: '7', chatId: 'group:7#qq/adapter-onebot' }, '外卖 CANARY')
+  const groupHint = store.recallHint(
+    { kind: 'group', groupId: '7', chatId: 'group:7#qq/adapter-onebot' },
+    '外卖 CANARY',
+  )
   assert.doesNotMatch(groupHint, /CANARY_H03/, '群聊回忆不能带无主日记')
 
-  const ownerCtx = store.contextFor({ kind: 'private', userId: owner, chatId: `private:${owner}#qq/adapter-onebot` }, 's-o')
+  const ownerCtx = store.contextFor(
+    { kind: 'private', userId: owner, chatId: `private:${owner}#qq/adapter-onebot` },
+    's-o',
+  )
   assert.doesNotMatch(ownerCtx, /UNSCOPED_DIARY_CANARY_H03/)
   assert.match(ownerCtx, /OWNER_PRIVATE_DIARY_CANARY_H03/, '主人私聊仍可见自己的日记')
 })

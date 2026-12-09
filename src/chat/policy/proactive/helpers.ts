@@ -1,5 +1,3 @@
-// 策略源共用的小工具与常量：额度、时间键、JSON 读写。
-
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
@@ -7,7 +5,6 @@ import { dirname, join } from 'node:path'
 export const MINUTE = 60_000
 export const VERSION = 1
 
-// reserve 的 reason 全集（契约 §2），reasonText 只翻译这几个 + 'settled'
 export const REASONS = ['quiet', 'budget', 'cooldown', 'busy', 'error', 'settled']
 export const OUTCOMES = ['sent', 'queued', 'uncertain', 'failed']
 
@@ -21,8 +18,6 @@ export const REASON_TEXT = {
   'out-of-scope': '不是主人私聊（白名单朋友等各有各的额度，不归这套策略管）',
 }
 
-// ---------------- 小工具（自带实现，不依赖 src/core） ----------------
-
 export function isPlainObject(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 }
@@ -33,25 +28,24 @@ export function clampInt(value, fallback, min, max) {
   return Math.min(max, Math.max(min, Math.round(n)))
 }
 
-/** 本地日期键（跨天重置次数用；与 purpose/engine.js 的 localDateKey 同口径）。 */
 export function localDateKey(at) {
   const d = new Date(at)
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-/** dataDir 允许传字符串或函数（模块 api.dataDir 是函数），空值 → 内存模式。 */
 export function resolveDir(dataDir, room?: string) {
   if (!dataDir) return ''
   try {
     const v = typeof dataDir === 'function' ? dataDir() : dataDir
     if (!v) return ''
-    return room ? join(String(v), 'rooms', createHash('sha256').update(room).digest('hex')) : String(v)
+    return room
+      ? join(String(v), 'rooms', createHash('sha256').update(room).digest('hex'))
+      : String(v)
   } catch {
     return ''
   }
 }
 
-/** now 允许传数字（冻结时间，测试友好）、函数（生产）或省略（Date.now）。 */
 export function clockOf(now) {
   if (typeof now === 'function') {
     return () => {
@@ -74,7 +68,6 @@ export function readJsonFile(file, fallback) {
   }
 }
 
-/** 先写临时文件再改名：断电/并发下不会留下半截 JSON；写失败只记日志，不影响内存态。 */
 export function writeJsonFile(file, value, log) {
   if (!file) return
   try {
@@ -98,7 +91,6 @@ export function normalizeOutcome(outcome) {
   return OUTCOMES.includes(v) ? v : 'sent'
 }
 
-/** 上限语义：0 / 负数 / 非法值 = 不限（Infinity）。purpose 的 dailyMax 就是这层语义。 */
 export function unlimitedIfZero(value) {
   const n = Number(value)
   if (!Number.isFinite(n) || n <= 0) return Infinity

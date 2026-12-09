@@ -1,4 +1,3 @@
-// S4：所有平台共用的出站处理——试运行闸门、`<voice>` 合成、元素交由适配器渲染。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { wrapAdapterBot } from '../../src/core/bot/instance/bot.ts'
@@ -42,7 +41,10 @@ test('纯文本适配器也收到完整的文件和图片，可自行决定渲�
     { type: 'file', attrs: { url: 'file:///D:/demo/LICENSE' } },
     { type: 'image', attrs: { url: 'https://example.com/a.png' } },
   ])
-  assert.deepEqual(sent[0].content.map(item => item.type), ['text', 'file', 'image'])
+  assert.deepEqual(
+    sent[0].content.map((item) => item.type),
+    ['text', 'file', 'image'],
+  )
   assert.equal(sent[0].content[1].attrs.url, 'file:///D:/demo/LICENSE')
   assert.equal(sent[0].content[2].attrs.url, 'https://example.com/a.png')
 })
@@ -70,7 +72,9 @@ test('TTS 失败：语音降成文字，整条消息照发', async () => {
   const wrapped = wrapAdapterBot(bot, {
     allowed: () => true,
     log: () => {},
-    speak: async () => { throw new Error('TTS 没配') },
+    speak: async () => {
+      throw new Error('TTS 没配')
+    },
   })
   await wrapped.sendMessage('c1', '<voice>念不出来</voice>')
   assert.equal(sent.length, 1)

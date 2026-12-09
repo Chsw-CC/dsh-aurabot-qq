@@ -1,5 +1,5 @@
 import { tempV2Dir } from '../helpers/v2-data.js'
-// 人设图存储与视觉解析：隔离数据目录，不请求真实模型。
+
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { rmSync, existsSync, writeFileSync, readFileSync, readdirSync } from 'node:fs'
@@ -11,10 +11,27 @@ import { cleanupDir } from '../helpers/cleanup.js'
 const previous = process.env.AURABOT_DATA_DIR
 const root = tempV2Dir(join(tmpdir(), 'aurabot-look-'))
 process.env.AURABOT_DATA_DIR = root
-const { readLook, lookImage, lookReferences, configureLookImage, lookMime, saveLookImage, deleteLookImage, saveAppearance, appearanceBlock, describeLook, MAX_LOOK_BYTES } = await import('../../src/persona/persona-look.ts')
-const { savePersona, deletePersona, resolvePersonaId } = await import('../../src/persona/personas.ts')
+const {
+  readLook,
+  lookImage,
+  lookReferences,
+  configureLookImage,
+  lookMime,
+  saveLookImage,
+  deleteLookImage,
+  saveAppearance,
+  appearanceBlock,
+  describeLook,
+  MAX_LOOK_BYTES,
+} = await import('../../src/persona/persona-look.ts')
+const { savePersona, deletePersona, resolvePersonaId } = await import(
+  '../../src/persona/personas.ts'
+)
 const { clearVisionCache } = await import('../../src/core/llm/index.ts')
-const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64')
+const png = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+  'base64',
+)
 after(() => {
   if (previous === undefined) delete process.env.AURABOT_DATA_DIR
   else process.env.AURABOT_DATA_DIR = previous
@@ -52,7 +69,13 @@ test('输入边界、魔数与描述长度', () => {
     assert.throws(() => saveLookImage(id, png), /id/)
   }
   assert.throws(() => saveLookImage('missing', png), /先保存/)
-  for (const buf of [null, Buffer.alloc(0), Buffer.from('not an image'), Buffer.alloc(MAX_LOOK_BYTES + 1)]) assert.throws(() => saveLookImage('limits', buf))
+  for (const buf of [
+    null,
+    Buffer.alloc(0),
+    Buffer.from('not an image'),
+    Buffer.alloc(MAX_LOOK_BYTES + 1),
+  ])
+    assert.throws(() => saveLookImage('limits', buf))
   assert.equal(lookMime(Buffer.from([255, 216, 255])), 'image/jpeg')
   assert.equal(lookMime(Buffer.from('GIF89a')), 'image/gif')
   assert.equal(lookMime(Buffer.from('RIFF0000WEBP')), 'image/webp')
@@ -70,7 +93,10 @@ test('多图新增、单张替换删除、上限与旧单图无损兼容', () =>
   savePersona(id, { body: '多图角色' })
   const legacy = join(root, 'personas', id, 'look.img')
   writeFileSync(legacy, png)
-  writeFileSync(join(root, 'personas', id, 'look.json'), JSON.stringify({ appearance: '旧描述', source: 'vision' }))
+  writeFileSync(
+    join(root, 'personas', id, 'look.json'),
+    JSON.stringify({ appearance: '旧描述', source: 'vision' }),
+  )
   assert.equal(readLook(id).images[0].id, 'legacy')
   assert.deepEqual(readFileSync(legacy), png, '只读兼容不改原图')
   const second = Buffer.concat([png, Buffer.from([1])])
@@ -110,14 +136,23 @@ test('逐图参考默认开启、备注独立保存、替换保留设置、关�
   const first = look.images[0].id
   look = saveLookImage(id, png, { append: true })
   const second = look.images[1].id
-  assert.equal(look.images.every((item) => item.reference), true)
+  assert.equal(
+    look.images.every((item) => item.reference),
+    true,
+  )
   configureLookImage(id, first, { reference: false, note: '工作服' })
   configureLookImage(id, second, { note: '常服' })
-  assert.deepEqual(lookReferences(id).map((item) => item.note), ['常服'])
+  assert.deepEqual(
+    lookReferences(id).map((item) => item.note),
+    ['常服'],
+  )
   const replaced = saveLookImage(id, Buffer.concat([png, Buffer.from([3])]), { imageId: first })
   assert.equal(replaced.images[0].reference, false)
   assert.equal(replaced.images[0].note, '工作服')
-  assert.equal(configureLookImage(id, second, { note: '字'.repeat(130) }).images[1].note.length, 120)
+  assert.equal(
+    configureLookImage(id, second, { note: '字'.repeat(130) }).images[1].note.length,
+    120,
+  )
   assert.throws(() => configureLookImage(id, first, { reference: 'false' }), /布尔/)
   assert.throws(() => configureLookImage(id, '../bad', { note: 'x' }), /id/)
   assert.throws(() => configureLookImage(id, first, { note: {} }), /文字/)
@@ -131,10 +166,19 @@ test('视觉解析返回文字但不保存，支持独立模型与无视觉分�
   const fake = createFakeDsh({ brain: async () => '' })
   let request
   let admitted
-  fake.ctx.attachments.admitPromptContent = async (content) => { admitted = content; return content }
+  fake.ctx.attachments.admitPromptContent = async (content) => {
+    admitted = content
+    return content
+  }
   fake.ctx.llm.resolveModelInfo = async () => ({ inputModalities: ['text', 'image'] })
-  fake.ctx.llm.stream = async function* (r) { request = r; yield { type: 'text-delta', text: '银色长发，蓝色眼睛。' } }
-  const cfg = { model: { provider: 'fake', model: 'chat', vision: 'off' }, personaLook: { visionModel: { provider: 'fake', model: 'vision' } } }
+  fake.ctx.llm.stream = async function* (r) {
+    request = r
+    yield { type: 'text-delta', text: '银色长发，蓝色眼睛。' }
+  }
+  const cfg = {
+    model: { provider: 'fake', model: 'chat', vision: 'off' },
+    personaLook: { visionModel: { provider: 'fake', model: 'vision' } },
+  }
   assert.equal(await describeLook({ dsh: fake.ctx, cfg, buf: png }), '银色长发，蓝色眼睛。')
   assert.equal(request.model, 'vision')
   assert.equal(admitted[1].data, png.toString('base64'))
@@ -144,7 +188,10 @@ test('视觉解析返回文字但不保存，支持独立模型与无视觉分�
   await assert.rejects(describeLook({ dsh: fake.ctx, cfg, buffers: [] }), /1–8/)
   await assert.rejects(describeLook({ dsh: fake.ctx, cfg, buffers: Array(9).fill(png) }), /1–8/)
   assert.equal(readLook('limits').appearance, '')
-  assert.equal(await describeLook({ dsh: fake.ctx, cfg: { model: cfg.model }, buf: png }), '银色长发，蓝色眼睛。')
+  assert.equal(
+    await describeLook({ dsh: fake.ctx, cfg: { model: cfg.model }, buf: png }),
+    '银色长发，蓝色眼睛。',
+  )
   assert.equal(request.model, 'chat')
   clearVisionCache()
   fake.ctx.llm.resolveModelInfo = async () => ({ inputModalities: ['text'] })

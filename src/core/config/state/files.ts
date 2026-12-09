@@ -47,7 +47,11 @@ function migrateLocalPath(_key: string, value: unknown) {
 }
 function atomic(path: string, value: any) {
   const temp = path + '.tmp-' + randomUUID()
-  writeFileSync(temp, JSON.stringify(value, null, 2) + '\n', { mode: 0o600, flag: 'wx', flush: true })
+  writeFileSync(temp, JSON.stringify(value, null, 2) + '\n', {
+    mode: 0o600,
+    flag: 'wx',
+    flush: true,
+  })
   renameSync(temp, path)
 }
 function split(cfg: Parts): Parts {
@@ -66,8 +70,16 @@ function split(cfg: Parts): Parts {
         sections[key] = global[key]
         delete global[key]
       }
-    const hasOverrides = Object.hasOwn(botOverrides, id) && botOverrides[id] && Object.keys(botOverrides[id]).length > 0
-    if (Object.keys(sections).length || Object.hasOwn(ext, id) || Object.hasOwn(modules, id) || hasOverrides)
+    const hasOverrides =
+      Object.hasOwn(botOverrides, id) &&
+      botOverrides[id] &&
+      Object.keys(botOverrides[id]).length > 0
+    if (
+      Object.keys(sections).length ||
+      Object.hasOwn(ext, id) ||
+      Object.hasOwn(modules, id) ||
+      hasOverrides
+    )
       parts['plugin-' + encodeURIComponent(id)] = {
         id,
         ...(Object.hasOwn(modules, id) && { state: modules[id] }),
@@ -79,7 +91,12 @@ function split(cfg: Parts): Parts {
   return parts
 }
 function combine(parts: Parts) {
-  const cfg = { ...parts.global, ext: Object.create(null), modules: Object.create(null), botOverrides: Object.create(null) }
+  const cfg = {
+    ...parts.global,
+    ext: Object.create(null),
+    modules: Object.create(null),
+    botOverrides: Object.create(null),
+  }
   for (const [key, part] of Object.entries(parts)) {
     if (key === 'global') continue
     if (key !== 'plugin-' + encodeURIComponent(part.id)) throw Error('插件配置名称不一致：' + key)
@@ -151,8 +168,6 @@ function transaction<T>(
       try {
         entries = checked(job.entries)
       } catch (error) {
-        // Older versions could record an invalid package before validating it.
-        // Validation precedes all writes. Keep the rejected request for inspection.
         if (!recovering || !(error instanceof InvalidPluginPackage)) throw error
         renameSync(journal, join(dir, '.rejected-' + randomUUID() + '.json'))
         return
@@ -170,12 +185,13 @@ function transaction<T>(
   try {
     if (existsSync(journal)) replay(parse(journal), true)
     if (!existsSync(index) && readdirSync(dir).some((name) => name.startsWith('@'))) {
-      // Never treat existing scoped settings as a fresh installation if the index was removed.
       const recovered: Entry[] = []
       for (const scope of readdirSync(dir).filter((n) => /^@[a-z0-9._-]+$/i.test(n))) {
         for (const name of readdirSync(child(dir, scope))) {
           const parent = child(child(dir, scope), name)
-          const files = readdirSync(parent).filter((f) => UUID.test(f.slice(0, -5)) && f.endsWith('.json'))
+          const files = readdirSync(parent).filter(
+            (f) => UUID.test(f.slice(0, -5)) && f.endsWith('.json'),
+          )
           const used = new Set<string>()
           for (const filename of files) {
             const main = parse(join(parent, filename))
@@ -206,12 +222,18 @@ function transaction<T>(
       if (!Object.keys(changes).length) return
       const imported = checked(preferred)
       const used = new Set([...entries.values()].map((e) => e.uuid))
-      // A renamed package keeps its UUID. The journal writes the new package directory
-      // before removing the old files, so interruption and replay are safe.
-      for (const [previous, current] of [[legacyOneBot, oneBotModule], ['sandbox', sandboxAdapterId]]) {
+
+      for (const [previous, current] of [
+        [legacyOneBot, oneBotModule],
+        ['sandbox', sandboxAdapterId],
+      ]) {
         if (changes['plugin-' + previous] !== null) continue
-        for (const entry of entries.values()) if (entry.id === previous &&
-          imported.get(keyOf(current, entry.instance))?.uuid === entry.uuid) used.delete(entry.uuid)
+        for (const entry of entries.values())
+          if (
+            entry.id === previous &&
+            imported.get(keyOf(current, entry.instance))?.uuid === entry.uuid
+          )
+            used.delete(entry.uuid)
       }
       const next = new Map(entries)
       const put: Parts = Object.create(null)
@@ -220,7 +242,9 @@ function transaction<T>(
         const candidate = imported.get(key)
         const entry =
           entries.get(key) ||
-          (candidate && !used.has(candidate.uuid) ? candidate : { id, instance, uuid: randomUUID() })
+          (candidate && !used.has(candidate.uuid)
+            ? candidate
+            : { id, instance, uuid: randomUUID() })
         used.add(entry.uuid)
         next.set(key, entry)
         if (!entries.has(key) || !isDeepStrictEqual(parse(file(entry)), value)) put[key] = value
@@ -229,7 +253,7 @@ function transaction<T>(
       for (const [name, value] of Object.entries(changes)) {
         if (name === 'global') continue
         const id = decodeURIComponent(name.slice(7))
-        pluginPackage(id) // Reject invalid paths before recording a transaction for replay.
+        pluginPackage(id)
         if (name !== 'plugin-' + encodeURIComponent(id) || (value && value.id !== id))
           throw Error('插件配置名称不一致')
         for (const [key, e] of entries) if (e.id === id) next.delete(key)
@@ -309,28 +333,35 @@ function delta(old: Parts, next: Parts) {
 }
 export function backupSettings() {
   readSettings()
-  return transaction((_dir, _apply, read, mapping) => ({ ...combine(read()), $pluginInstances: mapping() }))
+  return transaction((_dir, _apply, read, mapping) => ({
+    ...combine(read()),
+    $pluginInstances: mapping(),
+  }))
 }
 export function readSettings() {
   return transaction((dir, apply, read, mapping) => {
     let parts = read()
     const legacy = join(dir, 'import.json')
     if (existsSync(legacy)) {
-      const { $pluginInstances = [], ...config } = JSON.parse(JSON.stringify(parse(legacy)), migrateLocalPath)
+      const { $pluginInstances = [], ...config } = JSON.parse(
+        JSON.stringify(parse(legacy)),
+        migrateLocalPath,
+      )
       const next = split(config)
       apply(delta(parts, next), $pluginInstances)
       unlinkSync(legacy)
       parts = next
     }
     const hasOneBot = Object.hasOwn(parts, 'plugin-' + legacyOneBot)
-    // OneBot also migrates nested data. Preserve the old values to compute the journal delta.
+
     const config = combine(hasOneBot ? structuredClone(parts) : parts)
     const rename = new Map<string, string>()
     if (hasOneBot && migrateOneBot(config)) rename.set(legacyOneBot, oneBotModule)
     if (migrateSandbox(config)) rename.set('sandbox', sandboxAdapterId)
     if (rename.size) {
-      const renamed = mapping().filter(entry => rename.has(entry.id))
-        .map(entry => ({ ...entry, id: rename.get(entry.id)! }))
+      const renamed = mapping()
+        .filter((entry) => rename.has(entry.id))
+        .map((entry) => ({ ...entry, id: rename.get(entry.id)! }))
       const next = split(config)
       apply(delta(parts, next), renamed)
       return combine(next)
@@ -341,7 +372,8 @@ export function readSettings() {
 function mergeChanges(previous: any, desired: any, stored: any, observed: any): any {
   if (isDeepStrictEqual(previous, desired)) return stored
   if (isDeepStrictEqual(stored, desired) || isDeepStrictEqual(stored, observed)) return desired
-  const record = (value: unknown) => value !== null && typeof value === 'object' && !Array.isArray(value)
+  const record = (value: unknown) =>
+    value !== null && typeof value === 'object' && !Array.isArray(value)
   if (record(stored) && record(desired) && record(previous)) {
     const result = { ...stored }
     for (const field of new Set([...Object.keys(previous), ...Object.keys(desired)])) {

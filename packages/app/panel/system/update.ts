@@ -8,7 +8,7 @@ export function registerUpdateRoutes({ PKG, log, getConfig, http, ROOT, VERSION 
   const { route, query, readBody } = http
 
   const check = createUpdateChecker({ pkg: PKG, log, unstable: () => getConfig().update.unstable })
-  route('/update/check', req => check({ force: query(req).force === '1' }))
+  route('/update/check', (req) => check({ force: query(req).force === '1' }))
   route('/changelog', async () => {
     const file = join(ROOT, 'lib', 'release-notes.json')
     if (existsSync(file)) {
@@ -16,7 +16,10 @@ export function registerUpdateRoutes({ PKG, log, getConfig, http, ROOT, VERSION 
       if (release.version === VERSION) return { ok: true, version: VERSION, notes: release.notes }
     }
     try {
-      const response = await fetch('https://raw.githubusercontent.com/aureth-labs/dsh-aurabot-qq-docs/main/CHANGELOG.md', { signal: AbortSignal.timeout(5000) })
+      const response = await fetch(
+        'https://raw.githubusercontent.com/aureth-labs/dsh-aurabot-qq-docs/main/CHANGELOG.md',
+        { signal: AbortSignal.timeout(5000) },
+      )
       if (!response.ok) throw Error('HTTP ' + response.status)
       return { ok: true, version: VERSION, notes: changelogSection(await response.text(), VERSION) }
     } catch (error) {

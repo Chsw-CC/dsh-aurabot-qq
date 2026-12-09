@@ -9,4 +9,15 @@ import personas from '../../tabs/system/personas.css'
 import tide from './tide.css'
 import { appearanceCss } from '../../../src/core/config/appearance-css.ts'
 
-export const CSS = [base, theme, appearanceCss, accents, controls, redesign, brandMark, pathPicker, personas, tide].join('\n')
+export const CSS = [
+  base,
+  theme,
+  appearanceCss,
+  accents,
+  controls,
+  redesign,
+  brandMark,
+  pathPicker,
+  personas,
+  tide,
+].join('\n')

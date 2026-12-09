@@ -19,16 +19,23 @@ export interface HarnessBinding extends SessionAccount {
 }
 
 export function sameLogin(left: SessionAccount | null, right: SessionAccount) {
-  return left?.platform === right.platform && left.botId === right.botId &&
+  return (
+    left?.platform === right.platform &&
+    left.botId === right.botId &&
     (!left.selfId || !right.selfId || left.selfId === right.selfId)
+  )
 }
 
 export function mappedIds(entry): string[] {
-  return [...new Set([entry?.sessionId, ...Object.values(entry?.sessions || {})]
-    .filter((id): id is string => typeof id === 'string' && Boolean(id)))]
+  return [
+    ...new Set(
+      [entry?.sessionId, ...Object.values(entry?.sessions || {})].filter(
+        (id): id is string => typeof id === 'string' && Boolean(id),
+      ),
+    ),
+  ]
 }
 
-// Keep the Harness IDs even when changing presets or replacing an unrestorable session.
 export function rememberSessions(state, chatId: string, entry) {
   const owner = entry?.account || scopeOfRoom(chatId)
   if (!owner) return
@@ -69,14 +76,25 @@ export async function migrateSessionTitles(dsh, getConfig, log) {
           if (titleService?.get && controller.resolveAgent) {
             const { agent } = await controller.resolveAgent(registered)
             const current = agent?.session && titleService.get(agent.session)?.title
-            if (current && current.replace(/（调试）$/, '') !== entry.title.replace(/（调试）$/, '')) continue
+            if (
+              current &&
+              current.replace(/（调试）$/, '') !== entry.title.replace(/（调试）$/, '')
+            )
+              continue
           }
           const base = title.replace(/（调试）$/, '')
-          const debug = entry.sessions?.debug === sid || (sid === entry.sessionId && entry.mode === 'debug')
-          await controller.rename({ sessionId: registered, title: base + (debug ? '（调试）' : '') })
+          const debug =
+            entry.sessions?.debug === sid || (sid === entry.sessionId && entry.mode === 'debug')
+          await controller.rename({
+            sessionId: registered,
+            title: base + (debug ? '（调试）' : ''),
+          })
         }
         const latest = store.map(id)
-        if (latest.chats[chatId]?.sessionId === entry.sessionId && latest.chats[chatId]?.title === entry.title) {
+        if (
+          latest.chats[chatId]?.sessionId === entry.sessionId &&
+          latest.chats[chatId]?.title === entry.title
+        ) {
           latest.chats[chatId].title = title
           store.saveMap(latest, id)
         }
@@ -87,8 +105,6 @@ export async function migrateSessionTitles(dsh, getConfig, log) {
   }
 }
 
-// Chat mappings may be retired before a full reset. Keep creation receipts
-// independently of chat, bot and persona lifetimes.
 export function recordHarnessSession(sid: string) {
   if (typeof sid !== 'string' || !sid) throw Error('Harness 没有返回会话 ID')
   const file = dataDir('owned-sessions.jsonl')
@@ -97,8 +113,12 @@ export function recordHarnessSession(sid: string) {
 }
 
 function readOptional(file: string) {
-  try { return readFileSync(file, 'utf8').replace(/^\uFEFF/, '') }
-  catch (error) { if (error.code === 'ENOENT') return undefined; throw error }
+  try {
+    return readFileSync(file, 'utf8').replace(/^\uFEFF/, '')
+  } catch (error) {
+    if (error.code === 'ENOENT') return undefined
+    throw error
+  }
 }
 
 export interface ArchiveMappedOptions {
@@ -131,7 +151,9 @@ export async function archiveMappedSessions(
     for (const entry of readdirSync(personas, { withFileTypes: true })) {
       if (entry.isDirectory()) files.push(join(personas, entry.name, 'sessions.json'))
     }
-  } catch (error) { if (error.code !== 'ENOENT') throw error }
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
+  }
   for (const file of files) {
     const raw = readOptional(file)
     if (raw === undefined) continue
@@ -143,14 +165,25 @@ export async function archiveMappedSessions(
     for (const [chat, entry] of Object.entries(state.chats)) {
       for (const sid of mappedIds(entry)) collect(chat, sid)
     }
-    for (const binding of Object.values(state.bindings || {}) as HarnessBinding[]) collect(binding.chatId, binding.sessionId)
+    for (const binding of Object.values(state.bindings || {}) as HarnessBinding[])
+      collect(binding.chatId, binding.sessionId)
   }
   const matchDirs = new Set((options.workspaceDirs || []).map(normWsPath).filter(Boolean))
-  const matchTitles = new Set((options.workspaceTitles || []).map((t) => String(t || '').trim().toLowerCase()).filter(Boolean))
+  const matchTitles = new Set(
+    (options.workspaceTitles || [])
+      .map((t) =>
+        String(t || '')
+          .trim()
+          .toLowerCase(),
+      )
+      .filter(Boolean),
+  )
   if (registry?.list && (matchDirs.size || matchTitles.size)) {
     for (const workspace of registry.list() || []) {
       const wsPath = normWsPath(workspace?.path)
-      const wsTitle = String(workspace?.title || workspace?.name || '').trim().toLowerCase()
+      const wsTitle = String(workspace?.title || workspace?.name || '')
+        .trim()
+        .toLowerCase()
       if ((wsPath && matchDirs.has(wsPath)) || (wsTitle && matchTitles.has(wsTitle))) {
         for (const sid of workspace?.sessionIds || []) {
           if (typeof sid === 'string' && sid) add(sid)
@@ -169,15 +202,19 @@ export async function archiveMappedSessions(
   for (const [key, stored] of ids) {
     const sid = registered.get(key) || stored
     if (!archived.has(key)) {
-      try { await archiveHarnessSession(registry, sid, true) }
-      catch (error) {
-        // A definite host-side miss means the session was already deleted.
+      try {
+        await archiveHarnessSession(registry, sid, true)
+      } catch (error) {
         if (error.name === 'WorkspaceUnknownSessionError' && error.sessionId === sid) continue
         throw error
       }
       archived.add(key)
     }
-    if (!visited.has(key) && subagents?.listDescendants && (parents.has(key) || matchDirs.size || matchTitles.size)) {
+    if (
+      !visited.has(key) &&
+      subagents?.listDescendants &&
+      (parents.has(key) || matchDirs.size || matchTitles.size)
+    ) {
       visited.add(key)
       try {
         for (const row of await subagents.listDescendants(sid)) {
@@ -197,7 +234,10 @@ export async function archiveMappedSessions(
 export async function archiveHarnessSession(registry, sid: string, stopActivity = false) {
   const result = await registry.archiveSession(sid, { stopActivity })
   if (result === false || result?.ok === false) throw Error(result?.message || '宿主拒绝归档')
-  if (Array.isArray(registry.archivedSessionIds) && !registry.archivedSessionIds.some(id => sessionKey(id) === sessionKey(sid))) {
+  if (
+    Array.isArray(registry.archivedSessionIds) &&
+    !registry.archivedSessionIds.some((id) => sessionKey(id) === sessionKey(sid))
+  ) {
     throw Error('Harness 尚未确认会话归档')
   }
 }
