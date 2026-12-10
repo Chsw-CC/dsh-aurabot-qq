@@ -463,7 +463,9 @@ export function createStickerStore({
       for (const url of urls) {
         let buf
         try {
-          buf = await readSticker(h.image(url), fileLimitBytes(getConfig()), account)
+          buf = await readSticker(h.image(url), fileLimitBytes(getConfig()), account, {
+            cache: false,
+          })
         } catch (error) {
           failed++
           if (!firstError) firstError = error instanceof Error ? error.message : String(error)

@@ -17,7 +17,10 @@ import { registerConnectionRoutes } from './panel/platform/connect.ts'
 import { migrateBilibiliSessions } from './panel/platform/bilibili-session.ts'
 import { biliQrFailureMessage, startBiliQr } from '../adapters/bilibili/src/qr.ts'
 import { qqScanSessions } from '../adapters/qq/qq-official/src/qr.ts'
-import { napukettoScanSessions } from '../adapters/qq/onebot-v11/src/napuketto.ts'
+import {
+  napukettoScanSessions,
+  stopAllNapukettoProcesses,
+} from '../adapters/qq/onebot-v11/src/napuketto.ts'
 import { faceService } from '../../src/core/message/media/sticker.ts'
 import { connectionRows, registerBootstrap } from './panel/system/bootstrap.ts'
 import { registerNoticeHandling } from './panel/platform/notifications.ts'
@@ -863,6 +866,7 @@ export function apply(ctx) {
       qqScans.dispose()
       biliScans.dispose()
       napukettoScans.dispose()
+      stopAllNapukettoProcesses(false)
       backup?.dispose()
       noticeRelay.dispose()
       dangerGuard?.dispose()

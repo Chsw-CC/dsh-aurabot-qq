@@ -180,22 +180,26 @@ export function registerConnectionRoutes({
   for (const { path, adapterId, platform, scans } of scanRoutes)
     http.route(path, async (req) => {
       if (req.method !== 'POST') return fail('请使用 POST')
-      const { action, ticket, requestId } = await http.readBody(req)
-      if (action === 'start')
+      const { action, ticket, requestId, force } = await http.readBody(req)
+      if (action === 'start') {
+        const onConnected = (scanTicket: string) =>
+          connectAccount({
+            adapterId,
+            platform,
+            phase: 'connect',
+            newAccount: true,
+            revise: true,
+            requestId,
+            scanTicket,
+          })
         return {
           ok: true,
-          ticket: scans.start(String(requestId || ''), (scanTicket) =>
-            connectAccount({
-              adapterId,
-              platform,
-              phase: 'connect',
-              newAccount: true,
-              revise: true,
-              requestId,
-              scanTicket,
-            }),
-          ),
+          ticket:
+            scans === napukettoScans
+              ? napukettoScans.start(String(requestId || ''), onConnected, Boolean(force))
+              : scans.start(String(requestId || ''), onConnected),
         }
+      }
       if (typeof ticket !== 'string') return fail('缺少扫码会话')
       if (action === 'cancel') {
         scans.cancel(ticket)

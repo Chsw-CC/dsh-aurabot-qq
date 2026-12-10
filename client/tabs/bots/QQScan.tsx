@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from '../../core/ui/react.ts'
+import React, { useEffect, useRef, useState } from '../../core/ui/react.ts'
 import { get, post } from '../../core/api/api.ts'
 import { Btn } from '../../core/ui/ui.ts'
 
@@ -14,45 +14,99 @@ interface ScanState {
 
 const initial: ScanState = { phase: 'starting' }
 
-export function useQQScan(enabled: boolean, requestId: string, path = '/panel/qq-official/scan') {
+export function useQQScan(
+  enabled: boolean,
+  requestId: string,
+  path = '/panel/qq-official/scan',
+  opts?: { keepAlive?: boolean },
+) {
+  const keepAlive = Boolean(opts?.keepAlive)
   const [state, setState] = useState(initial)
   const [revision, refresh] = useState(0)
+  const ticketRef = useRef('')
+  const forceRef = useRef(false)
+
   useEffect(() => {
-    setState(initial)
-    if (!enabled) return
+    if (!keepAlive && ticketRef.current) {
+      const stale = ticketRef.current
+      ticketRef.current = ''
+      setState(initial)
+      void post(path, { action: 'cancel', ticket: stale })
+    }
+    return () => {
+      if (ticketRef.current) {
+        const stale = ticketRef.current
+        ticketRef.current = ''
+        void post(path, { action: 'cancel', ticket: stale })
+      }
+    }
+  }, [keepAlive, requestId, path])
+
+  useEffect(() => {
+    if (!enabled) {
+      if (!keepAlive) setState(initial)
+      return
+    }
     let closed = false
-    let ticket = ''
     let timer: ReturnType<typeof setTimeout>
-    const cancel = () => post(path, { action: 'cancel', ticket })
-    async function poll() {
+    const cancel = (ticket: string) => post(path, { action: 'cancel', ticket })
+    async function poll(ticket: string) {
       const result = await post(path, { action: 'status', ticket })
       if (closed) return
       if (!result.ok) return setState({ phase: 'failed', message: result.message })
       setState({ ...result, ticket })
-      if (!result.instance && result.phase !== 'expired' && result.phase !== 'failed') {
-        timer = setTimeout(poll, 1200)
+      if (result.phase === 'expired' || result.phase === 'failed') {
+        if (ticketRef.current === ticket) ticketRef.current = ''
+        return
+      }
+      if (!result.instance) {
+        timer = setTimeout(() => void poll(ticket), 1200)
       }
     }
     async function start() {
-      const result = await post(path, { action: 'start', requestId })
+      const force = forceRef.current
+      forceRef.current = false
+      if (keepAlive && !force && ticketRef.current) {
+        await poll(ticketRef.current)
+        return
+      }
+      setState(initial)
+      const result = await post(path, {
+        action: 'start',
+        requestId,
+        ...(force ? { force: true } : {}),
+      })
       if (!result.ok) {
         if (!closed) setState({ phase: 'failed', message: result.message })
         return
       }
-      ticket = result.ticket
-      if (closed) await cancel()
-      else await poll()
+      const ticket = String(result.ticket || '')
+      ticketRef.current = ticket
+      if (closed) {
+        if (!keepAlive && ticket) {
+          ticketRef.current = ''
+          await cancel(ticket)
+        }
+      } else {
+        await poll(ticket)
+      }
     }
     void start()
     return () => {
       closed = true
       clearTimeout(timer)
-      if (ticket) void cancel()
+      if (!keepAlive && ticketRef.current) {
+        const stale = ticketRef.current
+        ticketRef.current = ''
+        void cancel(stale)
+      }
     }
-  }, [enabled, requestId, revision, path])
+  }, [enabled, keepAlive, requestId, revision, path])
   return {
     state,
     retry() {
+      forceRef.current = true
+      ticketRef.current = ''
       setState(initial)
       refresh((n) => n + 1)
     },
@@ -63,13 +117,15 @@ export function QQScan({
   state,
   retry,
   provider = 'QQ',
+  startingText,
 }: {
   provider?: string
   state: ScanState
   retry: () => void
+  startingText?: string
 }) {
   const descriptions = {
-    starting: state.message || '正在获取' + provider + '二维码…',
+    starting: state.message || startingText || '正在获取' + provider + '二维码…',
     waiting: state.message || '请用手机端' + provider + '扫描二维码，并确认授权。',
     scanned: state.message || '已扫码，请在手机端确认登录。',
     authorized: state.message || '已授权机器人 ' + (state.appId || ''),
@@ -168,26 +224,23 @@ export function NapukettoScan({
   const install = envState.data?.install
   const installing = install?.status === 'installing'
   const readyToScan = Boolean(env?.readyToScan)
+  const unmetChecks = (env?.checks || []).filter(
+    (item) => !item.ok && (item.id !== 'qqnt' || !readyToScan),
+  )
 
   return (
     <div className="ab-napuketto-box">
-      <div className="ab-napuketto-head">
-        <strong>内置扫码登录（Napuketto 实验性）</strong>
-        <Btn small onClick={onFallbackExternal}>
-          改用外置 OneBot V11（推荐）
-        </Btn>
-      </div>
-      <p className="ab-muted">
-        无需单独部署 NapCat / LLOneBot；运行组件按需安装到数据目录，不影响标准 OneBot V11 稳定模式。
-      </p>
       {envState.error && <p className="ab-note err">{envState.error}</p>}
-      {env?.checks && (
+      {!env && !envState.error && (
+        <div className="ab-qq-scan">
+          <p role="status">正在准备环境...</p>
+        </div>
+      )}
+      {unmetChecks.length > 0 && (
         <ul className="ab-napuketto-checks">
-          {env.checks.map((item) => (
-            <li key={item.id} data-ok={item.ok ? '1' : '0'}>
-              <span className="ab-napuketto-check-badge">
-                {item.ok ? '通过' : item.fatal ? '阻断' : '待准备'}
-              </span>
+          {unmetChecks.map((item) => (
+            <li key={item.id} data-ok="0">
+              <span className="ab-napuketto-check-badge">{item.fatal ? '不支持' : '待准备'}</span>
               <b>{item.label}</b>
               <span>{item.detail}</span>
             </li>
@@ -196,9 +249,8 @@ export function NapukettoScan({
       )}
       {env && !env.ok && (
         <div className="ab-napuketto-fallback">
-          <p className="ab-note err">{env.message}</p>
           <Btn small kind="primary" onClick={onFallbackExternal}>
-            一键切换到标准 OneBot V11
+            切换到已有 OneBot V11 服务
           </Btn>
         </div>
       )}
@@ -210,7 +262,7 @@ export function NapukettoScan({
                 <i style={{ width: `${Math.max(8, Math.min(100, install?.progress || 10))}%` }} />
               </div>
               <p role="status" className="ab-muted">
-                {install?.stage || '正在安装 Napuketto 运行组件…'}（{install?.progress || 10}%）
+                {install?.stage || '正在准备环境...'}（{install?.progress || 10}%）
               </p>
             </>
           ) : (
@@ -222,7 +274,7 @@ export function NapukettoScan({
                 <Btn kind="primary" small onClick={() => void envState.startInstall()}>
                   {install?.status === 'failed'
                     ? '重新安装运行组件'
-                    : '按需安装 Napuketto 运行组件'}
+                    : '按需安装内置 OneBot 运行组件'}
                 </Btn>
                 <Btn small onClick={() => void envState.refresh()} disabled={envState.loading}>
                   重新检测环境
@@ -234,11 +286,16 @@ export function NapukettoScan({
       )}
       {readyToScan && (
         <>
-          <QQScan provider="QQ" state={scanState} retry={retryScan} />
+          <QQScan
+            provider="QQ"
+            state={scanState}
+            retry={retryScan}
+            startingText="正在准备环境..."
+          />
           {(scanState.phase === 'failed' || scanState.phase === 'expired') && (
             <div className="ab-napuketto-actions">
               <Btn small onClick={onFallbackExternal}>
-                改用外置 OneBot V11 稳定模式
+                改用已有 OneBot V11 服务
               </Btn>
             </div>
           )}

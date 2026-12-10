@@ -137,23 +137,26 @@ export function ConnectGuide({
     'appId' in initialSettings || 'clientSecret' in initialSettings ? 'manual' : 'qr',
   )
   const [onebotMethod, setOnebotMethod] = useState(
-    (initialSettings as Record<string, any>).connectionMode === 'napuketto'
-      ? 'napuketto'
-      : 'external',
+    (initialSettings as Record<string, any>).connectionMode === 'external' ||
+      Boolean((initialSettings as Record<string, any>).wsUrl)
+      ? 'external'
+      : 'napuketto',
   )
   const officialQQ = adapter?.id === 'adapter-qq-official' && platform === 'qq'
   const onebotQQ = adapter?.id === 'adapter-onebot' && platform === 'qq'
   const napukettoMode = onebotQQ && onebotMethod === 'napuketto'
-  const napukettoEnv = useNapukettoEnv(napukettoMode && step >= 2)
+  const napukettoEnv = useNapukettoEnv(onebotQQ && step === 2)
   const bilibili = adapter?.id === 'adapter-bilibili'
   const scanning = bilibili || (officialQQ && method === 'qr') || napukettoMode
   const scanReady = !napukettoMode || Boolean(napukettoEnv.data?.env?.readyToScan)
   const scanPath = bilibili
     ? '/panel/bilibili/scan'
-    : napukettoMode
+    : onebotQQ
       ? '/panel/qq-napuketto/scan'
       : '/panel/qq-official/scan'
-  const scan = useQQScan(scanning && scanReady && step >= 2, requestId, scanPath)
+  const scan = useQQScan(scanning && scanReady && step === 2, requestId, scanPath, {
+    keepAlive: onebotQQ && step === 2 && Boolean(napukettoEnv.data?.env?.readyToScan),
+  })
   const valid = [
     platformIds.includes(platform),
     Boolean(adapter),
@@ -309,18 +312,8 @@ export function ConnectGuide({
             )}
             {onebotQQ && (
               <div className="ab-guide-fields" role="radiogroup" aria-label="QQ 接入方式">
-                {option(
-                  'external',
-                  '连接已有 OneBot V11 服务（推荐）',
-                  onebotMethod,
-                  setOnebotMethod,
-                )}
-                {option(
-                  'napuketto',
-                  '内置扫码登录（Napuketto 实验性）',
-                  onebotMethod,
-                  setOnebotMethod,
-                )}
+                {option('napuketto', '使用内置 OneBot 协议环境', onebotMethod, setOnebotMethod)}
+                {option('external', '连接已有 OneBot V11 服务', onebotMethod, setOnebotMethod)}
               </div>
             )}
             {napukettoMode && (

@@ -26,7 +26,7 @@ export function stickerSource(connection: ReturnType<typeof createOneBotConnecti
       return {
         selfId,
         active,
-        read: (el, maxBytes) =>
+        read: (el, maxBytes, options) =>
           elementBytes(
             {
               attrs: {
@@ -35,10 +35,17 @@ export function stickerSource(connection: ReturnType<typeof createOneBotConnecti
                   'base64://',
                 ),
                 file: String(el.attrs.file || el.attrs.url || ''),
+                fileId: String(el.attrs.fileId || el.attrs.file_id || ''),
               },
             },
             { internal: (action, params) => call(action, params ?? {}) as any },
-            { maxBytes, allowLocal: false, allowGatewayLocal: true, timeoutMs: 15000 },
+            {
+              maxBytes,
+              allowLocal: false,
+              allowGatewayLocal: true,
+              timeoutMs: 15000,
+              cache: options?.cache,
+            },
           ),
         add: async (path) =>
           String((await call('add_custom_face', { file: path }))?.emoji_id ?? ''),

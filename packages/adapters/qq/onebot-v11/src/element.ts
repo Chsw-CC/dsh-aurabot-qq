@@ -54,6 +54,7 @@ export function fromOneBot(segments: unknown): Element[] {
       const url = String(data.url ?? data.file ?? '')
       const attrs: Record<string, unknown> = { url }
       if (data.file && data.url) attrs.file = data.file
+      if (data.file_id || data.fileId) attrs.fileId = String(data.file_id || data.fileId)
       if (data.name) attrs.name = data.name
       if (isStickerSegment(raw)) {
         attrs.sticker = true

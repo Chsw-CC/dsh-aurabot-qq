@@ -1,6 +1,6 @@
 import { formatRuntimeLabel, resolveHarnessRuntime } from './resolve-harness.mjs'
 import { availablePort, launcherNetwork } from './console-network.mjs'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import {
   createWriteStream,
   existsSync,
@@ -150,10 +150,28 @@ async function startConsole(runtime, args, firstPort, lastPort) {
   return code ?? 0
 }
 
-const stop = () =>
+const stop = () => {
   children.forEach((c) => {
-    if (c.exitCode === null) c.kill()
+    if (c.exitCode !== null) return
+    if (process.platform === 'win32' && c.pid) {
+      try {
+        spawnSync('taskkill', ['/PID', String(c.pid), '/T', '/F'], {
+          windowsHide: true,
+          stdio: 'ignore',
+          timeout: 3000,
+        })
+        return
+      } catch {}
+    }
+    try {
+      c.kill()
+    } catch {}
   })
+}
+process.on('SIGBREAK', () => {
+  stop()
+  process.exit(0)
+})
 process.on('SIGINT', () => {
   stop()
   process.exit(0)

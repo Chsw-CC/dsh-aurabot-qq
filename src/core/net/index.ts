@@ -4,6 +4,24 @@ import { isIP, type LookupFunction } from 'node:net'
 import { Agent } from 'undici'
 import { isLanFile, lanFileType } from './lan-file.ts'
 import { fileURLToPath } from 'node:url'
+import {
+  defaultMediaCache,
+  extractQqFileIdFromUrl,
+  mediaCacheKeys,
+  type MediaCache,
+} from './media-cache.ts'
+
+export {
+  createMediaCache,
+  defaultMediaCache,
+  extractQqFileIdFromUrl,
+  MEDIA_CACHE_MAX_BYTES,
+  MEDIA_CACHE_MAX_FILE_BYTES,
+  MEDIA_CACHE_TTL_MS,
+  mediaCacheKeys,
+  type MediaCache,
+  type MediaCacheStats,
+} from './media-cache.ts'
 
 export interface FetchOptions {
   signal?: AbortSignal
@@ -19,6 +37,10 @@ export interface FetchOptions {
   allowLanFile?: boolean
 
   fetchImpl?: typeof fetch
+
+  cache?: boolean
+
+  mediaCache?: MediaCache
 }
 
 interface GuardedOptions extends FetchOptions {
@@ -27,7 +49,13 @@ interface GuardedOptions extends FetchOptions {
 
 interface MediaElement {
   type?: string
-  attrs?: { url?: unknown; file?: unknown; path?: unknown } | null
+  attrs?: {
+    url?: unknown
+    file?: unknown
+    fileId?: unknown
+    file_id?: unknown
+    path?: unknown
+  } | null
 }
 
 export interface MediaResolver {
@@ -286,48 +314,93 @@ export async function elementBytes(
   o: FetchOptions = {},
 ): Promise<Buffer> {
   const attrs = (el && el.attrs) || {}
+  const limit = Math.min(o.maxBytes ?? 10 * 1024 * 1024, downloadLimit())
+  const activeCache =
+    o.cache === false
+      ? null
+      : (o.mediaCache ?? (o.fetchImpl && o.cache !== true ? null : defaultMediaCache))
+  const cacheKeys = activeCache ? mediaCacheKeys(el) : []
+  if (activeCache && cacheKeys.length) {
+    const cached = activeCache.get(cacheKeys)
+    if (cached && cached.length <= limit) return cached
+  }
   const tries = [attrs.url, attrs.file, attrs.path].filter(
     (x): x is string => typeof x === 'string' && Boolean(x.trim()),
   )
-  let lastErr = null
+  let lastErr: unknown = null
+  const reasons: string[] = []
+  const recordFailure = (label: string, error: unknown) => {
+    lastErr = error
+    const msg = error instanceof Error ? error.message : String(error)
+    const entry = `${label}: ${msg}`
+    if (msg && !reasons.includes(entry)) reasons.push(entry)
+  }
   for (const src of tries) {
     try {
       if (bot?.readAsset && /^https?:\/\//i.test(src)) {
-        const limit = Math.min(o.maxBytes ?? 10 * 1024 * 1024, downloadLimit())
         const asset = await bot.readAsset(src, limit)
         if (asset) {
           if (asset.length > limit) throw tooLarge(asset.length, limit)
+          if (activeCache && cacheKeys.length) activeCache.put(cacheKeys, asset)
           return asset
         }
       }
-      return await fetchImage(src, o)
-    } catch (error) {
-      lastErr = error
-    }
-  }
-  if (bot?.internal && typeof attrs.file === 'string' && attrs.file) {
-    try {
-      const info = await bot.internal<{ file?: string; url?: string }>(
-        'get_image',
-        { file: attrs.file },
-        { timeoutMs: 15000 },
-      )
-      for (const src of [info?.file, info?.url].filter(Boolean)) {
-        try {
-          const allowLocal =
-            src === info?.file
-              ? o.allowGatewayLocal !== false || o.allowLocal !== false
-              : o.allowLocal
-          return await fetchImage(src, { ...o, allowLocal })
-        } catch (error) {
-          lastErr = error
-        }
+      const buf = await fetchImage(src, o)
+      if (activeCache && cacheKeys.length && /^https?:\/\//i.test(src.trim())) {
+        activeCache.put(cacheKeys, buf)
       }
+      return buf
     } catch (error) {
-      lastErr = error
+      recordFailure(/^https?:\/\//i.test(src.trim()) ? '原链接' : '资源地址', error)
     }
   }
-  throw lastErr || new Error('这个图片没有可用的地址')
+  if (bot?.internal) {
+    const rawFile = typeof attrs.file === 'string' ? attrs.file.trim() : ''
+    const rawFileId = String(
+      attrs.fileId ??
+        attrs.file_id ??
+        (typeof attrs.url === 'string' ? extractQqFileIdFromUrl(attrs.url) : ''),
+    ).trim()
+    const queries: Array<Record<string, string>> = []
+    if (rawFile) queries.push({ file: rawFile })
+    if (rawFileId) {
+      queries.push({ file_id: rawFileId })
+      if (rawFileId !== rawFile) queries.push({ file: rawFileId })
+    }
+    for (const params of queries) {
+      try {
+        const info = await bot.internal<{ file?: string; url?: string; base64?: string }>(
+          'get_image',
+          params,
+          { timeoutMs: 15000 },
+        )
+        const candidates = [
+          info?.file,
+          info?.url,
+          info?.base64 ? `base64://${info.base64}` : '',
+        ].filter((x): x is string => typeof x === 'string' && Boolean(x.trim()))
+        for (const src of candidates) {
+          try {
+            const allowLocal =
+              src === info?.file
+                ? o.allowGatewayLocal !== false || o.allowLocal !== false
+                : o.allowLocal
+            const buf = await fetchImage(src, { ...o, allowLocal })
+            if (activeCache && cacheKeys.length) activeCache.put(cacheKeys, buf)
+            return buf
+          } catch (error) {
+            recordFailure('get_image 兜底读取', error)
+          }
+        }
+      } catch (error) {
+        recordFailure('get_image 兜底', error)
+      }
+    }
+  }
+  if (reasons.length > 1) {
+    throw new Error(`图片获取失败（${reasons.join('；')}）`, { cause: lastErr })
+  }
+  throw (lastErr instanceof Error ? lastErr : null) || new Error('这个图片没有可用的地址')
 }
 
 export function formatBytes(n: number | null | undefined): string {

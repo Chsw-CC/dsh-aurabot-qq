@@ -243,5 +243,10 @@ export function apply(ctx: PluginContext, config: Config) {
   const ready = ctx.adapter(spec, config).catch((error) => {
     if (error?.name !== 'AbortError') ctx.logger.warn('OneBot 连接结束', error.message)
   })
+  ctx.on('dispose', () => {
+    connection?.client.stop()
+    managedHost?.stop()
+    managedHost = undefined
+  })
   return { ready }
 }
