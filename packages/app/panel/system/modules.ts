@@ -10,7 +10,9 @@ import { roomKey, roomOf, targetOfRoom } from '../../../../src/core/bot/room.ts'
 import { API_VERSION, PKG } from '../../../../src/core/module/index.ts'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { instanceKey } from '../../../../src/core/module/loader.ts'
 import { configRevision, publicConfig, mergeFromPanel } from '../../../../src/core/config/index.ts'
+import { validateFilterExpression } from '../../../../src/core/module/filter.ts'
 import {
   REGISTRY_URL,
   PAGES_URL,
@@ -48,7 +50,10 @@ export function registerModuleRoutes({
     }
   })
 
-  route('/modules/tool-catalog', () => ({ ok: true, tools: mods.toolCatalog() }))
+  route('/modules/tool-catalog', () => ({
+    ok: true,
+    tools: mods.toolCatalog(),
+  }))
   route('/modules', async () => ({
     ok: true,
     dir: mods.dir(),
@@ -77,7 +82,10 @@ export function registerModuleRoutes({
     const close = () => controller.abort()
     res.once?.('close', close)
     try {
-      return { ok: true, ...(await mods.healthUpdates(after, controller.signal)) }
+      return {
+        ok: true,
+        ...(await mods.healthUpdates(after, controller.signal)),
+      }
     } finally {
       res.off?.('close', close)
     }
@@ -103,25 +111,45 @@ export function registerModuleRoutes({
       ...mod.defaults,
       ...instanceSettings(old, mod.settings, instance),
     })
+    const modules = { ...cfg.modules }
+    if (mod.kind === 'adapter') {
+      const currentMod = cfg.modules?.[id] || {}
+      const botIds = new Set<string>(
+        Array.isArray(currentMod.instanceBotIds) ? currentMod.instanceBotIds : [],
+      )
+      if (!currentMod.baseDisabled) botIds.add(id)
+      botIds.add(instanceKey(id, key))
+      modules[id] = { ...currentMod, instanceBotIds: [...botIds] }
+    }
     setConfig({
       ...cfg,
+      modules,
       ext: {
         ...cfg.ext,
-        [id]: { ...old, instances: [...rows, { id: key, enabled: false, config }] },
+        [id]: {
+          ...old,
+          instances: [...rows, { id: key, enabled: false, config }],
+        },
       },
     })
     return { ok: true, instance: key }
   })
   route('/modules/community', async (req) => {
     try {
-      return { ok: true, ...(await community.list({ force: query(req).force === '1' })) }
+      return {
+        ok: true,
+        ...(await community.list({ force: query(req).force === '1' })),
+      }
     } catch (error) {
       return { ok: false, message: error.message, list: [] }
     }
   })
   route('/modules/scripts/market', async (req) => {
     try {
-      return { ok: true, ...(await community.listMarketScriptsInfo(query(req).force === '1')) }
+      return {
+        ok: true,
+        ...(await community.listMarketScriptsInfo(query(req).force === '1')),
+      }
     } catch (error) {
       return { ok: false, message: error.message, scripts: [] }
     }
@@ -152,14 +180,16 @@ export function registerModuleRoutes({
     if (req.method !== 'POST') return { ok: false, message: '请使用 POST' }
     const b = await readBody(req)
     return {
-      ...((await community.removeScript(String(b.id || ''), { purge: b.purge === true })) as Record<
-        string,
-        any
-      >),
+      ...((await community.removeScript(String(b.id || ''), {
+        purge: b.purge === true,
+      })) as Record<string, any>),
       modules: mods.status(),
     }
   })
-  route('/modules/builtins', () => ({ ok: true, list: mods.builtinInventory() }))
+  route('/modules/builtins', () => ({
+    ok: true,
+    list: mods.builtinInventory(),
+  }))
   route('/modules/builtins/install-state', async (req) => {
     if (req.method !== 'POST') return { ok: false, message: '请使用 POST' }
     const { id, installed, purge } = await readBody(req)
@@ -171,12 +201,18 @@ export function registerModuleRoutes({
   })
   route('/modules/tutorial', async () => {
     try {
-      return { ok: true, text: readFileSync(join(PKG, 'sdk', 'API.md'), 'utf8') }
+      return {
+        ok: true,
+        text: readFileSync(join(PKG, 'sdk', 'API.md'), 'utf8'),
+      }
     } catch (error) {
       return { ok: false, message: '教程文件不见了' }
     }
   })
-  route('/modules/community/progress', async () => ({ ok: true, progress: community.progress() }))
+  route('/modules/community/progress', async () => ({
+    ok: true,
+    progress: community.progress(),
+  }))
   route('/modules/community/update-many', async (req) => {
     if (req.method !== 'POST') return { ok: false, message: '请使用 POST' }
     return community.updateMany((await readBody(req)).items)
@@ -193,10 +229,9 @@ export function registerModuleRoutes({
   route('/modules/community/remove', async (req) => {
     const b = await readBody(req)
     return {
-      ...((await community.remove(String(b.id || ''), { purge: b.purge === true })) as Record<
-        string,
-        any
-      >),
+      ...((await community.remove(String(b.id || ''), {
+        purge: b.purge === true,
+      })) as Record<string, any>),
       modules: mods.status(),
     }
   })
@@ -241,11 +276,21 @@ export function registerModuleRoutes({
           url: REGISTRY_URL,
           note: '默认；海外直连，国内偶尔慢',
         },
-        { id: 'pages', label: 'GitHub Pages', url: PAGES_URL, note: '市场构建发布的同版索引' },
+        {
+          id: 'pages',
+          label: 'GitHub Pages',
+          url: PAGES_URL,
+          note: '市场构建发布的同版索引',
+        },
         ...(localMarketAvailable()
           ? [{ id: 'local', label: '本机开发市场', url: LOCAL_REGISTRY }]
           : []),
-        { id: 'custom', label: '自定义', url: '', note: '自建索引 / ghproxy 中转 / 内网部署' },
+        {
+          id: 'custom',
+          label: '自定义',
+          url: '',
+          note: '自建索引 / ghproxy 中转 / 内网部署',
+        },
       ],
     }
   })
@@ -277,7 +322,11 @@ export function registerModuleRoutes({
     const b = await readBody(req)
     const r = mods.create(String(b.id || '').trim(), String(b.name || '').trim())
     if (r.ok) await mods.sync()
-    return { ...r, list: mods.status(), prompt: r.ok ? mods.promptFor(String(b.id).trim()) : '' }
+    return {
+      ...r,
+      list: mods.status(),
+      prompt: r.ok ? mods.promptFor(String(b.id).trim()) : '',
+    }
   })
   route('/modules/prompt', async (req) => ({
     ok: true,
@@ -362,7 +411,9 @@ export function registerModuleRoutes({
           }
         }
         if (b.reply) {
-          const items = await hub.deliver(chat.chatId, String(b.reply), { simulate: true })
+          const items = await hub.deliver(chat.chatId, String(b.reply), {
+            simulate: true,
+          })
           steps.push(
             items ? `她的回复经过模块改写后拆成 ${items.length} 条` : '她的回复被模块拦下了，不发',
           )
@@ -432,5 +483,52 @@ export function registerModuleRoutes({
     const src = mods.panelSource(String(query(req).id || ''))
     if (src === null) return send(res, 404, '')
     send(res, 200, src, 'text/javascript; charset=utf-8')
+  })
+  route('/panel/plugin-filter/generate', async (req) => {
+    if (req.method !== 'POST') return { ok: false, message: '请使用 POST 请求' }
+    const body = await readBody(req)
+    const prompt = String(body?.prompt ?? '').trim()
+    if (!prompt) return { ok: false, message: '请先输入过滤需求描述' }
+    const llm = mods.services.get('llm') as
+      | {
+          generate?: (opts: { system?: string; text: string }) => Promise<string>
+        }
+      | undefined
+    if (!llm || typeof llm.generate !== 'function') {
+      return {
+        ok: false,
+        message: '当前尚未就绪可用的对话模型，请先在「模型」中配置模型',
+      }
+    }
+    const system = [
+      '你是 AuraBot 社区插件过滤规则生成器。根据用户的自然语言需求，仅输出一条合法的 JavaScript 布尔表达式（不要输出 if 关键字、不要输出代码块、不要输出任何解释或多余文字）。',
+      '可用变量（均为 session 字段）：',
+      '- session.isDirect：布尔值，true 表示私聊，false 表示群聊/频道',
+      '- session.guildId：字符串，当前群组 ID（私聊时为空字符串）',
+      '- session.channelId：字符串，当前频道/会话 ID（群聊时通常等于群组 ID）',
+      '- session.userId：字符串，发送者用户 ID',
+      '- session.selfId：字符串，当前机器人自身 ID',
+      '- session.platform：字符串，平台名（如 onebot、qq、telegram、sandbox）',
+      '- session.authority：数字 0~5（0 封禁，1 普通用户，4 管理员，5 主人）',
+      '允许的语法：&&、||、!、===、!==、>=、<=、>、<、小括号、字符串/数字/布尔字面量、字面量数组 .includes(...)，以及字符串 .includes(...) / .startsWith(...) / .endsWith(...)。',
+      '逻辑约定：表达式返回 true 表示放行并触发插件，返回 false 表示拦截不触发。',
+      '示例 1：仅主人可用 -> session.authority >= 5',
+      "示例 2：在群 123 能触发，群 234 不能触发，群 456 里的用户 A 不能触发，其他人都可以触发 -> session.guildId !== '234' && !(session.guildId === '456' && session.userId === 'A')",
+      "示例 3：只在群 1001 和群 1002 触发 -> ['1001', '1002'].includes(session.guildId)",
+    ].join('\n')
+    try {
+      const raw = await llm.generate({ system, text: prompt })
+      const checked = validateFilterExpression(raw)
+      if (checked.ok === false) {
+        return {
+          ok: false,
+          message: `生成的规则未能通过校验（${checked.error}），请换种更具体的描述重试`,
+        }
+      }
+      return { ok: true, prompt, expression: checked.expression }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      return { ok: false, message: `生成过滤规则失败：${message}` }
+    }
   })
 }

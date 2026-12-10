@@ -36,6 +36,7 @@ type TabDef = {
 const TABS: TabDef[] = [
   { id: 'overview', label: '概览' },
   { id: 'global', label: '全局设置' },
+  { id: 'commands', label: '指令管理' },
   { id: 'archive', label: '收纳箱' },
   { id: 'manage', label: '管理功能' },
   { id: 'bots', label: '机器人' },
@@ -60,21 +61,36 @@ const TABS: TabDef[] = [
           : Boolean(v.custom && v.custom.createUrl && v.custom.queryUrl)
     },
   },
-  { id: 'speakup', label: '主动私聊', flag: 'modules.purpose.enabled', flagDefault: true },
+  {
+    id: 'speakup',
+    label: '主动私聊',
+    flag: 'modules.purpose.enabled',
+    flagDefault: true,
+  },
   {
     id: 'output-style',
     label: '输出风格控制',
     flag: 'modules.output-style.enabled',
     flagDefault: true,
   },
-  { id: 'meme-wiki', label: '梗知识库', flag: 'modules.meme-wiki.enabled', flagDefault: true },
+  {
+    id: 'meme-wiki',
+    label: '梗知识库',
+    flag: 'modules.meme-wiki.enabled',
+    flagDefault: true,
+  },
   {
     id: 'module-wish',
     label: '模块心愿单',
     flag: 'modules.module-wish.enabled',
     flagDefault: true,
   },
-  { id: 'autotelic', label: '自主计划', flag: 'modules.autotelic.enabled', flagDefault: true },
+  {
+    id: 'autotelic',
+    label: '自主计划',
+    flag: 'modules.autotelic.enabled',
+    flagDefault: true,
+  },
   { id: 'mood', label: '心情', flag: 'mood.enabled' },
   { id: 'memory', label: '记忆', flag: 'memory.enabled' },
   { id: 'song', label: '翻唱', flag: 'song.enabled' },
@@ -138,7 +154,9 @@ export const pagePlugin = (tab) =>
     ? tab.slice(4)
     : Object.keys(BUILTIN_PAGES).find((id) => BUILTIN_PAGES[id] === tab)
 export const pluginEnabled = (mod) => Boolean(mod.enabled)
-export const togglePlugin = (mod, enabled) => ({ modules: { [mod.id]: { enabled } } })
+export const togglePlugin = (mod, enabled) => ({
+  modules: { [mod.id]: { enabled } },
+})
 const modOn = (st, id) => (st.modules || []).some((m) => m.id === id && m.running)
 
 const NAV_GROUPS = [
@@ -160,7 +178,12 @@ const NAV_GROUPS = [
     icon: 'M7 18.5a5 5 0 0 1-.5-10 6.5 6.5 0 0 1 12.4 1.6 4.3 4.3 0 0 1-1.2 8.4z',
     tabs: ['browser', 'ext:ffmpeg', 'voice', 'ext:asr', 'imagegen', 'video', 'song', 'local'],
   },
-  { id: 'platform', label: '浏览', icon: 'M3.5 6.5h17v11h-17zM10.5 9.8v4.4l3.8-2.2z', tabs: [] },
+  {
+    id: 'platform',
+    label: '浏览',
+    icon: 'M3.5 6.5h17v11h-17zM10.5 9.8v4.4l3.8-2.2z',
+    tabs: [],
+  },
   {
     id: 'adapters',
     label: '平台',
@@ -204,7 +227,7 @@ const navGroupById = (id) => NAV_GROUPS.find((group) => group.id === id)
 
 export const internalFeatures = new Set(['chat-tools', 'image-recovery', sandboxAdapterId])
 const footer = ['appearance', 'about']
-const PINNED = ['global', 'archive', ...footer]
+const PINNED = ['global', 'commands', 'archive', ...footer]
 const navGroupOf = (t) =>
   PINNED.includes(t.id)
     ? undefined
@@ -215,9 +238,13 @@ const navGroupOf = (t) =>
 export function settingsGroupOfTab(tab: TabDef) {
   const id = navGroupOf(tab)?.id
   return (
-    { builtin: '内置插件', services: '服务', adapters: '平台', plugins: '插件', market: '插件' }[
-      id
-    ] || '控制台'
+    {
+      builtin: '内置插件',
+      services: '服务',
+      adapters: '平台',
+      plugins: '插件',
+      market: '插件',
+    }[id] || '控制台'
   )
 }
 
@@ -229,6 +256,7 @@ const navOrder = (g, t) => {
 const NAV_ALIAS = {
   appearance: '外观 主题 配色',
   global: '主人 称呼 指令前缀 指令处理后继续执行中间件 全局设置',
+  commands: '指令管理 命令 别名 权限 冷却 禁用',
   archive: '收纳箱 归档 隐藏 插件 移出',
   overview: '首页 状态',
   manage: '管理功能 开关 启用 停用 可选功能',
@@ -378,14 +406,21 @@ function NavBar({
   }
   const plugin = (t) => {
     const mod = mods.find((m) => m.id === (t.ext || t.page?.moduleId || pagePlugin(t.id)))
-    return mod && { ...mod, instance: t.instance, tab: t.ext ? t.id : pluginTab(mod.id) }
+    return (
+      mod && {
+        ...mod,
+        instance: t.instance,
+        tab: t.ext ? t.id : pluginTab(mod.id),
+      }
+    )
   }
   const menu = useNavMenu({ select, rename, add, remove, toast })
   const byId = new Map<string, any>(tabs.map((t) => [t.id, t] as const))
   const groups = [...SETTINGS_GROUP_NAMES]
   const pages = tabs.filter((t) => t.page && t.id !== 'page:/sandbox').map((t) => t.id)
-  const pinned = ['overview', 'global', 'archive', 'page:/sandbox', 'database', 'logs']
-  const workbench = [...pinned, ...pages].filter((id) => byId.has(id))
+  const primaryWorkbench = ['overview', 'global', 'commands', 'archive']
+  const moreWorkbench = ['page:/sandbox', 'database', 'logs', ...pages]
+  const workbench = [...primaryWorkbench, ...moreWorkbench].filter((id) => byId.has(id))
   const defaults: Record<string, string[]> = { groups, workbench }
   groups.forEach((g) => (defaults[g] = []))
   for (const t of tabs) {
@@ -472,6 +507,8 @@ function NavBar({
     about: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v5.5M12 7.6v.1',
     overview: overviewIcon,
     global: settingsIcon,
+    commands:
+      'M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM7.5 10l2.5 2.5-2.5 2.5M12 15h4.5',
     archive:
       'M3.5 4h17a.5.5 0 0 1 .5.5v3H3v-3a.5.5 0 0 1 .5-.5zM4.5 7.5h15l-1 11.5a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19L4.5 7.5zM9.5 12h5',
     group: chatIcon,
@@ -479,7 +516,7 @@ function NavBar({
     database: databaseIcon,
   }
   const isEntry = (id) =>
-    Boolean(byId.get(id)?.page) || ['database', 'logs', 'archive'].includes(id)
+    Boolean(byId.get(id)?.page) || ['commands', 'database', 'logs', 'archive'].includes(id)
   const grip = (
     <span className="v2-grip" aria-hidden>
       ⠿
@@ -558,12 +595,10 @@ function NavBar({
   }
   const arrange = (scope) => ordered(sorting.order, scope, defaults[scope])
   const orderedApps = arrange('workbench')
-  const apps = [
-    ...orderedApps.filter((id) => pinned.includes(id)),
-    ...orderedApps.filter((id) => !pinned.includes(id)),
-  ]
-  const pinnedCount = apps.filter((id) => pinned.includes(id)).length
-  const overflow = apps.slice(pinnedCount)
+  const topWorkbenchIds = primaryWorkbench.filter((id) => byId.has(id))
+  const moreItems = orderedApps.filter((id) => !topWorkbenchIds.includes(id))
+  const moreIconPath =
+    'M4 5.5A1.5 1.5 0 0 1 5.5 4h4A1.5 1.5 0 0 1 11 5.5v4A1.5 1.5 0 0 1 9.5 11h-4A1.5 1.5 0 0 1 4 9.5zM13 5.5A1.5 1.5 0 0 1 14.5 4h4A1.5 1.5 0 0 1 20 5.5v4a1.5 1.5 0 0 1-1.5 1.5h-4A1.5 1.5 0 0 1 13 9.5zM4 14.5A1.5 1.5 0 0 1 5.5 13h4a1.5 1.5 0 0 1 1.5 1.5v4A1.5 1.5 0 0 1 9.5 20h-4A1.5 1.5 0 0 1 4 18.5zM13 14.5a1.5 1.5 0 0 1 1.5-1.5h4a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1-1.5 1.5h-4a1.5 1.5 0 0 1-1.5-1.5z'
   const resetMenu = (scope) =>
     context === scope && (
       <button
@@ -635,16 +670,15 @@ function NavBar({
           {indicator('workbench')}
           <h3 onContextMenu={(e) => toggleContext(e, 'workbench')}>工作台</h3>
           {resetMenu('workbench')}
-          {apps
-            .slice(0, overflow.length ? Math.max(0, pinnedCount - 1) : pinnedCount)
-            .map((id) => item(id, 'workbench'))}
-          {overflow.length > 0 && (
+          {topWorkbenchIds.map((id) => item(id, 'workbench'))}
+          {moreItems.length > 0 && (
             <MoreApps
-              entry={item(apps[Math.max(0, pinnedCount - 1)], 'workbench')}
-              active={overflow.includes(cur.id)}
+              label="更多"
+              icon={navIcon(moreIconPath)}
+              active={moreItems.includes(cur.id)}
               route={cur.id}
             >
-              {overflow.map((id) => item(id, 'workbench'))}
+              {moreItems.map((id) => item(id))}
             </MoreApps>
           )}
         </section>

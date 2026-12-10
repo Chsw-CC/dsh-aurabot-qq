@@ -28,6 +28,7 @@ async function bundleSandboxWeb(root, source, target) {
 export async function bundleAdapters(root, output) {
   for (const folder of [
     'qq/onebot-v11',
+    'qq/onebot-notrainmeow',
     'qq/qq-official',
     'satori',
     'telegram',

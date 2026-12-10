@@ -15,7 +15,8 @@ export function createTurnQueue({
   groupPrompt,
   lastSpeaker,
   pushToSession,
-}) {
+  cancelActiveTurn,
+}: any) {
   const {
     groupChatAllowed,
     pending,
@@ -45,6 +46,30 @@ export function createTurnQueue({
     } = {},
   ) {
     if (!groupChatAllowed(chat.chatId)) return
+    if (!chat.replyTo && isBusy(chat.chatId)) {
+      const activeToken = busyTurns.get(chat.chatId)
+      const canInterrupt =
+        activeToken &&
+        activeToken.interruptible !== false &&
+        !activeToken.superseded &&
+        (chat.kind === 'private' ||
+          activeToken.replySenders?.has(String(senderId)) ||
+          isOwner(getConfig(), senderId, chat) ||
+          mode === 'must')
+      if (canInterrupt) {
+        activeToken.superseded = true
+        activeToken.interrupted = true
+        try {
+          activeToken.delivery?.abort()
+        } catch {}
+        cancelActiveTurn?.(chat.chatId)
+        busy.delete(chat.chatId)
+        busySessions.delete(chat.chatId)
+        busyTurns.delete(chat.chatId)
+        clearRunning(chat.chatId)
+        log.info?.(`${chat.chatId}：收到新消息，打断当前可打断思考并等待对方说完`)
+      }
+    }
     const head = pending.get(chat.chatId)
     const p = (!chat.replyTo && head) || {
       chat,
@@ -207,7 +232,8 @@ export function createTurnQueue({
       isBusy(chatId) &&
       p.chat.kind === 'private' &&
       running.has(chatId) &&
-      !busyTurns.get(chatId)?.superseded
+      !busyTurns.get(chatId)?.superseded &&
+      busyTurns.get(chatId)?.interruptible !== false
     ) {
       pending.delete(chatId)
       if (p.count > 1) log.info(`${chatId}：合并了 ${p.count} 条消息一起插给她`)
@@ -252,6 +278,8 @@ export function createTurnQueue({
       replyTo: p.chat.replyTo,
       replySenders: p.senders,
       superseded: false,
+      interruptible: true,
+      interrupted: false,
       delivery: new AbortController(),
     }
     busyTurns.set(chatId, turnToken)

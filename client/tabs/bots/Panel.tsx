@@ -2,7 +2,7 @@ import { sandboxAdapterId } from '../../../src/core/bot/sandbox.ts'
 import styles from './panel.css'
 import React from '../../core/ui/react.ts'
 import { SatoriAccount } from '../overview/satori-account.ts'
-import { NapukettoScan, QQScan, useNapukettoEnv, useQQScan } from './QQScan.tsx'
+import { NotRainMeowSetup, QQScan, useQQScan } from './QQScan.tsx'
 import { confirmAction } from '../../core/ui/dialog.ts'
 import { useEffect, useRef, useState } from '../../core/ui/react.ts'
 import { get, post } from '../../core/api/api.ts'
@@ -54,7 +54,11 @@ const defaults = (fields: Field[]) =>
 
 function useAdapters() {
   const [data, setData] = useState(
-    null as { adapters: Adapter[]; connections: Connection[]; owners: any[] } | null,
+    null as {
+      adapters: Adapter[]
+      connections: Connection[]
+      owners: any[]
+    } | null,
   )
   const [error, setError] = useState('')
   const lastSnap = useRef('')
@@ -83,7 +87,14 @@ function useAdapters() {
 }
 
 const docsUrl = 'https://aureth-labs.github.io/dsh-aurabot-qq-docs/'
-const steps = ['选择平台', '选择适配器', '连接参数', '绑定人格', '验证主人账号']
+const stepLabels: Record<string, string> = {
+  '0': '选择平台',
+  '1': '选择协议',
+  '2': '连接方式与参数',
+  notrainmeow: '内置 NotRainMeow 接入',
+  '3': '绑定人格',
+  '4': '验证主人账号',
+}
 
 export function ConnectGuide({
   adapters,
@@ -98,19 +109,19 @@ export function ConnectGuide({
   toast,
 }) {
   const externalAdapters = adapters.filter((adapter) => adapter.id !== sandboxAdapterId)
-  const first: Adapter | undefined = externalAdapters.find((a) => a.id === initialId)
+  const normalizedInitialId =
+    initialId === 'adapter-onebot-notrainmeow' ? 'adapter-onebot' : initialId
+  const first: Adapter | undefined = externalAdapters.find((a) => a.id === normalizedInitialId)
   const firstPlatform = first?.platforms.length === 1 ? first.platforms[0] : ''
-  const [step, setStep] = useState(first?.platforms.includes(initialPlatform) ? 2 : 0)
+  const [step, setStep] = useState(first?.platforms.includes(initialPlatform) ? '2' : '0')
   const [platform, setPlatform] = useState(initialPlatform || firstPlatform)
-  const [adapterId, setAdapterId] = useState(initialId || '')
+  const [adapterId, setAdapterId] = useState(normalizedInitialId || '')
   const [created, setCreated] = useState('')
   const [ownerBound, setOwnerBound] = useState(false)
   const [settings, setSettings] = useState(
     first ? { ...defaults(first.fields), ...initialSettings } : {},
   )
   const cards = st.personas || []
-  const visibleSteps = cards.length === 1 ? [0, 1, 2, 4] : [0, 1, 2, 3, 4]
-  const progress = visibleSteps.indexOf(step) + 1
   const [search, setSearch] = useState('')
   const [persona, setPersona] = useState(
     cards.find((card) => card.id === st.config.persona.current)?.id || cards[0]?.id || '',
@@ -129,7 +140,9 @@ export function ConnectGuide({
       .join(''),
   )
   const platformIds = [...new Set<string>(externalAdapters.flatMap((a) => a.platforms))]
-  const available = externalAdapters.filter((a) => a.platforms.includes(platform))
+  const available = externalAdapters.filter(
+    (a) => a.platforms.includes(platform) && a.id !== 'adapter-onebot-notrainmeow',
+  )
   const adapter: Adapter | undefined = available.find((a) => a.id === adapterId)
   const fields =
     adapter?.fields.filter((f) => f.key !== 'platform' && fieldVisible(f, settings)) || []
@@ -137,50 +150,69 @@ export function ConnectGuide({
     'appId' in initialSettings || 'clientSecret' in initialSettings ? 'manual' : 'qr',
   )
   const [onebotMethod, setOnebotMethod] = useState(
-    (initialSettings as Record<string, any>).connectionMode === 'external' ||
-      Boolean((initialSettings as Record<string, any>).wsUrl)
-      ? 'external'
-      : 'napuketto',
+    initialId === 'adapter-onebot-notrainmeow' ||
+      (initialSettings as Record<string, any>).connectionMode === 'notrainmeow'
+      ? 'auto'
+      : Boolean((initialSettings as Record<string, any>).wsUrl)
+        ? 'manual'
+        : '',
   )
   const officialQQ = adapter?.id === 'adapter-qq-official' && platform === 'qq'
   const onebotQQ = adapter?.id === 'adapter-onebot' && platform === 'qq'
-  const napukettoMode = onebotQQ && onebotMethod === 'napuketto'
-  const napukettoEnv = useNapukettoEnv(onebotQQ && step === 2)
-  const bilibili = adapter?.id === 'adapter-bilibili'
-  const scanning = bilibili || (officialQQ && method === 'qr') || napukettoMode
-  const scanReady = !napukettoMode || Boolean(napukettoEnv.data?.env?.readyToScan)
-  const scanPath = bilibili
-    ? '/panel/bilibili/scan'
-    : onebotQQ
-      ? '/panel/qq-napuketto/scan'
-      : '/panel/qq-official/scan'
-  const scan = useQQScan(scanning && scanReady && step === 2, requestId, scanPath, {
-    keepAlive: onebotQQ && step === 2 && Boolean(napukettoEnv.data?.env?.readyToScan),
-  })
-  const valid = [
-    platformIds.includes(platform),
-    Boolean(adapter),
-    scanning
-      ? Boolean(scan.state.instance)
-      : (adapterId !== 'adapter-onebot' || /^\d+$/.test(String(settings.selfId || '').trim())) &&
-        (adapterId !== 'adapter-satori' || Boolean(settings.loginPlatform && settings.selfId)) &&
-        fields.every((f) => !f.required || String(settings[f.key] ?? '').trim()),
-    cards.some((card) => card.id === persona),
-    true,
+  const onebotAuto = onebotQQ && onebotMethod === 'auto'
+  const onebotManual = onebotQQ && onebotMethod === 'manual'
+  const visibleSteps = [
+    '0',
+    '1',
+    '2',
+    ...(onebotAuto ? ['notrainmeow'] : []),
+    ...(cards.length === 1 ? [] : ['3']),
+    '4',
   ]
+  const progress = Math.max(1, visibleSteps.indexOf(step) + 1)
+  const bilibili = adapter?.id === 'adapter-bilibili'
+  const scanning = bilibili || (officialQQ && method === 'qr')
+  const scanPath = bilibili ? '/panel/bilibili/scan' : '/panel/qq-official/scan'
+  const scan = useQQScan(scanning && step === '2', requestId, scanPath)
+  const stepValid: Record<string, boolean> = {
+    '0': platformIds.includes(platform),
+    '1': Boolean(adapter),
+    '2': onebotQQ
+      ? onebotAuto
+        ? true
+        : onebotManual &&
+          /^\d+$/.test(String(settings.selfId || '').trim()) &&
+          fields.every((f) => !f.required || String(settings[f.key] ?? '').trim())
+      : scanning
+        ? Boolean(scan.state.instance)
+        : (adapterId !== 'adapter-satori' || Boolean(settings.loginPlatform && settings.selfId)) &&
+          fields.every((f) => !f.required || String(settings[f.key] ?? '').trim()),
+    notrainmeow: Boolean(created),
+    '3': cards.some((card) => card.id === persona),
+    '4': true,
+  }
   const changeAdapter = (id: string) => {
     if (id !== adapterId) {
       setAdapterId(id)
       setCreated('')
+      setOnebotMethod('')
       setSettings(defaults(adapters.find((a) => a.id === id)?.fields || []))
     }
   }
   const advance = async () => {
-    if (pending.current || !valid[step]) return
+    if (pending.current || !stepValid[step]) return
     setError('')
-    if (step < 2) {
-      if (step === 0 && !adapter) changeAdapter(available[0]?.id || '')
-      setStep(step + 1)
+    if (step === '0') {
+      if (!adapter) changeAdapter(available[0]?.id || '')
+      setStep('1')
+      return
+    }
+    if (step === '1') {
+      setStep('2')
+      return
+    }
+    if (step === '2' && onebotAuto) {
+      setStep('notrainmeow')
       return
     }
     pending.current = true
@@ -189,7 +221,7 @@ export function ConnectGuide({
     try {
       const request = { adapterId, platform, requestId, newAccount: true }
       let instance = created
-      if (step === 2) {
+      if (step === '2') {
         if (scanning) instance = scan.state.instance
         else {
           const connected = await post('/panel/connect', {
@@ -206,12 +238,22 @@ export function ConnectGuide({
         }
         setCreated(instance)
         if (cards.length !== 1) {
-          setStep(3)
+          setStep('3')
           return
         }
       }
+      if (step === 'notrainmeow') {
+        if (cards.length !== 1) {
+          setStep('3')
+          return
+        }
+      }
+      const personaAdapterId =
+        (instance && instance.split('@')[0]) ||
+        (onebotAuto ? 'adapter-onebot-notrainmeow' : adapterId)
       const r = await post('/panel/connect', {
         ...request,
+        adapterId: personaAdapterId,
         phase: 'persona',
         instanceKey: instance,
         persona,
@@ -221,7 +263,7 @@ export function ConnectGuide({
         return
       }
       setCreated(r.instance)
-      setStep(4)
+      setStep('4')
       toast('已保存机器人的人格', 'ok')
     } finally {
       pending.current = false
@@ -231,7 +273,13 @@ export function ConnectGuide({
   }
   const submitted = useRef(false)
   useEffect(() => {
-    if (!autoCreate || submitted.current || step !== 2 || !valid.every(Boolean)) return
+    if (
+      !autoCreate ||
+      submitted.current ||
+      step !== '2' ||
+      !visibleSteps.every((key) => stepValid[key])
+    )
+      return
     submitted.current = true
     void advance()
   }, [])
@@ -270,16 +318,16 @@ export function ConnectGuide({
         className="ab-guide-progress"
         aria-label={'第 ' + progress + ' 步，共 ' + visibleSteps.length + ' 步'}
       >
-        {visibleSteps.map((i) => (
-          <i key={i} className={i <= step ? 'filled' : ''} />
+        {visibleSteps.map((key, idx) => (
+          <i key={key} className={idx < progress ? 'filled' : ''} />
         ))}
       </div>
       <div key={step} className="ab-guide-step">
         <h3 ref={heading} tabIndex={-1}>
           <small>{progress + ' / ' + visibleSteps.length}</small>
-          {steps[step]}
+          {stepLabels[step] || ''}
         </h3>
-        {step === 0 && (
+        {step === '0' && (
           <div className="ab-guide-fields">
             {platformIds.map((id) =>
               option(id, platformLabel(id), platform, setPlatform, platformHomepage(id)),
@@ -289,12 +337,12 @@ export function ConnectGuide({
             )}
           </div>
         )}
-        {step === 1 && (
+        {step === '1' && (
           <div className="ab-guide-fields">
             {available.map((a) => option(a.id, adapterLabel(a), adapterId, changeAdapter))}
           </div>
         )}
-        {step === 4 && (
+        {step === '4' && (
           <PairNewBot
             instance={created}
             selfId={settings.selfId || ''}
@@ -302,7 +350,7 @@ export function ConnectGuide({
             onBoundChange={setOwnerBound}
           />
         )}
-        {step === 2 && (
+        {step === '2' && (
           <div className="ab-schema-form">
             {officialQQ && (
               <div className="ab-guide-fields" role="radiogroup" aria-label="连接方式">
@@ -312,19 +360,26 @@ export function ConnectGuide({
             )}
             {onebotQQ && (
               <div className="ab-guide-fields" role="radiogroup" aria-label="QQ 接入方式">
-                {option('napuketto', '使用内置 OneBot 协议环境', onebotMethod, setOnebotMethod)}
-                {option('external', '连接已有 OneBot V11 服务', onebotMethod, setOnebotMethod)}
+                {option(
+                  'auto',
+                  '自动（内置 NotRainMeow，注入本机 QQ 客户端）',
+                  onebotMethod,
+                  setOnebotMethod,
+                )}
+                {option(
+                  'manual',
+                  '手动（连接已有 OneBot V11 服务）',
+                  onebotMethod,
+                  setOnebotMethod,
+                )}
+                {onebotAuto && (
+                  <p className="ab-muted">
+                    点击下方「下一步」后将自动下载并托管 NotRainMeow，列出本机可注入的 QQ 进程。
+                  </p>
+                )}
               </div>
             )}
-            {napukettoMode && (
-              <NapukettoScan
-                envState={napukettoEnv}
-                scanState={scan.state}
-                retryScan={scan.retry}
-                onFallbackExternal={() => setOnebotMethod('external')}
-              />
-            )}
-            {scanning && !napukettoMode && (
+            {scanning && (
               <QQScan
                 provider={bilibili ? '哔哩哔哩' : 'QQ'}
                 state={scan.state}
@@ -335,6 +390,7 @@ export function ConnectGuide({
               <ConnectionProgress instance={scan.state.instance} enabled={st.config.enabled} />
             )}
             {!scanning &&
+              (!onebotQQ || onebotManual) &&
               fields
                 .filter((f) => !(onebotQQ && f.key === 'connectionMode'))
                 .map((f) => (
@@ -351,7 +407,10 @@ export function ConnectGuide({
                       onChange={(v) =>
                         setSettings((prev) => ({
                           ...prev,
-                          ...(adapterId === 'adapter-satori' && { selfId: '', loginPlatform: '' }),
+                          ...(adapterId === 'adapter-satori' && {
+                            selfId: '',
+                            loginPlatform: '',
+                          }),
                           [f.key]: v,
                         }))
                       }
@@ -367,7 +426,29 @@ export function ConnectGuide({
             )}
           </div>
         )}
-        {step === 3 && (
+        {step === 'notrainmeow' && (
+          <div className="ab-guide-fields">
+            <NotRainMeowSetup
+              requestId={requestId}
+              connectedInstance={created}
+              onConnected={({ instance, uin }) => {
+                setCreated(instance)
+                if (uin) setSettings((prev) => ({ ...prev, selfId: uin }))
+                toast('已注入 QQ 并接入机器人', 'ok')
+              }}
+              onCancelled={() => {
+                setStep('2')
+                toast('已取消初始化并清理临时文件', 'ok')
+              }}
+              onFallbackManual={() => {
+                setOnebotMethod('manual')
+                setStep('2')
+              }}
+            />
+            {created && <ConnectionProgress instance={created} enabled={st.config.enabled} />}
+          </div>
+        )}
+        {step === '3' && (
           <div className="ab-guide-fields">
             <ConnectionProgress instance={created} enabled={st.config.enabled} />
             {cards.length > 6 && (
@@ -400,13 +481,19 @@ export function ConnectGuide({
         <a href={docsUrl} target="_blank" rel="noreferrer">
           接入文档 ↗
         </a>
-        {step > 0 && (
+        {step !== '0' && (
           <Btn
             small
             disabled={busy}
             onClick={() => {
               setError('')
-              setStep(step === 4 && cards.length === 1 ? 2 : step - 1)
+              if (step === 'notrainmeow') {
+                void post('/panel/qq-notrainmeow/cancel', {})
+                setStep('2')
+                return
+              }
+              const idx = visibleSteps.indexOf(step)
+              setStep(idx > 0 ? visibleSteps[idx - 1] : '0')
             }}
           >
             上一步
@@ -414,18 +501,18 @@ export function ConnectGuide({
         )}
         <Btn
           kind="primary"
-          disabled={busy || !valid[step]}
-          onClick={step === 4 ? () => onDone(created) : advance}
+          disabled={busy || !stepValid[step]}
+          onClick={step === '4' ? () => onDone(created) : advance}
         >
           {busy
             ? '正在保存…'
-            : step === 4
+            : step === '4'
               ? ownerBound
                 ? '完成'
                 : '完成（可稍后绑定）'
-              : step === 3
+              : step === '3'
                 ? '保存人格'
-                : step === 2 && !scanning
+                : step === '2' && !scanning && !onebotAuto
                   ? '连接并继续'
                   : '下一步'}
         </Btn>
@@ -754,7 +841,9 @@ function BotList({ rows, owners, toast, reload, go }) {
               kind="danger"
               onClick={async () => {
                 if (!(await confirmAction('删除机器人 ' + row.instance + ' 并断开该连接？'))) return
-                const result = await post('/panel/connect/remove', { instance: row.instance })
+                const result = await post('/panel/connect/remove', {
+                  instance: row.instance,
+                })
                 toast(result.ok ? '机器人已移除' : result.message, result.ok ? 'ok' : 'err')
                 if (result.ok) await reload()
               }}

@@ -21,7 +21,9 @@ export type Next = () => Promise<PipelineResult>
 export interface PipelineSession {
   readonly authority?: number
   content: string
-  bot?: { platform?: string; id?: string }
+  bot?: { platform?: string; id?: string; selfId?: string }
+  selfId?: string
+  elements?: Array<{ type: string; attrs: Record<string, any>; children?: any[] }>
   type?: string
   guildId?: string
 
@@ -45,14 +47,29 @@ export interface PipelineResult {
 
 export type Middleware = (session: PipelineSession, next: Next) => unknown
 
+export interface CommandOverrideConfig {
+  aliases?: string[]
+  disabledNames?: string[]
+  cooldownSec?: number
+  authorities?: number[]
+}
+
 export interface CommandInfo {
   name: string
   aliases: string[]
+  declaredAliases?: string[]
+  disabledNames?: string[]
+  cooldownSec?: number
+  authorities?: number[]
+  override?: CommandOverrideConfig
   description: string
   examples?: string[]
   usage?: string
   authority: number
   module: string
+  instance?: string
+  bypassInboundAccess?: boolean
+  silentUnpermitted?: boolean
 }
 
 export type CommandGrant = (session: PipelineSession, command: CommandInfo) => boolean
@@ -75,6 +92,8 @@ export interface CommandOptions {
   usage?: string
 
   filter?: SessionFilter
+  bypassInboundAccess?: boolean
+  silentUnpermitted?: boolean
 }
 
 export interface PipelineErrorInfo {

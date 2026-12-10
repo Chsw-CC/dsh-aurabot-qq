@@ -16,7 +16,7 @@ function createHarness(dir, { loadError = '' } = {}) {
   let toolFactory = null
   let reminderFn = null
   const routes = new Map()
-  let commandAction = null
+  let commandCount = 0
   let modStatus = () => {
     const list = []
     return list
@@ -61,6 +61,7 @@ function createHarness(dir, { loadError = '' } = {}) {
       },
     },
     command() {
+      commandCount++
       const chain = {
         description() {
           return chain
@@ -68,8 +69,7 @@ function createHarness(dir, { loadError = '' } = {}) {
         authority() {
           return chain
         },
-        action(fn) {
-          commandAction = fn
+        action() {
           return chain
         },
       }
@@ -90,7 +90,11 @@ function createHarness(dir, { loadError = '' } = {}) {
   modStatus = () => {
     const ids = []
     if (existsSync(join(modulesDir, 'daily-hi.js'))) {
-      ids.push({ id: 'daily-hi', error: loadError || undefined, running: !loadError })
+      ids.push({
+        id: 'daily-hi',
+        error: loadError || undefined,
+        running: !loadError,
+      })
     }
     return ids
   }
@@ -101,9 +105,9 @@ function createHarness(dir, { loadError = '' } = {}) {
     routes,
     getRootConfig: () => rootConfig,
     getSyncCount: () => syncCount,
+    getCommandCount: () => commandCount,
     getTools: (where) => toolFactory(where),
     getReminder: (where) => reminderFn(where),
-    runCommand: (session, ...args) => commandAction({ session }, ...args),
   }
 }
 
@@ -146,6 +150,7 @@ test('模块心愿单严格限定主人私聊，拒绝群聊与非主人私聊',
 
     const ownerTools = h.getTools(privateOwner)
     assert.equal(ownerTools.length, 5)
+    assert.equal(h.getCommandCount(), 0)
     assert.ok(h.getReminder(privateOwner).includes('aura-tool-wish_propose'))
   } finally {
     rmSync(dir, { recursive: true, force: true })
@@ -213,7 +218,12 @@ test('脚本加载失败时自动回滚文件与配置并标记 failed', async (
     const proposeRoute = h.routes.get('POST /module-wish/propose')
     const approveRoute = h.routes.get('POST /module-wish/approve')
     const created = await proposeRoute({
-      body: { title: '坏脚本', scriptId: 'daily-hi', description: '测试回滚', code: VALID_CODE },
+      body: {
+        title: '坏脚本',
+        scriptId: 'daily-hi',
+        description: '测试回滚',
+        code: VALID_CODE,
+      },
     })
     assert.equal(created.ok, true)
 

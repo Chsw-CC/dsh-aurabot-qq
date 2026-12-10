@@ -1,5 +1,6 @@
 import { isSendReceipt } from '../bot/send-events.ts'
 import { RegistrationConflict } from '../module/conflict.ts'
+import { defaultAuthoritiesFor } from './overrides.ts'
 
 import type { SessionLike } from '../../types/core/session.ts'
 import { deliverMessage, runInteractiveCommand } from './prompt.ts'
@@ -9,6 +10,7 @@ import type {
   CommandHandler,
   CommandInfo,
   CommandOptions,
+  CommandOverrideConfig,
   LlmHandler,
   Middleware,
   MiddlewareOptions,
@@ -23,6 +25,7 @@ export type {
   CommandGrant,
   CommandHandler,
   CommandInfo,
+  CommandOverrideConfig,
   LlmHandler,
   Middleware,
   MiddlewareOptions,
@@ -38,6 +41,8 @@ export interface PipelineOptions extends Partial<PipelineConfig> {
   onError?: (info: PipelineErrorInfo) => void
 
   grant?: CommandGrant
+
+  getCommandOverrides?: () => Record<string, CommandOverrideConfig> | undefined
 }
 
 export const DEFAULT_CONFIG: PipelineConfig = {
@@ -54,25 +59,92 @@ interface Entry {
 
 const NOT_CONSUMED: PipelineResult = { handled: false, by: null }
 
+export function normalizeCommandName(raw: unknown): string {
+  return String(raw ?? '').trim()
+}
+
 export class Pipeline {
   private readonly entries: Entry[] = []
   private readonly commands = new Map<string, CommandOptions & { handler: CommandHandler }>()
   private llmHandler: LlmHandler | null = null
   private readonly onError?: (info: PipelineErrorInfo) => void
   private grant?: CommandGrant
+  private getCommandOverrides?: () => Record<string, CommandOverrideConfig> | undefined
+  private readonly cooldowns = new Map<string, number>()
   private seq = 0
   private readonly executing = new AsyncLocalStorage<boolean>()
   config: PipelineConfig = { ...DEFAULT_CONFIG }
 
   constructor(options: PipelineOptions = {}) {
-    const { onError, grant, ...config } = options
+    const { onError, grant, getCommandOverrides, ...config } = options
     this.config = { ...DEFAULT_CONFIG, ...config }
     this.onError = onError
     this.grant = grant
+    this.getCommandOverrides = getCommandOverrides
   }
 
   setGrant(grant: CommandGrant | undefined): void {
     this.grant = grant
+  }
+
+  setCommandOverrides(
+    fn: (() => Record<string, CommandOverrideConfig> | undefined) | undefined,
+  ): void {
+    this.getCommandOverrides = fn
+  }
+
+  private overrideOf(primary: string): CommandOverrideConfig | undefined {
+    const map = this.getCommandOverrides?.()
+    return map?.[primary]
+  }
+
+  private primaryNames(): string[] {
+    const out = new Set<string>()
+    for (const [name, entry] of this.commands) {
+      out.add(entry.primary || name)
+    }
+    return [...out]
+  }
+
+  private disabledSetOf(primary: string): Set<string> {
+    const list = this.overrideOf(primary)?.disabledNames ?? []
+    return new Set(list.map((item) => normalizeCommandName(item).toLowerCase()).filter(Boolean))
+  }
+
+  private triggerNamesOf(primary: string): string[] {
+    const main = this.commands.get(primary)
+    if (!main) return []
+    const disabled = this.disabledSetOf(primary)
+    const raw = [primary, ...(main.aliases ?? []), ...(this.overrideOf(primary)?.aliases ?? [])]
+    const seen = new Set<string>()
+    const out: string[] = []
+    for (const item of raw) {
+      const trimmed = normalizeCommandName(item)
+      if (!trimmed) continue
+      const lower = trimmed.toLowerCase()
+      if (disabled.has(lower) || seen.has(lower)) continue
+      seen.add(lower)
+      out.push(trimmed)
+    }
+    return out
+  }
+
+  private resolveActiveCommand(
+    candidate: string,
+    session: PipelineSession,
+    filtered: boolean,
+  ): { primary: string; trigger: string } | null {
+    if (!candidate) return null
+    const lower = candidate.toLowerCase()
+    for (const primary of this.primaryNames()) {
+      const triggers = this.triggerNamesOf(primary)
+      const exact = triggers.find((item) => item === candidate)
+      const matched = exact ?? triggers.find((item) => item.toLowerCase() === lower)
+      if (matched && this.matches(primary, session, filtered)) {
+        return { primary, trigger: matched }
+      }
+    }
+    return null
   }
 
   list(session?: PipelineSession, instance?: string): CommandInfo[] {
@@ -83,7 +155,12 @@ export class Pipeline {
       const owner = this.commands.get(primary) ?? entry
       if (instance && (owner.instance ?? owner.module) !== instance) continue
       const info = this.infoOf(primary)
-      if (session && !(this.matches(primary, session) && this.allowed(session, info))) continue
+      if (
+        session &&
+        (!this.triggerNamesOf(primary).length ||
+          !(this.matches(primary, session) && this.allowed(session, info)))
+      )
+        continue
       out.set(primary, info)
     }
     return [...out.values()]
@@ -93,24 +170,65 @@ export class Pipeline {
     const entry = this.commands.get(name)!
     const primary = entry.primary || name
     const main = this.commands.get(primary) ?? entry
+    const override = this.overrideOf(primary)
+    const declaredAliases = [...(main.aliases ?? [])]
+    const disabled = this.disabledSetOf(primary)
+    const mergedAliases = [
+      ...new Set(
+        [...declaredAliases, ...(override?.aliases ?? [])].filter(
+          (alias) => alias && alias !== primary && !disabled.has(alias.toLowerCase()),
+        ),
+      ),
+    ]
+    const authorities = Array.isArray(override?.authorities)
+      ? [...override.authorities]
+      : defaultAuthoritiesFor(main.authority ?? 1)
     return {
       name: primary,
-      aliases: main.aliases ?? [],
+      aliases: mergedAliases,
+      declaredAliases,
+      disabledNames: override?.disabledNames ? [...override.disabledNames] : [],
+      cooldownSec: override?.cooldownSec ?? 0,
+      authorities,
+      ...(override ? { override } : {}),
       description: main.description ?? '',
       ...(main.examples?.length && { examples: [...main.examples] }),
       ...(main.usage && { usage: main.usage }),
       authority: main.authority ?? 1,
       module: main.module ?? '',
+      ...(main.instance ? { instance: main.instance } : {}),
+      ...(main.bypassInboundAccess ? { bypassInboundAccess: true } : {}),
+      ...(main.silentUnpermitted ? { silentUnpermitted: true } : {}),
     }
   }
 
   private allowed(session: PipelineSession, info: CommandInfo): boolean {
+    if (Array.isArray(info.override?.authorities)) {
+      const level = session.authority ?? 1
+      return info.override.authorities.includes(level)
+    }
     if ((session.authority ?? 1) >= info.authority) return true
     try {
       return Boolean(this.grant?.(session, info))
     } catch {
       return false
     }
+  }
+
+  private checkCooldown(session: PipelineSession, info: CommandInfo): boolean {
+    const sec = info.cooldownSec ?? 0
+    if (sec <= 0) return true
+    const key = `${info.name}\0${session.bot?.platform ?? ''}\0${session.channelId ?? ''}\0${session.userId ?? ''}`
+    const now = Date.now()
+    const last = this.cooldowns.get(key) ?? 0
+    if (last > 0 && now - last < sec * 1000) return false
+    if (this.cooldowns.size > 2000) {
+      for (const [k, ts] of this.cooldowns) {
+        if (now - ts > 86400 * 1000) this.cooldowns.delete(k)
+      }
+    }
+    this.cooldowns.set(key, now)
+    return true
   }
 
   use(fn: Middleware, options: MiddlewareOptions = {}): () => void {
@@ -127,20 +245,31 @@ export class Pipeline {
   }
 
   command(name: string, handler: CommandHandler, options: CommandOptions = {}): () => void {
+    const cleanName = normalizeCommandName(name)
+    if (!cleanName) throw new Error('指令名不能为空')
+    const cleanPrimary = options.primary ? normalizeCommandName(options.primary) : undefined
+    const cleanAliases = Array.isArray(options.aliases)
+      ? [...new Set(options.aliases.map((item) => normalizeCommandName(item)).filter(Boolean))]
+      : undefined
     for (const [registered, existing] of this.commands) {
-      if (registered.toLowerCase() === name.toLowerCase()) {
+      if (registered.toLowerCase() === cleanName.toLowerCase()) {
         throw new RegistrationConflict(
           '指令',
-          name,
+          cleanName,
           existing.instance || existing.module || 'core',
           options.instance || options.module || 'core',
         )
       }
     }
-    const entry = { ...options, handler }
-    this.commands.set(name, entry)
+    const entry = {
+      ...options,
+      ...(cleanPrimary ? { primary: cleanPrimary } : {}),
+      ...(cleanAliases ? { aliases: cleanAliases } : {}),
+      handler,
+    }
+    this.commands.set(cleanName, entry)
     return () => {
-      if (this.commands.get(name) === entry) this.commands.delete(name)
+      if (this.commands.get(cleanName) === entry) this.commands.delete(cleanName)
     }
   }
 
@@ -155,8 +284,12 @@ export class Pipeline {
     return ['command', ...this.entries.map((e) => e.name), 'llm']
   }
 
-  parseCommand(content: string): { prefix: string | null; command: string; args: string } {
-    const text = String(content ?? '')
+  parseCommand(content: string): {
+    prefix: string | null
+    command: string
+    args: string
+  } {
+    const text = String(content ?? '').trimStart()
     for (const prefix of this.config.commandPrefixes) {
       if (prefix === null) continue
       if (prefix && text.startsWith(prefix)) {
@@ -167,10 +300,55 @@ export class Pipeline {
     }
 
     const { command, args } = splitWord(text.trimStart())
-    const name = this.commands.has(command) ? command : command.toLowerCase()
-    if (this.config.commandPrefixes.includes(null) && this.commands.has(name))
-      return { prefix: null, command: name, args }
+    const resolved = this.resolveActiveCommand(command, { content: text }, false)
+    if (this.config.commandPrefixes.includes(null) && resolved)
+      return { prefix: null, command: resolved.trigger, args }
     return { prefix: null, command: '', args: '' }
+  }
+
+  private async runMatchedCommand(
+    session: PipelineSession,
+    parsed: {
+      command: string
+      trigger: string
+      args: string
+      prefixed: boolean
+    },
+  ): Promise<PipelineResult | null> {
+    const entry = this.commands.get(parsed.command)!
+    const info = this.infoOf(parsed.command)
+    if (!this.allowed(session, info)) {
+      if (parsed.prefixed || info.silentUnpermitted || Array.isArray(info.override?.authorities)) {
+        return { handled: true, by: 'command' }
+      }
+      return null
+    }
+    if (!this.checkCooldown(session, info)) {
+      return { handled: true, by: 'command' }
+    }
+    try {
+      const { waiting, value } = await runInteractiveCommand(
+        () => entry.handler(session, parsed.args, parsed.trigger),
+        (error) => this.report('command', error),
+      )
+      if (waiting || !this.config.middlewareAfterCommand)
+        return {
+          handled: true,
+          by: 'command',
+          value: isSendReceipt(value) ? undefined : value,
+        }
+      return null
+    } catch (error) {
+      this.report('command', error)
+      return { handled: true, by: 'command', error: messageOf(error) }
+    }
+  }
+
+  async dispatchCommandOnly(session: PipelineSession): Promise<PipelineResult> {
+    const parsed = this.findCommand(session)
+    if (!parsed) return NOT_CONSUMED
+    const handled = await this.runMatchedCommand(session, parsed)
+    return handled ?? NOT_CONSUMED
   }
 
   async dispatch(session: PipelineSession): Promise<PipelineResult> {
@@ -179,21 +357,8 @@ export class Pipeline {
 
     const parsed = this.findCommand(session)
     if (parsed) {
-      const { handler } = this.commands.get(parsed.command)!
-      if (!this.allowed(session, this.infoOf(parsed.command))) {
-        if (parsed.prefixed) return { handled: true, by: 'command' }
-      } else
-        try {
-          const { waiting, value } = await runInteractiveCommand(
-            () => handler(session, parsed.args, parsed.command),
-            (error) => this.report('command', error),
-          )
-          if (waiting || !this.config.middlewareAfterCommand)
-            return { handled: true, by: 'command', value: isSendReceipt(value) ? undefined : value }
-        } catch (error) {
-          this.report('command', error)
-          return { handled: true, by: 'command', error: messageOf(error) }
-        }
+      const handled = await this.runMatchedCommand(session, parsed)
+      if (handled) return handled
     }
 
     const result = await this.run(0, session)
@@ -201,7 +366,11 @@ export class Pipeline {
 
     if (!this.llmHandler) return NOT_CONSUMED
     try {
-      return { handled: true, by: 'llm', value: await this.llmHandler(session) }
+      return {
+        handled: true,
+        by: 'llm',
+        value: await this.llmHandler(session),
+      }
     } catch (error) {
       this.report('llm', error)
       return { handled: true, by: 'llm', error: messageOf(error) }
@@ -219,24 +388,85 @@ export class Pipeline {
     return found ? this.infoOf(found.command) : null
   }
 
+  resolveSession(session: PipelineSession, filtered = false): CommandInfo | null {
+    const found = this.findCommand(session, filtered)
+    return found ? this.infoOf(found.command) : null
+  }
+
+  private extractCommandText(session: PipelineSession): string {
+    const elements = session.elements
+    const selfId = String(session.selfId ?? session.bot?.selfId ?? '')
+    if (Array.isArray(elements) && elements.length) {
+      let index = 0
+      let strippedAt = false
+      while (index < elements.length) {
+        const el = elements[index]
+        if (el.type === 'text' && !String(el.attrs?.content ?? '').trim()) {
+          index++
+          continue
+        }
+        if (
+          el.type === 'at' &&
+          el.attrs?.type !== 'all' &&
+          (!selfId || String(el.attrs?.id ?? '') === selfId)
+        ) {
+          strippedAt = true
+          index++
+          continue
+        }
+        break
+      }
+      if (strippedAt) {
+        const rest = elements
+          .slice(index)
+          .filter((el) => el.type === 'text')
+          .map((el) => String(el.attrs?.content ?? ''))
+          .join('')
+          .trimStart()
+        if (rest) return rest
+      }
+    }
+    let raw = String(session.content ?? '').trimStart()
+    while (raw.startsWith('<at ')) {
+      const match = raw.match(/^<at\b([^>]*?)\/>/)
+      if (!match) break
+      const attrs = match[1] || ''
+      if (/\btype\s*=\s*["']all["']/i.test(attrs)) break
+      const idMatch = attrs.match(/\bid\s*=\s*["']([^"']+)["']/i)
+      if (selfId && idMatch && idMatch[1] !== selfId) break
+      raw = raw.slice(match[0].length).trimStart()
+    }
+    return raw
+  }
+
   private findCommand(
     session: PipelineSession,
     filtered = true,
-  ): { command: string; args: string; prefixed: boolean } | null {
-    const text = String(session.content ?? '')
+  ): {
+    command: string
+    trigger: string
+    args: string
+    prefixed: boolean
+  } | null {
+    const text = this.extractCommandText(session)
 
     for (const prefix of this.config.commandPrefixes) {
       if (!prefix) continue
-      const head = prefix === '/' && text.startsWith('／') ? '／' : prefix
-      if (!text.startsWith(head)) continue
-      const found = this.lookup(text.slice(head.length).trimStart(), session, filtered)
+      if (!text.startsWith(prefix)) continue
+      const found = this.lookup(text.slice(prefix.length).trimStart(), session, filtered)
       if (found) return { ...found, prefixed: true }
     }
 
     if (this.config.commandPrefixes.includes(null)) {
       const { command, args } = splitWord(text.trimStart())
-      const name = this.matches(command, session, filtered) ? command : command.toLowerCase()
-      if (this.matches(name, session, filtered)) return { command: name, args, prefixed: false }
+      const resolved = this.resolveActiveCommand(command, session, filtered)
+      if (resolved)
+        return {
+          command: resolved.primary,
+          trigger: resolved.trigger,
+          args,
+          prefixed: false,
+        }
     }
     return null
   }
@@ -245,18 +475,28 @@ export class Pipeline {
     rest: string,
     session: PipelineSession,
     filtered: boolean,
-  ): { command: string; args: string } | null {
+  ): { command: string; trigger: string; args: string } | null {
     const { command, args } = splitWord(rest)
-    if (this.matches(command, session, filtered)) return { command, args }
-    const lower = command.toLowerCase()
-    if (lower !== command && this.matches(lower, session, filtered)) return { command: lower, args }
-    const glued = [...this.commands.keys()]
-      .filter(
-        (name) =>
-          /[一-龥]/.test(name) && command.startsWith(name) && this.matches(name, session, filtered),
-      )
-      .sort((a, b) => b.length - a.length)[0]
-    return glued ? { command: glued, args: rest.slice(glued.length).trim() } : null
+    const resolved = this.resolveActiveCommand(command, session, filtered)
+    if (resolved) return { command: resolved.primary, trigger: resolved.trigger, args }
+    const gluedCandidates: Array<{ primary: string; trigger: string }> = []
+    for (const primary of this.primaryNames()) {
+      if (!this.matches(primary, session, filtered)) continue
+      for (const trigger of this.triggerNamesOf(primary)) {
+        if (/[一-龥]/.test(trigger) && command.startsWith(trigger)) {
+          gluedCandidates.push({ primary, trigger })
+        }
+      }
+    }
+    gluedCandidates.sort((a, b) => b.trigger.length - a.trigger.length)
+    const glued = gluedCandidates[0]
+    return glued
+      ? {
+          command: glued.primary,
+          trigger: glued.trigger,
+          args: rest.slice(glued.trigger.length).trim(),
+        }
+      : null
   }
 
   private matches(command: string, session: PipelineSession, filtered = true): boolean {

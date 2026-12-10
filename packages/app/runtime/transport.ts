@@ -98,6 +98,7 @@ export function createTransport({
   )
   const pipeline = new Pipeline({
     onError: ({ stage, error }) => log.warn('管线 ' + stage + ' 出错', String(error)),
+    getCommandOverrides: () => getConfig().commands,
   })
   pipeline.onLlm(respond)
 
@@ -133,6 +134,36 @@ export function createTransport({
       const scope = { platform: bot.platform, botId: bot.id }
       const membership = listMembership(gate ?? defaultInboundAccess, bot, message)
       if (membership !== 'whitelisted') {
+        const ownerLevel = directory.authority(scope, message)
+        if (ownerLevel >= 5 && message.type !== 'private') {
+          const cfg = getConfig()
+          pipeline.config = {
+            commandPrefixes: commandPrefixesOf(cfg),
+            middlewareAfterCommand: !!cfg.middlewareAfterCommand,
+          }
+          const probe = inboundSession(bot, message, pipeline, undefined, ownerLevel)
+          const matched = pipeline.resolveSession(probe)
+          if (matched?.bypassInboundAccess) {
+            const authority = await directory.observe(scope, message)
+            if (authority >= 5) {
+              const session = inboundSession(
+                bot,
+                message,
+                pipeline,
+                undefined,
+                authority,
+                (userId, level) =>
+                  directory.authorize(
+                    scope,
+                    { type: message.type, channelId: message.channelId, userId: message.userId },
+                    userId,
+                    level,
+                  ),
+              )
+              return await pipeline.dispatchCommandOnly(session)
+            }
+          }
+        }
         if (membership === 'blacklisted') await directory.observe(scope, message)
         else if (
           addressedToBot(

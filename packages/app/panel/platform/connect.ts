@@ -9,11 +9,7 @@ import { accountSessionFile } from './bilibili-session.ts'
 import { writeSession } from '../../../adapters/bilibili/src/session.ts'
 import { biliQrFailureMessage, startBiliQr } from '../../../adapters/bilibili/src/qr.ts'
 import { qqScanSessions } from '../../../adapters/qq/qq-official/src/qr.ts'
-import {
-  checkNapukettoEnv,
-  createNapukettoInstaller,
-  napukettoScanSessions,
-} from '../../../adapters/qq/onebot-v11/src/napuketto.ts'
+import { createNotRainMeowController } from '../../../adapters/qq/onebot-v11/src/notrainmeow.ts'
 import { redact } from '../../../../src/core/support/log/redact.ts'
 import { sandboxAdapterId } from '../../../../src/core/bot/sandbox.ts'
 import { isDeepStrictEqual } from 'node:util'
@@ -32,8 +28,7 @@ type Data = Record<string, unknown>
 interface Options {
   biliScans?: ReturnType<typeof qqScanSessions>
   qqScans?: ReturnType<typeof qqScanSessions>
-  napukettoScans?: ReturnType<typeof napukettoScanSessions>
-  napukettoInstaller?: ReturnType<typeof createNapukettoInstaller>
+  notRainMeow?: ReturnType<typeof createNotRainMeowController>
   pairing?: OwnerPairing
   http: ReturnType<typeof createHttp>
   mods: ReturnType<typeof createModules>
@@ -58,9 +53,34 @@ export function registerConnectionRoutes({
   onReloadError,
   qqScans = qqScanSessions(),
   biliScans = qqScanSessions(startBiliQr, biliQrFailureMessage),
-  napukettoScans = napukettoScanSessions(),
-  napukettoInstaller = createNapukettoInstaller(),
+  notRainMeow,
 }: Options) {
+  const nrm =
+    notRainMeow ||
+    createNotRainMeowController({
+      getGithubOptions: () => getConfig().github,
+      lookupNickname: (uin) => {
+        const live = adapterRegistry
+          .connections()
+          .find((row) => row.platform === 'qq' && row.selfId === uin && row.nickname)
+        if (live?.nickname) return live.nickname
+        const cfg = getConfig()
+        for (const id of ['adapter-onebot-notrainmeow', 'adapter-onebot']) {
+          const baseProfile = botProfiles?.get(id)
+          if (baseProfile?.selfId === uin && baseProfile.name) return baseProfile.name
+          const rows = Array.isArray(record(cfg.ext[id]).instances)
+            ? (record(cfg.ext[id]).instances as unknown[]).map(record)
+            : []
+          for (const item of rows) {
+            const itemId = String(item.id ?? item.name ?? '').trim()
+            if (!itemId) continue
+            const p = botProfiles?.get(instanceKey(id, itemId))
+            if (p?.selfId === uin && p.name) return p.name
+          }
+        }
+        return ''
+      },
+    })
   let catalogRevision = -1
   let catalog: ReturnType<typeof mods.adapterCatalog.list> = []
   function connections() {
@@ -95,7 +115,11 @@ export function registerConnectionRoutes({
         (cfg.modules[adapter.id]?.instanceBotIds?.includes(adapter.id) ||
           adapter.fields.some((field) => Object.hasOwn(base, field.key)))
       )
-        instances.unshift({ id: '', enabled, config: base })
+        instances.unshift({
+          id: '',
+          enabled: enabled !== false && cfg.modules[adapter.id]?.baseEnabled !== false,
+          config: base,
+        })
       for (const item of instances) {
         const instance = item.id ? instanceKey(adapter.id, String(item.id)) : adapter.id
         configured.add(instance)
@@ -134,7 +158,10 @@ export function registerConnectionRoutes({
         selfId,
         ...(nickname ? { nickname } : {}),
         ...(avatar ? { avatar } : {}),
-        ...(appId && { appId, nickname: nickname === selfId ? undefined : nickname }),
+        ...(appId && {
+          appId,
+          nickname: nickname === selfId ? undefined : nickname,
+        }),
         instanceScoped:
           cfg.modules[row.instance.split('@')[0]]?.instanceBotIds?.includes(row.instance) === true,
         adapterEnabled: !disabled.has(row.instance),
@@ -142,19 +169,71 @@ export function registerConnectionRoutes({
       }
     })
   }
-  http.route('/panel/connections', () => ({ ok: true, connections: connections() }))
-  http.route('/panel/qq-napuketto/env', () => ({
+  http.route('/panel/connections', () => ({
     ok: true,
-    env: checkNapukettoEnv(),
-    install: napukettoInstaller.snapshot(),
+    connections: connections(),
   }))
-  http.route('/panel/qq-napuketto/install', async (req) => {
+  http.route('/panel/qq-notrainmeow/status', () => ({
+    ok: true,
+    status: nrm.snapshot(),
+  }))
+  http.route('/panel/qq-notrainmeow/init', async (req) => {
     if (req.method !== 'POST') return fail('请使用 POST')
-    void napukettoInstaller.install()
-    return {
-      ok: true,
-      env: checkNapukettoEnv(),
-      install: napukettoInstaller.snapshot(),
+    const status = await nrm.start()
+    return { ok: true, status }
+  })
+  http.route('/panel/qq-notrainmeow/cancel', async (req) => {
+    if (req.method !== 'POST') return fail('请使用 POST')
+    const status = nrm.cancel()
+    return { ok: true, status }
+  })
+  http.route('/panel/qq-notrainmeow/processes', async (req) => {
+    if (req.method !== 'POST') return fail('请使用 POST')
+    try {
+      const status = await nrm.refreshProcesses()
+      return { ok: true, status }
+    } catch (error) {
+      return fail(error instanceof Error ? error.message : '读取 QQ 进程失败')
+    }
+  })
+  http.route('/panel/qq-notrainmeow/launch-qq', async (req) => {
+    if (req.method !== 'POST') return fail('请使用 POST')
+    try {
+      const { result, status } = await nrm.launchQq()
+      return { ok: result.ok, message: result.message || '', status }
+    } catch (error) {
+      return fail(error instanceof Error ? error.message : '启动 QQ 失败')
+    }
+  })
+  http.route('/panel/qq-notrainmeow/inject', async (req) => {
+    if (req.method !== 'POST') return fail('请使用 POST')
+    const { pid, requestId } = record(await http.readBody(req))
+    const numericPid = Number(pid)
+    if (!Number.isFinite(numericPid) || numericPid <= 0) return fail('无效的 QQ 进程 PID')
+    try {
+      const injected = await nrm.inject(numericPid)
+      const connected = (await connectAccount({
+        adapterId: 'adapter-onebot-notrainmeow',
+        platform: 'qq',
+        phase: 'connect',
+        newAccount: true,
+        revise: true,
+        requestId,
+        settings: {
+          selfId: injected.uin,
+        },
+      })) as { ok?: boolean; message?: string; instance?: string }
+      if (!connected.ok) return fail(connected.message || '接入机器人失败')
+      return {
+        ok: true,
+        instance: connected.instance,
+        uin: injected.uin,
+        nickname: injected.nickname,
+        wsUrl: injected.wsUrl,
+        status: nrm.snapshot(),
+      }
+    } catch (error) {
+      return fail(error instanceof Error ? error.message : '注入 QQ 进程失败')
     }
   })
   const scanRoutes = [
@@ -170,17 +249,11 @@ export function registerConnectionRoutes({
       platform: 'bilibili',
       scans: biliScans,
     },
-    {
-      path: '/panel/qq-napuketto/scan',
-      adapterId: 'adapter-onebot',
-      platform: 'qq',
-      scans: napukettoScans,
-    },
   ]
   for (const { path, adapterId, platform, scans } of scanRoutes)
     http.route(path, async (req) => {
       if (req.method !== 'POST') return fail('请使用 POST')
-      const { action, ticket, requestId, force } = await http.readBody(req)
+      const { action, ticket, requestId } = await http.readBody(req)
       if (action === 'start') {
         const onConnected = (scanTicket: string) =>
           connectAccount({
@@ -194,10 +267,7 @@ export function registerConnectionRoutes({
           })
         return {
           ok: true,
-          ticket:
-            scans === napukettoScans
-              ? napukettoScans.start(String(requestId || ''), onConnected, Boolean(force))
-              : scans.start(String(requestId || ''), onConnected),
+          ticket: scans.start(String(requestId || ''), onConnected),
         }
       }
       if (typeof ticket !== 'string') return fail('缺少扫码会话')
@@ -255,7 +325,10 @@ export function registerConnectionRoutes({
         )
           credential = saved.token
       }
-      return { ok: true, logins: await discoverSatoriLogins(endpoint, credential) }
+      return {
+        ok: true,
+        logins: await discoverSatoriLogins(endpoint, credential),
+      }
     } catch {
       return fail('无法读取登录账号，请检查服务地址、访问令牌和服务端连接。')
     }
@@ -266,7 +339,10 @@ export function registerConnectionRoutes({
     if (!adapter) return fail('请选择已安装的平台适配器')
     const { validate, normalize, ...form } = adapter
     const settings = publicPluginSettings(getConfig().ext, new Map([[adapter.id, adapter.fields]]))
-    return { ok: true, adapter: { ...form, settings: settings[adapter.id] ?? {} } }
+    return {
+      ok: true,
+      adapter: { ...form, settings: settings[adapter.id] ?? {} },
+    }
   })
   http.route('/panel/connect/remove', async (req) => {
     if (req.method !== 'POST') return fail('请使用 POST')
@@ -354,7 +430,10 @@ export function registerConnectionRoutes({
       }),
       owners: cfg.owners.filter((owner) => !removedScope(owner)),
     })
-    mods.disposeBotScopes?.({ adapterInstance: instance, matchesScope: removedScope })
+    mods.disposeBotScopes?.({
+      adapterInstance: instance,
+      matchesScope: removedScope,
+    })
     void botProfiles?.remove(instance)
     if (id === 'adapter-bilibili') {
       const uid = suffix
@@ -461,7 +540,7 @@ export function registerConnectionRoutes({
     if (
       body.phase !== 'persona' &&
       body.newAccount === true &&
-      id === 'adapter-onebot' &&
+      (id === 'adapter-onebot' || id === 'adapter-onebot-notrainmeow') &&
       !body.scanTicket &&
       !/^\d+$/.test(String(input.selfId || '').trim())
     )
@@ -532,18 +611,6 @@ export function registerConnectionRoutes({
       if (id === 'adapter-bilibili' && 'appId' in credential) {
         input.selfId = credential.appId
         sessionCookie = credential.clientSecret
-      } else if (id === 'adapter-onebot') {
-        const nap = credential as {
-          selfId: string
-          wsUrl: string
-          wsToken: string
-          accountDir: string
-        }
-        input.connectionMode = 'napuketto'
-        input.selfId = nap.selfId
-        input.wsUrl = nap.wsUrl
-        input.wsToken = nap.wsToken
-        input.napukettoAccountDir = nap.accountDir
       } else Object.assign(input, credential)
     }
     if (id === 'adapter-bilibili' && body.newAccount === true) {
@@ -594,13 +661,16 @@ export function registerConnectionRoutes({
       config: { ...record(row?.config), ...input },
     }
     const settings = instance
-      ? { instances: row ? rows.map((r) => (r === row ? changes : r)) : [...rows, changes] }
+      ? {
+          instances: row ? rows.map((r) => (r === row ? changes : r)) : [...rows, changes],
+        }
       : input
     const moduleSwitch = {
       enabled: true,
       ...(instance && id === 'adapter-qq-official' && !old.appId && { baseDisabled: true }),
       ...(!instance && {
         baseDisabled: false,
+        baseEnabled: true,
         ...(typeof requestId === 'string' && { baseCreationId: requestId }),
       }),
     }
@@ -648,7 +718,9 @@ export function registerConnectionRoutes({
     if (file && revising) {
       const previousUid = instance ? record(row?.config).selfId : old.selfId
       if (previousUid && previousUid !== input.selfId)
-        rmSync(accountSessionFile(instance || '', String(previousUid)), { force: true })
+        rmSync(accountSessionFile(instance || '', String(previousUid)), {
+          force: true,
+        })
     }
 
     if (typeof body.scanTicket === 'string' && body.phase !== 'connect')
@@ -656,7 +728,12 @@ export function registerConnectionRoutes({
     const bot = connections().find(
       (b) => b.instance === key && (!b.platform || b.platform === platform),
     )
-    return { ok: true, state: bot?.status || 'waiting', instance: key, platform }
+    return {
+      ok: true,
+      state: bot?.status || 'waiting',
+      instance: key,
+      platform,
+    }
   }
   return connections
 }

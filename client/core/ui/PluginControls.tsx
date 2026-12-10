@@ -69,7 +69,13 @@ export function PluginControls({
     try {
       await probeService(
         service.key || mod.id,
-        chosen ? { platform: chosen.platform, botId: chosen.id, selfId: chosen.selfId } : undefined,
+        chosen
+          ? {
+              platform: chosen.platform,
+              botId: chosen.id,
+              selfId: chosen.selfId,
+            }
+          : undefined,
       )
     } finally {
       setBusy(false)
@@ -77,10 +83,27 @@ export function PluginControls({
   }
   const slot = scriptSlots[mod.id]
   const scripts = useLocalScripts(Boolean(slot), st.config?.local)
+  const reusableAdapter = Boolean(mod.reusable && mod.kind === 'adapter')
+  const savedInstances = Array.isArray(st.config?.ext?.[mod.id]?.instances)
+    ? st.config.ext[mod.id].instances
+    : []
+  const savedInstance = instance ? savedInstances.find((row) => row.id === instance) : null
+  const switchOn = reusableAdapter
+    ? instance
+      ? pluginEnabled(mod) && savedInstance?.enabled !== false
+      : pluginEnabled(mod) && mod.baseEnabled !== false
+    : pluginEnabled(mod)
+  const switchLabel = reusableAdapter
+    ? instance || savedInstances.length > 0
+      ? '启用此实例'
+      : '插件总开关'
+    : instance
+      ? '整个插件'
+      : '插件总开关'
   const toggle = async (enabled) => {
     setBusy(true)
     try {
-      await changePlugin(mod, enabled)
+      await changePlugin(mod, enabled, instance || '')
     } catch (error) {
       toast(error.message, 'err')
     } finally {
@@ -151,16 +174,18 @@ export function PluginControls({
       <ScriptTakeover script={scripts.find((item) => item.slot === slot)} />
       {mod.locked ? null : (
         <label>
-          {instance ? '整个插件' : '插件总开关'}
+          {switchLabel}
           <Switch
-            on={pluginEnabled(mod)}
+            on={switchOn}
             disabled={busy}
             title={
-              mod.serviceState
-                ? '手动开启时会实际测试服务，可能消耗额度'
-                : instance
-                  ? '同时启停此插件的所有实例'
-                  : '插件总开关'
+              reusableAdapter
+                ? '仅启停当前适配器实例，不影响其他账号'
+                : mod.serviceState
+                  ? '手动开启时会实际测试服务，可能消耗额度'
+                  : instance
+                    ? '同时启停此插件的所有实例'
+                    : '插件总开关'
             }
             onChange={toggle}
           />

@@ -12,6 +12,7 @@ import {
 } from '../../core/nav-order.ts'
 import { settingsGroupOfTab } from '../../core/Navigation.tsx'
 import { navIcon } from '../../core/ui/icons.ts'
+import { confirmAction } from '../../core/ui/dialog.ts'
 import { Btn, Card } from '../../core/ui/ui.ts'
 
 const UNARCHIVE_ICON =
@@ -72,8 +73,12 @@ export function ArchiveBox({ navTabs = [], go, markTab, toast }: any) {
     toast?.(`已将「${label}」移回「${group}」分组底部`, 'ok')
   }
 
-  const unarchiveAll = () => {
+  const unarchiveAll = async () => {
     if (!total) return
+    const confirmed = await confirmAction(
+      `确定将收纳箱中的全部 ${total} 个插件入口移回各自原分组的底部吗？`,
+    )
+    if (!confirmed) return
     let nextOrder = readOrder()
     for (const { group, ids } of grouped) {
       for (const id of ids) {
@@ -151,7 +156,11 @@ export function ArchiveBox({ navTabs = [], go, markTab, toast }: any) {
                               onClick={() => unarchive(group, id)}
                             >
                               <span
-                                style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 4,
+                                }}
                               >
                                 <span
                                   style={{

@@ -10,6 +10,8 @@ import type { PersonaBinding } from '../../../persona/bindings.ts'
 import { consoleNetworkDefaults } from '../listen.ts'
 import { GLOBAL_CONFIG_DEFAULTS } from '../global.ts'
 import type { BotOverrideTable } from '../bot-overrides.ts'
+import type { CommandOverrideConfig } from '../../../types/plugin/pipeline.ts'
+import type { PluginFilterConfig } from '../../module/filter.ts'
 
 export interface BaseUrlOption {
   name: string
@@ -35,6 +37,7 @@ export type TabPrefs = Record<string, unknown>
 export interface ModuleSwitch {
   removed?: boolean
   enabled?: boolean
+  baseEnabled?: boolean
   baseDisabled?: boolean
   baseCreationId?: string
   instanceBotIds?: string[]
@@ -80,10 +83,16 @@ export const DEFAULTS = {
   approvalViaChat: true,
   approvalTimeoutSec: 300,
   whitelistLevel: 'owner' as 'off' | 'owner',
-  capabilityAllow: { image: [] as string[], song: [] as string[], video: [] as string[] },
+  capabilityAllow: {
+    image: [] as string[],
+    song: [] as string[],
+    video: [] as string[],
+  },
   commandAllow: Object.fromEntries(
     DELEGATED_COMMANDS.map((name) => [name, [] as string[]]),
   ) as Record<string, string[]>,
+  commands: {} as Record<string, CommandOverrideConfig>,
+  pluginFilters: {} as Record<string, PluginFilterConfig>,
   longTasks: true,
 
   subagentBackground: false,
@@ -94,7 +103,12 @@ export const DEFAULTS = {
 
   security: { dangerConfirm: true, ssrfMode: 'loose', lanFileDirectory: '' },
 
-  browser: { useDshSidebar: false, executablePath: '', idleMinutes: 10, enableSearchTools: true },
+  browser: {
+    useDshSidebar: false,
+    executablePath: '',
+    idleMinutes: 10,
+    enableSearchTools: true,
+  },
   update: { unstable: false },
   modelConfirmed: false,
   setupGuideDismissed: false,
@@ -229,7 +243,12 @@ export const DEFAULTS = {
       fallback: 'windows',
     },
 
-    volcano: { apiKey: '', resourceId: '', voiceType: 'zh_female_vv_uranus_bigtts', speedRatio: 1 },
+    volcano: {
+      apiKey: '',
+      resourceId: '',
+      voiceType: 'zh_female_vv_uranus_bigtts',
+      speedRatio: 1,
+    },
 
     breeze: {
       mode: 'cloud',
@@ -326,10 +345,21 @@ export const DEFAULTS = {
     awakeTo: 23,
   },
 
-  mood: { enabled: true, halfLifeHours: 3, base: 60, emotions: defaultEmotions() },
+  mood: {
+    enabled: true,
+    halfLifeHours: 3,
+    base: 60,
+    emotions: defaultEmotions(),
+  },
 
   chat: {
-    triggers: { private: true, mention: true, quote: true, name: true, poke: false },
+    triggers: {
+      private: true,
+      mention: true,
+      quote: true,
+      name: true,
+      poke: false,
+    },
     seedHistory: true,
     seedHistoryCount: 20,
     everyStep: 'auto' as const,
@@ -339,7 +369,12 @@ export const DEFAULTS = {
     maxInputWaitSec: 50,
     thinkingGuard: { enabled: true },
     replyMarker: { enabled: false },
-    acpSanitize: { enabled: true, modelFallback: false, modelMaxChars: 800, modelTimeoutMs: 4000 },
+    acpSanitize: {
+      enabled: true,
+      modelFallback: false,
+      modelMaxChars: 800,
+      modelTimeoutMs: 4000,
+    },
   },
 
   conversationContext: { enabled: false },
@@ -423,7 +458,14 @@ export const DEFAULTS = {
       timeoutMs: 2000,
     },
 
-    assoc: { enabled: true, minSim: 0.45, limit: 4, recall: 3, hops: 2, hopDecay: 0.55 },
+    assoc: {
+      enabled: true,
+      minSim: 0.45,
+      limit: 4,
+      recall: 3,
+      hops: 2,
+      hopDecay: 0.55,
+    },
 
     recallTotal: 0,
 

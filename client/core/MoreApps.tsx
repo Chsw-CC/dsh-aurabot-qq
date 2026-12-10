@@ -1,7 +1,23 @@
 import React from './ui/react.ts'
 import { useEffect, useRef, useState } from './ui/react.ts'
 
-export function MoreApps({ entry, children, active, route }) {
+export function MoreApps({
+  entry = null,
+  label = '更多',
+  icon = null,
+  badge = null,
+  children,
+  active,
+  route,
+}: {
+  entry?: any
+  label?: string
+  icon?: any
+  badge?: any
+  children: any
+  active: boolean
+  route: string
+}) {
   const row = useRef(null),
     trigger = useRef(null),
     panel = useRef(null),
@@ -55,6 +71,30 @@ export function MoreApps({ entry, children, active, route }) {
       window.removeEventListener('resize', hide)
     }
   }, [route])
+  useEffect(() => {
+    if (!open) return
+    const onOutside = (event: PointerEvent) => {
+      const target = event.target as Node | null
+      if (!target) return
+      if (row.current?.contains(target) || panel.current?.contains(target)) return
+      hide()
+    }
+    document.addEventListener('pointerdown', onOutside, true)
+    return () => document.removeEventListener('pointerdown', onOutside, true)
+  }, [open])
+  const toggleMenu = (event) => {
+    event.preventDefault()
+    event.stopPropagation()
+    if (panel.current.matches(':popover-open')) hide()
+    else show()
+  }
+  const handleKeyDown = (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault()
+      show()
+      panel.current.querySelector('button')?.focus()
+    }
+  }
   return (
     <div
       ref={row}
@@ -68,47 +108,77 @@ export function MoreApps({ entry, children, active, route }) {
         if (event.relatedTarget && !row.current.contains(event.relatedTarget)) hide()
       }}
     >
-      {entry}
-      <button
-        className="v2-more-toggle"
-        type="button"
-        ref={trigger}
-        title="更多应用"
-        aria-label="更多应用"
-        aria-expanded={open}
-        aria-controls="ab-more-apps"
-        popoverTarget="ab-more-apps"
-        onClick={(event) => {
-          event.preventDefault()
-          if (panel.current.matches(':popover-open')) hide()
-          else show()
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault()
-            show()
-            panel.current.querySelector('button')?.focus()
-          }
-        }}
-      >
-        <svg
-          aria-hidden="true"
-          width="14"
-          height="14"
-          viewBox="0 0 16 16"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.6"
-        >
-          <path d="m6 3.5 4.5 4.5L6 12.5" />
-        </svg>
-      </button>
+      {entry ? (
+        <>
+          {entry}
+          <button
+            className="v2-more-toggle"
+            type="button"
+            ref={trigger}
+            title="更多应用"
+            aria-label="更多应用"
+            aria-expanded={open}
+            aria-controls="ab-more-apps"
+            onClick={toggleMenu}
+            onKeyDown={handleKeyDown}
+          >
+            <svg
+              aria-hidden="true"
+              width="14"
+              height="14"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+            >
+              <path d="m6 3.5 4.5 4.5L6 12.5" />
+            </svg>
+          </button>
+        </>
+      ) : (
+        <div className="v2-item">
+          <button
+            type="button"
+            ref={trigger}
+            data-tab="more"
+            title={label}
+            aria-label={label}
+            aria-current={active ? 'page' : undefined}
+            aria-expanded={open}
+            aria-controls="ab-more-apps"
+            onClick={toggleMenu}
+            onKeyDown={handleKeyDown}
+          >
+            <span className="v2-symbol" aria-hidden>
+              {icon}
+            </span>
+            <span className="v2-label">{label}</span>
+            {badge}
+            <span
+              className="v2-more-chevron"
+              aria-hidden
+              style={{ marginLeft: 'auto', opacity: 0.65 }}
+            >
+              <svg
+                width="13"
+                height="13"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+              >
+                <path d="m6 3.5 4.5 4.5L6 12.5" />
+              </svg>
+            </span>
+          </button>
+        </div>
+      )}
       <div
         ref={panel}
         id="ab-more-apps"
-        popover="auto"
+        popover="manual"
         className="v2-more-menu"
-        aria-label="更多应用"
+        aria-label={label}
         onPointerEnter={cancelClose}
         onPointerLeave={leave}
         onClick={hide}

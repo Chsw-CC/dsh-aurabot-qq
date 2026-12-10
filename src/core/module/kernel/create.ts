@@ -22,6 +22,7 @@ import {
 import { writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { createPluginContext } from '../context/plugin-context.ts'
+import { matchesPluginFilter } from '../filter.ts'
 import { isSchema, Schema, schemaDefaults, schemaToSettings } from '../../config/shape/schema.ts'
 import { h } from '../../message/element/element.ts'
 ;(globalThis as { h?: typeof h }).h ??= h
@@ -288,7 +289,15 @@ export function createModules({
             [...live.keys()].flatMap((id) => {
               const state = probes.state(id)
               return state
-                ? [[id, { serviceState: state, serviceError: probes.reason(id) || '' }]]
+                ? [
+                    [
+                      id,
+                      {
+                        serviceState: state,
+                        serviceError: probes.reason(id) || '',
+                      },
+                    ],
+                  ]
                 : []
             }),
           )
@@ -455,7 +464,11 @@ export function createModules({
 
   function prepareDef(def) {
     return isSchema(def.config)
-      ? { ...def, settings: schemaToSettings(def.config), defaults: schemaDefaults(def.config) }
+      ? {
+          ...def,
+          settings: schemaToSettings(def.config),
+          defaults: schemaDefaults(def.config),
+        }
       : def
   }
 
@@ -463,7 +476,12 @@ export function createModules({
     if (disposed || !isEnabled(def.id) || pausedAdapter(def)) return null
     const id = def.id
     const instance = String(extra.instance || '').trim()
-    if (!instance && def.kind === 'adapter' && modCfg(id).baseDisabled) return null
+    if (
+      !instance &&
+      def.kind === 'adapter' &&
+      (modCfg(id).baseDisabled || modCfg(id).baseEnabled === false)
+    )
+      return null
     const key = instance ? instanceKey(id, instance) : id
     def = prepareDef(def)
     const rec: ModuleRecord = {
@@ -496,7 +514,10 @@ export function createModules({
           ...getConfig(),
           ext: {
             ...getConfig().ext,
-            [id]: { ...Object.fromEntries(missing.map((k) => [k, def.defaults[k]])), ...cur },
+            [id]: {
+              ...Object.fromEntries(missing.map((k) => [k, def.defaults[k]])),
+              ...cur,
+            },
           },
         })
     }
@@ -521,6 +542,10 @@ export function createModules({
         pipeline: core.pipeline,
         llm: core.llm,
         tts: core.tts,
+        sessionFilter:
+          source === 'user' && !builtinDefs.has(id) && def.filter !== false
+            ? (session) => matchesPluginFilter(getConfig().pluginFilters?.[id], session)
+            : undefined,
         startAdapter:
           core.adapters &&
           ((spec, config, signal) =>
@@ -615,11 +640,17 @@ export function createModules({
       const instances = (own.instances as any[]).map((item) =>
         (item.id ?? item.name) === rec.instance ? { ...item, enabled: false } : item,
       )
-      setConfig({ ...cfg, ext: { ...cfg.ext, [rec.id]: { ...own, instances } } })
+      setConfig({
+        ...cfg,
+        ext: { ...cfg.ext, [rec.id]: { ...own, instances } },
+      })
     } else {
       setConfig({
         ...cfg,
-        modules: { ...cfg.modules, [rec.id]: { ...cfg.modules[rec.id], enabled: false } },
+        modules: {
+          ...cfg.modules,
+          [rec.id]: { ...cfg.modules[rec.id], enabled: false },
+        },
       })
     }
     bumpNavigation()
@@ -717,7 +748,10 @@ export function createModules({
       if (!m.forkedFrom)
         setConfig({
           ...getConfig(),
-          modules: { ...getConfig().modules, [u.id]: { ...m, forkedFrom: b.version || version } },
+          modules: {
+            ...getConfig().modules,
+            [u.id]: { ...m, forkedFrom: b.version || version },
+          },
         })
     }
 
@@ -757,7 +791,13 @@ export function createModules({
     return (async () => {
       await Promise.all(starting)
       if (disposed) return
-      globalThis.aurabot = { version, apiVersion: API_VERSION, modules: publicHandle, Schema, h }
+      globalThis.aurabot = {
+        version,
+        apiVersion: API_VERSION,
+        modules: publicHandle,
+        Schema,
+        h,
+      }
       installDocs()
       await sync()
       if (disposed) return
@@ -853,7 +893,7 @@ export function createModules({
         fields.set(id, (def.settings ?? []) as SettingsField[])
         continue
       }
-      if (modCfg(id).baseDisabled) {
+      if (modCfg(id).baseDisabled || modCfg(id).baseEnabled === false) {
         let def = want === 'builtin' ? builtinDefs.get(id) : definitions.get(id)
         if (want === 'user' && u && (!def || userSeen.get(id)?.stamp !== stampOfTarget(u))) {
           try {
@@ -1015,6 +1055,9 @@ export function createModules({
     for (const [key, rec] of live) {
       if (
         !isEnabled(rec.moduleId) ||
+        (!rec.instance &&
+          rec.def.kind === 'adapter' &&
+          (modCfg(rec.moduleId).baseDisabled || modCfg(rec.moduleId).baseEnabled === false)) ||
         (rec.source === 'user' && !isUserOn()) ||
         pausedAdapter(rec.def)
       ) {
@@ -1075,6 +1118,7 @@ export function createModules({
       if (
         !force.includes(id) &&
         (modCfg(id).baseDisabled ||
+          modCfg(id).baseEnabled === false ||
           JSON.stringify(withoutInstances(beforeExt[id])) ===
             JSON.stringify(withoutInstances(nextExt[id])))
       ) {
@@ -1201,7 +1245,10 @@ export function createModules({
   async function removeModule(id, { purge = false }: RemoveModuleOptions = {}) {
     if (typeof id !== 'string' || !ID_RE.test(id)) return { ok: false, message: 'id 不对' }
     if (builtinDefs.get(id)?.kind === 'adapter')
-      return { ok: false, message: '内置适配器随框架提供，请在机器人页面删除对应实例' }
+      return {
+        ok: false,
+        message: '内置适配器随框架提供，请在机器人页面删除对应实例',
+      }
 
     const singleName = existsSync(join(userDir(), `${id}.js`))
       ? `${id}.js`
@@ -1339,7 +1386,10 @@ export function createModules({
 
   async function setBuiltinInstalled(id: string, installed: boolean, purge: boolean) {
     if (!installed && builtinDefs.get(id)?.kind === 'adapter')
-      return { ok: false, message: '内置适配器随框架提供，请在机器人页面删除对应实例' }
+      return {
+        ok: false,
+        message: '内置适配器随框架提供，请在机器人页面删除对应实例',
+      }
     if (!builtinDefs.has(id) || coreModules.has(id))
       return { ok: false, message: '不能更改此内核功能' }
     if (scanUser().some((entry) => entry.id === id))
@@ -1353,7 +1403,10 @@ export function createModules({
     setConfig({
       ...cfg,
       ext,
-      modules: { ...cfg.modules, [id]: { ...item, enabled: false, removed: !installed } },
+      modules: {
+        ...cfg.modules,
+        [id]: { ...item, enabled: false, removed: !installed },
+      },
     })
     bumpNavigation()
     await sync()

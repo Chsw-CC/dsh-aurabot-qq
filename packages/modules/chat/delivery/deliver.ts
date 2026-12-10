@@ -6,6 +6,7 @@ import {
   parseReply,
   stripMoodTags,
   stripAffinityTags,
+  stripInterruptibleTags,
   parseMoodTag,
   itemsToLine,
   tidyPunctuation,
@@ -177,7 +178,10 @@ export function createDeliver(deps: DeliverDeps) {
         return opts.interim ? { silent: true } : silenceTurn(chatId)
       }
     }
-    text = cleanOutboundText(stripAffinityTags(stripMoodTags(text)), cleaningFor(chatId))
+    text = cleanOutboundText(
+      stripInterruptibleTags(stripAffinityTags(stripMoodTags(text))),
+      cleaningFor(chatId),
+    )
     if (text.trim() && hooks?.reply) {
       try {
         const next = await hooks.reply(text, { chatId, userText: opts.userText || '' })

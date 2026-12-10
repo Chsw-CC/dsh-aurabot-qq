@@ -56,7 +56,12 @@ function content(source: string) {
   return Array.from(template.content.childNodes).map(render)
 }
 
-export function PluginUsage({ usage }) {
+export function PluginUsage({ usage, extra = null }: { usage: string; extra?: React.ReactNode }) {
   const body = useMemo(() => content(usage.slice(0, 40000)), [usage])
-  return <Card title="使用说明">{body}</Card>
+  return (
+    <Card title="使用说明">
+      {body}
+      {extra}
+    </Card>
+  )
 }

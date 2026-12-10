@@ -1,7 +1,9 @@
 import { roomKey } from '../../../src/core/bot/room.ts'
 import { Schema } from '../../../src/core/config/shape/schema.ts'
 import { createMutes } from '../../../src/chat/policy/mutes.ts'
+import { defaultInboundAccess } from '../../../src/chat/inbound/filter/global-access.ts'
 import type { SessionLike } from '../../../src/types/core/session.ts'
+import { changeChatList } from '../chat-tools/whitelist.ts'
 import { BUILTIN, runBuiltin, type ChatRef } from './actions.ts'
 
 export const name = '主人命令'
@@ -16,7 +18,7 @@ export const Config = Schema.object(
       item.name,
       Schema.boolean()
         .default(false)
-        .description('/' + item.name + ' · ' + item.description),
+        .description(item.name + ' · ' + item.description),
     ]),
   ),
 )
@@ -79,9 +81,92 @@ const controls = [
   ],
 ] as const
 
+const GROUP_LIST_COMMANDS = [
+  {
+    name: '将此群添加至白名单',
+    description: '仅主人可用：将当前群聊加入此机器人的白名单',
+    blacklist: false,
+    add: true,
+  },
+  {
+    name: '将此群移出白名单',
+    description: '仅主人可用：将当前群聊移出此机器人的白名单',
+    blacklist: false,
+    add: false,
+  },
+  {
+    name: '将此群添加至黑名单',
+    description: '仅主人可用：将当前群聊加入此机器人的黑名单',
+    blacklist: true,
+    add: true,
+  },
+  {
+    name: '将此群移出黑名单',
+    description: '仅主人可用：将当前群聊移出此机器人的黑名单',
+    blacklist: true,
+    add: false,
+  },
+] as const
+
 export function apply(ctx) {
   const mutes = createMutes()
   ctx.provide('mutes', mutes)
+  for (const item of GROUP_LIST_COMMANDS) {
+    ctx
+      .command(item.name, item.description, {
+        authority: 5,
+        bypassInboundAccess: true,
+        silentUnpermitted: true,
+      })
+      .action(async ({ session }) => {
+        if ((session.authority ?? 1) < 5) return
+        if (session.isPrivate) {
+          await session.send('此指令仅可在群聊中使用。')
+          return
+        }
+        const scope = { platform: session.platform, botId: session.bot.id }
+        const groupId = session.channelId
+        const currentGate = ctx.root.config.inboundAccess ?? defaultInboundAccess
+        let nextGate = changeChatList(
+          currentGate,
+          scope,
+          item.blacklist,
+          'group',
+          groupId,
+          item.add,
+        )
+        if (!item.blacklist && item.add) {
+          nextGate = changeChatList(nextGate, scope, true, 'group', groupId, false)
+        }
+        if (nextGate === currentGate) {
+          const unchanged = item.add
+            ? item.blacklist
+              ? '此群已在黑名单中。'
+              : '此群已在白名单中。'
+            : item.blacklist
+              ? '此群不在黑名单中。'
+              : '此群不在白名单中。'
+          await session.send(unchanged)
+          return
+        }
+        ctx.root.update((cur) => {
+          const gate = cur.inboundAccess ?? defaultInboundAccess
+          let updated = changeChatList(gate, scope, item.blacklist, 'group', groupId, item.add)
+          if (!item.blacklist && item.add) {
+            updated = changeChatList(updated, scope, true, 'group', groupId, false)
+          }
+          return { ...cur, inboundAccess: updated }
+        })
+        const done = item.add
+          ? item.blacklist
+            ? '已将此群添加至黑名单。'
+            : '已将此群添加至白名单。'
+          : item.blacklist
+            ? '已将此群移出黑名单。'
+            : '已将此群移出白名单。'
+        await session.send(done)
+      })
+  }
   const environment = (bot, permitted, commandsFor = () => []) => ({
     getConfig: () => ctx.root.config,
     setConfig: (next) => ctx.root.update(() => next),

@@ -19,6 +19,8 @@ interface CatalogOptions {
   routesAtRoot: (id: string) => boolean
   modCfg: (id: string) => {
     enabled?: boolean
+    baseEnabled?: boolean
+    baseDisabled?: boolean
     useBuiltin?: boolean
     forkedFrom?: string
     removed?: boolean
@@ -109,6 +111,7 @@ export function createModuleCatalog({
           ...health(id, def.kind),
           reusable: Boolean(def.reusable),
           botScoped: def.botScoped !== false,
+          supportsFilter: Boolean(!b && u && def.filter !== false),
           databaseBackend:
             typeof def.openDatabaseBackend === 'function' || id === 'shangxueink/database-jsonl',
           builtin: Boolean(b),
@@ -153,6 +156,8 @@ export function createModuleCatalog({
           ],
           fallback: Boolean(rec?.fallback),
           enabled: m.enabled !== false,
+          baseEnabled: m.baseEnabled !== false,
+          baseDisabled: Boolean(m.baseDisabled),
           useBuiltin: Boolean(m.useBuiltin),
           forkedFrom: m.forkedFrom || '',
           outdated: Boolean(
@@ -214,7 +219,12 @@ export function createModuleCatalog({
           typeof b === 'function'
             ? b({
                 chat: { chatId: 'private:0', kind: 'private', userId: '0' },
-                target: { platform: probePlatform, botId: 'sandbox-bot', type: 'private', id: '0' },
+                target: {
+                  platform: probePlatform,
+                  botId: 'sandbox-bot',
+                  type: 'private',
+                  id: '0',
+                },
                 level: 'full',
                 sessionId: '',
                 images: [],

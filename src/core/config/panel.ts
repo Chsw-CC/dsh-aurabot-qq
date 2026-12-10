@@ -131,5 +131,8 @@ export function mergeFromPanel(
     next.chatModels.groups = incomingChatModels.groups as AurabotConfig['chatModels']['groups']
   if (isObj(incoming?.allow)) next.allow = { ...current.allow, ...incoming.allow }
   if (Array.isArray(incoming?.owners)) next.owners = incoming.owners as AurabotConfig['owners']
+  if (isObj(incoming?.commands)) next.commands = incoming.commands as AurabotConfig['commands']
+  if (isObj(incoming?.pluginFilters))
+    next.pluginFilters = incoming.pluginFilters as AurabotConfig['pluginFilters']
   return normalize(next)
 }

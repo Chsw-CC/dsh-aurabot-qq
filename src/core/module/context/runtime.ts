@@ -35,7 +35,11 @@ export class Context extends CordisContext {
     tables: {},
     extend(name: string, fields: object, config?: object) {
       const old = this.tables[name] ?? {}
-      this.tables[name] = { ...old, ...config, fields: { ...old.fields, ...fields } }
+      this.tables[name] = {
+        ...old,
+        ...config,
+        fields: { ...old.fields, ...fields },
+      }
     },
   }
   private started = false
@@ -162,13 +166,19 @@ export class Context extends CordisContext {
     return this.extend({ filter: () => false })
   }
   intersect(arg) {
-    return this.extend({ filter: (s) => this.filter(s) && (arg.filter || arg)(s) })
+    return this.extend({
+      filter: (s) => this.filter(s) && (arg.filter || arg)(s),
+    })
   }
   exclude(arg) {
-    return this.extend({ filter: (s) => this.filter(s) && !(arg.filter || arg)(s) })
+    return this.extend({
+      filter: (s) => this.filter(s) && !(arg.filter || arg)(s),
+    })
   }
   union(arg) {
-    return this.extend({ filter: (s) => this.filter(s) || (arg.filter || arg)(s) })
+    return this.extend({
+      filter: (s) => this.filter(s) || (arg.filter || arg)(s),
+    })
   }
   private by(key: string, ids: string[]) {
     return this.intersect((s) => (ids.length ? ids.includes(s[key]) : !!s[key]))
@@ -192,7 +202,8 @@ export class Context extends CordisContext {
     return this.intersect((s) => s.isDirect && (!ids.length || ids.includes(s.userId)))
   }
   command(def: string, _description = '', config = {}) {
-    const name = def.split(/\s+/)[0].replace(/\//g, '.')
+    const rawHead = def.trim().split(/\s+/)[0]
+    const name = rawHead.startsWith('/') ? rawHead : rawHead.replace(/\//g, '.')
     const existing = this.$commander.get(name)
     if (existing) return existing
     const cmd = new RuntimeCommand(name, def, config, this)

@@ -4,6 +4,7 @@ import {
   changePermissions,
   changePrivateWhitelist,
 } from '../../../../src/chat/policy/rules/permission.ts'
+import { normalizeCommandOverride } from '../../../../src/core/pipeline/overrides.ts'
 
 export function registerPermissionRoutes({
   http,
@@ -69,6 +70,27 @@ export function registerPermissionRoutes({
     return { ok: true, rows: [...rows.values()] }
   })
   route('/commands', async () => ({ ok: true, list: pipeline.list() }))
+  route('/commands/save', async (req) => {
+    if (
+      req.method !== 'POST' ||
+      !/^application\/json(?:\s*;|$)/i.test(String(req.headers?.['content-type'] || ''))
+    )
+      return { ok: false, message: '指令设置需要 POST JSON 请求' }
+    const body = (await readBody(req)) || {}
+    const name = String(body.name || '').trim()
+    if (!name) return { ok: false, message: '缺少指令名称' }
+    const cur = getConfig()
+    const nextCommands = { ...(cur.commands || {}) }
+    if (body.reset === true || body.override === null) {
+      delete nextCommands[name]
+    } else {
+      const normalized = normalizeCommandOverride(body.override)
+      if (normalized) nextCommands[name] = normalized
+      else delete nextCommands[name]
+    }
+    setConfig({ ...cur, commands: nextCommands })
+    return { ok: true, list: pipeline.list(), commands: getConfig().commands }
+  })
   route('/permissions/catalog', async () => ({
     ok: true,
     list: privatePermissionCatalog(pipeline.list()),

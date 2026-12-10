@@ -17,6 +17,7 @@ import {
   markerApplies,
   extractMarkedReply,
 } from '../../../../src/chat/reply/context/reply-marker.ts'
+import { parseInterruptibleTag } from '../../../../src/chat/reply/format/interruptible-tag.ts'
 import { randomUUID } from 'node:crypto'
 import { redact } from '../../../../src/core/support/log/redact.ts'
 
@@ -76,6 +77,20 @@ export function createTurnEvents({
   function onPersonaSessionEvent(key, chatId, event) {
     const st = turnState.get(key) || { lastTurn: -1, text: '', senders: new Set() }
     turnState.set(key, st)
+    if (
+      st.turnToken &&
+      event.type !== 'user/message' &&
+      event.type !== 'turn/end' &&
+      typeof event.data === 'object' &&
+      event.data
+    ) {
+      const delta = String(event.data.delta ?? event.data.text ?? '')
+      if (delta) {
+        st.interruptibleProbe = ((st.interruptibleProbe || '') + delta).slice(-256)
+        const flag = parseInterruptibleTag(st.interruptibleProbe)
+        if (flag !== null) st.turnToken.interruptible = flag
+      }
+    }
     if (event.type === 'user/message') {
       const message = event.data?.message ?? event.data
       const source = event.data?.source ?? message?.source
@@ -104,6 +119,10 @@ export function createTurnEvents({
       const internal = st.system || st.suppressDelivery || chatId.startsWith('system:')
       const requireMarker = !internal && markerApplies(getConfig(), chatId)
       const body = textOf(d.message)
+      if (st.turnToken) {
+        const flag = parseInterruptibleTag(`${th || ''}\n${body || ''}`)
+        if (flag !== null) st.turnToken.interruptible = flag
+      }
       const raw = internal
         ? hasToolCall
           ? ''
@@ -291,6 +310,7 @@ export function createTurnEvents({
       }
       st.thinking = null
       st.toolText = ''
+      st.interruptibleProbe = ''
 
       const archiveNamespace = st.archiveNamespace
       const contextAt = st.archiveContextAt
@@ -365,9 +385,13 @@ export function createTurnEvents({
         const detail = String(d.reason?.error?.message || d.reason?.failure?.message || '')
           .replace(/\s+/g, ' ')
           .slice(0, 180)
-        log.warn(
-          `${chatId} 这一轮没正常结束（${d.reason?.kind || '?'}${detail ? '：' + redact(detail) : ''}），不发`,
-        )
+        if (turnToken?.interrupted) {
+          log.debug?.(`${chatId}：上一轮思考已被新消息打断`)
+        } else {
+          log.warn(
+            `${chatId} 这一轮没正常结束（${d.reason?.kind || '?'}${detail ? '：' + redact(detail) : ''}），不发`,
+          )
+        }
         try {
           onTurnEnd?.({ ok: false, error: detail || String(d.reason?.kind || '这一轮没正常结束') })
         } catch (error) {

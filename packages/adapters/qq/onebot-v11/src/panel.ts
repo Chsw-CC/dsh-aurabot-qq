@@ -70,14 +70,23 @@ export function oneBotState(
   }
 }
 
-export function oneBotProblem(view: ReturnType<typeof oneBotState>, endpoint: Endpoint) {
+export function oneBotProblem(
+  view: ReturnType<typeof oneBotState>,
+  endpoint: Endpoint,
+  mode: 'external' | 'notrainmeow' = 'external',
+) {
   if (view.state === 'connected' && view.verified) return ''
-  if (!endpoint.wsUrl)
+  if (!endpoint.wsUrl) {
+    if (mode === 'notrainmeow')
+      return '正在等待内置 NotRainMeow 初始化并分配本地连接，请确认本机 QQ 客户端已启动且已登录对应账号'
     return '还没填 OneBot 的 WebSocket 地址：填你的 OneBot v11 正向 WebSocket 地址（收消息要靠它；HTTP 可以不填）'
+  }
   if (view.wrongAccount)
     return `连上的是 ${view.wrongAccount}，不是限定的机器人号 ${endpoint.selfId}，已经断开：让 OneBot 服务登录机器人号，再点「重新连接」`
   if (view.warmup && view.warmup.seconds < 300)
     return `网关预热中（已等 ${Math.max(1, view.warmup.seconds)} 秒）：${view.warmup.label || '正在等 OneBot 会话'}`
+  if (mode === 'notrainmeow')
+    return `内置 NotRainMeow 连接 ${endpoint.wsUrl} 失败：请检查本机 QQ 客户端状态以及是否存在冲突的注入框架（如 LLOneBot / pmhq、SnowLuma）`
   return `连 ${endpoint.wsUrl} 没连上：确认 OneBot 服务开着、地址和 token 填对了（Docker 里要用 DSH 能访问到的主机名 / 端口）`
 }
 
@@ -86,34 +95,41 @@ export function registerOneBotPanel(
   endpoint: () => Endpoint,
   connection: () => Connection | undefined,
   warmup: Warmup,
-  napukettoState?: () => { mode: 'external' | 'napuketto'; qr: string },
+  managedState?: () => { mode: 'external' | 'notrainmeow'; webuiUrl: string },
 ) {
   const view = () => oneBotState(connection(), warmup, endpoint())
   const bot = () => connection()?.bot
   ctx.server.get('/status', () => {
     const current = view()
-    const napuketto = napukettoState?.()
+    const managed = managedState?.()
     return {
       ok: true,
       ...current,
-      ...(napuketto
-        ? { connectionMode: napuketto.mode, napukettoQr: napuketto.qr || undefined }
+      ...(managed
+        ? { connectionMode: managed.mode, notRainMeowWebuiUrl: managed.webuiUrl || undefined }
         : {}),
-      problem: oneBotProblem(current, endpoint()),
+      problem: oneBotProblem(current, endpoint(), managed?.mode),
     }
   })
   ctx.server.get('/diagnose', async () => {
     const ep = endpoint()
+    const managed = managedState?.()
     const items: Array<{ id: string; label: string; ok: boolean; detail: string; hint: string }> =
       []
     const add = (id: string, label: string, ok: unknown, detail: string, hint = '') =>
       items.push({ id, label, ok: Boolean(ok), detail, hint })
     add(
       'onebot-config',
-      'OneBot 地址',
+      managed?.mode === 'notrainmeow' ? '内置 NotRainMeow 连接' : 'OneBot 地址',
       ep.wsUrl,
-      `WS ${ep.wsUrl || '—'} / HTTP ${ep.httpUrl || '—'}`,
-      '填 OneBot v11 正向 WebSocket 地址（收消息靠它；HTTP 可选）',
+      managed?.mode === 'notrainmeow'
+        ? ep.wsUrl
+          ? `内部 WS ${ep.wsUrl}`
+          : '尚未分配内部 WS 端口'
+        : `WS ${ep.wsUrl || '—'} / HTTP ${ep.httpUrl || '—'}`,
+      managed?.mode === 'notrainmeow'
+        ? '由适配器自动托管内部 OneBot WebSocket 端口，无需手动填写'
+        : '填 OneBot v11 正向 WebSocket 地址（收消息靠它；HTTP 可选）',
     )
     for (const [kind, url, label] of [
       ['http', ep.httpUrl, 'OneBot HTTP'],
@@ -141,7 +157,11 @@ export function registerOneBotPanel(
       current.state === 'connected' ? '已连接' : current.state,
       '连不上时看上面几项，或者点「重新连接」',
     )
-    return { ok: items.every((item) => item.ok), items, problem: oneBotProblem(current, ep) }
+    return {
+      ok: items.every((item) => item.ok),
+      items,
+      problem: oneBotProblem(current, ep, managed?.mode),
+    }
   })
   ctx.server.get('/test', async () => {
     const target = bot()

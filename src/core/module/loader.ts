@@ -24,6 +24,7 @@ export interface ModuleDef {
   kind?: 'plugin' | 'adapter' | 'service'
 
   reusable?: boolean
+  filter?: boolean
   panel?: string | ((...args: any[]) => unknown)
   inject?: Dependencies
   capabilities?: string[]
@@ -268,6 +269,7 @@ export function namedModuleDef(mod) {
     kind: mod.kind,
     sidebarIcon: mod.sidebarIcon,
     reusable: mod.reusable,
+    filter: typeof mod.filter === 'boolean' ? mod.filter : undefined,
     botScoped: typeof mod.botScoped === 'boolean' ? mod.botScoped : undefined,
     reloadOnConfig: mod.reloadOnConfig,
     panel: mod.panel,

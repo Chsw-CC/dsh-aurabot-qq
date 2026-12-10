@@ -134,6 +134,8 @@ interface KernelApi {
   ) => () => void
 }
 
+const FILTERED_SESSION_EVENTS = new Set(['message', 'message-created', 'adapter/message'])
+
 function nativeEvent(event: string) {
   return (
     event === 'ready' ||
@@ -173,7 +175,11 @@ export function createPluginContext(
       value: v,
     })
   const getter = (key: string, get: () => unknown) =>
-    Object.defineProperty(ctx, key, { enumerable: true, configurable: true, get })
+    Object.defineProperty(ctx, key, {
+      enumerable: true,
+      configurable: true,
+      get,
+    })
 
   const lifetime = api.signal ?? new AbortController().signal
   const scope = createPluginScope(lifetime)
@@ -262,7 +268,7 @@ export function createPluginContext(
         has: (_t, key) =>
           Boolean(
             ((services?.get(id) as any) ?? (api.use?.(id) as any)) &&
-              key in ((services?.get(id) as any) ?? (api.use?.(id) as any)),
+            key in ((services?.get(id) as any) ?? (api.use?.(id) as any)),
           ),
       },
     )
@@ -449,6 +455,14 @@ export function createPluginContext(
       : api.on(
           event,
           function (this: unknown, ...args: any[]) {
+            if (
+              extras.sessionFilter &&
+              FILTERED_SESSION_EVENTS.has(event) &&
+              args[0] &&
+              !extras.sessionFilter(args[0])
+            ) {
+              return
+            }
             const botRef =
               resolveBotRef(this as BotRef) ?? resolveBotRef(args[0]) ?? resolveBotRef(args[1])
             return botRef ? withActiveBot(botRef, () => fn.apply(this, args)) : fn.apply(this, args)
@@ -503,15 +517,22 @@ export function createPluginContext(
   value('middleware', (fn: Middleware, options?: boolean | MiddlewareOptions) => {
     if (!pipeline) return () => {}
     const off = pipeline.use(
-      (session, next) =>
-        withCommandLifetime(api.signal, () =>
+      (session, next) => {
+        if (extras.sessionFilter && !extras.sessionFilter(session)) return next()
+        return withCommandLifetime(api.signal, () =>
           withActiveBot(session, () => fn(session, () => withCommandLifetime(undefined, next))),
-        ),
+        )
+      },
       typeof options === 'boolean' ? { prepend: options } : options,
     )
     api.onDispose(off)
     return off
   })
+  const composeSessionFilter = (filter?: SessionFilter): SessionFilter | undefined => {
+    if (!extras.sessionFilter) return filter
+    if (!filter) return extras.sessionFilter
+    return (session) => Boolean(extras.sessionFilter!(session) && filter(session))
+  }
   const registerCommand = (
     signature: string,
     handler: (...args: any[]) => unknown,
@@ -527,7 +548,13 @@ export function createPluginContext(
         withCommandLifetime(api.signal, () =>
           withActiveBot(args[0], () => handler(...args)),
         ) as any,
-      { authority: 1, ...meta, filter, module: api.id, instance: api.instanceId },
+      {
+        authority: 1,
+        ...meta,
+        filter: composeSessionFilter(filter),
+        module: api.id,
+        instance: api.instanceId,
+      },
     )
     api.onDispose(off)
     return off
@@ -540,13 +567,16 @@ export function createPluginContext(
   ): CommandBuilder => {
     const selected = native.intersect((session) => !filter || filter(filterSession(session)))
     const previous = new Set(selected.$commander._commandList)
-    const command = selected.command(signature, description, config)
+    const cleanSignature = normalizeCommandSignature(signature)
+    const command = selected.command(cleanSignature, description, config)
     const name = command.name
     const meta = {
       description,
       usage: '',
       aliases: [] as string[],
       authority: config.authority ?? 1,
+      ...(config.bypassInboundAccess ? { bypassInboundAccess: true } : {}),
+      ...(config.silentUnpermitted ? { silentUnpermitted: true } : {}),
     }
     const registrations = new Map<string, () => void>()
     const extras: (() => void)[] = []
@@ -614,7 +644,10 @@ export function createPluginContext(
         return builder
       },
       alias(...names) {
-        Reflect.apply(command.alias, command, names)
+        const cleaned = names.map((item) =>
+          typeof item === 'string' ? normalizeAliasName(item) : item,
+        )
+        Reflect.apply(command.alias, command, cleaned)
         meta.aliases = Object.keys(command._aliases).filter((alias) => alias !== name)
         unregister()
         register()
@@ -1025,7 +1058,10 @@ function installScopes(
       if (expected && bot !== expected) throw Error('机器人实例已更换')
       if (bot?.status !== 'online')
         throw Error(`没有可用的「${target.platform}」机器人 ${target.botId}`)
-      const sendOptions = options && { replyTo: options.replyTo, timeoutMs: options.timeoutMs }
+      const sendOptions = options && {
+        replyTo: options.replyTo,
+        timeoutMs: options.timeoutMs,
+      }
       const transmit = () =>
         withSendTarget(bot, target, () =>
           target.type === 'private'
@@ -1055,9 +1091,18 @@ function installScopes(
           const user = (info.raw as { recipient?: { id?: string } })?.recipient?.id
           if (!user) throw Error('适配器尚未提供私聊用户 ID，请传入 session.target')
           address = { type: 'private', id: user }
-        } else address = { type: info.guildId === info.id ? 'group' : 'channel', id: channel }
+        } else
+          address = {
+            type: info.guildId === info.id ? 'group' : 'channel',
+            id: channel,
+          }
       }
-      const target = { id: address.id, type: address.type, botId: bot.id, platform: bot.platform }
+      const target = {
+        id: address.id,
+        type: address.type,
+        botId: bot.id,
+        platform: bot.platform,
+      }
       checkTarget(target)
       return target
     }
@@ -1070,7 +1115,11 @@ function installScopes(
         ? thoughtTarget(bot, channel).then((target) => api.scopedCooldown(target, key))
         : ctx.thinkCooldown(bot)) as PluginContext['thinkCooldown']
 
-    if (api.legacySend) Object.defineProperty(view, 'sendTo', { value: send, configurable: true })
+    if (api.legacySend)
+      Object.defineProperty(view, 'sendTo', {
+        value: send,
+        configurable: true,
+      })
     const broadcastAssigned = (channelsOrMessage: any, messageOrForced?: any, force?: boolean) => {
       const list =
         Array.isArray(channelsOrMessage) &&
@@ -1103,7 +1152,14 @@ function installScopes(
       const targets: Target[] = channels.map((id) => {
         const known = knownChannel(ctx.bots.get(bot.id, bot.platform), String(id))
         if (known === null) throw Error('频道 ID 有多个会话')
-        return known ?? { platform: bot.platform, botId: bot.id, type: 'channel', id: String(id) }
+        return (
+          known ?? {
+            platform: bot.platform,
+            botId: bot.id,
+            type: 'channel',
+            id: String(id),
+          }
+        )
       })
       return broadcast(
         (target, value, opts) => send(target, value, opts, selectedBot),
@@ -1266,7 +1322,12 @@ function installScopes(
       writable: true,
       value: botScopeManager.botScope,
     },
-    forBot: { enumerable: true, configurable: true, writable: true, value: botScopeManager.forBot },
+    forBot: {
+      enumerable: true,
+      configurable: true,
+      writable: true,
+      value: botScopeManager.forBot,
+    },
     botScopes: {
       enumerable: true,
       configurable: true,
@@ -1284,7 +1345,10 @@ function installScopes(
   return scoped(native)
 }
 
-export function parseSignature(signature: string): { name: string; args: CommandArg[] } {
+export function parseSignature(signature: string): {
+  name: string
+  args: CommandArg[]
+} {
   const text = String(signature || '').trim()
   const match = text.match(/^(\S+)\s*([\s\S]*)$/)
   const name = match?.[1] || text
@@ -1325,4 +1389,11 @@ export function parseValues(args: CommandArg[], raw: string): any[] {
     out.push(arg.type === 'number' ? (value === '' ? undefined : Number(value)) : value)
   }
   return out
+}
+function normalizeCommandSignature(signature: string): string {
+  return String(signature ?? '').trim()
+}
+
+function normalizeAliasName(raw: string): string {
+  return String(raw ?? '').trim()
 }

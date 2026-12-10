@@ -302,6 +302,8 @@
 .ab-root .ab-radio-options{grid-template-columns:repeat(auto-fit,minmax(min(100%,9.5rem),1fr))}
 .ab-root .ab-sel-btn:has(.ab-selected-identity){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px}
 .ab-root .ab-capability-note code{display:inline-block;max-width:100%;vertical-align:baseline}
+.ab-root .ab-capability-cmd-btn{border:1px solid transparent;background:transparent;padding:1px 6px;border-radius:6px;font:inherit;color:inherit;cursor:pointer;transition:border-color 100ms,background 100ms}
+.ab-root .ab-capability-cmd-btn:hover{border-color:var(--ab-sea);background:var(--ab-foam)}
 .ab-chip:has(.n){display:inline-flex;align-items:baseline;gap:.4em;white-space:nowrap}
 .ab-skip-content{position:absolute;inset-inline-start:8px;top:8px;z-index:16;padding:8px 12px;background:var(--ab-card);color:var(--ab-sea);transform:translateY(-200%)}
 .ab-skip-content:focus{transform:none}

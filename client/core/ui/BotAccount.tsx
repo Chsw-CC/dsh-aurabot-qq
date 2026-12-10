@@ -27,6 +27,7 @@ export function isAccountEnabled(row: {
 
 const protocolLabels: Record<string, string> = {
   'adapter-onebot': 'OneBot v11',
+  'adapter-onebot-notrainmeow': 'OneBot v11 · NotRainMeow',
   'adapter-qq-official': 'QQ 官方开放平台',
   'adapter-yunhu': '云湖',
   'adapter-iirose': '蔷薇花园',

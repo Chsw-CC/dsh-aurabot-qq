@@ -4,7 +4,15 @@ import { get } from '../../core/api/api.ts'
 import { pluginTab } from '../../core/nav.ts'
 import { Btn, Card } from '../../core/ui/ui.ts'
 
-function CommandList({ st, go }) {
+function CommandList({
+  st,
+  go,
+  onSelectCommand = undefined,
+}: {
+  st: any
+  go: any
+  onSelectCommand?: (name: string) => void
+}) {
   const [list, setList] = useState(null)
   const [failed, setFailed] = useState(false)
   const revision = JSON.stringify(
@@ -27,16 +35,16 @@ function CommandList({ st, go }) {
   }, [revision])
   return (
     <Card
-      title="聊天命令"
-      desc="主人可以在任一平台的私聊或白名单群使用命令。其他人获授权后可在自己的私聊使用对应命令。"
+      title="已注册指令"
+      desc="点击任意指令进入编辑页面，可设置别名、禁用名称、触发间隔与权限等级；触发前缀由全局设置统一管理。"
     >
       {failed || !list?.length ? (
         <p className="ab-muted" role="status">
           {failed
-            ? '读取聊天命令失败，请重新打开此标签。'
+            ? '读取指令列表失败，请重新打开此页面。'
             : list
-              ? '当前没有已注册的聊天命令。'
-              : '正在加载命令…'}
+              ? '当前没有已注册的指令。'
+              : '正在加载指令…'}
         </p>
       ) : (
         <table className="ab-table ab-command-list">
@@ -44,13 +52,16 @@ function CommandList({ st, go }) {
             {list.map((c) => (
               <tr key={c.name}>
                 <td style={{ whiteSpace: 'nowrap' }}>
-                  <Btn small onClick={() => go(pluginTab(c.module))}>
-                    {'/' + c.name}
+                  <Btn
+                    small
+                    onClick={() =>
+                      onSelectCommand ? onSelectCommand(c.name) : go('cmd:' + c.name)
+                    }
+                  >
+                    {c.name}
                   </Btn>
                   {c.aliases.length ? (
-                    <div className="ab-muted ab-small">
-                      {c.aliases.map((a) => '/' + a).join(' ')}
-                    </div>
+                    <div className="ab-muted ab-small">{c.aliases.join(' ')}</div>
                   ) : null}
                 </td>
                 <td>{c.description}</td>

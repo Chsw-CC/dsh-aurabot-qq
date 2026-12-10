@@ -532,6 +532,13 @@ export function createHub({
     lastSpeaker,
     pushToSession: (chat, content, senderId, options) =>
       pushToSession(chat, content, senderId, options),
+    cancelActiveTurn: (chatId: string) => {
+      const key = turnGuard.busySessions.get(chatId) || turnGuard.running.get(chatId)
+      const rec = key ? mounted.get(key) : null
+      if (rec?.agent && typeof rec.agent.cancel === 'function') {
+        void Promise.resolve(rec.agent.cancel({ kind: 'user' })).catch(() => {})
+      }
+    },
   })
 
   const typing = createTyping({ isDisposed, getConfig, bot: botOf })

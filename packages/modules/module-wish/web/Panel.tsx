@@ -61,7 +61,10 @@ export function ModuleWishPanel({ draft, setDraft, toast, go, reload }) {
   const change = (patch: Partial<typeof saved>) =>
     setDraft((current) => ({
       ...current,
-      ext: { ...current.ext, 'module-wish': { ...current.ext?.['module-wish'], ...patch } },
+      ext: {
+        ...current.ext,
+        'module-wish': { ...current.ext?.['module-wish'], ...patch },
+      },
     }))
 
   const [filter, setFilter] = useState(
@@ -208,7 +211,7 @@ export function ModuleWishPanel({ draft, setDraft, toast, go, reload }) {
     <div className="ab-grid">
       <Card
         title="审核与写入策略"
-        desc="仅在主人私聊中向 AI 开放心愿单工具与 /wish 指令。AI 提交的单文件脚本不会直接落盘，需经主人审阅同意后才写入 data/modules/<id>.js。"
+        desc="仅在主人私聊中向 AI 开放心愿单工具。AI 提交的单文件脚本不会直接落盘，需经主人审阅同意后才写入 data/modules/<id>.js。"
       >
         <Row
           label="同意写入后自动启用脚本"
@@ -250,7 +253,14 @@ export function ModuleWishPanel({ draft, setDraft, toast, go, reload }) {
           </div>
         }
       >
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
+        <div
+          style={{
+            display: 'flex',
+            gap: 8,
+            flexWrap: 'wrap',
+            marginBottom: 14,
+          }}
+        >
           {filterTabs.map((tabItem) => (
             <Btn
               key={tabItem.id}
@@ -300,7 +310,12 @@ export function ModuleWishPanel({ draft, setDraft, toast, go, reload }) {
                   >
                     <div style={{ display: 'grid', gap: 4 }}>
                       <div
-                        style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 8,
+                          flexWrap: 'wrap',
+                        }}
                       >
                         <strong style={{ fontSize: 15 }}>{item.title}</strong>
                         <code
@@ -331,7 +346,12 @@ export function ModuleWishPanel({ draft, setDraft, toast, go, reload }) {
                         </span>
                       </div>
                       {item.description ? (
-                        <div style={{ fontSize: 13, color: 'var(--ink-2, var(--mute))' }}>
+                        <div
+                          style={{
+                            fontSize: 13,
+                            color: 'var(--ink-2, var(--mute))',
+                          }}
+                        >
                           {item.description}
                         </div>
                       ) : null}
@@ -348,7 +368,10 @@ export function ModuleWishPanel({ draft, setDraft, toast, go, reload }) {
                         small
                         kind="ghost"
                         onClick={() =>
-                          setExpanded((prev) => ({ ...prev, [item.id]: !prev[item.id] }))
+                          setExpanded((prev) => ({
+                            ...prev,
+                            [item.id]: !prev[item.id],
+                          }))
                         }
                       >
                         {isOpen ? '收起代码' : '查看 / 编辑代码'}
@@ -418,7 +441,10 @@ export function ModuleWishPanel({ draft, setDraft, toast, go, reload }) {
                       value={currentCode}
                       onChange={(event) => {
                         const value = event.currentTarget.value
-                        setCodeDrafts((prev) => ({ ...prev, [item.id]: value }))
+                        setCodeDrafts((prev) => ({
+                          ...prev,
+                          [item.id]: value,
+                        }))
                       }}
                     />
                   ) : null}

@@ -335,6 +335,8 @@ export interface PluginContextExtras {
 
   nativePreview?: (read: any) => () => void
 
+  sessionFilter?: (session: any) => boolean
+
   services?: {
     onChange?(fn: (name: string, present: boolean) => void): () => void
     provide(name: string, impl: any, provider: string): () => void

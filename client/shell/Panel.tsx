@@ -28,7 +28,7 @@ import {
   sharedGet,
   sharedPanelGet,
 } from '../core/api/api.ts'
-import { getPath, ptrToDots, setPath, timeAgo } from '../core/ui/format.ts'
+import { copy, getPath, ptrToDots, setPath, timeAgo } from '../core/ui/format.ts'
 import {
   pluginEnabled,
   pluginTab,
@@ -63,6 +63,9 @@ import { imagePages } from '../../packages/modules/imagegen/web/client.ts'
 import { memoryPages } from '../../packages/modules/memory/web/client.ts'
 import { modelPages } from '../../packages/modules/llm/web/client.ts'
 import { PluginUsage } from '../tabs/system/plugin-usage.ts'
+import { PluginFilterCard } from '../tabs/system/PluginFilterCard.tsx'
+import { CommandList } from '../tabs/manage/Commands.tsx'
+import { CommandEditor } from '../tabs/manage/CommandEditor.tsx'
 import { ExtPage, Market, Modules } from '../tabs/system/modules.ts'
 import { findMissingRequiredFields } from '../tabs/system/schema-field.ts'
 import {
@@ -105,6 +108,7 @@ function usePanelSubview(key: string, fallback: string, alternatives: string[]) 
 
 const nativePages = {
   global: GlobalAccess,
+  commands: CommandList,
   archive: ArchiveBox,
   overview: Overview,
   manage: Manage,
@@ -174,18 +178,31 @@ function CapabilityNotice({
   usage,
   names,
   command = false,
+  onSelectCommand,
 }: {
   title: string
   usage: string
   names?: string[]
   command?: boolean
+  onSelectCommand?: (name: string) => void
 }) {
   if (!names?.length) return null
   const list = (items: string[]) => (
     <ul>
       {items.map((name) => (
         <li key={name}>
-          <code>{command ? '/' + name : name}</code>
+          {command && onSelectCommand ? (
+            <button
+              type="button"
+              className="ab-capability-cmd-btn"
+              title={'点击编辑 ' + name + ' 指令设置'}
+              onClick={() => onSelectCommand(name)}
+            >
+              <code>{name}</code>
+            </button>
+          ) : (
+            <code>{name}</code>
+          )}
         </li>
       ))}
     </ul>
@@ -210,9 +227,108 @@ function CapabilityNotice({
   )
 }
 
+function NotRainMeowUsageLink({
+  statusKey,
+  running,
+  toast,
+}: {
+  statusKey: string
+  running: boolean
+  toast: any
+}) {
+  const [webuiUrl, setWebuiUrl] = useState('')
+  const [webuiToken, setWebuiToken] = useState('')
+  const [starting, setStarting] = useState(false)
+  const load = useCallback(async () => {
+    const res = await get('/panel/qq-notrainmeow/status')
+    if (res?.ok && res.status) {
+      setWebuiUrl(String(res.status.webuiUrl || ''))
+      setWebuiToken(String(res.status.webuiToken || ''))
+    }
+  }, [])
+  useEffect(() => {
+    if (!running) {
+      setWebuiUrl('')
+      setWebuiToken('')
+      return
+    }
+    void load()
+  }, [load, running, statusKey])
+  const startService = async () => {
+    setStarting(true)
+    try {
+      const res = await post('/panel/qq-notrainmeow/init', {})
+      if (!res?.ok) {
+        toast(res?.message || '未能启动 NotRainMeow 服务', 'err')
+        return
+      }
+      for (let i = 0; i < 15; i++) {
+        const snap = await get('/panel/qq-notrainmeow/status')
+        if (snap?.ok && snap.status?.webuiUrl) {
+          setWebuiUrl(String(snap.status.webuiUrl))
+          setWebuiToken(String(snap.status.webuiToken || ''))
+          return
+        }
+        if (snap?.status?.phase === 'failed') {
+          toast(snap.status.error || '启动 NotRainMeow 失败', 'err')
+          return
+        }
+        await new Promise((r) => setTimeout(r, 800))
+      }
+      await load()
+    } finally {
+      setStarting(false)
+    }
+  }
+  return (
+    <div className="ab-flex" style={{ marginTop: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+      {!running ? (
+        <small className="ab-muted">
+          适配器已停用，后台 NotRainMeow
+          服务已随生命周期结束；启用后将自动启动并在此显示携带访问令牌的 WebUI 地址。
+        </small>
+      ) : webuiUrl ? (
+        <Fragment>
+          <a
+            className="ab-btn sm"
+            href={webuiUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="自动携带当前访问令牌进入 NotRainMeow 管理台"
+          >
+            打开 NotRainMeow WebUI ↗
+          </a>
+          {webuiToken ? (
+            <Btn
+              small
+              kind="ghost"
+              onClick={() => copy(webuiToken, toast, '已复制 NotRainMeow 访问令牌')}
+            >
+              复制访问令牌
+            </Btn>
+          ) : null}
+          <small className="ab-muted">
+            <code>{webuiUrl}</code>
+          </small>
+        </Fragment>
+      ) : (
+        <Fragment>
+          <Btn small disabled={starting} onClick={() => void startService()}>
+            {starting ? '正在启动服务…' : '启动并获取 WebUI 链接'}
+          </Btn>
+          <small className="ab-muted">
+            NotRainMeow 服务运行后会在此显示携带访问令牌的 WebUI 跳转地址。
+          </small>
+        </Fragment>
+      )}
+    </div>
+  )
+}
+
 function AurabotPage() {
   useStyle()
   const [transition, setTransition] = useState(null)
+  const [commandReturnTab, setCommandReturnTab] = useState('')
   const startingAdapter = transition?.enabled && transition.kind === 'adapter' ? transition.id : ''
   const [appearance, setAppearance] = useState(initialAppearance)
   const [systemDark, setSystemDark] = useState(
@@ -292,7 +408,11 @@ function AurabotPage() {
           if (!live) return
           if (result.resetError) {
             sessionStorage.removeItem('aurabot.reset-boot')
-            await askDialog({ title: '重置未完成', message: result.resetError, accept: '知道了' })
+            await askDialog({
+              title: '重置未完成',
+              message: result.resetError,
+              accept: '知道了',
+            })
             if (live) location.reload()
             return
           }
@@ -342,10 +462,21 @@ function AurabotPage() {
   }
   const [toastMsg, setToastMsg] = useState(null)
   const [startFailure, setStartFailure] = useState(
-    null as null | { modId: string; instance?: string; message: string; missingKeys: string[] },
+    null as null | {
+      modId: string
+      instance?: string
+      message: string
+      missingKeys: string[]
+    },
   )
   const [spotlight, setSpotlight] = useState(
-    null as null | { x: number; y: number; rx: number; ry: number; seq: number },
+    null as null | {
+      x: number
+      y: number
+      rx: number
+      ry: number
+      seq: number
+    },
   )
   const spotlightTimer = useRef(null as ReturnType<typeof setTimeout> | null)
   const spotlightSeq = useRef(0)
@@ -410,7 +541,13 @@ function AurabotPage() {
     if (r.configRevision != null) configRevRef.current = r.configRevision
     draftSnapRef.current = snap
     setSt((prev) =>
-      prev ? { ...prev, config: clone(snap), ...(r.modules && { modules: r.modules }) } : prev,
+      prev
+        ? {
+            ...prev,
+            config: clone(snap),
+            ...(r.modules && { modules: r.modules }),
+          }
+        : prev,
     )
     setDraft((current) => {
       if (!dirtyRef.current || !current) {
@@ -442,7 +579,10 @@ function AurabotPage() {
       if (stopped) return
       if (!r || r.ok === false) {
         if (r?.code === 'AUTH' || Date.now() - started >= 12000)
-          setBootErr({ code: r?.code || 'CONNECT', message: r?.message || '暂时连不上插件' })
+          setBootErr({
+            code: r?.code || 'CONNECT',
+            message: r?.message || '暂时连不上插件',
+          })
         if ((r && r.code) === 'AUTH') return
         timer = setTimeout(attempt, delay)
         delay = Math.min(delay * 2, 4000)
@@ -457,7 +597,10 @@ function AurabotPage() {
           !sr || sr.ok === false
             ? (sr && sr.message) || '读不到插件状态'
             : (cr && cr.message) || '读不到插件配置'
-        setBootErr({ code: !sr || sr.ok === false ? 'STATE' : 'CONFIG', message: msg })
+        setBootErr({
+          code: !sr || sr.ok === false ? 'STATE' : 'CONFIG',
+          message: msg,
+        })
         timer = setTimeout(attempt, delay)
         delay = Math.min(delay * 2, 4000)
         return
@@ -511,7 +654,9 @@ function AurabotPage() {
     const tick = async () => {
       if (stopped) return
       if (document.visibilityState === 'hidden') return
-      const r = await sharedPanelGet('/panel/pulse', { registry: readRegistry.current })
+      const r = await sharedPanelGet('/panel/pulse', {
+        registry: readRegistry.current,
+      })
       if (stopped) return
       if (!r || r.ok === false) {
         failures++
@@ -572,7 +717,9 @@ function AurabotPage() {
         bootRef.current.navigationRevision != null &&
         r.navigationRevision !== bootRef.current.navigationRevision
       ) {
-        sharedPanelGet('/panel/bootstrap', { registry: readRegistry.current }).then((b) => {
+        sharedPanelGet('/panel/bootstrap', {
+          registry: readRegistry.current,
+        }).then((b) => {
           if (!stopped && b && b.ok !== false) {
             setBoot(b)
             bootRef.current = b
@@ -679,7 +826,10 @@ function AurabotPage() {
       url.searchParams.set('aurabotTab', id)
       url.searchParams.delete('aurabotAccess')
       history.pushState(
-        { ...history.state, aurabotRoute: { index: ++routeIndex.current, from: tab } },
+        {
+          ...history.state,
+          aurabotRoute: { index: ++routeIndex.current, from: tab },
+        },
         '',
         url,
       )
@@ -722,7 +872,10 @@ function AurabotPage() {
     const url = new URL(location.href)
     url.searchParams.set('aurabotTab', tab)
     history.replaceState(
-      { ...history.state, aurabotRoute: history.state?.aurabotRoute || { index: 0 } },
+      {
+        ...history.state,
+        aurabotRoute: history.state?.aurabotRoute || { index: 0 },
+      },
       '',
       url,
     )
@@ -856,7 +1009,13 @@ function AurabotPage() {
     })
     dirtyRef.current = false
     setSt((prev) =>
-      prev ? { ...prev, config: clone(snap), ...(r.modules && { modules: r.modules }) } : prev,
+      prev
+        ? {
+            ...prev,
+            config: clone(snap),
+            ...(r.modules && { modules: r.modules }),
+          }
+        : prev,
     )
     toast(r.message || '保存好了', 'ok')
 
@@ -980,7 +1139,12 @@ function AurabotPage() {
           </div>
           <div
             className="ab-card"
-            style={{ marginTop: 14, padding: '18px 20px', display: 'grid', gap: 10 }}
+            style={{
+              marginTop: 14,
+              padding: '18px 20px',
+              display: 'grid',
+              gap: 10,
+            }}
           >
             <div className="ab-skel" style={{ height: 18, width: '38%' }} />
             <div className="ab-skel" style={{ height: 96 }} />
@@ -1070,27 +1234,36 @@ function AurabotPage() {
       toast(error.message || '未能保存引导状态', 'err')
     }
   }
-  const changePlugin = async (mod, enabled) => {
+  const changePlugin = async (mod, enabled, instance = '') => {
     if (mod?.locked && enabled === false)
       throw Error(`${mod.name || mod.id} 是主框架内置核心模块，不允许关闭。`)
     if (savingRef.current) throw Error('配置正在保存，请稍后重试。')
+    const targetInstance = instance || mod?.instance || ''
     if (enabled && Array.isArray(mod?.settings) && mod.settings.length) {
       const baseExt = (draftBaseRef.current || cfg)?.ext?.[mod.id] || {}
       const draftExt = draft?.ext?.[mod.id] || {}
       const instanceOf = (extObj: any) =>
-        mod.instance && Array.isArray(extObj?.instances)
-          ? extObj.instances.find((row) => (row?.id ?? row?.name) === mod.instance)?.config || {}
+        targetInstance && Array.isArray(extObj?.instances)
+          ? extObj.instances.find((row) => (row?.id ?? row?.name) === targetInstance)?.config || {}
           : {}
-      const draftValues = { ...(mod.defaults || {}), ...draftExt, ...instanceOf(draftExt) }
-      const savedValues = { ...(mod.defaults || {}), ...baseExt, ...instanceOf(baseExt) }
-      const savedFlags = mod.instance ? instanceOf(baseExt) : baseExt
+      const draftValues = {
+        ...(mod.defaults || {}),
+        ...draftExt,
+        ...instanceOf(draftExt),
+      }
+      const savedValues = {
+        ...(mod.defaults || {}),
+        ...baseExt,
+        ...instanceOf(baseExt),
+      }
+      const savedFlags = targetInstance ? instanceOf(baseExt) : baseExt
       const draftMissing = findMissingRequiredFields(mod.settings, draftValues, savedFlags)
       if (draftMissing.length > 0) {
         const names = draftMissing.map((item) => `「${item.label}」`).join('、')
         const message = `插件启动失败：必填配置项 ${names} 尚未填写，请填写并保存后再启用。`
         setStartFailure({
           modId: mod.id,
-          instance: mod.instance,
+          instance: targetInstance,
           message,
           missingKeys: draftMissing.map((item) => item.key),
         })
@@ -1112,7 +1285,7 @@ function AurabotPage() {
     setStartFailure((current) => (current?.modId === mod.id ? null : current))
     savingRef.current = true
     try {
-      const change = pluginChange(mod, enabled, draftBaseRef.current || cfg, draft)
+      const change = pluginChange(mod, enabled, draftBaseRef.current || cfg, draft, targetInstance)
       const previous =
         enabled &&
         mod.databaseBackend &&
@@ -1136,16 +1309,25 @@ function AurabotPage() {
         })
         if (decision.action !== 'accept') return null
       }
-      setTransition({ id: mod.id, instance: mod.instance, kind: mod.kind, enabled })
+      setTransition({
+        id: mod.id,
+        instance: targetInstance,
+        kind: mod.kind,
+        enabled,
+      })
       bustPanelGet('/panel/config')
       const result = previous
-        ? await post('/modules/switch-database', { from: previous.id, to: mod.id, confirmed: true })
+        ? await post('/modules/switch-database', {
+            from: previous.id,
+            to: mod.id,
+            confirmed: true,
+          })
         : await post('/save', change.patch)
       if (!result.ok && result.code === 'missing_required_config') {
         const missing = Array.isArray(result.missingFields) ? result.missingFields : []
         setStartFailure({
           modId: mod.id,
-          instance: mod.instance,
+          instance: targetInstance,
           message: result.message || '插件启动失败：存在未填写的必填配置项。',
           missingKeys: missing.map((item) => item.key),
         })
@@ -1175,8 +1357,8 @@ function AurabotPage() {
         }))
       }
       const savedModule = result.modules?.find((item) => item.id === mod.id)
-      const changed = mod.instance
-        ? savedModule?.instances?.find((item) => item.id === mod.instance)
+      const changed = targetInstance
+        ? savedModule?.instances?.find((item) => item.id === targetInstance)
         : savedModule
       if (enabled && changed?.conflictWith) {
         const key = changed.key || changed.id
@@ -1324,6 +1506,14 @@ function AurabotPage() {
     String(tab).startsWith('new-bot:') &&
     mods.find((m) => m.id === tab.slice(8) && m.kind === 'adapter')
   if (newAdapter) tabs.push({ id: tab, label: newAdapter.name, navGroup: 'adapters' })
+  const commandEditName = String(tab).startsWith('cmd:') ? tab.slice(4) : ''
+  if (commandEditName) {
+    tabs.push({
+      id: tab,
+      label: '指令管理 · ' + commandEditName,
+      navGroup: 'workbench',
+    })
+  }
   const pageTabs = (boot.pages || [])
     .filter((p) =>
       mods.some(
@@ -1331,7 +1521,12 @@ function AurabotPage() {
           m.id === p.moduleId && (m.running || m.instances?.some((instance) => instance.running)),
       ),
     )
-    .map((p) => ({ id: 'page:' + p.path, label: p.name, page: p, navGroup: 'platform' }))
+    .map((p) => ({
+      id: 'page:' + p.path,
+      label: p.name,
+      page: p,
+      navGroup: 'platform',
+    }))
   tabs.splice(
     tabs.findIndex((t) => t.id === 'logs'),
     0,
@@ -1389,7 +1584,10 @@ function AurabotPage() {
     activeBotScope && !curTab.ext ? buildScopedDraft(draft, pageMod.id, activeBotScope) : draft
   const scopedPageSt =
     activeBotScope && !curTab.ext
-      ? { ...st, config: buildScopedDraft(st.config, pageMod.id, activeBotScope) }
+      ? {
+          ...st,
+          config: buildScopedDraft(st.config, pageMod.id, activeBotScope),
+        }
       : st
   const scopedPageSetDraft =
     activeBotScope && !curTab.ext
@@ -1404,7 +1602,12 @@ function AurabotPage() {
       : setD
   const pageViewProps =
     activeBotScope && !curTab.ext
-      ? { ...props, st: scopedPageSt, draft: scopedPageDraft, setDraft: scopedPageSetDraft }
+      ? {
+          ...props,
+          st: scopedPageSt,
+          draft: scopedPageDraft,
+          setDraft: scopedPageSetDraft,
+        }
       : props
   const baseFieldDefaults = {
     ...defaultsRef.current,
@@ -1422,7 +1625,11 @@ function AurabotPage() {
     st.connections?.find((row) => row.instanceId === curTab.id.slice(4))
   const selectedInstance =
     curTab.instance && cfg.ext?.[pageMod?.id]?.instances?.find((row) => row.id === curTab.instance)
-  const disabledPage = pageMod && (!pluginEnabled(pageMod) || selectedInstance?.enabled === false)
+  const disabledPage =
+    pageMod &&
+    (!pluginEnabled(pageMod) ||
+      (!curTab.instance && pageMod.kind === 'adapter' && pageMod.baseEnabled === false) ||
+      selectedInstance?.enabled === false)
   const activeStartFailure = (() => {
     if (!startFailure || !pageMod || startFailure.modId !== pageMod.id) return null
     if (startFailure.instance && startFailure.instance !== curTab.instance) return null
@@ -1434,7 +1641,11 @@ function AurabotPage() {
         curTab.instance && Array.isArray(extObj?.instances)
           ? extObj.instances.find((row) => (row?.id ?? row?.name) === curTab.instance)?.config || {}
           : {}
-      const values = { ...(pageMod.defaults || {}), ...draftExt, ...instCfg(draftExt) }
+      const values = {
+        ...(pageMod.defaults || {}),
+        ...draftExt,
+        ...instCfg(draftExt),
+      }
       const savedFlags = curTab.instance ? instCfg(baseExt) : baseExt
       const stillMissing = findMissingRequiredFields(pageMod.settings, values, savedFlags)
       if (!stillMissing.length) return null
@@ -1456,23 +1667,31 @@ function AurabotPage() {
     const id = t.page ? t.id : pagePlugin(t.id) || t.id
     const alias = Object.hasOwn(aliases, id) && aliases[id].trim()
     const title = alias || (t.ext && routeOf(t.ext) ? t.label + '设置' : t.label)
-    return { ...t, pageTitle: title, navLabel: alias || t.sidebarLabel || title }
+    return {
+      ...t,
+      pageTitle: title,
+      navLabel: alias || t.sidebarLabel || title,
+    }
   })
   const selected = navTabs.find((t) => t.id === curTab.id)!
   const pageTitle = selected.pageTitle
   const group =
-    selected.page || ['overview', 'global', 'logs', 'database'].includes(selected.id)
+    selected.page ||
+    commandEditName ||
+    ['overview', 'global', 'commands', 'archive', 'logs', 'database'].includes(selected.id)
       ? { label: '工作台' }
       : navGroupOf(selected)
   const voiceExtensions =
     curTab.id === 'voice' ? mods.filter((m) => hasUi(m) && tabOf(m) === 'voice') : []
   const PageView: React.ComponentType<any> = newAdapter
     ? NewBot
-    : curTab.page
-      ? PluginPageFrame
-      : curTab.ext
-        ? ExtPage
-        : nativePages[curTab.id] || Overview
+    : commandEditName
+      ? CommandEditor
+      : curTab.page
+        ? PluginPageFrame
+        : curTab.ext
+          ? ExtPage
+          : nativePages[curTab.id] || Overview
 
   const TAB_KEYS = {
     access: ['inboundAccess'],
@@ -1522,6 +1741,16 @@ function AurabotPage() {
         normDraft.botOverrides?.[pluginId!] || {},
         normBase.botOverrides?.[pluginId!] || {},
       )
+    if (id.startsWith('cmd:')) {
+      const cmdName = id.slice(4)
+      return !settingsEqual(
+        normDraft.commands?.[cmdName] || null,
+        normBase.commands?.[cmdName] || null,
+      )
+    }
+    if (id === 'commands') {
+      return !settingsEqual(normDraft.commands || {}, normBase.commands || {})
+    }
     if (
       id === 'output-style' ||
       id === 'meme-wiki' ||
@@ -1539,7 +1768,11 @@ function AurabotPage() {
       ) {
         return true
       }
-      return !settingsEqual(normDraft.ext?.[k], normBase.ext?.[k]) || botOverridesDirty(k)
+      return (
+        !settingsEqual(normDraft.ext?.[k], normBase.ext?.[k]) ||
+        !settingsEqual(normDraft.pluginFilters?.[k] || null, normBase.pluginFilters?.[k] || null) ||
+        botOverridesDirty(k)
+      )
     }
     if (botOverridesDirty(pagePlugin(id))) return true
 
@@ -1605,7 +1838,12 @@ function AurabotPage() {
     const status = () => {
       if (changing) return dot('pending', transition.enabled ? '正在启动' : '正在停用')
       if (mod) {
-        if (!pluginEnabled(mod) || saved?.enabled === false || account?.stage === 'disabled')
+        if (
+          !pluginEnabled(mod) ||
+          (!t.instance && mod.kind === 'adapter' && mod.baseEnabled === false) ||
+          saved?.enabled === false ||
+          account?.stage === 'disabled'
+        )
           return dot('off', '已停用')
         const item = instance || mod
         if (item.error) return dot('error', item.error)
@@ -1816,13 +2054,17 @@ function AurabotPage() {
               )}
             </div>
           )}
-          {!curTab.page && (
+          {!curTab.page && !commandEditName && (
             <div className="ab-capabilities">
               <CapabilityNotice
                 title="已注册指令"
-                usage="在聊天中发送"
+                usage="点击可编辑别名、冷却与权限"
                 names={contributions?.commands}
                 command
+                onSelectCommand={(cmdName) => {
+                  setCommandReturnTab(curTab.id)
+                  go('cmd:' + cmdName)
+                }}
               />
               <CapabilityNotice
                 title="已提供工具"
@@ -1905,9 +2147,6 @@ function AurabotPage() {
                           : '插件已启用，尚未运行。'}
               </p>
             )}
-          {!curTab.page && (pageMod || newAdapter)?.usage && (
-            <PluginUsage usage={(pageMod || newAdapter).usage} />
-          )}
           {!curTab.page && pageSupportsBotScope && (
             <AdapterScopeStrip
               options={pageScopeOptions}
@@ -1918,11 +2157,47 @@ function AurabotPage() {
               onRemove={onRemoveBotScope}
             />
           )}
+          {!curTab.page && !curTab.instance && pageMod?.supportsFilter && (
+            <PluginFilterCard
+              moduleId={pageMod.id}
+              value={draft.pluginFilters?.[pageMod.id]}
+              onChange={(nextFilter) =>
+                setDraft((previous) => {
+                  const prevFilters = { ...(previous.pluginFilters || {}) }
+                  if (nextFilter) prevFilters[pageMod.id] = nextFilter
+                  else delete prevFilters[pageMod.id]
+                  return { ...previous, pluginFilters: prevFilters }
+                })
+              }
+            />
+          )}
+          {!curTab.page && (pageMod || newAdapter)?.usage && (
+            <PluginUsage
+              usage={(pageMod || newAdapter).usage}
+              extra={
+                pageMod?.id === 'adapter-onebot-notrainmeow' ? (
+                  <NotRainMeowUsageLink
+                    running={Boolean(pageMod.running)}
+                    statusKey={
+                      String(pageConnection?.status || '') + ':' + String(pageMod.running || '')
+                    }
+                    toast={toast}
+                  />
+                ) : null
+              }
+            />
+          )}
           <FieldDefaults.Provider value={pageFieldDefaults}>
             <FieldSaved.Provider value={scopedPageSt.config}>
               <TabBoundary onHome={() => go('overview')}>
                 <PageView
                   {...pageViewProps}
+                  name={commandEditName || undefined}
+                  returnTab={commandReturnTab || undefined}
+                  onSelectCommand={(cmdName) => {
+                    setCommandReturnTab(curTab.id)
+                    go('cmd:' + cmdName)
+                  }}
                   navTabs={navTabs}
                   markTab={renderTabMark}
                   activeBotScope={activeBotScope}

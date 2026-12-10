@@ -38,6 +38,7 @@ import * as imageRecovery from './modules/image-recovery/index.ts'
 import * as sandbox from './adapters/sandbox/index.ts'
 import * as official from './adapters/qq/qq-official/src/plugin.ts'
 import * as oneBot from './adapters/qq/onebot-v11/src/plugin.ts'
+import * as oneBotNotRainMeow from './adapters/qq/onebot-notrainmeow/src/plugin.ts'
 
 const entries: Array<[string, Record<string, any>]> = [
   ['logger', logger],
@@ -92,6 +93,7 @@ function builtinAdapter(folder: string, mod: Record<string, unknown>, id?: strin
 
 export const BUILTINS: ModuleDef[] = [
   builtinAdapter('qq/onebot-v11', oneBot, oneBot.name),
+  builtinAdapter('qq/onebot-notrainmeow', oneBotNotRainMeow, oneBotNotRainMeow.name),
   builtinAdapter('qq/qq-official', official, 'adapter-qq-official'),
   builtinAdapter('satori', satoriPlugin, 'adapter-satori'),
   builtinAdapter('yunhu', yunhu, yunhu.name),

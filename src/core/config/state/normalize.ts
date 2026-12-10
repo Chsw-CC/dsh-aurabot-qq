@@ -10,6 +10,8 @@ import { normalizeMemberFilter } from '../../../chat/inbound/filter/member-filte
 import { normalizeChatEfforts } from '../chat-effort.ts'
 import { normalizeChatModels } from '../chat-model.ts'
 import { normalizeBotOverrides } from '../bot-overrides.ts'
+import { normalizeCommandOverrides } from '../../pipeline/overrides.ts'
+import { normalizePluginFilters } from '../../module/filter.ts'
 import { inputWaitLimit, normalizeRoomSettings } from '../../../chat/policy/room-settings.ts'
 import { DEFAULT_GROUP_POLICY } from '../../../chat/policy/rules/group.ts'
 import { LEVELS, PERM_LEVELS } from '../../../chat/policy/rules/access.ts'
@@ -24,7 +26,7 @@ import { DEFAULTS } from '../shape/defaults.ts'
 import { channelIdList, chatIdList } from '../../bot/id.ts'
 import { sandboxAdapterId } from '../../bot/sandbox.ts'
 import { migrateSandbox } from './sandbox.ts'
-import { migrateOneBot } from './onebot.ts'
+import { migrateOneBot, migrateOneBotNotRainMeow } from './onebot.ts'
 import { deepMerge, isObj } from './shared.ts'
 import type { AurabotConfig, NoticeWorkspace } from '../shape/defaults.ts'
 import type { RawConfig } from './shared.ts'
@@ -93,6 +95,7 @@ function normalizeNotice(v: unknown): AurabotConfig['notice'] {
 export function normalize(raw: RawConfig | null | undefined): AurabotConfig {
   const c = deepMerge<AurabotConfig>(DEFAULTS, raw)
   migrateOneBot(c)
+  migrateOneBotNotRainMeow(c)
   migrateSandbox(c)
   if (isObj(raw?.imageGen) && raw.imageGen.apiKey && !raw.imageGen.baseUrl) c.imageGen.baseUrl = ''
 
@@ -118,7 +121,9 @@ export function normalize(raw: RawConfig | null | undefined): AurabotConfig {
   }
   c.commandPrefixes = cleaned.length ? cleaned : [null, '/']
   c.middlewareAfterCommand = bool(c.middlewareAfterCommand, false)
-  c.conversationContext = { enabled: bool(c.conversationContext?.enabled, false) }
+  c.conversationContext = {
+    enabled: bool(c.conversationContext?.enabled, false),
+  }
   if (!isObj(c.persona)) c.persona = structuredClone(DEFAULTS.persona)
   c.persona.bindings = Array.isArray(c.persona.bindings)
     ? c.persona.bindings.filter(
@@ -176,7 +181,10 @@ export function normalize(raw: RawConfig | null | undefined): AurabotConfig {
       return [key, chatIdList(ids)]
     }),
   )
-  c.allow = { private: chatIdList(c.allow.private), groups: channelIdList(c.allow.groups) }
+  c.allow = {
+    private: chatIdList(c.allow.private),
+    groups: channelIdList(c.allow.groups),
+  }
 
   c.consoleNetwork = { ...DEFAULTS.consoleNetwork }
   if (!isObj(c.files)) c.files = structuredClone(DEFAULTS.files)
@@ -673,7 +681,11 @@ export function normalize(raw: RawConfig | null | undefined): AurabotConfig {
       c.inboundAccess.blacklistEnabled = true
       c.inboundAccess.blockedUsers = [
         ...c.inboundAccess.blockedUsers,
-        { platform: '*', id: row.userId, channels: row.scope === 'all' ? '*' : row.groups },
+        {
+          platform: '*',
+          id: row.userId,
+          channels: row.scope === 'all' ? '*' : row.groups,
+        },
       ]
     }
   }
@@ -926,6 +938,7 @@ export function normalize(raw: RawConfig | null | undefined): AurabotConfig {
       continue
     }
     m.enabled = bool(m.enabled, true)
+    if (m.baseEnabled !== undefined) m.baseEnabled = bool(m.baseEnabled, true)
     m.useBuiltin = bool(m.useBuiltin, false)
   }
   if (!isObj(c.ext)) c.ext = {}
@@ -975,6 +988,8 @@ export function normalize(raw: RawConfig | null | undefined): AurabotConfig {
   }
   for (const k of Object.keys(c.ext)) if (!isObj(c.ext[k])) delete c.ext[k]
   c.botOverrides = normalizeBotOverrides(c.botOverrides)
+  c.commands = normalizeCommandOverrides(c.commands)
+  c.pluginFilters = normalizePluginFilters(c.pluginFilters)
   c.safeMode = bool(c.safeMode, false)
   c.bridge.dshTools = bool(c.bridge.dshTools, false)
   c.bridge.http = bool(c.bridge.http, false)

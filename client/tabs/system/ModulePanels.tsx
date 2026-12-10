@@ -359,7 +359,10 @@ function PluginMarket({ st, toast, reload, go }) {
       if (id === requestId.current) setData(result)
     } catch (error) {
       if (id === requestId.current)
-        setData({ ok: false, message: error instanceof Error ? error.message : '请检查网络连接' })
+        setData({
+          ok: false,
+          message: error instanceof Error ? error.message : '请检查网络连接',
+        })
     } finally {
       if (id === requestId.current) setLoading(false)
     }
@@ -938,7 +941,11 @@ function ExtPanel({
         const base = m.routesAtRoot ? '' : '/ext/' + m.id
         const call = async (p, body) => {
           if (!m.running)
-            return { ok: false, code: 'plugin-disabled', message: '启用插件后可使用此操作。' }
+            return {
+              ok: false,
+              code: 'plugin-disabled',
+              message: '启用插件后可使用此操作。',
+            }
           return body === undefined ? get(base + p) : post(base + p, body)
         }
         const ui = {
@@ -1003,7 +1010,11 @@ function ExtPanel({
 
 function installedField(moduleId, field) {
   if (moduleId !== 'shangxueink/qzone' || field.role) return field
-  const legacyRoles = { botId: 'qq-bot', windowStart: 'time', windowEnd: 'time' }
+  const legacyRoles = {
+    botId: 'qq-bot',
+    windowStart: 'time',
+    windowEnd: 'time',
+  }
   return legacyRoles[field.key] ? { ...field, role: legacyRoles[field.key] } : field
 }
 
@@ -1036,8 +1047,14 @@ function ExtPage({
 }) {
   const m = (st.modules || []).find((x) => x.id === mod)
   if (!m) return <Empty icon="🧩" text="这个模块没在跑了" />
-  const settings = { ...(m.defaults || {}), ...((st.config.ext || {})[m.id] || {}) }
-  const draftSettings = { ...(m.defaults || {}), ...((draft.ext || {})[m.id] || {}) }
+  const settings = {
+    ...(m.defaults || {}),
+    ...((st.config.ext || {})[m.id] || {}),
+  }
+  const draftSettings = {
+    ...(m.defaults || {}),
+    ...((draft.ext || {})[m.id] || {}),
+  }
   const supportsBotOverride = m.kind !== 'adapter' && !instance
   const activeBot = supportsBotOverride ? activeBotScope || null : null
   const savedBotOverride = activeBot
@@ -1077,7 +1094,10 @@ function ExtPage({
       }
       return {
         ...previous,
-        ext: { ...previous.ext, [m.id]: { ...(previous.ext || {})[m.id], ...patch } },
+        ext: {
+          ...previous.ext,
+          [m.id]: { ...(previous.ext || {})[m.id], ...patch },
+        },
       }
     })
   const resetBotField = (fieldKey: string) => {
@@ -1107,7 +1127,10 @@ function ExtPage({
   const setInstances = (next) =>
     setDraft((previous) => ({
       ...previous,
-      ext: { ...previous.ext, [m.id]: { ...(previous.ext || {})[m.id], instances: next } },
+      ext: {
+        ...previous.ext,
+        [m.id]: { ...(previous.ext || {})[m.id], instances: next },
+      },
     }))
   if (instance) {
     const item = instances.find((row) => row.id === instance)
@@ -1123,9 +1146,11 @@ function ExtPage({
     const runtime = m.instances?.find((row) => row.id === instance)
     return (
       <Card title="实例配置" className="ab-schema-form">
-        <Row label="启用此实例">
-          <Switch on={item.enabled !== false} onChange={(enabled) => patch({ enabled })} />
-        </Row>
+        {!(m.kind === 'adapter' && m.reusable) && (
+          <Row label="启用此实例">
+            <Switch on={item.enabled !== false} onChange={(enabled) => patch({ enabled })} />
+          </Row>
+        )}
         <ConflictNotice mod={runtime} go={go} />
         <SchemaRows
           requiredLabel="启动时必填"

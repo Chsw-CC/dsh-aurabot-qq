@@ -18,9 +18,9 @@ import { migrateBilibiliSessions } from './panel/platform/bilibili-session.ts'
 import { biliQrFailureMessage, startBiliQr } from '../adapters/bilibili/src/qr.ts'
 import { qqScanSessions } from '../adapters/qq/qq-official/src/qr.ts'
 import {
-  napukettoScanSessions,
-  stopAllNapukettoProcesses,
-} from '../adapters/qq/onebot-v11/src/napuketto.ts'
+  createNotRainMeowController,
+  stopNotRainMeowDaemon,
+} from '../adapters/qq/onebot-v11/src/notrainmeow.ts'
 import { faceService } from '../../src/core/message/media/sticker.ts'
 import { connectionRows, registerBootstrap } from './panel/system/bootstrap.ts'
 import { registerNoticeHandling } from './panel/platform/notifications.ts'
@@ -627,7 +627,10 @@ export function apply(ctx) {
   core.modules = mods
   const qqScans = qqScanSessions()
   const biliScans = qqScanSessions(startBiliQr, biliQrFailureMessage)
-  const napukettoScans = napukettoScanSessions()
+  const notRainMeow = createNotRainMeowController({
+    getGithubOptions: () => getConfig().github,
+    log: logger.child('notrainmeow'),
+  })
   const configuredConnections = registerConnectionRoutes({
     pairing,
     http,
@@ -638,7 +641,7 @@ export function apply(ctx) {
     setConfig,
     qqScans,
     biliScans,
-    napukettoScans,
+    notRainMeow,
     onReloadError: (error) => log.warn('重试平台连接失败', error.message),
   })
   mods.services.provide('bot-connections', {
@@ -865,8 +868,8 @@ export function apply(ctx) {
       unloaded = true
       qqScans.dispose()
       biliScans.dispose()
-      napukettoScans.dispose()
-      stopAllNapukettoProcesses(false)
+      notRainMeow.dispose()
+      stopNotRainMeowDaemon()
       backup?.dispose()
       noticeRelay.dispose()
       dangerGuard?.dispose()

@@ -15,7 +15,7 @@ export const botScoped = false
 export const description =
   '限定主人私聊触发：让 AI 把自己或主人提出的新功能写成 data/modules/<id>.js 单文件脚本，经主人确认后写入并热加载。'
 export const usage =
-  '仅在**主人私聊**中开放心愿单工具与 `/wish` 指令（群聊与非主人私聊不可见）。AI 可将自己想要或主人提出的新需求写成单文件 ESM 脚本草案（`export function apply(ctx) {}`），**绝不会未经同意直接写入磁盘**；待主人在本页点击「同意并写入」、发送 `/wish approve <id>` 或在私聊中明确回复同意后，才写入 `data/modules/<id>.js` 并自动重载（加载报错自动回滚）。'
+  '仅在**主人私聊**中开放心愿单工具（群聊与非主人私聊不可见）。AI 可将自己想要或主人提出的新需求写成单文件 ESM 脚本草案（`export function apply(ctx) {}`），**绝不会未经同意直接写入磁盘**；待主人在本页点击「同意并写入」或在私聊中明确回复同意后，才写入 `data/modules/<id>.js` 并自动重载（加载报错自动回滚）。'
 
 export const config = Schema.object({
   autoEnableOnApprove: Schema.boolean().default(true).title('主人同意写入后自动启用脚本'),
@@ -73,7 +73,10 @@ export function apply(ctx: PluginContext) {
         const prev = ctx.root?.config?.modules?.[id]
         ctx.root?.update?.((cfg) => ({
           ...cfg,
-          modules: { ...cfg.modules, [id]: { ...(cfg.modules?.[id] || {}), enabled: true } },
+          modules: {
+            ...cfg.modules,
+            [id]: { ...(cfg.modules?.[id] || {}), enabled: true },
+          },
         }))
         return {
           restore: () => {
@@ -99,7 +102,11 @@ export function apply(ctx: PluginContext) {
     if (!result.ok) {
       const errMsg = result.message || '未知错误'
       const failed = store.markFailed(item.id, errMsg)
-      return { ok: false, message: `写入或加载失败（已自动回滚）：${errMsg}`, wish: failed }
+      return {
+        ok: false,
+        message: `写入或加载失败（已自动回滚）：${errMsg}`,
+        wish: failed,
+      }
     }
     const relativeFile = result.relativeFile || `data/modules/${item.scriptId}.js`
     const approved = store.markApproved(item.id, relativeFile)
@@ -142,7 +149,10 @@ export function apply(ctx: PluginContext) {
         })
         return { ok: true, wish, updated, stats: store.stats() }
       } catch (error) {
-        return { ok: false, message: error instanceof Error ? error.message : '提交心愿失败' }
+        return {
+          ok: false,
+          message: error instanceof Error ? error.message : '提交心愿失败',
+        }
       }
     },
     panel,
@@ -164,7 +174,10 @@ export function apply(ctx: PluginContext) {
         })
         return { ok: true, wish, stats: store.stats() }
       } catch (error) {
-        return { ok: false, message: error instanceof Error ? error.message : '保存修改失败' }
+        return {
+          ok: false,
+          message: error instanceof Error ? error.message : '保存修改失败',
+        }
       }
     },
     panel,
@@ -192,7 +205,10 @@ export function apply(ctx: PluginContext) {
             code: body.code !== undefined ? String(body.code) : undefined,
           })
         } catch (error) {
-          return { ok: false, message: error instanceof Error ? error.message : '代码校验未通过' }
+          return {
+            ok: false,
+            message: error instanceof Error ? error.message : '代码校验未通过',
+          }
         }
       }
       const autoEnable = typeof body.autoEnable === 'boolean' ? body.autoEnable : undefined
@@ -213,7 +229,10 @@ export function apply(ctx: PluginContext) {
         const wish = store.reject(String(body.id || ''), String(body.reason || ''))
         return { ok: true, wish, stats: store.stats() }
       } catch (error) {
-        return { ok: false, message: error instanceof Error ? error.message : '拒绝失败' }
+        return {
+          ok: false,
+          message: error instanceof Error ? error.message : '拒绝失败',
+        }
       }
     },
     panel,
@@ -234,60 +253,9 @@ export function apply(ctx: PluginContext) {
     panel,
   )
 
-  ctx
-    .command('wish [action:string] [id:string] [reason:text]')
-    .description('主人私聊管理模块心愿单（list / approve / reject）')
-    .authority(4)
-    .action(async ({ session }, action, id, reason) => {
-      if (!session?.isPrivate || !(Number(session.authority) >= 4)) return
-      const op = String(action || 'list')
-        .trim()
-        .toLowerCase()
-      if (op === 'list' || op === 'ls') {
-        const pending = store.list('pending')
-        if (!pending.length) {
-          await session.send('当前没有待审核的模块心愿。')
-          return
-        }
-        const lines = pending
-          .slice(0, 10)
-          .map(
-            (item) =>
-              `- ${item.id} | ${item.title} -> data/modules/${item.scriptId}.js${item.description ? `（${item.description}）` : ''}`,
-          )
-        await session.send(
-          `待审核的模块心愿（共 ${pending.length} 条）：\n${lines.join('\n')}\n发送 /wish approve <id> 同意写入，或 /wish reject <id> 拒绝。`,
-        )
-        return
-      }
-      if (op === 'approve' || op === 'ok') {
-        if (!id) {
-          await session.send('用法：/wish approve <心愿id或脚本id>')
-          return
-        }
-        const res = await approveById(id)
-        await session.send(res.message)
-        return
-      }
-      if (op === 'reject' || op === 'no') {
-        if (!id) {
-          await session.send('用法：/wish reject <心愿id或脚本id> [原因]')
-          return
-        }
-        const target = store.findByIdOrScript(id)
-        if (!target) {
-          await session.send(`未找到心愿单条目：${id}`)
-          return
-        }
-        store.reject(target.id, reason || '')
-        await session.send(`已拒绝心愿「${target.title}」(${target.id})。`)
-        return
-      }
-      await session.send('用法：/wish list | /wish approve <id> | /wish reject <id> [原因]')
-    })
   ;(ctx.reminder?.add ?? ctx.prompt)((where) =>
     isOwnerPrivateWhere(where)
-      ? '【模块心愿单（仅主人私聊）】当你自己想新增功能，或主人让你写一个单文件 JS 插件脚本（data/modules/<id>.js，ESM 格式并具名导出 export function apply(ctx) {}）时，先调用 aura-tool-wish_propose 提交草案并向主人说明功能与目标文件名；未经主人在后续回复中明确同意（或主人在控制台 /wish approve 批准），绝对不要直接写入 data/modules/ 或调用 aura-tool-wish_approve。'
+      ? '【模块心愿单（仅主人私聊）】当你自己想新增功能，或主人让你写一个单文件 JS 插件脚本（data/modules/<id>.js，ESM 格式并具名导出 export function apply(ctx) {}）时，先调用 aura-tool-wish_propose 提交草案并向主人说明功能与目标文件名；未经主人在后续回复中明确同意（或在控制台「模块心愿单」页面批准），绝对不要直接写入 data/modules/ 或调用 aura-tool-wish_approve。'
       : '',
   )
 
@@ -334,11 +302,14 @@ export function apply(ctx: PluginContext) {
             })
             return {
               ok: true,
-              message: `${updated ? '已更新' : '已提交'}心愿草案「${wish.title}」(${wish.id})，目标文件 data/modules/${wish.scriptId}.js，当前状态：待主人审核（尚未写入磁盘）。请向主人简述功能并等待主人明确同意（主人可直接在私聊回复同意、发送 /wish approve ${wish.id}，或在控制台「模块心愿单」页面审阅并批准）。`,
+              message: `${updated ? '已更新' : '已提交'}心愿草案「${wish.title}」(${wish.id})，目标文件 data/modules/${wish.scriptId}.js，当前状态：待主人审核（尚未写入磁盘）。请向主人简述功能并等待主人明确同意（主人可直接在私聊回复同意，或在控制台「模块心愿单」页面审阅并批准）。`,
               wish: summarizeWish(wish),
             }
           } catch (error) {
-            return { ok: false, message: error instanceof Error ? error.message : '草案校验失败' }
+            return {
+              ok: false,
+              message: error instanceof Error ? error.message : '草案校验失败',
+            }
           }
         },
       }),
@@ -390,7 +361,10 @@ export function apply(ctx: PluginContext) {
               wish: summarizeWish(wish),
             }
           } catch (error) {
-            return { ok: false, message: error instanceof Error ? error.message : '更新草案失败' }
+            return {
+              ok: false,
+              message: error instanceof Error ? error.message : '更新草案失败',
+            }
           }
         },
       }),
@@ -408,8 +382,7 @@ export function apply(ctx: PluginContext) {
           if (ctx.config.allowChatApprove === false) {
             return {
               ok: false,
-              message:
-                '当前配置已关闭私聊直接写入，请主人在控制台「模块心愿单」或发送 /wish approve 批准。',
+              message: '当前配置已关闭私聊直接写入，请主人在控制台「模块心愿单」页面审阅并批准。',
             }
           }
           if (args.owner_confirmed !== true) {
@@ -425,7 +398,7 @@ export function apply(ctx: PluginContext) {
             return {
               ok: false,
               message:
-                '不能在刚提交/修改草案的同一轮自动批准，请先向主人展示草案，等待主人下一条消息明确回复同意后再写入（或请主人直接发送 /wish approve）。',
+                '不能在刚提交/修改草案的同一轮自动批准，请先向主人展示草案，等待主人下一条消息明确回复同意后再写入（或请主人在控制台「模块心愿单」页面批准）。',
             }
           }
           const res = await approveById(found.id)

@@ -147,159 +147,332 @@ export function QQScan({
   )
 }
 
-interface NapukettoEnvData {
+interface NotRainMeowProcess {
+  pid: number
+  name: string
+  path: string
+  injected: boolean
+  connected: boolean
+  loggedIn: boolean
+  uin: string
+  nickname: string
+  avatarUrl?: string
+  status: string
+  error: string
+}
+
+interface NotRainMeowConflict {
+  kind: 'pmhq' | 'snowluma'
+  name: string
+  pid: number
+  detail: string
+}
+
+interface NotRainMeowStatus {
+  phase: 'idle' | 'downloading' | 'extracting' | 'starting' | 'ready' | 'cancelled' | 'failed'
+  stage: string
+  progress: number
+  downloadedBytes: number
+  totalBytes: number
+  version: string
+  error: string
+  webuiUrl: string
+  webuiToken?: string
+  qqDetected: boolean
+  processes: NotRainMeowProcess[]
+  conflicts?: NotRainMeowConflict[]
   env?: {
     ok: boolean
-    readyToScan: boolean
-    runtimeInstalled: boolean
+    installed: boolean
+    running: boolean
     message: string
-    checks: Array<{ id: string; label: string; ok: boolean; detail: string; fatal: boolean }>
-  }
-  install?: {
-    status: 'idle' | 'installing' | 'installed' | 'failed'
-    stage: string
-    progress: number
-    error: string
+    checks: Array<{
+      id: string
+      label: string
+      ok: boolean
+      detail: string
+      fatal: boolean
+    }>
   }
 }
 
-export function useNapukettoEnv(enabled: boolean) {
-  const [data, setData] = useState(null as NapukettoEnvData | null)
-  const [loading, setLoading] = useState(false)
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return ''
+  if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + ' MB'
+  if (bytes >= 1024) return Math.round(bytes / 1024) + ' KB'
+  return bytes + ' B'
+}
+
+export function NotRainMeowSetup({
+  requestId,
+  connectedInstance,
+  onConnected,
+  onCancelled,
+  onFallbackManual,
+}: {
+  requestId: string
+  connectedInstance: string
+  onConnected: (info: { instance: string; uin: string; nickname: string }) => void
+  onCancelled: () => void
+  onFallbackManual: () => void
+}) {
+  const [status, setStatus] = useState(null as NotRainMeowStatus | null)
   const [error, setError] = useState('')
+  const [refreshing, setRefreshing] = useState(false)
+  const [launching, setLaunching] = useState(false)
+  const [injectingPid, setInjectingPid] = useState(0)
+  const startedRef = useRef(false)
 
-  const refresh = async () => {
-    setLoading(true)
-    try {
-      const res = await get('/panel/qq-napuketto/env')
-      if (!res.ok) {
-        setError(String(res.message || '读取 Napuketto 环境状态失败'))
-      } else {
-        setError('')
-        setData({ env: res.env, install: res.install })
-      }
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const startInstall = async () => {
+  const startInit = async () => {
     setError('')
-    const res = await post('/panel/qq-napuketto/install', {})
+    const res = await post('/panel/qq-notrainmeow/init', {})
     if (!res.ok) {
-      setError(String(res.message || '启动按需安装失败'))
+      setError(String(res.message || '初始化 NotRainMeow 失败'))
       return
     }
-    setData({ env: res.env, install: res.install })
+    setStatus(res.status)
+  }
+
+  const pollStatus = async () => {
+    const res = await get('/panel/qq-notrainmeow/status')
+    if (!res.ok) {
+      setError(String(res.message || '读取 NotRainMeow 状态失败'))
+      return
+    }
+    setStatus(res.status)
+  }
+
+  const refreshProcesses = async () => {
+    setRefreshing(true)
+    setError('')
+    try {
+      const res = await post('/panel/qq-notrainmeow/processes', {})
+      if (!res.ok) setError(String(res.message || '刷新 QQ 进程列表失败'))
+      else setStatus(res.status)
+    } finally {
+      setRefreshing(false)
+    }
+  }
+
+  const launchQq = async () => {
+    setLaunching(true)
+    setError('')
+    try {
+      const res = await post('/panel/qq-notrainmeow/launch-qq', {})
+      if (res.status) setStatus(res.status)
+      if (!res.ok) setError(String(res.message || '未能自动启动 QQ，请手动打开并登录 QQ 客户端'))
+    } finally {
+      setLaunching(false)
+    }
+  }
+
+  const cancelInit = async () => {
+    await post('/panel/qq-notrainmeow/cancel', {})
+    onCancelled()
+  }
+
+  const inject = async (pid: number) => {
+    setInjectingPid(pid)
+    setError('')
+    try {
+      const res = await post('/panel/qq-notrainmeow/inject', {
+        pid,
+        requestId,
+      })
+      if (res.status) setStatus(res.status)
+      if (!res.ok) {
+        setError(String(res.message || '注入 QQ 进程失败'))
+        return
+      }
+      onConnected({
+        instance: String(res.instance || ''),
+        uin: String(res.uin || ''),
+        nickname: String(res.nickname || ''),
+      })
+    } finally {
+      setInjectingPid(0)
+    }
   }
 
   useEffect(() => {
-    if (!enabled) return
-    void refresh()
-  }, [enabled])
+    if (startedRef.current) return
+    startedRef.current = true
+    void startInit()
+  }, [])
 
   useEffect(() => {
-    if (!enabled || data?.install?.status !== 'installing') return
-    const timer = setInterval(() => {
-      void refresh()
-    }, 1500)
-    return () => clearInterval(timer)
-  }, [enabled, data?.install?.status])
+    const phase = status?.phase
+    if (phase === 'downloading' || phase === 'extracting' || phase === 'starting') {
+      const timer = setInterval(() => void pollStatus(), 1000)
+      return () => clearInterval(timer)
+    }
+    if (phase === 'ready' && !connectedInstance) {
+      const timer = setInterval(() => void refreshProcesses(), 4000)
+      return () => clearInterval(timer)
+    }
+  }, [status?.phase, connectedInstance])
 
-  return { data, loading, error, refresh, startInstall }
-}
-
-export function NapukettoScan({
-  envState,
-  scanState,
-  retryScan,
-  onFallbackExternal,
-}: {
-  envState: ReturnType<typeof useNapukettoEnv>
-  scanState: ScanState
-  retryScan: () => void
-  onFallbackExternal: () => void
-}) {
-  const env = envState.data?.env
-  const install = envState.data?.install
-  const installing = install?.status === 'installing'
-  const readyToScan = Boolean(env?.readyToScan)
-  const unmetChecks = (env?.checks || []).filter(
-    (item) => !item.ok && (item.id !== 'qqnt' || !readyToScan),
-  )
+  const phase = status?.phase || 'downloading'
+  const initializing = phase === 'downloading' || phase === 'extracting' || phase === 'starting'
+  const unmetChecks = (status?.env?.checks || []).filter((item) => !item.ok && item.fatal)
+  const processes = status?.processes || []
+  const conflicts = status?.conflicts || []
 
   return (
-    <div className="ab-napuketto-box">
-      {envState.error && <p className="ab-note err">{envState.error}</p>}
-      {!env && !envState.error && (
-        <div className="ab-qq-scan">
-          <p role="status">正在准备环境...</p>
+    <div className="ab-nrm-box">
+      {error && (
+        <p role="alert" className="ab-note err">
+          {error}
+        </p>
+      )}
+      {conflicts.length > 0 && (
+        <div role="alert" className="ab-note err">
+          检测到冲突的 QQ 注入框架：{conflicts.map((item) => item.detail).join('、')}
+          。同时挂载会导致消息被截走、机器人无响应，请先退出冲突程序并重启 QQ，或改用手动 OneBot
+          V11。
         </div>
       )}
       {unmetChecks.length > 0 && (
-        <ul className="ab-napuketto-checks">
+        <ul className="ab-nrm-checks">
           {unmetChecks.map((item) => (
-            <li key={item.id} data-ok="0">
-              <span className="ab-napuketto-check-badge">{item.fatal ? '不支持' : '待准备'}</span>
+            <li key={item.id}>
+              <span className="ab-nrm-badge is-warn">不支持</span>
               <b>{item.label}</b>
               <span>{item.detail}</span>
             </li>
           ))}
         </ul>
       )}
-      {env && !env.ok && (
-        <div className="ab-napuketto-fallback">
-          <Btn small kind="primary" onClick={onFallbackExternal}>
-            切换到已有 OneBot V11 服务
-          </Btn>
+      {initializing && (
+        <div className="ab-nrm-progress">
+          <div className="ab-nrm-bar">
+            <i
+              style={{
+                width: `${Math.max(6, Math.min(100, status?.progress || 8))}%`,
+              }}
+            />
+          </div>
+          <p role="status" className="ab-muted">
+            {status?.stage || '正在初始化内置 NotRainMeow 环境…'}
+            {status?.downloadedBytes
+              ? `（${formatBytes(status.downloadedBytes)}${status.totalBytes ? ' / ' + formatBytes(status.totalBytes) : ''}）`
+              : ''}
+          </p>
+          <div className="ab-nrm-actions">
+            <Btn small onClick={() => void cancelInit()}>
+              取消初始化
+            </Btn>
+          </div>
         </div>
       )}
-      {env && env.ok && !readyToScan && (
-        <div className="ab-napuketto-install">
-          {installing ? (
-            <>
-              <div className="ab-napuketto-bar">
-                <i style={{ width: `${Math.max(8, Math.min(100, install?.progress || 10))}%` }} />
-              </div>
-              <p role="status" className="ab-muted">
-                {install?.stage || '正在准备环境...'}（{install?.progress || 10}%）
-              </p>
-            </>
-          ) : (
-            <>
-              {install?.status === 'failed' && (
-                <p className="ab-note err">{install.error || '安装失败'}</p>
-              )}
-              <div className="ab-napuketto-actions">
-                <Btn kind="primary" small onClick={() => void envState.startInstall()}>
-                  {install?.status === 'failed'
-                    ? '重新安装运行组件'
-                    : '按需安装内置 OneBot 运行组件'}
-                </Btn>
-                <Btn small onClick={() => void envState.refresh()} disabled={envState.loading}>
-                  重新检测环境
-                </Btn>
-              </div>
-            </>
-          )}
+      {phase === 'failed' && (
+        <div className="ab-nrm-progress">
+          <p role="alert" className="ab-note err">
+            {status?.error || 'NotRainMeow 初始化失败'}
+          </p>
+          <div className="ab-nrm-actions">
+            <Btn small kind="primary" onClick={() => void startInit()}>
+              重试初始化
+            </Btn>
+            <Btn small onClick={onFallbackManual}>
+              改用手动连接
+            </Btn>
+          </div>
         </div>
       )}
-      {readyToScan && (
-        <>
-          <QQScan
-            provider="QQ"
-            state={scanState}
-            retry={retryScan}
-            startingText="正在准备环境..."
-          />
-          {(scanState.phase === 'failed' || scanState.phase === 'expired') && (
-            <div className="ab-napuketto-actions">
-              <Btn small onClick={onFallbackExternal}>
-                改用已有 OneBot V11 服务
+      {phase === 'ready' && (
+        <div className="ab-nrm-ready">
+          <div className="ab-nrm-head">
+            <div>
+              <b>选择要接入的 QQ 进程</b>
+              {status?.version ? <small className="ab-muted"> · {status.version}</small> : null}
+            </div>
+            <div className="ab-nrm-actions">
+              <Btn small disabled={refreshing} onClick={() => void refreshProcesses()}>
+                {refreshing ? '刷新中…' : '刷新进程'}
               </Btn>
+              <Btn small disabled={launching} onClick={() => void launchQq()}>
+                {launching ? '启动中…' : '启动 QQ'}
+              </Btn>
+              {status?.webuiUrl ? (
+                <a
+                  className="ab-guide-option-link"
+                  href={status.webuiUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="自动携带访问令牌打开 NotRainMeow WebUI"
+                >
+                  打开 WebUI ↗
+                </a>
+              ) : null}
+            </div>
+          </div>
+          {processes.length === 0 ? (
+            <div className="ab-note">
+              未检测到 QQ 进程，请先在本机启动并登录 QQ 客户端，再点击「刷新进程」。
+            </div>
+          ) : (
+            <div className="ab-nrm-list">
+              {processes.map((proc) => {
+                const busy = injectingPid === proc.pid
+                const title = proc.nickname
+                  ? `${proc.nickname}${proc.uin ? `（${proc.uin}）` : ''}`
+                  : proc.uin
+                    ? `QQ ${proc.uin}`
+                    : `${proc.name || 'QQ'} · PID ${proc.pid}`
+                const avatar =
+                  proc.avatarUrl ||
+                  (proc.uin && /^\d+$/.test(proc.uin)
+                    ? `https://q1.qlogo.cn/g?b=qq&nk=${encodeURIComponent(proc.uin)}&s=100`
+                    : '')
+                const initialChar = String(Array.from(proc.nickname || proc.uin || 'Q')[0] || 'Q')
+                return (
+                  <button
+                    key={proc.pid}
+                    type="button"
+                    className="ab-nrm-proc"
+                    disabled={injectingPid !== 0}
+                    onClick={() => void inject(proc.pid)}
+                  >
+                    <div className="ab-nrm-proc-left">
+                      <span className="ab-nrm-proc-avatar" aria-hidden="true">
+                        <b>{initialChar}</b>
+                        {avatar ? (
+                          <img
+                            key={avatar}
+                            src={avatar}
+                            alt=""
+                            referrerPolicy="no-referrer"
+                            onError={(e) => {
+                              e.currentTarget.hidden = true
+                            }}
+                          />
+                        ) : null}
+                      </span>
+                      <div className="ab-nrm-proc-main">
+                        <b>{title}</b>
+                        <small className="ab-muted">
+                          PID {proc.pid}
+                          {proc.uin && proc.nickname ? ` · QQ ${proc.uin}` : ''}
+                          {proc.injected ? ' · 已注入' : ' · 待注入'}
+                          {proc.loggedIn ? ' · 已登录' : proc.uin ? ' · 已识别账号' : ''}
+                        </small>
+                      </div>
+                    </div>
+                    <span className="ab-nrm-badge">
+                      {busy ? '正在注入…' : proc.injected ? '接入此账号' : '注入并接入'}
+                    </span>
+                  </button>
+                )
+              })}
             </div>
           )}
-        </>
+          <div className="ab-nrm-actions">
+            <Btn small kind="ghost" onClick={onFallbackManual}>
+              改用手动连接已有 OneBot V11
+            </Btn>
+          </div>
+        </div>
       )}
     </div>
   )
