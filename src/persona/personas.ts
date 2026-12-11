@@ -84,6 +84,7 @@ export const personaDir = () => {
 
 const previousBundledDigests: Record<string, string[]> = {
   'dafeiyu.md': [
+    'c67698d74b83cab43953f3d8128511eb294b1cc6c4337d0ec6a6cc046af22ed1',
     'a88bc300600f38056296dc7c23650c2914ab692afc96100b4ee02dda6b8416ea',
     'fbdb296335b432a381591d04ba1ada4a3566783f543a39fc863f8d4f3d9f675a',
     'c83aaac49ce943147eefee1c824b3e13bbd9ab38955848a426a6d657c389c302',
