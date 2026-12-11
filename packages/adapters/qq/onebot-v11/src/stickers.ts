@@ -30,18 +30,18 @@ export function stickerSource(connection: ReturnType<typeof createOneBotConnecti
           elementBytes(
             {
               attrs: {
-                url: String(el.attrs.url || '').replace(
+                url: String(el.attrs.url || el.attrs.src || '').replace(
                   /^data:image\/[\w.+-]+;base64,/i,
                   'base64://',
                 ),
-                file: String(el.attrs.file || el.attrs.url || ''),
+                file: String(el.attrs.file || el.attrs.url || el.attrs.src || ''),
                 fileId: String(el.attrs.fileId || el.attrs.file_id || ''),
               },
             },
             { internal: (action, params) => call(action, params ?? {}) as any },
             {
               maxBytes,
-              allowLocal: false,
+              allowLocal: true,
               allowGatewayLocal: true,
               timeoutMs: 15000,
               cache: options?.cache,
@@ -58,13 +58,12 @@ export function stickerSource(connection: ReturnType<typeof createOneBotConnecti
         async list(limit) {
           const result = await call('fetch_custom_face', { count: limit })
           return (Array.isArray(result) ? result : (result?.data ?? []))
-            .map((x) => (typeof x === 'string' ? x : x?.url))
+            .map((x) => (typeof x === 'string' ? x : x?.url || x?.file || x?.path))
             .filter((x) => typeof x === 'string' && x)
         },
         attributes(item) {
           const old = item.market as
-            | { emojiId?: string; packageId?: number; key?: string }
-            | undefined
+            { emojiId?: string; packageId?: number; key?: string } | undefined
           return old?.emojiId
             ? {
                 'qq:emoji': old.emojiId,

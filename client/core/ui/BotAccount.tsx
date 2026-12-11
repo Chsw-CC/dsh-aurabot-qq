@@ -78,7 +78,8 @@ export function adapterSidebarLabel(
   fallback: string,
 ) {
   const moduleName = id.split('/').pop() || id
-  const shortName = moduleName.replace(/^adapter-/, '')
+  const shortName =
+    moduleName === 'adapter-onebot-notrainmeow' ? 'onebot' : moduleName.replace(/^adapter-/, '')
   const bot =
     account?.nickname?.trim() ||
     accountNumber(account).trim() ||

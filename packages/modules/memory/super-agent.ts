@@ -3,6 +3,7 @@ import { bindDatabaseStore } from '../../../src/core/store/database-binding.ts'
 import { importLegacyTables } from '../../../src/core/store/migrations/sqlite.ts'
 import type { SendEvent } from '../../../src/core/bot/send-events.ts'
 import { roomOf } from '../../../src/core/bot/room.ts'
+import { formatLocalTimestamp } from '../../../src/core/support/time/local-clock.ts'
 import {
   authorizedGroup,
   receivesGroupMemory,
@@ -153,7 +154,7 @@ export function createSuperAgent(
       .slice(0, 4)
       .map(({ row }) => ({
         群: row.channel,
-        时间: new Date(row.delivered).toISOString(),
+        时间: formatLocalTimestamp(row.delivered),
         发言: row.body,
       }))
     if (!matches.length) return ''

@@ -219,50 +219,51 @@ export function NotRainMeowSetup({
   const [status, setStatus] = useState(null as NotRainMeowStatus | null)
   const [error, setError] = useState('')
   const [refreshing, setRefreshing] = useState(false)
-  const [launching, setLaunching] = useState(false)
   const [injectingPid, setInjectingPid] = useState(0)
   const startedRef = useRef(false)
+  const connectedRef = useRef(Boolean(connectedInstance))
+  const injectingRef = useRef(false)
+
+  useEffect(() => {
+    connectedRef.current = Boolean(connectedInstance)
+    if (connectedInstance) setError('')
+  }, [connectedInstance])
 
   const startInit = async () => {
     setError('')
     const res = await post('/panel/qq-notrainmeow/init', {})
     if (!res.ok) {
-      setError(String(res.message || '初始化 NotRainMeow 失败'))
+      setError(String(res.message || '初始化内置协议端失败'))
       return
     }
     setStatus(res.status)
   }
 
   const pollStatus = async () => {
+    if (connectedRef.current) return
     const res = await get('/panel/qq-notrainmeow/status')
+    if (connectedRef.current) return
     if (!res.ok) {
-      setError(String(res.message || '读取 NotRainMeow 状态失败'))
+      setError(String(res.message || '读取内置协议端状态失败'))
       return
     }
     setStatus(res.status)
   }
 
-  const refreshProcesses = async () => {
+  const refreshProcesses = async (silent = false) => {
+    if (connectedRef.current || injectingRef.current) return
     setRefreshing(true)
-    setError('')
+    if (!silent) setError('')
     try {
       const res = await post('/panel/qq-notrainmeow/processes', {})
-      if (!res.ok) setError(String(res.message || '刷新 QQ 进程列表失败'))
-      else setStatus(res.status)
+      if (connectedRef.current || injectingRef.current) return
+      if (!res.ok) {
+        if (!silent) setError(String(res.message || '刷新 QQ 进程列表失败'))
+      } else {
+        setStatus(res.status)
+      }
     } finally {
       setRefreshing(false)
-    }
-  }
-
-  const launchQq = async () => {
-    setLaunching(true)
-    setError('')
-    try {
-      const res = await post('/panel/qq-notrainmeow/launch-qq', {})
-      if (res.status) setStatus(res.status)
-      if (!res.ok) setError(String(res.message || '未能自动启动 QQ，请手动打开并登录 QQ 客户端'))
-    } finally {
-      setLaunching(false)
     }
   }
 
@@ -273,6 +274,7 @@ export function NotRainMeowSetup({
 
   const inject = async (pid: number) => {
     setInjectingPid(pid)
+    injectingRef.current = true
     setError('')
     try {
       const res = await post('/panel/qq-notrainmeow/inject', {
@@ -284,12 +286,15 @@ export function NotRainMeowSetup({
         setError(String(res.message || '注入 QQ 进程失败'))
         return
       }
+      connectedRef.current = true
+      setError('')
       onConnected({
         instance: String(res.instance || ''),
         uin: String(res.uin || ''),
         nickname: String(res.nickname || ''),
       })
     } finally {
+      injectingRef.current = false
       setInjectingPid(0)
     }
   }
@@ -306,17 +311,27 @@ export function NotRainMeowSetup({
       const timer = setInterval(() => void pollStatus(), 1000)
       return () => clearInterval(timer)
     }
-    if (phase === 'ready' && !connectedInstance) {
-      const timer = setInterval(() => void refreshProcesses(), 4000)
+    if (phase === 'ready' && !connectedInstance && injectingPid === 0) {
+      const timer = setInterval(() => void refreshProcesses(true), 4000)
       return () => clearInterval(timer)
     }
-  }, [status?.phase, connectedInstance])
+  }, [status?.phase, connectedInstance, injectingPid])
 
   const phase = status?.phase || 'downloading'
   const initializing = phase === 'downloading' || phase === 'extracting' || phase === 'starting'
   const unmetChecks = (status?.env?.checks || []).filter((item) => !item.ok && item.fatal)
   const processes = status?.processes || []
   const conflicts = status?.conflicts || []
+
+  if (connectedInstance) {
+    return (
+      <div className="ab-nrm-box">
+        <div className="ab-note">
+          已注入并接入本机 QQ，下方正在同步机器人连接状态，可点击「下一步」继续。
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="ab-nrm-box">
@@ -327,9 +342,8 @@ export function NotRainMeowSetup({
       )}
       {conflicts.length > 0 && (
         <div role="alert" className="ab-note err">
-          检测到冲突的 QQ 注入框架：{conflicts.map((item) => item.detail).join('、')}
-          。同时挂载会导致消息被截走、机器人无响应，请先退出冲突程序并重启 QQ，或改用手动 OneBot
-          V11。
+          检测到冲突进程：{conflicts.map((item) => `${item.name}（PID ${item.pid}）`).join('、')}
+          。请先退出冲突程序并重启 QQ，或改用手动 OneBot V11。
         </div>
       )}
       {unmetChecks.length > 0 && (
@@ -353,7 +367,7 @@ export function NotRainMeowSetup({
             />
           </div>
           <p role="status" className="ab-muted">
-            {status?.stage || '正在初始化内置 NotRainMeow 环境…'}
+            {status?.stage || '正在初始化内置协议端环境…'}
             {status?.downloadedBytes
               ? `（${formatBytes(status.downloadedBytes)}${status.totalBytes ? ' / ' + formatBytes(status.totalBytes) : ''}）`
               : ''}
@@ -368,7 +382,7 @@ export function NotRainMeowSetup({
       {phase === 'failed' && (
         <div className="ab-nrm-progress">
           <p role="alert" className="ab-note err">
-            {status?.error || 'NotRainMeow 初始化失败'}
+            {status?.error || '内置协议端初始化失败'}
           </p>
           <div className="ab-nrm-actions">
             <Btn small kind="primary" onClick={() => void startInit()}>
@@ -391,16 +405,13 @@ export function NotRainMeowSetup({
               <Btn small disabled={refreshing} onClick={() => void refreshProcesses()}>
                 {refreshing ? '刷新中…' : '刷新进程'}
               </Btn>
-              <Btn small disabled={launching} onClick={() => void launchQq()}>
-                {launching ? '启动中…' : '启动 QQ'}
-              </Btn>
               {status?.webuiUrl ? (
                 <a
                   className="ab-guide-option-link"
                   href={status.webuiUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  title="自动携带访问令牌打开 NotRainMeow WebUI"
+                  title="自动携带访问令牌打开协议端 WebUI"
                 >
                   打开 WebUI ↗
                 </a>
@@ -409,7 +420,7 @@ export function NotRainMeowSetup({
           </div>
           {processes.length === 0 ? (
             <div className="ab-note">
-              未检测到 QQ 进程，请先在本机启动并登录 QQ 客户端，再点击「刷新进程」。
+              未检测到 QQ 进程，请先手动打开并登录本机 QQ 客户端，再点击「刷新进程」。
             </div>
           ) : (
             <div className="ab-nrm-list">

@@ -214,7 +214,7 @@ export function createStickerStore({
     if (!stickerSizeOk({ width, height, bytes: buf.length }, { maxSide: cfg.maxSide }))
       return {
         ok: false,
-        reason: `尺寸不像表情（${width}x${height}，${Math.round(buf.length / 1024)}KB，上限 ${cfg.maxSide || 520}px）`,
+        reason: `尺寸不像表情（${width}x${height}，${Math.round(buf.length / 1024)}KB，上限 ${cfg.maxSide || 1024}px）`,
       }
     const md5 = createHash('md5').update(buf).digest('hex')
     const lib = loadLibrary()

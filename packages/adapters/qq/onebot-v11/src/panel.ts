@@ -78,7 +78,7 @@ export function oneBotProblem(
   if (view.state === 'connected' && view.verified) return ''
   if (!endpoint.wsUrl) {
     if (mode === 'notrainmeow')
-      return '正在等待内置 NotRainMeow 初始化并分配本地连接，请确认本机 QQ 客户端已启动且已登录对应账号'
+      return '正在等待内置 OneBot 协议端初始化并分配本地连接，请确认本机 QQ 客户端已启动且已登录对应账号'
     return '还没填 OneBot 的 WebSocket 地址：填你的 OneBot v11 正向 WebSocket 地址（收消息要靠它；HTTP 可以不填）'
   }
   if (view.wrongAccount)
@@ -86,7 +86,7 @@ export function oneBotProblem(
   if (view.warmup && view.warmup.seconds < 300)
     return `网关预热中（已等 ${Math.max(1, view.warmup.seconds)} 秒）：${view.warmup.label || '正在等 OneBot 会话'}`
   if (mode === 'notrainmeow')
-    return `内置 NotRainMeow 连接 ${endpoint.wsUrl} 失败：请检查本机 QQ 客户端状态以及是否存在冲突的注入框架（如 LLOneBot / pmhq、SnowLuma）`
+    return `内置 OneBot 协议端连接 ${endpoint.wsUrl} 失败：请检查本机 QQ 客户端状态以及是否存在冲突的注入进程`
   return `连 ${endpoint.wsUrl} 没连上：确认 OneBot 服务开着、地址和 token 填对了（Docker 里要用 DSH 能访问到的主机名 / 端口）`
 }
 
@@ -120,7 +120,7 @@ export function registerOneBotPanel(
       items.push({ id, label, ok: Boolean(ok), detail, hint })
     add(
       'onebot-config',
-      managed?.mode === 'notrainmeow' ? '内置 NotRainMeow 连接' : 'OneBot 地址',
+      managed?.mode === 'notrainmeow' ? '内置 OneBot 协议端连接' : 'OneBot 地址',
       ep.wsUrl,
       managed?.mode === 'notrainmeow'
         ? ep.wsUrl
@@ -146,7 +146,7 @@ export function registerOneBotPanel(
         `${label} 端口 ${port}`,
         open,
         open ? '端口正在监听' : '端口没有监听',
-        '确认 OneBot 服务（NapCat / LLOneBot / Lagrange 等）已启动并监听该端口',
+        '确认 OneBot 服务已启动并监听该端口',
       )
     }
     const current = view()

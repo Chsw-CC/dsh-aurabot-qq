@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { formatLocalDateTime } from '../../../../../src/core/support/time/local-clock.ts'
 import { appendFile, mkdir, readFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { rulesText } from '../exec/constraint.ts'
@@ -135,7 +136,7 @@ function observationRank(o) {
 }
 
 function renderObservation(o) {
-  const t = o?.at ? new Date(o.at).toISOString().slice(0, 16).replace('T', ' ') : '时间不详'
+  const t = o?.at ? formatLocalDateTime(o.at) : '时间不详'
   return `[${o?.id || '无id'}] ${t}（${o?.source || 'unknown'}）${String(o?.text || '').slice(0, 120)}`
 }
 

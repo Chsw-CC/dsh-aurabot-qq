@@ -1,4 +1,5 @@
 import { MESSAGE_FORMAT } from '../../../../../../src/chat/reply/format/messages.ts'
+import { currentTimeLine } from '../../../../../../src/chat/reply/context/time-context.ts'
 import {
   DEFAULT_EMOTIONS,
   emotionLabels,
@@ -146,6 +147,7 @@ export function buildPurposePrompt({
   lines.push(
     `现在是 ${localDateKey(now)} ${clockText(clock.getHours(), clock.getMinutes())}（周${week}）。没有人叫你，也不是在回复谁——这是你自己想找${owner}说话的一刻。`,
   )
+  lines.push(currentTimeLine(clock))
   lines.push('')
 
   const driveQuery = normalizeDrives(drives)

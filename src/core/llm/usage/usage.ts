@@ -83,6 +83,7 @@ const MODULE_LABELS = {
   'meme-wiki': '梗知识库',
   'module-wish': '模块心愿单',
   'gif-to-grid': 'GIF 帧转图片',
+  gallery: '图库',
   speakup: '主动搭话',
   bridge: '联动接口',
   'bili-vision': 'B 站看画面',
@@ -122,6 +123,11 @@ const TOOL_MODULES = {
   wish_approve: 'module-wish',
   wish_reject: 'module-wish',
   gif_to_grid: 'gif-to-grid',
+  gallery_save: 'gallery',
+  gallery_list: 'gallery',
+  gallery_send: 'gallery',
+  gallery_manage: 'gallery',
+  persona_supplement: 'persona',
 }
 
 export function moduleLabel(key: unknown): string {

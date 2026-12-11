@@ -14,10 +14,12 @@ import {
   extractNotRainMeowZip,
   fetchWithApifoxFallback,
   findConflictingProcesses,
+  formatNotRainMeowConflictError,
   normalizeProcessInfo,
   notRainMeowWebuiLink,
   qqAvatarUrl,
   releaseNotRainMeowRuntime,
+  resolveLatestNotRainMeowRelease,
   retainNotRainMeowRuntime,
   selectNotRainMeowRelease,
 } from '../../packages/adapters/qq/onebot-v11/src/notrainmeow.ts'
@@ -127,6 +129,34 @@ test('fetchWithApifoxFallback uses apifox proxy header contract and falls back o
   const apifoxCall = calls.find((item) => String(item.url).includes('apifox'))
   assert.equal(apifoxCall?.method, 'POST')
   assert.equal(apifoxCall?.headers['api-o0'], 'method=GET')
+})
+
+test('fetchWithApifoxFallback rejects apifox HTTP 200 with api-e header and falls back to direct', async () => {
+  const fetcher = async (url) => {
+    if (String(url).includes('apifox')) {
+      return new Response('', {
+        status: 200,
+        headers: { 'api-e': 'connect ETIMEDOUT' },
+      })
+    }
+    return new Response(JSON.stringify({ ok: true, via: 'direct' }), { status: 200 })
+  }
+  const result = await fetchWithApifoxFallback(
+    'https://git.snownative.dpdns.org/api/v1/repos/slowsnowwww/NotRainMeow/releases',
+    (res) => res.json(),
+    { mirrors: { proxyEnabled: true, proxies: ['apifox'] }, fetcher, retries: 0 },
+  )
+  assert.equal(result.via, 'direct')
+
+  await assert.rejects(
+    () =>
+      resolveLatestNotRainMeowRelease({
+        mirrors: { proxyEnabled: false, proxies: [] },
+        fetcher: async () => new Response('', { status: 200 }),
+        retries: 0,
+      }),
+    /版本接口返回空响应/,
+  )
 })
 
 test('extractNotRainMeowZip strips single root folder and downloads cleanly with staging cleanup', async () => {
@@ -386,6 +416,10 @@ test('findConflictingProcesses detects pmhq/LLOneBot and SnowLuma while ignoring
   assert.equal(conflicts[0].kind, 'pmhq')
   assert.equal(conflicts[1].kind, 'pmhq')
   assert.equal(conflicts[2].kind, 'snowluma')
+  assert.equal(
+    formatNotRainMeowConflictError(conflicts),
+    '检测到冲突进程：pmhq.exe（PID 49540）、node.exe（PID 44732）、node.exe（PID 51000）。请先退出冲突程序并重启 QQ，或改用手动 OneBot V11。',
+  )
 })
 
 test('retainNotRainMeowRuntime and releaseNotRainMeowRuntime reference-count instances', () => {
@@ -394,7 +428,7 @@ test('retainNotRainMeowRuntime and releaseNotRainMeowRuntime reference-count ins
   assert.equal(activeNotRainMeowRuntimeCount(), 2)
   assert.equal(releaseNotRainMeowRuntime('adapter-onebot-notrainmeow@a'), false)
   assert.equal(activeNotRainMeowRuntimeCount(), 1)
-  assert.equal(releaseNotRainMeowRuntime('adapter-onebot-notrainmeow@b'), true)
+  assert.equal(releaseNotRainMeowRuntime('adapter-onebot-notrainmeow@b', { immediate: true }), true)
   assert.equal(activeNotRainMeowRuntimeCount(), 0)
 })
 

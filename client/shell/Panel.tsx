@@ -239,6 +239,7 @@ function NotRainMeowUsageLink({
   const [webuiUrl, setWebuiUrl] = useState('')
   const [webuiToken, setWebuiToken] = useState('')
   const [starting, setStarting] = useState(false)
+  const [resetting, setResetting] = useState(false)
   const load = useCallback(async () => {
     const res = await get('/panel/qq-notrainmeow/status')
     if (res?.ok && res.status) {
@@ -254,6 +255,21 @@ function NotRainMeowUsageLink({
     }
     void load()
   }, [load, running, statusKey])
+  const resetToken = async () => {
+    setResetting(true)
+    try {
+      const res = await post('/panel/qq-notrainmeow/reset-token', {})
+      if (!res?.ok) {
+        toast(res?.message || '重置 WebUI token 失败', 'err')
+        return
+      }
+      setWebuiUrl(String(res.webuiUrl || res.status?.webuiUrl || ''))
+      setWebuiToken(String(res.webuiToken || res.status?.webuiToken || ''))
+      toast('已重置 NotRainMeow WebUI 访问令牌', 'ok')
+    } finally {
+      setResetting(false)
+    }
+  }
   const startService = async () => {
     setStarting(true)
     try {
@@ -307,6 +323,9 @@ function NotRainMeowUsageLink({
               复制访问令牌
             </Btn>
           ) : null}
+          <Btn small kind="ghost" disabled={resetting} onClick={() => void resetToken()}>
+            {resetting ? '重置中…' : '重置 WebUI token'}
+          </Btn>
           <small className="ab-muted">
             <code>{webuiUrl}</code>
           </small>

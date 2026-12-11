@@ -314,7 +314,7 @@ export const DEFAULTS = {
     fromPrivate: true,
     maxPerHour: 20,
     maxLibrary: 300,
-    maxSide: 520,
+    maxSide: 1024,
     caption: true,
 
     captionModel: { provider: '', model: '' },

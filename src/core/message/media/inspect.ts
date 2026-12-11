@@ -17,7 +17,7 @@ export function stickerSizeOk(
   { width, height, bytes }: ImageDimensions,
   limits: { maxSide?: number } = {},
 ) {
-  const maxSide = limits.maxSide ?? 520
+  const maxSide = limits.maxSide ?? 1024
   if (!(bytes > 0)) return false
   if (!(width > 0) || !(height > 0)) return true
   if (width > maxSide || height > maxSide) return false

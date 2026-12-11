@@ -9,6 +9,7 @@ import {
 } from 'node:fs'
 import { join, dirname, basename } from 'node:path'
 import { readJson, writeJson } from '../../../../../src/core/store/index.ts'
+import { formatLocalTimestamp } from '../../../../../src/core/support/time/local-clock.ts'
 
 type CreateSkillStoreOptions = Partial<Record<'now' | 'distill' | 'personaFile' | 'log', any>>
 type MoveDocOptions = Record<string, any>
@@ -275,7 +276,7 @@ export function createSkillStore(root, opts: CreateSkillStoreOptions = {}) {
       ? `出处观察：${evidence.join('、')}${a.ticketId ? `（行动单 ${a.ticketId}）` : ''}`
       : firstText(a, ['origin', 'source', 'why']) ||
         (prev && sectionOf(prev.body, '来历')) ||
-        `复盘产物于 ${new Date(createdAt).toISOString()} 落入（无出处观察 id，宁存勿丢）`
+        `复盘产物于 ${formatLocalTimestamp(createdAt)} 落入（无出处观察 id，宁存勿丢）`
     const tags = Array.isArray(a.tags) && a.tags.length ? a.tags.map(String) : topic ? [topic] : []
     const doc = composeDoc({
       meta: {
@@ -482,7 +483,7 @@ export function createSkillStore(root, opts: CreateSkillStoreOptions = {}) {
     const doc = composeDoc({
       meta,
       content: first?.content || mergeContents(entries),
-      origin: `由记忆层 ${meta.sourceSkill} 于 ${new Date(now()).toISOString()} 提炼晋升（同主题 ${entries.length} 条或真实复用成功）`,
+      origin: `由记忆层 ${meta.sourceSkill} 于 ${formatLocalTimestamp(now())} 提炼晋升（同主题 ${entries.length} 条或真实复用成功）`,
       kin: `亲缘记忆：${meta.sourceSkill}`,
     })
     try {

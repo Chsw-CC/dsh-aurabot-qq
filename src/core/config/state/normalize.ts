@@ -403,7 +403,7 @@ export function normalize(raw: RawConfig | null | undefined): AurabotConfig {
   delete (c.stickers as RawConfig).collectMode
   c.stickers.maxPerHour = num(c.stickers.maxPerHour, 20, 0, BIG)
   c.stickers.maxLibrary = num(c.stickers.maxLibrary, 300, 1, BIG)
-  c.stickers.maxSide = num(c.stickers.maxSide, 520, 80, 4096)
+  c.stickers.maxSide = num(c.stickers.maxSide, 1024, 80, 4096)
 
   c.stickers.captionModel = (() => {
     const m = isObj(c.stickers.captionModel) ? c.stickers.captionModel : ({} as RawConfig)

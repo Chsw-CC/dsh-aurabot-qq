@@ -19,6 +19,7 @@ import * as logger from './modules/logger/index.ts'
 import * as persona from './modules/persona/index.ts'
 import * as chat from './modules/chat/index.ts'
 import * as stickers from './modules/stickers/index.ts'
+import * as gallery from './modules/gallery/index.ts'
 import * as asr from './modules/asr/index.ts'
 import * as voice from './modules/voice/index.ts'
 import * as mood from './modules/mood/index.ts'
@@ -54,6 +55,7 @@ const entries: Array<[string, Record<string, any>]> = [
   ['persona', persona],
   ['chat', chat],
   ['stickers', stickers],
+  ['gallery', gallery],
   ['voice', voice],
   ['asr', asr],
   ['mood', mood],

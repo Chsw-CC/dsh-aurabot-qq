@@ -666,6 +666,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
       minRecentMessages: r.persona.minRecentMessages ?? DEFAULT_GROUP_POLICY.minRecentMessages,
       activeWindowSec: r.persona.activeWindowSec ?? DEFAULT_GROUP_POLICY.activeWindowSec,
       secs: splitPersona(r.persona.body),
+      supplement: r.persona.supplement || '',
       appearance: r.look?.appearance || '',
       appearanceSource: r.look?.source || 'manual',
       appearanceDirty: false,
@@ -690,6 +691,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
             (d.minRecentMessages !== undefined &&
               d.minRecentMessages !== server.minRecentMessages) ||
             (d.activeWindowSec !== undefined && d.activeWindowSec !== server.activeWindowSec) ||
+            (typeof d.supplement === 'string' && d.supplement !== server.supplement) ||
             (typeof d.appearance === 'string' && d.appearance !== server.appearance))
         )
           localDraft = d
@@ -729,6 +731,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
           activeWindowSec: edit.activeWindowSec,
           description: edit.description,
           body: joinPersona(edit.secs),
+          supplement: edit.supplement || '',
           appearance: edit.appearance,
           appearanceSource: edit.appearanceSource,
           at: Date.now(),
@@ -750,6 +753,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
       minRecentMessages: restore.minRecentMessages ?? edit.minRecentMessages,
       activeWindowSec: restore.activeWindowSec ?? edit.activeWindowSec,
       secs: splitPersona(restore.body),
+      supplement: restore.supplement ?? edit.supplement ?? '',
       appearance: restore.appearance ?? edit.appearance,
       appearanceSource: restore.appearanceSource || 'manual',
       appearanceDirty: typeof restore.appearance === 'string',
@@ -835,6 +839,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
       minRecentMessages: edit.minRecentMessages,
       activeWindowSec: edit.activeWindowSec,
       body,
+      supplement: edit.supplement || '',
       ...(edit.appearanceDirty
         ? { appearance: edit.appearance || '', appearanceSource: edit.appearanceSource }
         : {}),
@@ -859,6 +864,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
           minRelevance: r.persona?.minRelevance ?? previous.minRelevance,
           minRecentMessages: r.persona?.minRecentMessages ?? previous.minRecentMessages,
           activeWindowSec: r.persona?.activeWindowSec ?? previous.activeWindowSec,
+          supplement: r.persona?.supplement ?? previous.supplement ?? '',
           appearanceDirty: false,
         }))
         if (String(sel) !== savedId) {
@@ -928,6 +934,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
       appearanceSource: 'manual',
       appearanceDirty: false,
       secs: splitPersona(parsed.body),
+      supplement: '',
       isNew: true,
       importedFrom: file.name || 'Markdown',
     })
@@ -1076,6 +1083,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
               appearanceSource: 'manual',
               appearanceDirty: false,
               secs: splitPersona('你是……\n\n【打字习惯】\n- 短句、口语，一次只说一两句。'),
+              supplement: '',
               isNew: true,
             })
             setLook({})
@@ -1352,6 +1360,32 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
               </div>
             </div>
           )}
+          <div
+            style={{
+              marginTop: 18,
+              paddingTop: 14,
+              borderTop: '1px solid var(--ab-border, rgba(127, 127, 127, 0.2))',
+            }}
+          >
+            <div className="ab-flex" style={{ alignItems: 'baseline', marginBottom: 6 }}>
+              <strong style={{ fontSize: 14 }}>人格补全</strong>
+              <div className="ab-spacer" />
+              <span className="ab-muted ab-small">
+                {(edit.supplement || '').length + ' / 12000 字'}
+              </span>
+            </div>
+            <p className="ab-muted ab-small" style={{ margin: '0 0 8px' }}>
+              追加在主设定下方的补充提示词，不改写原人设。你可在此直接编辑；权限等级 ≥ 5
+              的主人也可在对话中让模型通过工具读写此区域（普通成员仅可读）。
+            </p>
+            <textarea
+              className="ab-textarea"
+              style={{ minHeight: 140 }}
+              placeholder="例如：遇到群友发女装照时，悄悄存到图库的「群友女装照」分类里……"
+              value={edit.supplement || ''}
+              onChange={(e) => patch({ supplement: e.target.value })}
+            />
+          </div>
           <div className="ab-flex" style={{ marginTop: 14 }}>
             {waiting ? (
               <span className="ab-muted ab-small">

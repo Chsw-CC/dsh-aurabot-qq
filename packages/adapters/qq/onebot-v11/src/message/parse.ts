@@ -13,8 +13,12 @@ export function isStickerSegment(seg) {
   const sub = String(d.sub_type ?? d.subType ?? '')
   if (sub === '1') return true
 
-  if (sub === '7' && d.summary && d.summary !== '[图片]') return true
+  const summary = String(d.summary ?? '').trim()
+  if (sub === '7' && summary && summary !== '[图片]') return true
+  if (summary === '[动画表情]' || summary === '[表情]') return true
   if (d.emoji_id || d.emojiId) return true
+  const rawPath = String(d.file ?? d.url ?? d.path ?? '')
+  if (/[\\/]emoji-recv[\\/]/i.test(rawPath)) return true
   return false
 }
 

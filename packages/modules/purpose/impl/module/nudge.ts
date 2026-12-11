@@ -1,6 +1,7 @@
 import { isRoutineDeparture } from '../engine/plan/materials.ts'
 import { readJson, writeJson } from '../../../../../src/core/store/index.ts'
 import { isSessionBackoff } from '../../../../../src/chat/session-backoff.ts'
+import { currentTimeLine } from '../../../../../src/chat/reply/context/time-context.ts'
 import {
   DEFAULT_PURPOSE_CONFIG,
   PURPOSE_NEEDS,
@@ -52,6 +53,12 @@ export function createNudge(deps: Record<string, any>) {
       : hub.lastOwnerChatAt
     const quietMs = now - (lb.at || 0)
     if (!lb.at || lb.at <= userAt) return false
+    if (
+      state?.lastSentAt > 0 &&
+      Math.abs(lb.at - state.lastSentAt) < 2 * MINUTE &&
+      userAt < state.lastSentAt
+    )
+      return false
     const flag = readJson(nudgeFile(), {})
     if (flag.nudgedFor === lb.at) return false
 
@@ -73,6 +80,7 @@ export function createNudge(deps: Record<string, any>) {
           .join('\n')}\n`
       : ''
     const prompt = [
+      currentTimeLine(new Date(now)),
       `【系统提醒，不是${owner}说的话】你刚才跟${owner}说「${String(lb.text || '').slice(-60)}」，到现在 ${idle} 分钟没有回你。`,
       recentBlock,
       `这一轮不能用工具，把要发的话放在 <message> 和 </message> 内。有值得接续且仍未解答的话可以轻轻追一句；看过后文再决定，别猜对方此刻在做什么。觉得${owner}在忙就只回 ${SILENCE}。`,
@@ -110,7 +118,7 @@ export function createNudge(deps: Record<string, any>) {
       if (channel.busy()) return 'busy'
       const text = cleanPurposeMessages(await channel.generate(prompt), {}, getConfig())
       if (!text) return 'silent'
-      return (await channel.send(text)) ? 'sent' : 'unknown'
+      return (await channel.send(text, false, 'purpose-nudge')) ? 'sent' : 'unknown'
     }
     const chatId = chatIdOf(cfg)
     if (typeof hub.runTurnInChat !== 'function') {

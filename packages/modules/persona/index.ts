@@ -1,9 +1,12 @@
 import { boundPersona } from '../../../src/persona/bindings.ts'
 import {
+  composePersonaBody,
   currentPersona,
   personaNow,
   readPersona,
+  readPersonaSupplement,
   savePersona,
+  savePersonaSupplement,
 } from '../../../src/persona/personas.ts'
 import { lookMime, lookReferences } from '../../../src/persona/persona-look.ts'
 import { imageToolBlock } from '../../../src/core/message/media/img.ts'
@@ -17,6 +20,7 @@ const MAX_INTEREST_TOPICS = 60
 const MAX_TOPIC_LENGTH = 24
 const DEFAULT_TOOL_REF_IMAGES = 3
 const MAX_TOOL_REF_IMAGES = 5
+const MIN_SUPPLEMENT_WRITE_AUTHORITY = 5
 
 export async function loadPersonaReferenceImages(opts: {
   personaId: string
@@ -115,13 +119,16 @@ export function apply(ctx: PluginContext) {
   ctx.reminder?.add(
     '【人设参考图】严禁调用文件读取、搜索或终端工具去查看你自己的人格设定文件或本地人设图；仅当你确实需要核对自己的外貌设定（例如对方发图询问画里是不是你或询问外貌细节）时，才按需调用 aura-tool-persona_view_reference_images 读取当前人格参考图，普通闲聊和表情包不要调用。',
   )
+  ctx.reminder?.add(
+    '【人格补全】当前人格支持独立于主设定的「人格补全」提示词区域（位于主设定下方）。你可以用 aura-tool-persona_supplement 查看当前补全内容；仅当操作者权限等级 ≥ 5（主人）向你明确提出长期有效的行为约定、额外规则或自我设定补充（如「以后遇到群友女装照就悄悄存到本地图库相册」）时，才可写入/修改「人格补全」，严禁修改主设定文件，普通群友无权修改。',
+  )
 
   const service: PersonaService = {
     current(target) {
       const config = ctx.root.config
       const card = currentPersona(target ? boundPersona(config, target) : personaNow(config))
       return card
-        ? { id: card.id, name: card.name, body: card.body }
+        ? { id: card.id, name: card.name, body: composePersonaBody(card) }
         : { id: '', name: 'AuraBot', body: '' }
     },
   }
@@ -129,6 +136,121 @@ export function apply(ctx: PluginContext) {
     (where) => {
       if (!['private', 'group'].includes(where.target?.type || '')) return []
       return [
+        defineTool({
+          name: 'persona_supplement',
+          description:
+            '查看或维护当前人格主设定下方的「人格补全」提示词区域（不改动主设定）。任何人可 get 查看；append / replace / remove / clear 写操作严格要求操作者权限等级 ≥ 5。',
+          properties: {
+            action: {
+              type: 'string',
+              enum: ['get', 'append', 'replace', 'remove', 'clear'],
+              description:
+                '操作类型：get 查看当前补全 / append 追加一条补全 / replace 整体替换 / remove 删除包含指定片段的行或段落 / clear 清空补全',
+            },
+            content: {
+              type: 'string',
+              description: '补全内容或待移除的文本（append / replace / remove 时必填）',
+            },
+          },
+          required: ['action'],
+          execute: async ({ action, content }) => {
+            const config = ctx.root.config
+            const personaId = where.target ? boundPersona(config, where.target) : personaNow(config)
+            const active = currentPersona(personaId)
+            if (!active) return { ok: false, message: '未找到当前可用的人格卡' }
+            const op = String(action || '')
+              .trim()
+              .toLowerCase()
+            const current = readPersonaSupplement(active.id)
+            if (op === 'get') {
+              return {
+                ok: true,
+                personaId: active.id,
+                personaName: active.name || active.id,
+                supplement: current,
+                changed: false,
+                message: current
+                  ? `人格「${active.name || active.id}」当前的人格补全内容：\n${current}`
+                  : `人格「${active.name || active.id}」当前尚未设置人格补全内容。`,
+              }
+            }
+            const authority = Number(where.session?.authority ?? 0)
+            if (!Number.isFinite(authority) || authority < MIN_SUPPLEMENT_WRITE_AUTHORITY) {
+              return {
+                ok: false,
+                message: `权限不足：修改「人格补全」需要权限等级 ≥ ${MIN_SUPPLEMENT_WRITE_AUTHORITY}（当前 ${Number.isFinite(authority) ? authority : 0}），普通用户仅可查看。`,
+              }
+            }
+            const text = String(content ?? '')
+              .replace(/\r\n/g, '\n')
+              .trim()
+            let next = current
+            if (op === 'append') {
+              if (!text) return { ok: false, message: '请提供要追加的人格补全内容' }
+              if (current && current.includes(text)) {
+                return {
+                  ok: true,
+                  personaId: active.id,
+                  personaName: active.name || active.id,
+                  supplement: current,
+                  changed: false,
+                  message: '人格补全中已包含这段内容，无需重复追加。',
+                }
+              }
+              next = current ? `${current}\n${text}` : text
+            } else if (op === 'replace') {
+              if (!text)
+                return {
+                  ok: false,
+                  message: 'replace 操作需要提供新的补全内容；如需清空请用 clear',
+                }
+              next = text
+            } else if (op === 'remove') {
+              if (!text) return { ok: false, message: '请提供要从人格补全中移除的内容片段' }
+              if (!current) {
+                return {
+                  ok: true,
+                  personaId: active.id,
+                  personaName: active.name || active.id,
+                  supplement: '',
+                  changed: false,
+                  message: '当前人格补全本来就是空的。',
+                }
+              }
+              const lines = current.split('\n')
+              const kept = lines.filter((line) => !line.includes(text))
+              next =
+                kept.length !== lines.length
+                  ? kept
+                      .join('\n')
+                      .replace(/\n{3,}/g, '\n\n')
+                      .trim()
+                  : current
+                      .split(text)
+                      .join('')
+                      .replace(/\n{3,}/g, '\n\n')
+                      .trim()
+            } else if (op === 'clear') {
+              next = ''
+            } else {
+              return { ok: false, message: `不支持的操作类型：${op}` }
+            }
+            const changed = next !== current
+            const saved = changed ? savePersonaSupplement(active.id, next) : current
+            return {
+              ok: true,
+              personaId: active.id,
+              personaName: active.name || active.id,
+              supplement: saved,
+              changed,
+              message: changed
+                ? saved
+                  ? `已更新人格「${active.name || active.id}」的人格补全（共 ${saved.length} 字），将在下一轮生效。`
+                  : `已清空人格「${active.name || active.id}」的人格补全。`
+                : `人格「${active.name || active.id}」的人格补全未发生变化。`,
+            }
+          },
+        }),
         defineTool({
           name: 'persona_view_reference_images',
           description:
@@ -263,7 +385,7 @@ export function apply(ctx: PluginContext) {
         }),
       ]
     },
-    ['persona_view_reference_images', 'persona_edit_interests'],
+    ['persona_supplement', 'persona_view_reference_images', 'persona_edit_interests'],
   )
   ctx.provide('persona', service)
   return service

@@ -205,6 +205,15 @@ export function registerConnectionRoutes({
       return fail(error instanceof Error ? error.message : '启动 QQ 失败')
     }
   })
+  http.route('/panel/qq-notrainmeow/reset-token', async (req) => {
+    if (req.method !== 'POST') return fail('请使用 POST')
+    try {
+      const { url, token, status } = await nrm.resetWebuiToken()
+      return { ok: true, webuiUrl: url, webuiToken: token, status }
+    } catch (error) {
+      return fail(error instanceof Error ? error.message : '重置 WebUI token 失败')
+    }
+  })
   http.route('/panel/qq-notrainmeow/inject', async (req) => {
     if (req.method !== 'POST') return fail('请使用 POST')
     const { pid, requestId } = record(await http.readBody(req))

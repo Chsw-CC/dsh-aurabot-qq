@@ -199,6 +199,7 @@ const NAV_GROUPS = [
       'group',
       'model',
       'stickers',
+      'ext:gallery',
       'memory',
       'mood',
       'speakup',

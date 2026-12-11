@@ -91,7 +91,7 @@ const stepLabels: Record<string, string> = {
   '0': '选择平台',
   '1': '选择协议',
   '2': '连接方式与参数',
-  notrainmeow: '内置 NotRainMeow 接入',
+  notrainmeow: '内置 OneBot V11 协议实现接入',
   '3': '绑定人格',
   '4': '验证主人账号',
 }
@@ -360,22 +360,15 @@ export function ConnectGuide({
             )}
             {onebotQQ && (
               <div className="ab-guide-fields" role="radiogroup" aria-label="QQ 接入方式">
-                {option(
-                  'auto',
-                  '自动（内置 NotRainMeow，注入本机 QQ 客户端）',
-                  onebotMethod,
-                  setOnebotMethod,
-                )}
+                {option('auto', '自动（内置协议实现，注入本机 QQ）', onebotMethod, setOnebotMethod)}
                 {option(
                   'manual',
-                  '手动（连接已有 OneBot V11 服务）',
+                  '手动（连接到已有的 OneBot V11 服务）',
                   onebotMethod,
                   setOnebotMethod,
                 )}
                 {onebotAuto && (
-                  <p className="ab-muted">
-                    点击下方「下一步」后将自动下载并托管 NotRainMeow，列出本机可注入的 QQ 进程。
-                  </p>
+                  <p className="ab-muted">点击下方「下一步」后将自动下载并托管 OneBot 协议端。</p>
                 )}
               </div>
             )}

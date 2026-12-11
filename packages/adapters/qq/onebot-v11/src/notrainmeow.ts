@@ -139,16 +139,33 @@ let exitHooksInstalled = false
 let pidUinCache: { at: number; map: Map<number, string> } | null = null
 let conflictCache: { at: number; list: NotRainMeowConflict[] } | null = null
 const activeRuntimeKeys = new Set<string>()
+let pendingStopTimer: ReturnType<typeof setTimeout> | null = null
 
 export function retainNotRainMeowRuntime(key: string): number {
+  if (pendingStopTimer) {
+    clearTimeout(pendingStopTimer)
+    pendingStopTimer = null
+  }
   if (key) activeRuntimeKeys.add(key)
   return activeRuntimeKeys.size
 }
 
-export function releaseNotRainMeowRuntime(key: string): boolean {
+export function releaseNotRainMeowRuntime(key: string, opts?: { immediate?: boolean }): boolean {
   if (key) activeRuntimeKeys.delete(key)
   if (activeRuntimeKeys.size === 0) {
-    stopNotRainMeowDaemon()
+    if (pendingStopTimer) {
+      clearTimeout(pendingStopTimer)
+      pendingStopTimer = null
+    }
+    if (opts?.immediate) {
+      stopNotRainMeowDaemon()
+    } else {
+      pendingStopTimer = setTimeout(() => {
+        pendingStopTimer = null
+        if (activeRuntimeKeys.size === 0) stopNotRainMeowDaemon()
+      }, 1500)
+      pendingStopTimer.unref?.()
+    }
     return true
   }
   return false
@@ -205,7 +222,7 @@ export function findConflictingProcesses(
           kind: 'pmhq',
           name: name || 'pmhq',
           pid,
-          detail: `LLOneBot / pmhq（${name || 'pmhq'}，PID ${pid}）`,
+          detail: `${name || 'pmhq'}（PID ${pid}）`,
         })
       }
       continue
@@ -222,7 +239,7 @@ export function findConflictingProcesses(
           kind: 'snowluma',
           name: name || 'snowluma',
           pid,
-          detail: `SnowLuma（${name || 'snowluma'}，PID ${pid}）`,
+          detail: `${name || 'snowluma'}（PID ${pid}）`,
         })
       }
     }
@@ -291,8 +308,8 @@ export function detectNotRainMeowConflicts(opts?: {
 }
 
 export function formatNotRainMeowConflictError(conflicts: NotRainMeowConflict[]): string {
-  const summary = conflicts.map((item) => item.detail).join('、')
-  return `检测到本机正在运行与 NotRainMeow 冲突的 QQ 注入框架：${summary}。同一 QQ 进程被多个注入框架同时挂载会导致消息被截走、机器人无响应；请先退出上述程序并重启 QQ 客户端，或改用手动「OneBot v11」直接连接现有端口。`
+  const summary = conflicts.map((item) => `${item.name}（PID ${item.pid}）`).join('、')
+  return `检测到冲突进程：${summary}。请先退出冲突程序并重启 QQ，或改用手动 OneBot V11。`
 }
 
 const WEBUI_TOKEN_BOOTSTRAP_MARKER = 'data-aurabot-token-bootstrap="1"'
@@ -601,15 +618,15 @@ export function checkNotRainMeowEnv(opts?: {
       label: '系统与架构支持',
       ok: platformOk,
       detail: platformOk
-        ? `${platform}/${arch} 支持 NotRainMeow`
-        : `${platform}/${arch} 暂不支持内置 NotRainMeow，请改用外置 OneBot V11`,
+        ? `${platform}/${arch} 支持内置 OneBot 协议端`
+        : `${platform}/${arch} 暂不支持内置 OneBot 协议端，请改用外置 OneBot V11`,
       fatal: true,
     },
     {
       id: 'runtime',
-      label: 'NotRainMeow 运行组件',
+      label: '内置协议端运行组件',
       ok: installed,
-      detail: installed ? '已下载至数据目录' : '首次使用自动接入时将自动下载最新 lite 包',
+      detail: installed ? '已下载至数据目录' : '首次使用自动接入时将自动下载最新运行包',
       fatal: false,
     },
   ]
@@ -626,10 +643,10 @@ export function checkNotRainMeowEnv(opts?: {
     message: fatal
       ? fatal.detail
       : running
-        ? 'NotRainMeow 服务运行中'
+        ? '内置协议端服务运行中'
         : installed
-          ? 'NotRainMeow 组件已就绪'
-          : '等待初始化 NotRainMeow',
+          ? '内置协议端组件已就绪'
+          : '等待初始化内置协议端',
   }
 }
 
@@ -691,70 +708,100 @@ export async function fetchWithApifoxFallback<T>(
     mirrors?: GithubMirrorOptions
     signal?: AbortSignal
     fetcher?: typeof fetch
+    timeoutMs?: number
+    retries?: number
   },
 ): Promise<T> {
   const fetcher = opts?.fetcher ?? fetch
   const selected = proxyOptions(opts?.mirrors)
   const useApifox = selected.proxyEnabled && selected.proxies.includes('apifox')
+  const timeoutMs = opts?.timeoutMs ?? 20000
+  const maxAttempts = Math.max(1, (opts?.retries ?? 1) + 1)
   opts?.signal?.throwIfAborted()
 
-  const stops: AbortController[] = []
-  let winner: AbortController | undefined
-  const run = async (address: string, init: RequestInit, viaApifox: boolean) => {
-    const stop = new AbortController()
-    stops.push(stop)
-    const signal = opts?.signal ? AbortSignal.any([opts.signal, stop.signal]) : stop.signal
+  const runOnce = async () => {
+    const stops: AbortController[] = []
+    let winner: AbortController | undefined
+    const run = async (address: string, init: RequestInit, viaApifox: boolean) => {
+      const stop = new AbortController()
+      stops.push(stop)
+      const signals: AbortSignal[] = [stop.signal]
+      if (opts?.signal) signals.push(opts.signal)
+      if (timeoutMs > 0) signals.push(AbortSignal.timeout(timeoutMs))
+      const signal = AbortSignal.any(signals)
+      try {
+        const response = await fetcher(address, { ...init, signal })
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        if (viaApifox) {
+          const apiErr = response.headers.get('api-e')
+          if (apiErr) throw new Error(`代理请求上游失败：${apiErr}`)
+          const apiStatus = Number(response.headers.get('api-s') || 0)
+          if (apiStatus >= 400) throw new Error(`上游返回 HTTP ${apiStatus}`)
+        }
+        const result = await accept(response, viaApifox)
+        signal.throwIfAborted()
+        return { result, stop }
+      } catch (error) {
+        stop.abort()
+        throw error
+      }
+    }
+
+    const tasks: Array<Promise<{ result: T; stop: AbortController }>> = []
+    if (useApifox) {
+      tasks.push(
+        run(
+          apifoxEndpoint(),
+          {
+            method: 'POST',
+            headers: {
+              'api-u': url,
+              'api-o0': 'method=GET',
+              'content-type': 'application/json',
+            },
+            body: '{}',
+          },
+          true,
+        ),
+      )
+    }
+    tasks.push(
+      run(
+        url,
+        {
+          method: 'GET',
+          headers: { accept: '*/*' },
+        },
+        false,
+      ),
+    )
+
     try {
-      const response = await fetcher(address, { ...init, signal })
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      const result = await accept(response, viaApifox)
-      signal.throwIfAborted()
-      return { result, stop }
+      const first = await Promise.any(tasks)
+      winner = first.stop
+      return first.result
     } catch (error) {
-      stop.abort()
-      throw error
+      opts?.signal?.throwIfAborted()
+      throw error instanceof AggregateError ? error.errors[0] : error
+    } finally {
+      for (const stop of stops) if (stop !== winner) stop.abort()
     }
   }
 
-  const tasks: Array<Promise<{ result: T; stop: AbortController }>> = []
-  if (useApifox) {
-    tasks.push(
-      run(
-        apifoxEndpoint(),
-        {
-          method: 'POST',
-          headers: {
-            'api-u': url,
-            'api-o0': 'method=GET',
-            'content-type': 'application/json',
-          },
-          body: '{}',
-        },
-        true,
-      ),
-    )
-  }
-  tasks.push(
-    run(
-      url,
-      {
-        method: 'GET',
-        headers: { accept: '*/*' },
-      },
-      false,
-    ),
-  )
-
-  try {
-    const first = await Promise.any(tasks)
-    winner = first.stop
-    return first.result
-  } catch (error) {
+  let lastError: unknown
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
     opts?.signal?.throwIfAborted()
-    throw error instanceof AggregateError ? error.errors[0] : error
-  } finally {
-    for (const stop of stops) if (stop !== winner) stop.abort()
+    try {
+      return await runOnce()
+    } catch (error) {
+      opts?.signal?.throwIfAborted()
+      lastError = error
+      if (attempt + 1 < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 600))
+      }
+    }
   }
+  throw lastError instanceof Error ? lastError : new Error(String(lastError || '网络请求失败'))
 }
 
 export async function resolveLatestNotRainMeowRelease(opts?: {
@@ -767,12 +814,19 @@ export async function resolveLatestNotRainMeowRelease(opts?: {
   const release = await fetchWithApifoxFallback(
     apiUrl,
     async (response) => {
-      const data = await response.json()
+      const text = await response.text()
+      if (!text.trim()) throw new Error('版本接口返回空响应')
+      let data: unknown
+      try {
+        data = JSON.parse(text)
+      } catch {
+        throw new Error('版本接口返回的数据格式无效')
+      }
       const picked = selectNotRainMeowRelease(data)
-      if (!picked) throw new Error('未在 Release 中找到 NotRainMeow lite 压缩包')
+      if (!picked) throw new Error('未在 Release 中找到内置协议端压缩包')
       return picked
     },
-    opts,
+    { ...opts, timeoutMs: 15000, retries: 2 },
   )
   return release
 }
@@ -900,7 +954,7 @@ export async function downloadAndInstallNotRainMeow(opts?: {
   try {
     opts?.onProgress?.({
       phase: 'downloading',
-      stage: '正在获取 NotRainMeow 最新版本信息…',
+      stage: '正在获取内置协议端最新版本信息…',
       progress: 5,
       downloadedBytes: 0,
       totalBytes: 0,
@@ -915,7 +969,7 @@ export async function downloadAndInstallNotRainMeow(opts?: {
 
     opts?.onProgress?.({
       phase: 'downloading',
-      stage: `正在下载 ${release.assetName}…`,
+      stage: `正在下载内置协议端 ${release.tag}…`,
       progress: 10,
       downloadedBytes: 0,
       totalBytes: release.size,
@@ -955,7 +1009,7 @@ export async function downloadAndInstallNotRainMeow(opts?: {
             const ratio = total > 0 ? Math.min(1, downloaded / total) : 0.4
             opts?.onProgress?.({
               phase: 'downloading',
-              stage: `正在下载 ${release.assetName}…`,
+              stage: `正在下载内置协议端 ${release.tag}…`,
               progress: Math.round(10 + ratio * 65),
               downloadedBytes: downloaded,
               totalBytes: total,
@@ -975,13 +1029,15 @@ export async function downloadAndInstallNotRainMeow(opts?: {
         mirrors: opts?.mirrors,
         signal: opts?.signal,
         fetcher: opts?.fetcher,
+        timeoutMs: 180000,
+        retries: 1,
       },
     )
 
     opts?.signal?.throwIfAborted()
     opts?.onProgress?.({
       phase: 'extracting',
-      stage: '正在解压并部署 NotRainMeow 运行环境…',
+      stage: '正在解压并部署内置协议端运行环境…',
       progress: 80,
       downloadedBytes: zipBuffer.length,
       totalBytes: zipBuffer.length,
@@ -1018,7 +1074,7 @@ export async function downloadAndInstallNotRainMeow(opts?: {
 
     opts?.onProgress?.({
       phase: 'extracting',
-      stage: 'NotRainMeow 部署完成',
+      stage: '内置协议端部署完成',
       progress: 92,
       downloadedBytes: zipBuffer.length,
       totalBytes: zipBuffer.length,
@@ -1096,12 +1152,49 @@ function installExitHooks() {
 }
 
 export function stopNotRainMeowDaemon() {
+  if (pendingStopTimer) {
+    clearTimeout(pendingStopTimer)
+    pendingStopTimer = null
+  }
   const active = daemonSingleton
   daemonSingleton = null
   daemonStartPromise = null
   if (!active) return
   active.stopping = true
   killDaemonOnly(active.child)
+}
+
+export async function resetNotRainMeowWebuiToken(opts?: {
+  baseDir?: string
+  log?: NotRainMeowLogger
+}): Promise<{ url: string; token: string }> {
+  const runtimeDir = notRainMeowRuntimeDir(opts?.baseDir)
+  const webuiJson = join(runtimeDir, 'config', 'webui.json')
+  if (existsSync(webuiJson)) {
+    try {
+      rmSync(webuiJson, { force: true })
+    } catch {}
+  }
+  if (daemonSingleton && !daemonSingleton.exited && !daemonSingleton.stopping) {
+    try {
+      const token = await loginDaemon(daemonSingleton.url)
+      daemonSingleton.token = token
+      return {
+        url: notRainMeowWebuiLink(daemonSingleton.url, token),
+        token,
+      }
+    } catch {
+      stopNotRainMeowDaemon()
+    }
+  }
+  const daemon = await ensureNotRainMeowDaemon({
+    baseDir: opts?.baseDir,
+    log: opts?.log,
+  })
+  return {
+    url: notRainMeowWebuiLink(daemon.url, daemon.token),
+    token: daemon.token,
+  }
 }
 
 async function loginDaemon(url: string, signal?: AbortSignal): Promise<string> {
@@ -1112,7 +1205,7 @@ async function loginDaemon(url: string, signal?: AbortSignal): Promise<string> {
     signal,
   })
   if (!response.ok) {
-    throw new Error(`NotRainMeow 登录失败（HTTP ${response.status}）`)
+    throw new Error(`内置协议端登录失败（HTTP ${response.status}）`)
   }
   const data = (await response.json()) as {
     success?: boolean
@@ -1120,7 +1213,7 @@ async function loginDaemon(url: string, signal?: AbortSignal): Promise<string> {
     message?: string
   }
   if (!data?.success || !data.token) {
-    throw new Error(data?.message || 'NotRainMeow 未返回登录凭证')
+    throw new Error(data?.message || '内置协议端未返回登录凭证')
   }
   return data.token
 }
@@ -1136,7 +1229,7 @@ async function waitDaemonReady(
     if (daemon.exited) {
       const tail = daemon.logs.slice(-6).join(' | ')
       throw new Error(
-        `NotRainMeow 进程提前退出（退出码 ${daemon.exitCode ?? 'unknown'}）${tail ? '：' + tail : ''}`,
+        `内置协议端进程提前退出（退出码 ${daemon.exitCode ?? 'unknown'}）${tail ? '：' + tail : ''}`,
       )
     }
     try {
@@ -1147,7 +1240,7 @@ async function waitDaemonReady(
       await new Promise((res) => setTimeout(res, 400))
     }
   }
-  throw new Error('等待 NotRainMeow WebUI 启动超时')
+  throw new Error('等待内置协议端 WebUI 启动超时')
 }
 
 export async function ensureNotRainMeowDaemon(opts?: {
@@ -1163,7 +1256,7 @@ export async function ensureNotRainMeowDaemon(opts?: {
   daemonStartPromise = (async () => {
     const runtimeDir = notRainMeowRuntimeDir(opts?.baseDir)
     if (!existsSync(join(runtimeDir, 'index.mjs'))) {
-      throw new Error('NotRainMeow 尚未安装，请先初始化运行环境')
+      throw new Error('内置协议端尚未安装，请先初始化运行环境')
     }
     ensureNotRainMeowWebuiTokenBootstrap(runtimeDir)
     const meta = readMeta(opts?.baseDir)
@@ -1289,7 +1382,7 @@ async function daemonApi<T>(daemon: ActiveDaemon, path: string, init?: RequestIn
     parsed = { message: text }
   }
   if (!response.ok) {
-    throw new Error(String(parsed?.message || `NotRainMeow API 错误（HTTP ${response.status}）`))
+    throw new Error(String(parsed?.message || `内置协议端 API 错误（HTTP ${response.status}）`))
   }
   return parsed as T
 }
@@ -1663,7 +1756,7 @@ export async function ensureNotRainMeowAccountReady(opts: {
 
   const uin = (expectedSelfId && /^\d+$/.test(expectedSelfId) ? expectedSelfId : target?.uin) || ''
   if (!uin) {
-    throw new Error('NotRainMeow 已启动，但尚未检测到已登录的 QQ 账号，请先在 QQ 客户端登录并注入')
+    throw new Error('内置协议端已启动，但尚未检测到已登录的 QQ 账号，请先在 QQ 客户端登录并注入')
   }
   const ws = await provisionNotRainMeowOneBotWs(daemon, uin, {
     baseDir: opts.baseDir,
@@ -1758,7 +1851,7 @@ export function createNotRainMeowController(opts?: {
     state = {
       ...state,
       phase: env.installed ? 'starting' : 'downloading',
-      stage: env.installed ? '正在启动内置 NotRainMeow 服务…' : '正在准备下载 NotRainMeow…',
+      stage: env.installed ? '正在启动内置协议端服务…' : '正在准备下载内置协议端…',
       progress: env.installed ? 75 : 5,
       downloadedBytes: 0,
       totalBytes: 0,
@@ -1790,7 +1883,7 @@ export function createNotRainMeowController(opts?: {
         state = {
           ...state,
           phase: 'starting',
-          stage: '正在启动内置 NotRainMeow 服务…',
+          stage: '正在启动内置协议端服务…',
           progress: 94,
         }
         const daemon = await ensureNotRainMeowDaemon({
@@ -1890,6 +1983,19 @@ export function createNotRainMeowController(opts?: {
     return result
   }
 
+  const resetWebuiToken = async () => {
+    const res = await resetNotRainMeowWebuiToken({
+      baseDir: opts?.baseDir,
+      log: opts?.log,
+    })
+    state = {
+      ...state,
+      webuiUrl: res.url,
+      webuiToken: res.token,
+    }
+    return { ...res, status: snapshot() }
+  }
+
   return {
     snapshot,
     start,
@@ -1897,6 +2003,7 @@ export function createNotRainMeowController(opts?: {
     refreshProcesses,
     launchQq,
     inject,
+    resetWebuiToken,
     dispose() {
       if (abortController) abortController.abort()
       cleanupNotRainMeowStaging(opts?.baseDir)

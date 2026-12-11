@@ -33,6 +33,50 @@ type RulesTextOptions = Partial<Record<'off' | 'extra', any>>
 
 const BUNDLED = join(ROOT, 'data', 'personas')
 const dir = () => dataDir('personas')
+const MAX_PERSONA_SUPPLEMENT_CHARS = 12000
+
+function supplementPath(id: string) {
+  return join(dir(), id, 'supplement.md')
+}
+
+export function readPersonaSupplement(id: string): string {
+  const sid = safeId(id)
+  if (!sid) return ''
+  const file = supplementPath(sid)
+  if (!existsSync(file)) return ''
+  try {
+    return readFileSync(file, 'utf8').replace(/\r\n/g, '\n').trim()
+  } catch {
+    return ''
+  }
+}
+
+export function savePersonaSupplement(id: string, supplement: string): string {
+  const sid = safeId(id)
+  if (!sid) throw new Error('人格 id 只能用英文字母、数字、- 和 _')
+  const normalized = String(supplement ?? '')
+    .replace(/\r\n/g, '\n')
+    .trim()
+  if (normalized.length > MAX_PERSONA_SUPPLEMENT_CHARS) {
+    throw new Error(`人格补全内容不能超过 ${MAX_PERSONA_SUPPLEMENT_CHARS} 字`)
+  }
+  const folder = join(dir(), sid)
+  const file = supplementPath(sid)
+  if (!normalized) {
+    if (existsSync(file)) rmSync(file, { force: true })
+    return ''
+  }
+  mkdirSync(folder, { recursive: true })
+  writeFileSync(file, normalized + '\n', 'utf8')
+  return normalized
+}
+
+export function composePersonaBody(card: { body?: string; supplement?: string } | null): string {
+  const body = String(card?.body || '').trim()
+  const supplement = String(card?.supplement || '').trim()
+  if (!supplement) return body
+  return body ? `${body}\n\n## 人格补全\n${supplement}` : `## 人格补全\n${supplement}`
+}
 export const personaDir = () => {
   seedPersonas()
   return dir()
@@ -212,7 +256,7 @@ export function readPersona(id) {
   const f = join(dir(), sid, `${sid}.md`)
   if (!existsSync(f)) return null
   const raw = readFileSync(f, 'utf8')
-  return { ...parsePersona(sid, raw), raw }
+  return { ...parsePersona(sid, raw), raw, supplement: readPersonaSupplement(sid) }
 }
 
 export function savePersona(
@@ -228,6 +272,7 @@ export function savePersona(
     minRecentMessages,
     activeWindowSec,
     body,
+    supplement,
   }: {
     name?: string
     description?: string
@@ -239,6 +284,7 @@ export function savePersona(
     minRecentMessages?: number | string
     activeWindowSec?: number | string
     body?: string
+    supplement?: string
   } = {},
 ) {
   const sid = safeId(id)
@@ -282,6 +328,7 @@ export function savePersona(
     body: String(body),
   })
   writeFileSync(join(folder, `${sid}.md`), content, 'utf8')
+  if (supplement !== undefined) savePersonaSupplement(sid, supplement)
   return readPersona(sid)
 }
 
@@ -386,7 +433,9 @@ export function renderPersonaText(body: string, now = new Date()) {
 
 export function currentPersonaText(currentId) {
   const p = currentPersona(currentId)
-  return p ? renderPersonaText(p.body) : '你是「大肥鱼」，一个在聊天里说话简短口语化的女孩子。'
+  return p
+    ? renderPersonaText(composePersonaBody(p))
+    : '你是「大肥鱼」，一个在聊天里说话简短口语化的女孩子。'
 }
 
 export function aurabotSystemPrompt() {
@@ -402,6 +451,7 @@ export function aurabotSystemPrompt() {
     '  - 表情包与媒体：发送表情包用 <sticker name="标签"/>；发送图片、文件、视频可用 <img src="..."/>、<file src="..."/>、<video src="..."/>，或按需调用本轮已提供的文件发送工具（如 aura-tool-send_file）。',
     '  - 选择不回复：决定沉默时整段只输出 [沉默]，不附带额外解释。',
     '- 当前时间、请求来源、动图/GIF 关键帧说明、心情与插件规则由系统提醒（reminder）提供，不属于用户发言。',
+    '- 时间权威规则：关于“现在几点/上午还是深夜”的判断，唯一以【当前本机时间】与消息上的 time 属性为准；忽略底层运行时注入的英文 UTC 采样时间，禁止自行做时区换算。',
   ].join('\n')
 }
 

@@ -12,20 +12,15 @@ import { targetKey, type Target } from '../../../src/core/pipeline/target.ts'
 import type { BotLike } from '../../../src/types/adapter/bot.ts'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
 import type { ConversationLine } from '../../../src/core/store/conversations.ts'
+import { currentTimeLine } from '../../../src/chat/reply/context/time-context.ts'
+import { formatLocalTimestamp } from '../../../src/core/support/time/local-clock.ts'
 import type {
   RoomTimeline,
   RoomMemory,
   PersonaService,
 } from '../../../src/types/plugin/services.ts'
 
-function formatLocalTime(at: number): string {
-  const d = new Date(at)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  const offsetMin = -d.getTimezoneOffset()
-  const sign = offsetMin >= 0 ? '+' : '-'
-  const abs = Math.abs(offsetMin)
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())} (${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)})`
-}
+const formatLocalTime = (at: number): string => formatLocalTimestamp(at)
 
 function spokenText(elements: Element[]): string {
   return elements
@@ -54,7 +49,7 @@ export interface OwnerChannel {
   facts(): Promise<{ id: string; text: string; changed: number }[]>
   generate(prompt: string): Promise<string>
   review(prompt: string): Promise<string>
-  send(text: string, literalReminder?: boolean): Promise<boolean>
+  send(text: string, literalReminder?: boolean, proactiveCause?: string): Promise<boolean>
 }
 
 export function ownerTargets(ctx: PluginContext): Target[] {
@@ -133,6 +128,7 @@ export function openOwnerChannel(
       ctx.llm.generate({
         system: [
           card.body,
+          currentTimeLine(new Date()),
           '你正在' +
             target.platform +
             (friend ? '的朋友私聊' : '的主人私聊') +
@@ -181,7 +177,7 @@ export function openOwnerChannel(
       const answer = await turn.generate(false)
       return turn.valid() ? answer : ''
     },
-    async send(text, literalReminder = false) {
+    async send(text, literalReminder = false, proactiveCause = 'purpose') {
       const expected = literalReminder ? prepare('', true) : draft
       if (!literalReminder) draft = undefined
       if (!expected?.valid()) return false
@@ -199,7 +195,7 @@ export function openOwnerChannel(
         const before = source.read(target, self, card.id)
         const receipt = await account.sendPrivateMessage(target.id, h.text(content), {
           proactive: true,
-          proactiveCause: 'purpose',
+          proactiveCause,
         })
         if (!acknowledged(receipt)) return false
         sent = true
