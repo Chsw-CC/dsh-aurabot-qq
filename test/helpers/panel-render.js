@@ -3,9 +3,18 @@ import { Script } from 'node:vm'
 import { clientBundleText, injectExports } from './client-bundle.js'
 
 function makeReact() {
+  let effects = null
   let hook = 0
   const state = []
   return {
+    beginRender() {
+      effects = []
+    },
+    commit() {
+      const pending = effects
+      effects = null
+      for (const fn of pending) fn()
+    },
     reset() {
       hook = 0
     },
@@ -13,7 +22,8 @@ function makeReact() {
     createContext: (value) => ({ value }),
     useContext: (context) => context.value,
     useLayoutEffect(fn) {
-      fn()
+      if (effects) effects.push(fn)
+      else fn()
     },
     useId: () => 'test-id-' + hook++,
     Fragment: 'fragment',
@@ -29,7 +39,8 @@ function makeReact() {
       ]
     },
     useEffect(fn) {
-      fn()
+      if (effects) effects.push(fn)
+      else fn()
     },
     useRef: (initial) => ({ current: initial }),
     useCallback: (fn) => fn,
@@ -48,6 +59,8 @@ export function loadPanel(names) {
   const intervals = []
   const React = makeReact()
   const env = {
+    TextDecoder,
+    TextEncoder,
     localStorage: {
       getItem: (k) => (store.has(k) ? store.get(k) : null),
       setItem: (k, v) => store.set(k, String(v)),
@@ -95,15 +108,26 @@ export function loadPanel(names) {
       )
       return expand(node.type(merged), depth + 1)
     }
+    if (typeof node.type === 'string' && node.props?.ref && typeof node.props.ref === 'object') {
+      node.props.ref.current = Object.assign(new EventTarget(), {
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        hidePopover() {},
+        close() {},
+      })
+    }
     return { type: node.type, props: node.props, children: expand(node.children, depth) }
   }
 
   const render = (comp, props, children) => {
     React.reset()
+    React.beginRender()
     calls.length = 0
     const merged = children !== undefined ? Object.assign({}, props, { children }) : props
     const raw = panelTest[comp](merged)
-    return { raw, tree: expand(raw) }
+    const tree = expand(raw)
+    React.commit()
+    return { raw, tree }
   }
   return {
     panelTest,

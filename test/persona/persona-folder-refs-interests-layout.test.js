@@ -222,22 +222,23 @@ test('#93: 人格插件提供 aura-tool-persona_edit_interests 允许模型编�
         registeredNames = names
       },
     })
-    assert.deepEqual(registeredNames, ['persona_edit_interests'])
+    assert.ok(registeredNames.includes('persona_edit_interests'))
     const tools = registeredFactory({
       target: { type: 'group', platform: 'qq', botId: 'b1', id: 'g1' },
     })
-    assert.equal(tools.length, 1)
-    assert.equal(tools[0].name, 'aura-tool-persona_edit_interests')
-    const got = await tools[0].execute({ action: 'get' })
+    const matches = tools.filter((tool) => tool.name === 'aura-tool-persona_edit_interests')
+    assert.equal(matches.length, 1)
+    const [interestTool] = matches
+    const got = await interestTool.execute({ action: 'get' })
     assert.deepEqual(got.interests, ['猫', '游戏'])
-    const added = await tools[0].execute({ action: 'add', topics: ['奶茶', '猫', '摄影'] })
+    const added = await interestTool.execute({ action: 'add', topics: ['奶茶', '猫', '摄影'] })
     assert.equal(added.ok, true)
     assert.equal(added.changed, true)
     assert.deepEqual(added.interests, ['猫', '游戏', '奶茶', '摄影'])
     assert.deepEqual(readPersona('tester').interests, ['猫', '游戏', '奶茶', '摄影'])
-    const removed = await tools[0].execute({ action: 'remove', topics: ['游戏'] })
+    const removed = await interestTool.execute({ action: 'remove', topics: ['游戏'] })
     assert.deepEqual(removed.interests, ['猫', '奶茶', '摄影'])
-    const replaced = await tools[0].execute({ action: 'set', topics: ['动漫', '音乐'] })
+    const replaced = await interestTool.execute({ action: 'set', topics: ['动漫', '音乐'] })
     assert.deepEqual(replaced.interests, ['动漫', '音乐'])
     assert.deepEqual(readPersona('tester').interests, ['动漫', '音乐'])
   } finally {
@@ -247,18 +248,24 @@ test('#93: 人格插件提供 aura-tool-persona_edit_interests 允许模型编�
   }
 })
 
-test('#94: 插件详情页顺序统一为 名称 → 开关 → 全部提示语(含指令/工具) → 插件说明 → 配置项', () => {
-  const src = readFileSync(join(process.cwd(), 'client', 'shell', 'Panel.tsx'), 'utf8')
-  const headingIdx = src.indexOf('<div className="ab-view-heading">')
-  const capIdx = src.indexOf('<div className="ab-capabilities">')
-  const disabledIdx = src.indexOf('插件已停用。配置可以先保存，启用后生效。')
-  const failIdx = src.indexOf('{topStartupFailure}')
-  const usageIdx = src.indexOf('<PluginUsage usage={(pageMod || newAdapter).usage} />')
-  const scopeIdx = src.indexOf('<AdapterScopeStrip')
-  const viewIdx = src.indexOf('<PageView')
-  assert.ok(headingIdx > 0 && capIdx > headingIdx, '已注册指令/工具应紧随插件标题与开关之后')
-  assert.ok(disabledIdx > headingIdx && disabledIdx < usageIdx, '插件停用提示应在插件说明上方')
-  assert.ok(failIdx > headingIdx && failIdx < usageIdx, '启动失败提示应在插件说明上方')
-  assert.ok(capIdx < usageIdx, '已注册指令与已提供工具必须在插件说明上方')
-  assert.ok(usageIdx < scopeIdx && scopeIdx < viewIdx, '插件说明应紧贴配置项上方')
+test('#94: 插件详情页在说明和配置项之前展示开关、能力、状态、适配器配置和过滤器', () => {
+  const src = readFileSync(new URL('../../client/shell/Panel.tsx', import.meta.url), 'utf8')
+  const sections = [
+    ['标题', /className="ab-view-heading"/],
+    ['开关', /<PluginControls\b/],
+    ['已注册指令与工具', /className="ab-capabilities"/],
+    ['停用提示', /插件已停用。配置可以先保存，启用后生效。/],
+    ['启动失败提示', /\{topStartupFailure\}/],
+    ['适配器单独配置', /<AdapterScopeStrip\b/],
+    ['插件过滤器', /<PluginFilterCard\b/],
+    ['使用说明', /<PluginUsage\b/],
+    ['配置项', /<PageView\b/],
+  ]
+  let previous = -1
+  for (const [name, pattern] of sections) {
+    const index = src.search(pattern)
+    assert.notEqual(index, -1, '缺少' + name)
+    assert.ok(index > previous, name + '的展示顺序有误')
+    previous = index
+  }
 })

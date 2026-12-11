@@ -447,6 +447,8 @@ test('沙盒适配器在前端隐藏、市场页去掉模块市场大标题、�
   }
   const store = new Map([['aurabot.tab', 'market']])
   const env = {
+    TextEncoder,
+    TextDecoder,
     URL,
     URLSearchParams,
     location: { search: '', href: 'http://localhost/' },

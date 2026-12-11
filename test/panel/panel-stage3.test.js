@@ -96,7 +96,11 @@ test('人物墙按需加载，跨会话共享设置不发人物或条目查询',
   assert.ok(text(tree).includes('人物墙'))
   assert.ok(people.calls.some((c) => c.url.includes('/persona/overview')))
   const sharing = load()
-  const result = sharing.render('MemoryTab', { ...memoryProps, memoryView: 'sharing' })
+  const result = sharing.render('MemoryTab', {
+    ...memoryProps,
+    draft: { memory: { ...memoryProps.draft.memory, sharing: 'owner' } },
+    memoryView: 'sharing',
+  })
   assert.match(text(result.tree), /仅主人私聊可知道群里的事情/)
   assert.equal(sharing.calls.length, 0)
 })

@@ -15,7 +15,7 @@ import type { PluginContext } from '../../../../src/types/plugin/ctx.ts'
 import { fishSpeech } from './fish.ts'
 import { voxcpmSynth } from './voxcpm.ts'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, statSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, statSync, readdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { buildWav } from '../../../../src/core/message/media/wav.ts'
 import { join, dirname, delimiter, isAbsolute } from 'node:path'
 import { homedir } from 'node:os'
@@ -261,10 +261,19 @@ async function edgeSynth(python, text, voice, rate, pitch) {
   return file
 }
 
+function systemSpeechFile(file: string, result: Awaited<ReturnType<typeof run>>, label: string) {
+  if (result.code === 0 && existsSync(file) && statSync(file).size >= 1000) return file
+  rmSync(file, { force: true })
+  const reason =
+    result.err.trim().slice(-200) ||
+    (result.code === 0 ? '输出音频不完整' : '退出码 ' + result.code)
+  throw new Error(label + '失败：' + reason)
+}
+
 async function windowsSynth(text) {
   const file = join(outDir(), `${randomUUID()}.wav`)
   const script =
-    'Add-Type -AssemblyName System.Speech;' +
+    "$ErrorActionPreference='Stop';Add-Type -AssemblyName System.Speech;" +
     '$t=[Console]::In.ReadToEnd();' +
     '$s=New-Object System.Speech.Synthesis.SpeechSynthesizer;' +
     "$zh=$s.GetInstalledVoices()|Where-Object{$_.VoiceInfo.Culture.Name -eq 'zh-CN'}|Select-Object -First 1;" +
@@ -280,9 +289,7 @@ async function windowsSynth(text) {
     ],
     { timeoutMs: 60000, input: text },
   )
-  if (!existsSync(file) || statSync(file).size < 1000)
-    throw new Error('Windows 语音失败：' + r.err.slice(-200))
-  return file
+  return systemSpeechFile(file, r, 'Windows 语音')
 }
 
 export function edgeAllowed(engine) {
@@ -308,9 +315,7 @@ async function saySynth(text) {
     text,
   ]
   const r = await run('say', args, { timeoutMs: 60000 })
-  if (!existsSync(file) || statSync(file).size < 1000)
-    throw new Error('系统语音（say）失败：' + (r.err || '').slice(-200))
-  return file
+  return systemSpeechFile(file, r, '系统语音（say）')
 }
 
 async function fetchAudio(url, init, timeoutMs = 120000) {
