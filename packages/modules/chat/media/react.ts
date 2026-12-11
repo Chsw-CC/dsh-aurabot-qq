@@ -26,6 +26,8 @@ export function createReact({
       if (cfg.stickers?.enabled === false || cfg.stickers?.react === false) return
       const chance = cfg.stickers?.reactChance ?? 0
       if (!(chance > 0) || !msg.messageId || msg.messageId === '0') return
+      const bot = botOf()
+      if (!bot?.supports('reaction')) return
       if (Math.random() >= chance * mood().sticker) return
       const cap = cfg.stickers?.reactMaxPerHour ?? 10
       const ts = Date.now()
@@ -34,16 +36,11 @@ export function createReact({
         reactStamps.set(msg.chatId, recent)
         return
       }
-      const name = REACT_POOL[Math.floor(Math.random() * REACT_POOL.length)]
-      const id = faces.idOf(name)
-      if (!id) return
-
-      if (String(id).length > 3) {
-        log.debug?.(`跳过「${name}」（${id}）：编号超过三位，贴出去会是空白`)
-        return
-      }
-      const bot = botOf()
-      if (!bot?.supports('reaction')) return
+      const nativeQq = bot.reactionFormat === 'qq-face'
+      const pool = nativeQq ? REACT_POOL : ['👍', '❤', '🔥', '🎉', '👏']
+      const name = pool[Math.floor(Math.random() * pool.length)]
+      const id = nativeQq ? faces.idOf(name) : name
+      if (!id || (nativeQq && String(id).length > 3)) return
       const channelId = msg.channelId || msg.groupId || msg.userId || roomId(msg.chatId)
       await bot.createReaction(String(channelId), String(msg.messageId), String(id), msg.kind)
       recent.push(ts)

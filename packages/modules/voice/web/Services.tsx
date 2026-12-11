@@ -12,9 +12,17 @@ import {
   useField,
 } from '../../../../client/core/ui/ui.ts'
 import { PickerScope, SchemaPath } from '../../../../client/tabs/system/SchemaPath.tsx'
-import { pitchLabel, pitchNum, pitchText } from './SongVoice.tsx'
 import { ExtPage } from '../../../../client/tabs/system/modules.ts'
 import { BreezeVoices, BreezeQuota, VolcanoVoice } from './CloudVoices.tsx'
+
+const pitchNum = (s) => {
+  const m = /^([+-]?\d+)Hz$/i.exec(String(s || ''))
+  return m ? Math.max(-80, Math.min(80, Number(m[1]))) : 0
+}
+
+const pitchText = (n) => (n < 0 ? '-' : '+') + Math.abs(n) + 'Hz'
+
+const pitchLabel = (n) => (n === 0 ? '正常（+0Hz）' : (n > 0 ? '+' : '') + n + ' Hz')
 
 export const VOICE_SERVICES = {
   voxcpm: 'VoxCPM（内置默认）',
@@ -291,7 +299,15 @@ export function VoiceServiceFields({ id, st, draft, setDraft, toast, reload, go 
       <Row
         key="ref"
         label="参考音频路径"
-        hint="点击选择或上传本地音频文件（支持 wav / mp3 / ogg / m4a / flac 等，最长 40 秒）；留空默认使用内置大肥鱼音频。"
+        hint={
+          <>
+            选择最长 40 秒的参考音频。内置大肥鱼音色取自{' '}
+            <a href="https://www.bilibili.com/video/BV1bByDzsERR" target="_blank" rel="noreferrer">
+              B 站视频 BV1bByDzsERR
+            </a>
+            。
+          </>
+        }
       >
         <PickerScope.Provider value={{ id: 'voice', trail: ['voxcpm', 'referenceAudio'] }}>
           <BoundField path="voice.voxcpm.referenceAudio" draft={draft} setDraft={setDraft}>
@@ -327,7 +343,11 @@ export function VoiceServiceFields({ id, st, draft, setDraft, toast, reload, go 
   if (id === 'edge')
     return [
       !st.voice.edgeInstalled ? (
-        <Row key="i" label="edge-tts" hint="装在插件自己的 Python 环境里，不影响系统">
+        <Row
+          key="i"
+          label="edge-tts"
+          hint="已检查当前 Python 环境。点击安装会将缺少的组件装入插件专用环境。"
+        >
           <Btn
             small
             onClick={async () => {

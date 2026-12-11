@@ -49,7 +49,12 @@ type Info = ReturnType<Python['detect']>
 
 export function apply(ctx: PluginContext) {
   const cache = new Map<string, { at: number; value: Info }>()
-  const detect: Python['detect'] = ({ executable, modules = [], force = false } = {}) => {
+  const detect: Python['detect'] = ({
+    executable,
+    modules = [],
+    force = false,
+    userSite = false,
+  } = {}) => {
     const configured = String(ctx.config.executable ?? '').trim()
     const candidates = executable
       ? [executable]
@@ -69,12 +74,19 @@ export function apply(ctx: PluginContext) {
           ),
         ]
     if (!modules.every((m) => /^[a-zA-Z_]\w*$/.test(m))) throw Error('请输入顶层 Python 模块名')
-    const key = JSON.stringify([candidates, modules])
+    const key = JSON.stringify([candidates, modules, userSite])
     const old = cache.get(key)
     if (!force && old && Date.now() - old.at < 30000) return old.value
     let value: Info = null
     for (const file of candidates) {
-      const args = [...(file === 'py' ? ['-3'] : []), '-I', '-c', inspect, ...modules]
+      const args = [
+        ...(file === 'py' ? ['-3'] : []),
+        '-I',
+        '-c',
+        (userSite ? 'import sys,site; sys.path.append(site.getusersitepackages()); ' : '') +
+          inspect,
+        ...modules,
+      ]
       const result = spawnSync(file, args, { encoding: 'utf8', windowsHide: true, timeout: 2500 })
       if (result.status !== 0) continue
       try {

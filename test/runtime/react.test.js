@@ -9,7 +9,11 @@ import { cleanupDir } from '../helpers/cleanup.js'
 
 const ON = { stickers: { enabled: true, react: true, reactChance: 1, reactMaxPerHour: 10 } }
 
-function setup(t, patch = {}, { failure = false, supported = true } = {}) {
+function setup(
+  t,
+  patch = {},
+  { failure = false, supported = true, reactionFormat = 'qq-face' } = {},
+) {
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-react-'))
   const old = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
@@ -24,6 +28,7 @@ function setup(t, patch = {}, { failure = false, supported = true } = {}) {
     ),
     onebot: {
       bot: {
+        reactionFormat,
         supports: () => supported,
         async createReaction(channelId, messageId, emoji) {
           calls.push({ channelId, messageId, emoji })
@@ -62,7 +67,13 @@ test('打开开关后按自己的概率贴一次', async (t) => {
   assert.equal(calls.length, 1)
   assert.equal(calls[0].messageId, '1001')
   assert.equal(calls[0].channelId, '1')
-  assert.ok(String(calls[0].emoji).length <= 3)
+  assert.match(String(calls[0].emoji), /^\d{1,3}$/)
+})
+
+test('Telegram 与 Satori 表态使用 Unicode 表情', async (t) => {
+  const s = setup(t, ON, { reactionFormat: 'emoji' })
+  await s.hub.maybeReact(msg)
+  assert.match(s.reacts()[0].emoji, /^(👍|❤|🔥|🎉|👏)$/u)
 })
 
 test('适配器未提供表态能力时跳过', async (t) => {

@@ -46,6 +46,7 @@ const pokeAttributes = {
 
 export class OneBotBot extends Bot {
   readonly platform = 'qq'
+  readonly reactionFormat = 'qq-face'
   readonly replyConstraints =
     '合并转发请使用已有的转发 ID，例如 <message><message id="转发ID" forward/></message>。自行拼接的子消息只会按普通内容发送。'
   readonly replyElements = {

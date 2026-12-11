@@ -32,6 +32,7 @@ export declare abstract class Bot {
   readonly replyConstraints?: string
   readonly nativeActions?: readonly string[]
   abstract readonly id: string
+  readonly reactionFormat?: 'qq-face' | 'emoji'
   abstract readonly platform: string
   abstract readonly selfId: string
   abstract readonly status: BotStatus

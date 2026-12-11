@@ -1,3 +1,4 @@
+import { OutboundPolicy } from './OutboundPolicy.tsx'
 import styles from './panel.css'
 import { onlineOwnerTargets } from '../../../../src/core/bot/owner-targets.ts'
 import {
@@ -267,6 +268,7 @@ export function SpeakUp({ st, draft, setDraft, toast }) {
             )}
           </Card>
         )}
+        <OutboundPolicy toast={toast} />
         {target && st.purpose?.available && (
           <PurposeStatus key={key} target={target} toast={toast} />
         )}

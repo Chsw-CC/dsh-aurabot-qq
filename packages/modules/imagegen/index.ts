@@ -200,7 +200,7 @@ export function apply(ctx, config) {
       ...labeled,
       {
         type: 'text',
-        text: '新画以请求者指定的人物或作品为准，旁人的图片只是聊天背景，不把其中的人物或外形写进新画。对方要照某张图画或修改它时，优先用目标图旁的 msg 编号；没有编号才用明确指向目标的 quote/last。要改的原图不明确或缺失时，请对方引用它，不能省略参考图生成一张新图来代替。',
+        text: '画当前人格或与用户的合照时，image 选 self，有对方的照片时将对应消息图片放进 images。局部改图必须实际传入原图，提示词只写改动和「其余保持不变」，不用重新描述画面。新画以请求者指定的人物或作品为准，旁人的图片只是聊天背景，不把其中的人物或外形写进新画。对方要照某张图画或修改它时，优先用目标图旁的 msg 编号；没有编号才用明确指向目标的 quote/last。要改的原图不明确或缺失时，请对方引用它，不能省略参考图生成一张新图来代替。',
       },
     ]
   })
@@ -210,7 +210,7 @@ export function apply(ctx, config) {
         ? defineTool({
             name: 'draw_image',
             description:
-              '画一张图并发到当前聊天里。prompt 详细描述你想要的画面而不是描述用户的参考图；可以用 image 参考当前聊天最近收到的图（last）、引用消息里的图（quote）或自己画作的文件名来改画；画自己时 image 填 self，优先参考人设图，不支持时按外貌文字生成；想同时参考多张图时用 images（最多 8 张，具体上限由接口决定）；shape 可按用途选择方图、竖图、横图或宽幅；size 可显式指定常用尺寸（含 2K/4K），不填就沿用 shape / 面板默认。画好会直接发出去，并给你画作编号（换头像、收成表情时用这个编号）。回复里简单说一句就行。群聊和私聊都支持绘图，权限由工具按本轮请求检查。有新的明确绘图请求时应调用工具，不要沿用旧轮次的拒绝结论。失败时区分权限不足、缺少参考图和生成失败，按实际返回说明，不要把权限不足说成必须私聊。',
+              '画一张图并发到当前聊天里。编辑用户图片时，务必传入目标原图，prompt 只写明确要改的部分和「其余保持不变」，不要转述画面。新画面可以描述构图；凡是画你或与你合照都用 image=self，有对方照片时同时用 images 传入对应消息图片；可以用 image 参考当前聊天最近收到的图（last）、引用消息里的图（quote）或自己画作的文件名来改画；画自己时 image 填 self，优先参考人设图，不支持时按外貌文字生成；想同时参考多张图时用 images（最多 8 张，具体上限由接口决定）；shape 可按用途选择方图、竖图、横图或宽幅；size 可显式指定常用尺寸（含 2K/4K），不填就沿用 shape / 面板默认。画好会直接发出去，并给你画作编号（换头像、收成表情时用这个编号）。回复里简单说一句就行。群聊和私聊都支持绘图，权限由工具按本轮请求检查。有新的明确绘图请求时应调用工具，不要沿用旧轮次的拒绝结论。失败时区分权限不足、缺少参考图和生成失败，按实际返回说明，不要把权限不足说成必须私聊。',
             properties: {
               prompt: str('画面描述'),
               format: {
@@ -292,10 +292,13 @@ export function apply(ctx, config) {
                 return { ok: false, message: '参考图功能已关闭' }
               const startedAt = Date.now()
               const reference = self ? null : await resolveDrawImage(image, { hub, chat })
+              if (image && !self && !reference)
+                return { ok: false, message: '未找到要编辑的原图，请引用原图后重试。' }
               const extraRefs = []
               for (const item of Array.isArray(images) ? images.slice(0, 8) : []) {
                 const buf = await resolveDrawImage(item, { hub, chat })
-                if (buf) extraRefs.push(buf)
+                if (!buf) return { ok: false, message: '未找到指定参考图，请引用原图后重试。' }
+                extraRefs.push(buf)
               }
               const text = typeof notice === 'string' ? notice.trim().slice(0, 200) : ''
               if (!current()) return changed
@@ -377,7 +380,15 @@ export function apply(ctx, config) {
                     : []
                 selectedCount = selected.length
                 const limit = await gen.referenceLimit()
-                references = selected.slice(0, limit)
+                if (extraRefs.length && (!selected.length || limit < extraRefs.length + 1))
+                  return {
+                    ok: false,
+                    message: '合照需要可用的人设图，以及能同时接收人设图和用户照片的接口。',
+                  }
+                references = [
+                  ...selected.slice(0, limit - extraRefs.length),
+                  ...extraRefs.map((image) => ({ image, note: '用户提供的参考图' })),
+                ]
                 if (selected.length > references.length && references.length)
                   fallback = `当前服务最多支持 ${limit} 张参考图，已使用所选图片中的前 ${references.length} 张。`
                 else if (!references.length && (selected.length || appearance))
@@ -390,6 +401,8 @@ export function apply(ctx, config) {
                   if (!reference || buf !== reference) references.push({ image: buf, note: '' })
                 if (references.length > 1) {
                   const limit = await gen.referenceLimit()
+                  if (limit === 0)
+                    return { ok: false, message: '当前接口无法使用原图，请选择支持参考图的接口。' }
                   if (references.length > limit) {
                     references = limit > 0 ? references.slice(0, limit) : []
                     fallback =
@@ -424,7 +437,7 @@ export function apply(ctx, config) {
                 try {
                   buf = await generate()
                 } catch (error) {
-                  if (!self || !references.length) throw error
+                  if (!self || !references.length || extraRefs.length) throw error
                   const smallerLimit = isSingleReferenceOnly(error)
                     ? 1
                     : error?.code === 'REFERENCE_LIMIT'
@@ -531,7 +544,9 @@ export function apply(ctx, config) {
               if (self) {
                 out.referenceCount = references.length
                 out.selectedReferenceCount = selectedCount
-                if (references.length)
+                if (references.length && extraRefs.length)
+                  out.message += '\n本次已同时使用人设图和用户参考图。'
+                else if (references.length)
                   out.message += `\n本次实际使用 ${references.length} 张人设图作为参考。`
               }
               if (bufs.length > 1) out.message += `\n这次一共画了 ${bufs.length} 张。`

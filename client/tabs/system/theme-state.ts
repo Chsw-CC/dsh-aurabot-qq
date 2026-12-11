@@ -8,7 +8,7 @@ export function readAppearance(storage: Storage): Appearance {
       legacy = JSON.parse(storage.getItem('aurabot.appearance') || '{}') || legacy
     } catch {}
     const next = {
-      scheme: storage.getItem('aurabot.appearance') ? 'default' : 'mono',
+      scheme: 'default',
       mode: ['light', 'dark'].includes(legacy.mode) ? legacy.mode : 'system',
       accent: legacy.palette === 'rose' ? 'rose' : 'ink',
       reducedMotion: false,

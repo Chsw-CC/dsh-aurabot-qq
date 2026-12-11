@@ -14,10 +14,10 @@ function activeRunCloud() {
 import type { PluginContext } from '../../../../src/types/plugin/ctx.ts'
 import { fishSpeech } from './fish.ts'
 import { voxcpmSynth } from './voxcpm.ts'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, statSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { buildWav } from '../../../../src/core/message/media/wav.ts'
-import { join, dirname } from 'node:path'
+import { join, dirname, delimiter, isAbsolute } from 'node:path'
 import { homedir } from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { cacheDirectory } from '../../../../src/core/store/temp.ts'
@@ -174,11 +174,44 @@ function outDir() {
   return d
 }
 
+let cliProbe = { path: '', expiresAt: 0, executable: '' }
+function edgeCommand(python: PluginContext['python']) {
+  const path = process.env.PATH || ''
+  if (cliProbe.path !== path || Date.now() >= cliProbe.expiresAt) {
+    const executable = path
+      .split(delimiter)
+      .filter(isAbsolute)
+      .map((dir) => join(dir, WIN ? 'edge-tts.exe' : 'edge-tts'))
+      .find(
+        (file) =>
+          existsSync(file) &&
+          spawnSync(file, ['--version'], { windowsHide: true, timeout: 3000 }).status === 0,
+      )
+    cliProbe = { path, expiresAt: Date.now() + 30000, executable: executable || '' }
+  }
+  if (cliProbe.executable) return { file: cliProbe.executable, args: [] }
+
+  const modules = ['edge_tts']
+  const host = python?.detect({ modules, userSite: true })
+  if (host?.modules.edge_tts)
+    return {
+      file: host.path,
+      args: [
+        '-I',
+        '-c',
+        "import sys,site,runpy; sys.path.append(site.getusersitepackages()); runpy.run_module('edge_tts',run_name='__main__',alter_sys=True)",
+      ],
+    }
+  const local = python?.detect({ executable: pyExe(), modules })
+  return local?.modules.edge_tts ? { file: local.path, args: ['-I', '-m', 'edge_tts'] } : undefined
+}
+
 export function edgeInstalled(python: PluginContext['python']) {
-  return !!python?.detect({ executable: pyExe(), modules: ['edge_tts'] })?.modules.edge_tts
+  return Boolean(edgeCommand(python))
 }
 
 export async function installEdge(log, python: PluginContext['python']) {
+  if (edgeInstalled(python)) return { ok: true, message: '已检测到可用的 edge-tts' }
   if (!python) return { ok: false, message: '请先启用 Python 服务' }
   try {
     const bin = await python.prepare(PYENV_DIR, {
@@ -207,16 +240,18 @@ export async function installEdge(log, python: PluginContext['python']) {
   }
 }
 
-async function edgeSynth(text, voice, rate, pitch) {
+async function edgeSynth(python, text, voice, rate, pitch) {
+  const command = edgeCommand(python)
+  if (!command) throw Error('未找到 edge-tts')
   const file = join(outDir(), `${randomUUID()}.mp3`)
 
   const txt = join(outDir(), `${randomUUID()}.txt`)
   const { writeFileSync } = await import('node:fs')
   writeFileSync(txt, text, 'utf8')
-  const args = ['-I', '-m', 'edge_tts', '--voice', voice, '--file', txt, '--write-media', file]
+  const args = [...command.args, '--voice', voice, '--file', txt, '--write-media', file]
   if (rate && rate !== '+0%') args.push(`--rate=${rate}`)
   if (pitch && pitch !== '+0Hz') args.push(`--pitch=${pitch}`)
-  const r = await run(pyExe(), args, { timeoutMs: 60000 })
+  const r = await run(command.file, args, { timeoutMs: 60000 })
   try {
     unlinkSync(txt)
   } catch (error) {}
@@ -735,8 +770,6 @@ export async function minimaxSynth(text, c: MinimaxSynthOptions = {}) {
   return saveAudio(buf, 32000)
 }
 
-export const voiceConverters = []
-
 export async function textToSpeech(
   text,
   opt: TextToSpeechOptions = {},
@@ -800,7 +833,13 @@ export async function textToSpeech(
           throw new Error('HTTP 语音失败，Edge 语音组件未安装；不使用 Windows 语音', {
             cause: error,
           })
-        file = await edgeSynth(clean, opt.voice || 'zh-CN-XiaoyiNeural', opt.rate, opt.pitch)
+        file = await edgeSynth(
+          python,
+          clean,
+          opt.voice || 'zh-CN-XiaoyiNeural',
+          opt.rate,
+          opt.pitch,
+        )
         engine = 'edge'
       } else if (opt.engine === 'http' && opt.http?.fallback === 'text') {
         throw error
@@ -810,7 +849,7 @@ export async function textToSpeech(
     }
   } else if (edgeAllowed(opt.engine) && edgeInstalled(python)) {
     try {
-      file = await edgeSynth(clean, opt.voice || 'zh-CN-XiaoyiNeural', opt.rate, opt.pitch)
+      file = await edgeSynth(python, clean, opt.voice || 'zh-CN-XiaoyiNeural', opt.rate, opt.pitch)
       engine = 'edge'
     } catch (error) {
       log?.warn(error.message, '→ 改用系统语音')
@@ -828,13 +867,6 @@ export async function textToSpeech(
       throw new Error(
         '语音没合成出来：这台机器没有系统自带语音可以兜底（Windows 用系统语音、macOS 用 say），先在「语音」页装好 edge-tts，或者用本地 TTS 服务',
       )
-    }
-  }
-  for (const conv of voiceConverters) {
-    try {
-      file = await conv(file)
-    } catch (error) {
-      log?.warn('变声失败，用原声：', error.message)
     }
   }
   return { file, engine }

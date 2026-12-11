@@ -162,7 +162,11 @@ export function VolcanoVoice({ draft, setDraft }) {
     setPv({ src: '', busy: false, err: '' })
   }
 
+  const [startedAt, setStartedAt] = useState(0)
+  const [seconds, setSeconds] = useState('')
   const preview = async () => {
+    setStartedAt(performance.now())
+    setSeconds('')
     setPv({ src: '', busy: true, err: '' })
     const r = await post('/voice/volcano-preview', {
       keyPool: draft.voice.keyPools?.volcano,
@@ -240,8 +244,17 @@ export function VolcanoVoice({ draft, setDraft }) {
       </div>
     ) : null,
     pv.src ? (
-      <div key="a">
-        <audio src={pv.src} controls autoPlay className="voice-player" />
+      <div key="a" className="voice-preview-result">
+        {seconds && <span>试听耗时 {seconds} 秒</span>}
+        <audio
+          onCanPlay={() =>
+            setSeconds((v) => v || ((performance.now() - startedAt) / 1000).toFixed(2))
+          }
+          src={pv.src}
+          controls
+          autoPlay
+          className="voice-player"
+        />
       </div>
     ) : null,
     <div key="n" className="ab-muted ab-small">

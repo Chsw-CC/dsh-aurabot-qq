@@ -54,7 +54,6 @@ import {
 } from '../core/ui/bot-account.ts'
 import { AccountCards, Bots, NewBot, WelcomeGuide } from '../tabs/bots/client.ts'
 import { purposePages } from '../../packages/modules/purpose/web/client.ts'
-import { outputStylePages } from '../../packages/modules/output-style/web/client.ts'
 import { memeWikiPages } from '../../packages/modules/meme-wiki/web/client.ts'
 import { moduleWishPages } from '../../packages/modules/module-wish/web/client.ts'
 import { config as videoConfig } from '../../packages/modules/video/config.ts'
@@ -133,7 +132,6 @@ const nativePages = {
     },
   }),
   ...purposePages,
-  ...outputStylePages,
   ...memeWikiPages,
   ...moduleWishPages,
   ...autotelicPages,
@@ -1770,16 +1768,8 @@ function AurabotPage() {
     if (id === 'commands') {
       return !settingsEqual(normDraft.commands || {}, normBase.commands || {})
     }
-    if (
-      id === 'output-style' ||
-      id === 'meme-wiki' ||
-      id === 'module-wish' ||
-      id.startsWith('ext:')
-    ) {
-      const k =
-        id === 'output-style' || id === 'meme-wiki' || id === 'module-wish'
-          ? id
-          : id.slice(4).split('@')[0]
+    if (id === 'meme-wiki' || id === 'module-wish' || id.startsWith('ext:')) {
+      const k = id === 'meme-wiki' || id === 'module-wish' ? id : id.slice(4).split('@')[0]
       if (
         k === 'asr' &&
         (!settingsEqual(normDraft.voice?.asr, normBase.voice?.asr) ||
@@ -2042,7 +2032,6 @@ function AurabotPage() {
               'local',
               'group',
               'speakup',
-              'output-style',
               'meme-wiki',
               'module-wish',
               'autotelic',

@@ -1,3 +1,4 @@
+import { DEFAULTS } from '../../../../src/core/config/shape/defaults.ts'
 import { existsSync, statSync } from 'node:fs'
 import { lstat, mkdir, readdir, realpath, open, link, unlink } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
@@ -170,6 +171,7 @@ const BUILTIN_PATH_FIELDS: Record<string, SettingsField> = {
   'voice:["voxcpm","referenceAudio"]': {
     key: 'referenceAudio',
     label: '参考音频',
+    default: DEFAULTS.voice.voxcpm.referenceAudio,
     type: 'path',
     path: {
       allowCreate: true,

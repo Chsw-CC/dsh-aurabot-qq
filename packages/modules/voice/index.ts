@@ -6,7 +6,6 @@ import {
   textToSpeech,
   edgeInstalled as checkEdge,
   installEdge,
-  voiceConverters,
   volcanoResourceFor,
   volcanoSynth,
   systemVoiceEngine,
@@ -23,7 +22,6 @@ import {
   autoClaimOnce,
   breezeVoices,
 } from './asr/breeze.ts'
-import { createSongVoice } from './audio/rvc.ts'
 import { toMono16k } from '../../../src/core/message/media/wav.ts'
 import { fileOf } from '../../../src/local/index.ts'
 import { resolveVoxcpmReferencePath } from './tts/voxcpm.ts'
@@ -150,37 +148,6 @@ export function apply(ctx, config) {
       return baseVoice
     }
   }
-
-  const songVoice = createSongVoice({
-    getConfig: () => ctx.root.config,
-    getSong: () => ctx.get('convertSpeech') || ctx.get('sing'),
-    dataDir: ctx.dataDir,
-    log: ctx.logger,
-  })
-  voiceConverters.push(songVoice)
-  ctx.on('dispose', () => {
-    const i = voiceConverters.indexOf(songVoice)
-    if (i >= 0) voiceConverters.splice(i, 1)
-  })
-
-  ctx.server.get('/voice/song-voices', async () => {
-    const song = ctx.get('song')
-    if (!song || typeof song.status !== 'function')
-      return { ok: true, available: false, voices: [], message: '翻唱模块没在跑' }
-    try {
-      const st = song.status()
-      return {
-        ok: true,
-        available: Boolean(st.ready),
-        ready: Boolean(st.ready),
-        voices: st.voices || [],
-        selected: ctx.root.config.voice.songVoice || '',
-        message: st.message || '',
-      }
-    } catch (error) {
-      return { ok: false, available: false, voices: [], message: String(error.message || error) }
-    }
-  })
 
   ctx.server.get('/voice/fish-balances', () =>
     fishBalances(ctx.root.config.voice, () => ctx.harness?.get?.('credentials')),

@@ -770,7 +770,7 @@ export function createSongStudio({
         !existsSync(p.rmvpe) ||
         !existsSync(p.contentvec)
       ) {
-        throw new Error('翻唱环境还没装好：面板「翻唱」页点「一键安装」，装好后再给语音条变声')
+        throw new Error('翻唱环境还没装好：面板「翻唱」页点「一键安装」，装好后再处理音频')
       }
       if (p.ffmpeg) {
         const wav = join(dir, 'speech-in.wav')

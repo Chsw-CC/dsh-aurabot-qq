@@ -2,7 +2,6 @@ import React, { useState } from '../../../../client/core/ui/react.ts'
 import { post } from '../../../../client/core/api/api.ts'
 import { setPath } from '../../../../client/core/ui/format.ts'
 import { BoundField, Btn, Card, Row, Select, useField } from '../../../../client/core/ui/ui.ts'
-import { VoiceSongModel } from './SongVoice.tsx'
 import { VoiceKeyPool, VoiceServiceFields } from './Services.tsx'
 import { ExtPage } from '../../../../client/tabs/system/modules.ts'
 import styles from './panel.css'
@@ -13,6 +12,9 @@ function Voice({ st, draft, setDraft, toast, reload, go, extensions = [] }) {
     Boolean(st && st.config) && JSON.stringify(draft.voice) !== JSON.stringify(st.config.voice)
   const [txt, setTxt] = useState('晚安啦，今天也辛苦了，明天见～')
   const [src, setSrc] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [start, setStart] = useState(0)
+  const [seconds, setSeconds] = useState('')
   const [selectedExt, setSelectedExt] = useState('')
   const currentEngine = draft.voice.engine || 'voxcpm'
   const activeValue = selectedExt || (currentEngine === 'http' ? 'custom-service' : currentEngine)
@@ -157,21 +159,43 @@ function Voice({ st, draft, setDraft, toast, reload, go, extensions = [] }) {
             onChange={(e) => setTxt(e.target.value)}
           />
           <Btn
+            disabled={busy}
             small
             onClick={async () => {
+              setBusy(true)
+              setStart(performance.now())
+              setSeconds('')
               setSrc('')
-              const r = await post('/voice/test', {
-                text: txt,
-                voice: draft.voice,
-              })
-              if (r.ok) setSrc('data:' + r.mime + ';base64,' + r.data)
-              else toast(r.message)
+              try {
+                const r = await post('/voice/test', { text: txt, voice: draft.voice })
+                if (!r.ok) throw Error(r.message || '试听失败')
+                setSrc('data:' + r.mime + ';base64,' + r.data)
+              } catch (error) {
+                toast(String(error.message || error))
+              } finally {
+                setBusy(false)
+              }
             }}
           >
-            播放试听
+            {busy ? '正在生成…' : '播放试听'}
           </Btn>
-          {src ? <audio key={src} src={src} controls autoPlay className="voice-player" /> : null}
         </Row>
+        {src && (
+          <div className="voice-preview-result">
+            {seconds && <span>试听耗时 {seconds} 秒</span>}
+            <audio
+              key={src}
+              src={src}
+              controls
+              autoPlay
+              className="voice-player"
+              onCanPlay={() =>
+                setSeconds((value) => value || ((performance.now() - start) / 1000).toFixed(2))
+              }
+              onError={() => toast('浏览器无法播放返回的音频')}
+            />
+          </div>
+        )}
       </Card>
       <Card title="什么时候发语音" collapsible>
         <Row label="短回复变语音的概率">{f.percent('voice.autoChance')}</Row>
@@ -181,13 +205,6 @@ function Voice({ st, draft, setDraft, toast, reload, go, extensions = [] }) {
         <Row label="表情和语音分开发" hint="开启后，表情会作为文字另发；关闭后跳过表情。">
           {f.sw('voice.emojiSeparate')}
         </Row>
-      </Card>
-      <Card
-        title="语音条变声（用翻唱音色）"
-        desc="选用已导入的翻唱音色。不选就保留原声。"
-        collapsible
-      >
-        <VoiceSongModel draft={draft} setDraft={setDraft} flat />
       </Card>
     </div>
   )

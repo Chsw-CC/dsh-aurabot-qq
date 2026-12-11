@@ -162,7 +162,7 @@ function Stickers({ st, draft, setDraft, toast }) {
       <Card
         title="贴表情"
         right={f.sw('stickers.react')}
-        desc="默认关。打开后看到谁的消息，就可能贴个表情——不一定回话，只在旁边看着也行。emoji 直接给 Unicode 码点（🍬 127852、👍 128077），平台老表情是另一套编号（❓ 10068），两种混着用都行。"
+        desc="默认关闭。适配器支持回应时，机器人可能给消息贴一个表情。可用表情取决于平台和当前会话。"
       >
         <Row
           label="主动贴表情的概率"

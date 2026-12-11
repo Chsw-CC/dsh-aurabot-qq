@@ -31,6 +31,16 @@ test('窄屏抽屉始终展开，桌面只在用户手动收起时折叠且切�
     }
 })
 
+test('首次打开使用墨青默认主题', () => {
+  const values = new Map()
+  const storage = {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+  }
+  assert.equal(readAppearance(storage).scheme, 'default')
+  assert.equal(readAppearance(storage).accent, 'ink')
+})
+
 test('首次打开迁移旧外观，保留旧值，后续只读取新方案', () => {
   const map = new Map([['aurabot.appearance', '{"palette":"rose","mode":"dark"}']])
   const storage = { getItem: (k) => map.get(k) ?? null, setItem: (k, v) => map.set(k, v) }

@@ -149,8 +149,6 @@ export function openOwnerChannel(
             target.platform +
             (friend ? '的朋友私聊' : '的主人私聊') +
             '中准备主动发言。聊天记录供参考。',
-          publish &&
-            ctx.get<{ prompt(target: Target): string }>('conversation-style')?.prompt(target),
           publish && MESSAGE_FORMAT,
         ]
           .filter(Boolean)

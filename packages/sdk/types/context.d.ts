@@ -325,6 +325,7 @@ interface AuraContext {
     ensureUv(options?: { executable?: string; signal?: AbortSignal }): Promise<string>
     detect(options?: {
       executable?: string
+      userSite?: boolean
       modules?: string[]
       force?: boolean
     }): { path: string; version: string; modules: Record<string, boolean> } | null

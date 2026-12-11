@@ -199,11 +199,4 @@ test('12. 左侧绿色状态竖线仅在未保存改动(data-dirty)时亮起，�
     /BoundField\s+path="ext\.meme-wiki\.maxSyncPages"/,
     '梗知识库自定义面板应接入 BoundField',
   )
-
-  const outputStyle = read('packages/modules/output-style/web/Panel.tsx')
-  assert.match(
-    outputStyle,
-    /BoundField\s+path="ext\.output-style\.strength"/,
-    '输出风格控制自定义面板应接入 BoundField',
-  )
 })

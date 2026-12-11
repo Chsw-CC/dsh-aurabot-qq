@@ -50,6 +50,7 @@ function setup(
     local,
     send = true,
     external,
+    userImage,
   } = {},
 ) {
   let build,
@@ -90,6 +91,7 @@ function setup(
           return send
         },
         referenceImage: () => {
+          if (userImage) return userImage
           throw new Error('self 不应读取聊天图片')
         },
         sendSegments: async (...args) => {
@@ -135,6 +137,28 @@ test('self 多图按顺序传入并附对应备注，单图服务仅用第一张
   const off = setup(cfgOf(), { look: { image: PNG, references: [], appearance: '蓝色短发' } })
   assert.equal((await off.tool.execute({ prompt: '散步', image: 'self' })).referenceCount, 0)
   assert.match(seen[2].url, /generations$/)
+})
+
+test('合照同时传递当前人格图和请求者照片，单图接口给出提示', async (t) => {
+  sandbox(t)
+  const requests = []
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    requests.push(init.body)
+    return response()
+  })
+  const userImage = Buffer.concat([PNG, Buffer.from([9])])
+  const options = { look: { references: [{ image: PNG, note: '角色' }] }, userImage }
+  const input = { prompt: '一起合照', image: 'self', images: ['msg:123:1'] }
+  const result = await setup(cfgOf(), options).tool.execute(input)
+  assert.equal(result.ok, true, result.message)
+  const files = requests[0].getAll('image[]')
+  assert.deepEqual(
+    await Promise.all(files.map(async (file) => Buffer.from(await file.arrayBuffer()))),
+    [PNG, userImage],
+  )
+  const single = await setup(cfgOf({ model: 'dall-e-2' }), options).tool.execute(input)
+  assert.equal(single.ok, false)
+  assert.equal(requests.length, 1)
 })
 
 test('self 明确单图错误只重试第一张，移除未使用备注；普通错误不重复生成', async (t) => {

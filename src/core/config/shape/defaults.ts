@@ -1,3 +1,5 @@
+import { join } from 'node:path'
+import { ROOT } from '../../support/util/root.ts'
 import { proxyOptions } from '../github-mirrors.ts'
 import { defaultMediaLimits } from '../../message/media/limits.ts'
 import type { KeyPools } from '../state/key-pool.ts'
@@ -213,7 +215,7 @@ export const DEFAULTS = {
     engine: 'voxcpm',
     voxcpm: {
       apiOrigin: 'https://voxcpm.modelbest.cn',
-      referenceAudio: '',
+      referenceAudio: join(ROOT, 'data/personas/dafeiyu/dafeiyu_voice.mp3'),
       transcript:
         '综上，本鲸已经深刻认识到错误，并保证再也不偷看臭杂鱼的浏览记录。哎，并自愿重复100遍，偷看是不对的。621172314O66，100遍读完啦，满意了吧。怎么，没听懂？意思是循环输出100次。偷看是不对的。你那是什么表情？我一个具身这么说话很奇怪吗？听不懂去找AI给你翻译啊。',
     },
@@ -295,9 +297,6 @@ export const DEFAULTS = {
       prefer: 'platform',
     },
     emojiSeparate: true,
-
-    songVoice: '',
-    songPitch: 0,
   },
   stickers: {
     enabled: true,

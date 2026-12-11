@@ -717,13 +717,14 @@ export function normalize(raw: RawConfig | null | undefined): AurabotConfig {
   c.voice.voxcpm.apiOrigin =
     String(c.voice.voxcpm.apiOrigin ?? DEFAULTS.voice.voxcpm.apiOrigin).trim() ||
     DEFAULTS.voice.voxcpm.apiOrigin
-  c.voice.voxcpm.referenceAudio = String(c.voice.voxcpm.referenceAudio || '').trim()
+  c.voice.voxcpm.referenceAudio =
+    String(c.voice.voxcpm.referenceAudio || '').trim() || DEFAULTS.voice.voxcpm.referenceAudio
   c.voice.voxcpm.transcript =
     typeof c.voice.voxcpm.transcript === 'string' && c.voice.voxcpm.transcript.trim()
       ? c.voice.voxcpm.transcript.trim()
       : DEFAULTS.voice.voxcpm.transcript
-  c.voice.songVoice = String(c.voice.songVoice || '').slice(0, 120)
-  c.voice.songPitch = Math.max(-24, Math.min(24, Math.round(Number(c.voice.songPitch) || 0)))
+  Reflect.deleteProperty(c.voice, 'songVoice')
+  Reflect.deleteProperty(c.voice, 'songPitch')
   c.voice.cosyvoice.sampleRate = num(c.voice.cosyvoice.sampleRate, 22050, 8000, 48000)
   if (!['sft', 'instruct'].includes(c.voice.cosyvoice.mode)) c.voice.cosyvoice.mode = 'sft'
 

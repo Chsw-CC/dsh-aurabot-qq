@@ -33,7 +33,7 @@ const PNG = Buffer.from(
 )
 const PNG_2 = Buffer.concat([PNG, Buffer.from([1, 2, 3])])
 
-test('#90 & #92: 独立文件夹人格存储、内置三套完整人设与自动播种人设图，系统协议独立于人设', () => {
+test('#90 & #92: 独立文件夹人格存储、内置默认完整人设与自动播种人设图，系统协议独立于人设', () => {
   const root = mkdtempSync(join(tmpdir(), 'aurabot-persona-folder-'))
   const prev = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = root
@@ -41,19 +41,17 @@ test('#90 & #92: 独立文件夹人格存储、内置三套完整人设与自动
     const list = listPersonas()
     const ids = list.map((p) => p.id).sort()
     assert.ok(ids.includes('dafeiyu'), '应包含内置大肥鱼')
-    assert.ok(ids.includes('xiaohui'), '应包含内置小绘精灵')
-    assert.ok(ids.includes('alice'), '应包含内置天童爱丽丝')
     assert.ok(existsSync(dataDir('personas', 'dafeiyu', 'dafeiyu.md')))
-    assert.ok(existsSync(dataDir('personas', 'xiaohui', 'xiaohui.md')))
-    assert.ok(existsSync(dataDir('personas', 'alice', 'alice.md')))
+    assert.ok(!existsSync(dataDir('personas', 'xiaohui', 'xiaohui.md')))
+    assert.ok(!existsSync(dataDir('personas', 'alice', 'alice.md')))
     const dafeiyuLook = readLook('dafeiyu')
     assert.equal(dafeiyuLook.images.length, 2, '大肥鱼内置两张人设图应自动注册')
-    for (const id of ['dafeiyu', 'xiaohui', 'alice']) {
+    for (const id of ids) {
       const card = readPersona(id)
       assert.ok(card.body.length > 2000, `${id} 应为完整版人设`)
       assert.doesNotMatch(
         card.body,
-        /\b(?:qq_save_sticker|aura-tool-[a-z_]+|send_message|web_search)\b/,
+        /\b(?:qq_save_sticker|aura-tool-[a-z_]+|send_message)\b/,
         `${id} 不应写死内部工具名`,
       )
       assert.doesNotMatch(

@@ -172,7 +172,6 @@ export function createModules({
     'llm',
     'stickers',
     'purpose',
-    'output-style',
     'autotelic',
     sandboxAdapterId,
   ])

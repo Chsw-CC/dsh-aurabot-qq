@@ -55,13 +55,33 @@ export function Appearance({
       <style>{styles}</style>
       {onboarding && modes}
       <Card title="配色方案" desc="默认与简约黑白支持浅色、暗色和跟随系统。">
-        {choices(
-          'scheme',
-          [...schemeIds, ...Object.keys(extraThemes)].map((id) => [
-            id,
-            palettes[resolvedKey({ ...appearance, scheme: id }, systemDark, extraThemes)].name,
-          ]),
-        )}
+        <div className="v2-themes">
+          {[...schemeIds, ...Object.keys(extraThemes)].map((id) => {
+            const theme =
+              palettes[resolvedKey({ ...appearance, scheme: id }, systemDark, extraThemes)]
+            return (
+              <button
+                type="button"
+                key={id}
+                aria-pressed={appearance.scheme === id}
+                onClick={(e) => select('scheme', id, e)}
+              >
+                <span
+                  className="v2-sample"
+                  data-scheme={resolvedKey({ ...appearance, scheme: id }, systemDark, extraThemes)}
+                >
+                  <i>
+                    {theme.dots.split(' ').map((color, i) => (
+                      <b key={i} style={{ background: color }} />
+                    ))}
+                  </i>
+                </span>
+                <span>{theme.name}</span>
+                {appearance.scheme === id && <em aria-hidden>✓</em>}
+              </button>
+            )
+          })}
+        </div>
       </Card>
       {!onboarding && modes}
       {!onboarding && (

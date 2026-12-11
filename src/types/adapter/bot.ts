@@ -127,6 +127,7 @@ export interface BotLike {
   readonly replyElements?: ReplyElements
 
   readonly replyConstraints?: string
+  readonly reactionFormat?: 'qq-face' | 'emoji'
 
   readonly nativeActions?: readonly string[]
   readonly id: string
