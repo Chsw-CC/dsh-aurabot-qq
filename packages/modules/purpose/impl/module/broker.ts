@@ -1,38 +1,7 @@
 import { roomId, roomKey } from '../../../../../src/core/bot/room.ts'
-import {
-  DEFAULT_PURPOSE_CONFIG,
-  PURPOSE_NEEDS,
-  NEED_LABELS,
-  normalizePurposeConfig,
-  createPurposeState,
-  normalizePurposeState,
-  ensurePurposeDay,
-  ensurePurposeSchedule,
-  planNextFire,
-  evaluatePurposeTick,
-  markPurposeDelivered,
-  markPurposeSkip,
-  applyPurposeOutcome,
-  collectMaterials,
-  analyzePersona,
-  deriveDrives,
-  formGoalHypotheses,
-  applyPersonaOverrides,
-  inQuietHours,
-  minePurposeSeeds,
-  selectPurpose,
-  buildPurposePrompt,
-  parsePurposeMemo,
-  emotionProfile,
-  summarizePurposeState,
-  recordOwnerReplyHours,
-  formatMaterialLine,
-} from '../engine/index.ts'
-
-type RunOnceOptions = Partial<Record<'reason' | 'config' | 'state' | 'force' | 'friend', any>>
 type BrokerReviewOptions = Partial<Record<'to' | 'text' | 'moduleId' | 'itemId', any>>
 
-import { SILENCE, purposeConfig, cleanPurposeMessages } from './config.ts'
+import { SILENCE, purposeConfig } from './config.ts'
 
 export function createBroker(deps: Record<string, any>) {
   const { moodOf, memoryOf, chatIdOf, getConfig, hub, log, mood, memory, personaText, channel } =
@@ -212,9 +181,8 @@ export function createBroker(deps: Record<string, any>) {
       profileLine ? `【${ownerName}在你眼里】\n${profileLine}\n` : '',
       memLine ? `${memLine}\n` : '',
       recentLine ? `【${recentLine}】\n` : '',
-      `你要决定的是：这条消息要不要以你的名义发给${ownerName}，发的话用什么口吻。`,
+      `你要决定的是：这条消息要不要以你的名义发给${ownerName}。`,
       '- 判断依据：像不像你说话、值不值得说、会不会让 TA 觉得烦或者误会（结合上面的人格、心情、记忆与最近聊天）。',
-      '- 如果原文太生硬/太长/太书面/太像通知，就用你平时的口气改写；如果已经是你会说的话，就原样发。',
       '- 觉得没必要、时机不对、口吻不像你、容易引起误会，就不发。',
       '',
       '【重要：关于「是不是已经说过了」】',
@@ -225,9 +193,8 @@ export function createBroker(deps: Record<string, any>) {
       '  那段里如果已经有几乎一样的话发给了TA，才算重复，才不发；记在记忆里但没出现在聊天里的，照发。',
       '',
       `（另：这与你自己的主动搭话计划无关，不影响你下次什么时候找${ownerName}，也不占你的说话次数。）`,
-      '输出规则（只输出下面三种之一，不要解释）：',
+      '输出规则（只输出下面两种之一，不要解释）：',
       '· 原样发：只输出 原样',
-      `· 改写后发：用 <message> 和 </message> 包住改写后的那句话（会原文转发给${ownerName}，不要加引号或前缀）`,
       `· 不发：只输出 ${SILENCE}`,
     ]
       .filter(Boolean)
@@ -243,20 +210,8 @@ export function createBroker(deps: Record<string, any>) {
             noTools: true,
           })
       const verdict = String(raw ?? '').trim()
-      const cleaned =
-        verdict === '原样'
-          ? verdict
-          : cleanPurposeMessages(verdict, { warn: (message) => log.warn?.(`目的：${message}`) })
-
-      if (!cleaned || cleaned.replace(/\s/g, '').startsWith(SILENCE)) {
-        log.info?.(`目的（代发决断）：模块「${srcModule}」这条决定不发`)
-        return { ok: true, send: false, reviewed: true }
-      }
-      const finalText = /^原样$/.test(cleaned.trim()) ? String(text || '') : cleaned
-      log.info?.(
-        `目的（代发决断）：模块「${srcModule}」这条${finalText === String(text || '') ? '原样代发' : '改写后发'}`,
-      )
-      return { ok: true, send: true, text: finalText, reviewed: true }
+      if (verdict !== '原样') return { ok: true, send: false, reviewed: true }
+      return { ok: true, send: true, text: String(text || ''), reviewed: true }
     } catch (error) {
       if (channel && !channel.available()) return { ok: true, send: false, reviewed: false }
       log.warn?.('目的（代发决断）出错，按原文放行：', error?.message)

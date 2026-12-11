@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from '../../core/ui/react.ts'
-import { API } from '../../core/api/api.ts'
+import { API, post } from '../../core/api/api.ts'
 import { Btn } from '../../core/ui/ui.ts'
 
 export const PickerScope = React.createContext(null)
@@ -31,6 +31,23 @@ export function SchemaPath({ field, value, onChange, placeholder = '' }) {
   const directories = filters.includes('directory')
   const files = !filters.length || filters.some((f) => f !== 'directory')
   const label = directories ? (files ? '选择文件或目录' : '选择目录') : '选择文件'
+  const scope = React.useContext(PickerScope)
+  const [picking, setPicking] = useState(false)
+  async function pick(directory: boolean) {
+    setPicking(true)
+    try {
+      const result = await post('/modules/schema-files/native-pick', {
+        id: scope?.id,
+        field: scope?.trail || [field.key],
+        current: value,
+        directory,
+      })
+      if (result.ok && result.path) onChange(result.path)
+      else if (!result.ok) setOpen(true)
+    } finally {
+      setPicking(false)
+    }
+  }
   return (
     <div className="ab-schema-path">
       <button
@@ -38,10 +55,21 @@ export function SchemaPath({ field, value, onChange, placeholder = '' }) {
         className="ab-btn"
         aria-haspopup="dialog"
         data-empty={!value || String(value).trim() === '' ? '' : undefined}
-        onClick={() => setOpen(true)}
+        disabled={picking}
+        onClick={() => pick(directories && !files)}
       >
-        {value || placeholder || label}
+        {value || placeholder || (files ? '选择文件' : label)}
       </button>
+      {directories && files && (
+        <Btn small disabled={picking} onClick={() => pick(true)}>
+          选择目录
+        </Btn>
+      )}
+      {field.path?.allowCreate && (
+        <Btn small disabled={picking} onClick={() => setOpen(true)}>
+          上传
+        </Btn>
+      )}
       {open && (
         <PathDialog
           field={field}
@@ -67,7 +95,7 @@ function PathDialog({ field, label, files, directories, value, onSelect, onCance
   const operation = useRef(null)
   const title = useId()
   const [dir, setDir] = useState(() =>
-    String(value || '')
+    (String(value || '').startsWith('data/files/') ? String(value) : '')
       .replace(/^data\/files(?:\/|$)/, '')
       .split('/')
       .slice(0, -1)

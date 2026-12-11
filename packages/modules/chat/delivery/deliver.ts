@@ -182,11 +182,15 @@ export function createDeliver(deps: DeliverDeps) {
       stripInterruptibleTags(stripAffinityTags(stripMoodTags(text))),
       cleaningFor(chatId),
     )
+    let replyChanged = false
     if (text.trim() && hooks?.reply) {
       try {
         const next = await hooks.reply(text, { chatId, userText: opts.userText || '' })
         if (next === null) return log.info(`${chatId}：扩展模块拦下了这次回复`)
-        if (typeof next === 'string') text = next
+        if (typeof next === 'string' && next !== text) {
+          replyChanged = true
+          text = next
+        }
       } catch (error) {
         log.warn('扩展模块改写回复出错：', error.message)
       }
@@ -316,9 +320,11 @@ export function createDeliver(deps: DeliverDeps) {
     )
     if (hooks?.items) {
       try {
+        const before = itemsToLine(items)
         const next = await hooks.items(items, { chatId, text, userText: opts.userText || '' })
         if (next === null) return log.info(`${chatId}：扩展模块拦下了这次回复`)
         if (Array.isArray(next)) items = next
+        if (itemsToLine(items) !== before) replyChanged = true
       } catch (error) {
         log.warn('扩展模块改写回复出错：', error.message)
       }
@@ -431,7 +437,7 @@ export function createDeliver(deps: DeliverDeps) {
             .filter((el) => el.type === 'text')
             .map((el) => el.attrs.content)
             .join('')
-          if (words) sentTexts.push(words)
+          if (words && outputScope.getStore().sent > sentBefore) sentTexts.push(words)
         } else if (it.kind === 'text')
           await sendText(chatId, it.value, replyId, missedAt, userId, { literal: opts.modelReply })
         else if (it.kind === 'voice') {
@@ -483,6 +489,8 @@ export function createDeliver(deps: DeliverDeps) {
     if (outputScope.getStore().blocked && !outputScope.getStore().sent) return silenceTurn(chatId)
     if (opts.simulate) return items
 
+    const confirmed = outputScope.getStore().bubbles
+    if (confirmed?.length) sentTexts.splice(0, sentTexts.length, ...confirmed)
     const receipt = {
       sentTypes: [...outputScope.getStore().sentTypes],
       queuedTypes: [...outputScope.getStore().queuedTypes],
@@ -495,7 +503,7 @@ export function createDeliver(deps: DeliverDeps) {
         sent: sentTexts.join(' '),
         ...receipt,
       }
-    if (inGroup) {
+    if (inGroup && sentItems.length) {
       const said = (groupSaid.get(chatId) || []).filter((t) => Date.now() - t < 3600_000)
       said.push(Date.now())
       groupSaid.set(chatId, said)
@@ -519,8 +527,17 @@ export function createDeliver(deps: DeliverDeps) {
       }
     }
 
-    const said = itemsToLine(sentItems, (q) => stickers.match(q))
-    if (said) await logChat(chatId, 'bot', said, '', { interaction: [...interacted] })
+    const said = confirmed?.join('\n') || itemsToLine(sentItems, (q) => stickers.match(q))
+    if (said)
+      await logChat(chatId, 'bot', said, '', {
+        interaction: [...interacted],
+        deliveryChanged: Boolean(
+          opts.own &&
+            opts.modelReply &&
+            confirmed?.length &&
+            (replyChanged || outputScope.getStore().textChanged || failures.length),
+        ),
+      })
 
     const unattempted = items.length - sentItems.length
     if (failures.length && unattempted > 0) {
@@ -539,7 +556,8 @@ export function createDeliver(deps: DeliverDeps) {
       )
 
     noteTurnActivity(chatId, sentItems)
-    onActivity?.({ kind: 'out', chatId, reply: text, rawReply, userText: opts.userText || '' })
+    if (said)
+      onActivity?.({ kind: 'out', chatId, reply: said, rawReply, userText: opts.userText || '' })
     return {
       missedAt,
       failed: failures.length,
@@ -586,6 +604,7 @@ export function createDeliver(deps: DeliverDeps) {
         incomingReply: Boolean(opts.incomingReply),
         replyToken: opts.replyToken,
         sent: 0,
+        bubbles: [],
         sentTypes: new Set(),
         queuedTypes: new Set(),
         blocked: false,

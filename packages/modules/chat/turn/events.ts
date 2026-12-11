@@ -77,6 +77,34 @@ export function createTurnEvents({
   function onPersonaSessionEvent(key, chatId, event) {
     const st = turnState.get(key) || { lastTurn: -1, text: '', senders: new Set() }
     turnState.set(key, st)
+    function recordReceipt(id: string) {
+      const namespace = st.archiveNamespace
+      const contextAt = st.archiveContextAt
+      const enabled =
+        namespace &&
+        !st.suppressDelivery &&
+        !chatId.startsWith('system:') &&
+        getConfig().conversationContext?.enabled === true
+      const speakerId = enabled ? selfId() || '' : ''
+      return (receipt) => {
+        if (enabled && receipt?.sent) {
+          try {
+            void conversationArchive(namespace)
+              .append(chatId, {
+                role: 'assistant',
+                text: receipt.sent,
+                id: key + ':' + id,
+                contextAt,
+                speakerId,
+              })
+              .catch((error) => log.warn('对话记忆保存失败：', error.message))
+          } catch (error) {
+            log.warn('对话记忆保存失败：', error.message)
+          }
+        }
+        return receipt
+      }
+    }
     if (
       st.turnToken &&
       event.type !== 'user/message' &&
@@ -158,7 +186,7 @@ export function createTurnEvents({
           chatId,
           () => deliver(chatId, text, options),
           '工具前回复发送出错：',
-        )
+        ).then(recordReceipt('preface:' + d.turn + ':' + d.step))
         st.toolPreface = {
           key: stepKey,
           turn: d.turn,
@@ -212,7 +240,7 @@ export function createTurnEvents({
                 autoReply,
               }),
             '分条发送出错：',
-          )
+          ).then(recordReceipt('step:' + d.turn + ':' + d.step))
         }
       }
       return
@@ -312,35 +340,7 @@ export function createTurnEvents({
       st.toolText = ''
       st.interruptibleProbe = ''
 
-      const archiveNamespace = st.archiveNamespace
-      const contextAt = st.archiveContextAt
-      const suppressArchive = st.suppressDelivery
-      const archiveReply = () => {
-        if (
-          !completed ||
-          turnToken?.superseded ||
-          !(text || preface) ||
-          !archiveNamespace ||
-          suppressArchive ||
-          chatId.startsWith('system:') ||
-          getConfig().conversationContext?.enabled !== true
-        )
-          return
-        try {
-          conversationArchive(archiveNamespace)
-            .append(chatId, {
-              role: 'assistant',
-              text: mergeStepText(preface?.text, text),
-              id: key + ':turn:' + d.turn,
-              contextAt,
-              speakerId: selfId() || '',
-            })
-            .catch((error) => log.warn('对话记忆保存失败：', error.message))
-        } catch (error) {
-          log.warn('对话记忆保存失败：', error.message)
-        }
-      }
-      if (!turnToken?.replySenders) archiveReply()
+      const recordFinal = recordReceipt('turn:' + d.turn)
       if (st.pendingArchiveNamespace) {
         st.archiveNamespace = st.pendingArchiveNamespace
         st.pendingArchiveNamespace = ''
@@ -352,6 +352,8 @@ export function createTurnEvents({
       const quoteIds = st.quoteIds || []
       st.quoteIds = st.pendingQuoteIds || []
       st.pendingQuoteIds = []
+      st.messageId = st.pendingMessageId || ''
+      st.pendingMessageId = ''
       const sourceUserId = replyAuthor(st)
       const autoReply = st.autoReply
       const onDelivered = st.onDelivered
@@ -404,7 +406,6 @@ export function createTurnEvents({
       if (!text && preface) {
         return preface.delivery
           .then((result) => {
-            if (turnToken?.replySenders && result?.sent) archiveReply()
             onTurnEnd?.({
               ok: Boolean(result?.sent && !result.failed),
               silent: !result?.sent,
@@ -451,8 +452,7 @@ export function createTurnEvents({
           replyToken: turnToken,
         })
           .then((result) => {
-            if (turnToken?.replySenders && (result?.sent || result?.sentTypes?.length))
-              archiveReply()
+            recordFinal(result)
             try {
               onTurnEnd?.({
                 ok: Boolean(result?.silent || (result && !result.failed && result.sent)),

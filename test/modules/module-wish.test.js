@@ -123,14 +123,14 @@ test('validateWishScript 校验单文件 ESM 脚本 ID 与安全规则', () => {
   )
 })
 
-test('模块心愿单严格限定主人私聊，拒绝群聊与非主人私聊', () => {
+test('模块心愿单允许主人群聊和私聊，拒绝其他发言人', () => {
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-wish-'))
   try {
     const h = createHarness(dir)
     const groupOwner = {
       target: { type: 'group', id: 'g1' },
       chat: { kind: 'group' },
-      session: { authority: 4, isPrivate: false },
+      session: { authority: 5, isPrivate: false, messageId: 'group-msg' },
     }
     const privateGuest = {
       target: { type: 'private', id: 'u2' },
@@ -140,11 +140,14 @@ test('模块心愿单严格限定主人私聊，拒绝群聊与非主人私聊',
     const privateOwner = {
       target: { type: 'private', id: 'u1' },
       chat: { kind: 'private' },
-      session: { authority: 4, isPrivate: true, messageId: 'm1' },
+      session: { authority: 5, isPrivate: true, messageId: 'm1' },
     }
 
-    assert.deepEqual(h.getTools(groupOwner), [])
-    assert.equal(h.getReminder(groupOwner), '')
+    assert.equal(h.getTools(groupOwner).length, 5)
+    assert.deepEqual(h.getTools({ ...groupOwner, session: { authority: 5 } }), [])
+    assert.ok(h.getReminder(groupOwner))
+    assert.deepEqual(h.getTools({ ...groupOwner, session: { authority: 1 } }), [])
+    assert.deepEqual(h.getTools({ ...groupOwner, session: { authority: 4 } }), [])
     assert.deepEqual(h.getTools(privateGuest), [])
     assert.equal(h.getReminder(privateGuest), '')
 
@@ -165,7 +168,7 @@ test('提案不直接落盘、禁止同轮自批、主人后续同意后写入 d
       target: { type: 'private', id: 'u1' },
       chat: { kind: 'private' },
       sessionId: 's1',
-      session: { authority: 4, isPrivate: true, messageId: 'm1' },
+      session: { authority: 5, isPrivate: true, messageId: 'm1' },
     }
     const tools1 = Object.fromEntries(
       h.getTools(turn1).map((t) => [t.name.replace(/^aura-tool-/, ''), t]),
@@ -176,7 +179,6 @@ test('提案不直接落盘、禁止同轮自批、主人后续同意后写入 d
       script_id: 'daily-hi',
       description: '提供 /hi 问候指令',
       code: VALID_CODE,
-      requested_by: 'ai',
     })
     assert.equal(proposed.ok, true)
     assert.equal(existsSync(join(h.modulesDir, 'daily-hi.js')), false)
@@ -192,7 +194,7 @@ test('提案不直接落盘、禁止同轮自批、主人后续同意后写入 d
       target: { type: 'private', id: 'u1' },
       chat: { kind: 'private' },
       sessionId: 's1',
-      session: { authority: 4, isPrivate: true, messageId: 'm2' },
+      session: { authority: 5, isPrivate: true, messageId: 'm2' },
     }
     const tools2 = Object.fromEntries(
       h.getTools(turn2).map((t) => [t.name.replace(/^aura-tool-/, ''), t]),

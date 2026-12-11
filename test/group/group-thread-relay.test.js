@@ -13,7 +13,7 @@ import { createIncomingMessages } from '../../packages/modules/chat/events/messa
 
 const TEST_CHAT_ID = roomKey({ platform: 'onebot', botId: 'bot1', type: 'group', id: '10001' })
 
-function makeIncomingHarness({ askModel } = {}) {
+function makeIncomingHarness({ askModel, group = {}, imagesOf = async () => [] } = {}) {
   const groupBuf = new Map()
   const groupSaid = new Map()
   const groupEngaged = new Map()
@@ -35,6 +35,7 @@ function makeIncomingHarness({ askModel } = {}) {
       quietHours: [0, 0],
       relayDebounceMs: 0,
       overrides: {},
+      ...group,
     },
     inboundAccess: {
       ...structuredClone(DEFAULTS.inboundAccess),
@@ -84,7 +85,7 @@ function makeIncomingHarness({ askModel } = {}) {
       stickers: { collect: async () => ({ ok: false, reason: 'off' }) },
       currentMedia: () => account,
       transcribe: async () => '',
-      imagesOf: async () => [],
+      imagesOf,
       animatedNote: () => '',
       quotes: { info: async () => null, images: async () => [] },
     },
@@ -198,7 +199,7 @@ test('参与者 @第三方 接力解释时拉入参与集并由轻量判定放�
   })
   assert.equal(calls.length, 1)
   assert.equal(groupThreads.get(chatId)?.participants.has('userB'), true)
-  assert.equal(enqueued.length, 1)
+  assert.equal(enqueued.length, 0)
 
   await onMessage({
     authority: 1,
@@ -210,7 +211,8 @@ test('参与者 @第三方 接力解释时拉入参与集并由轻量判定放�
     messageId: 'm-3',
     elements: [{ type: 'text', attrs: { content: '其实就是刚才接口超时了' } }],
   })
-  assert.equal(enqueued.length, 2)
+  assert.equal(enqueued.length, 1)
+  assert.equal(enqueued[0].userId, 'userB')
   assert.equal(calls.length, 1)
 })
 
@@ -238,4 +240,73 @@ test('参与者 @第三方 转头聊无关新话题时轻量判定返回 N 并�
   })
   assert.equal(enqueued.length, 0)
   assert.equal(groupThreads.has(chatId), false)
+})
+
+test('未被提及的人设图按具体线索接话，同图、无关图和静默房间控制视觉开销', async () => {
+  const png =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+  const incoming = {
+    authority: 1,
+    bot: { platform: 'onebot', id: 'bot1', selfId: '99999' },
+    type: 'group',
+    channelId: '10001',
+    userId: 'artist',
+    messageId: 'painting',
+    elements: [{ type: 'image', attrs: { src: 'art.png' } }],
+  }
+  for (const [enabled, verdict, expected] of [
+    [true, '相关：画上是角色标志性的蓝色蝴蝶结', 1],
+    [true, '观察', 0],
+    [false, '相关：蓝色蝴蝶结', 0],
+  ]) {
+    let looks = 0
+    const h = makeIncomingHarness({
+      group: { proactiveEnabled: enabled, interjectChance: 0.1 },
+      imagesOf: async () => [{ data: png }],
+      askModel: async (request) => {
+        assert.equal(request.module, 'group-vision')
+        assert.equal(request.images.length, 1)
+        looks++
+        return verdict
+      },
+    })
+    await h.onMessage(incoming)
+    await h.onMessage({ ...incoming, messageId: 'painting-again' })
+    assert.equal(looks, enabled ? 1 : 0)
+    assert.equal(h.enqueued.length, expected)
+    if (expected) assert.match(h.enqueued[0].meta.groupEntry.opportunity, /蓝色蝴蝶结/)
+  }
+})
+
+test('群友向大家征集经验时按具体切入点接话，对照模式只旁听', async () => {
+  const question = {
+    authority: 1,
+    bot: { platform: 'onebot', id: 'bot1', selfId: '99999' },
+    type: 'group',
+    channelId: '10001',
+    userId: 'userA',
+    messageId: 'question',
+    elements: [{ type: 'text', attrs: { content: '这种情况下大家当时是怎么处理的？' } }],
+  }
+  for (const mode of ['context', 'shadow']) {
+    let resolve
+    let calls = 0
+    const h = makeIncomingHarness({
+      group: { attentionMode: mode, proactiveEnabled: true, interjectChance: 0.1 },
+      askModel: (request) => {
+        assert.equal(request.module, 'group-attention')
+        calls++
+        return new Promise((done) => {
+          resolve = done
+        })
+      },
+    })
+    const inFlight = h.onMessage(question)
+    if (mode === 'shadow') await inFlight
+    else while (!resolve) await new Promise((done) => setImmediate(done))
+    assert.equal(calls, 1)
+    resolve('相关：分享刚才大家讨论的具体处理方法')
+    await inFlight
+    assert.equal(h.enqueued.length, mode === 'shadow' ? 0 : 1)
+  }
 })

@@ -176,7 +176,7 @@ const NAV_GROUPS = [
     id: 'services',
     label: '服务插件',
     icon: 'M7 18.5a5 5 0 0 1-.5-10 6.5 6.5 0 0 1 12.4 1.6 4.3 4.3 0 0 1-1.2 8.4z',
-    tabs: ['browser', 'ext:ffmpeg', 'voice', 'ext:asr', 'imagegen', 'video', 'song', 'local'],
+    tabs: ['browser', 'ext:ffmpeg', 'voice', 'imagegen', 'video', 'song', 'ext:asr', 'local'],
   },
   {
     id: 'platform',
@@ -428,6 +428,11 @@ function NavBar({
     if (defaults.workbench.includes(t.id) || footer.includes(t.id)) continue
     const group = settingsGroupOfTab(t)
     defaults[group].push(t.id)
+  }
+  const services = defaults['服务']
+  if (services.includes('song') && services.includes('ext:asr')) {
+    services.splice(services.indexOf('ext:asr'), 1)
+    services.splice(services.indexOf('song') + 1, 0, 'ext:asr')
   }
   const sorting = useNavOrdering(root, defaults)
   const archiveEntry = (id: string) => {

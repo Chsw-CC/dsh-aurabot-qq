@@ -146,10 +146,10 @@
   justify-self:end;width:auto;align-self:center
 }
 .ab-root .ab-card .ab-ctl>.ab-setting-actions:has(>.ab-switch:first-child){width:auto;justify-content:flex-end;gap:6px}
-.ab-root .ab-row>.ab-ctl>.ab-setting-actions:only-child:has(>:is(input.ab-input:not([type=number]):not([type=time]),.ab-sel,.ab-textarea):first-child){
+.ab-root .ab-row>.ab-ctl>.ab-setting-actions:only-child:has(>:is(input.ab-input:not([type=number]):not([type=time]),.ab-sel,.ab-link-field,.ab-schema-dynamic,.ab-secret-control,.ab-textarea):first-child){
   display:flex;width:min(100%,calc(var(--ab-field-width) + 2rem));max-width:100%;gap:6px
 }
-.ab-root .ab-row>.ab-ctl>.ab-setting-actions:only-child>:is(input.ab-input:not([type=number]):not([type=time]),.ab-sel,.ab-textarea):first-child{
+.ab-root .ab-row>.ab-ctl>.ab-setting-actions:only-child>:is(input.ab-input:not([type=number]):not([type=time]),.ab-sel,.ab-link-field,.ab-schema-dynamic,.ab-secret-control,.ab-textarea):first-child{
   width:var(--ab-field-width);min-width:0;flex:1 1 auto
 }
 .ab-root .ab-row>.ab-ctl>:is(.ab-sel,input.ab-input:not([type=number]):not([type=time])):only-child{width:min(100%,var(--ab-field-width))}
@@ -353,7 +353,7 @@
 .ab-root .ab-mod .acts{align-items:flex-start;gap:8px}.ab-root .ab-mod .acts>.ab-btn,.ab-root .ab-mod .acts>.ab-module-actions>summary{display:inline-flex;align-items:center;min-height:32px;height:auto;margin:0;padding:5px 10px;box-sizing:border-box;font-size:var(--ab-font-sm,13px);line-height:20px}
 .ab-root .ab-schema-form .ab-ctl>.ab-setting-actions:has(>.ab-radio-options){width:100%}
 @container ab-content (max-width:420px){.ab-root .ab-radio-options:has(>:nth-child(3):last-child){grid-template-columns:1fr}}
-.ab-root .ab-card.ab-schema-form .ab-row>.ab-ctl>.ab-setting-actions:has(>input.ab-input:not([type=number]):not([type=time]),>textarea){flex:1 1 auto;max-width:none;width:100%}
+.ab-root .ab-card.ab-schema-form .ab-row>.ab-ctl>.ab-setting-actions:has(>textarea){flex:1 1 auto;max-width:none;width:100%}
 .ab-root .ab-command-name{display:inline-block;white-space:nowrap;font-size:inherit;color:inherit}
 .ab-root .ab-card.ab-schema-form .ab-row>.ab-ctl>.ab-setting-actions:has(>.ab-sel-compact){flex:0 1 12rem;max-width:12rem;width:100%}
 @container ab-content (max-width:480px){
@@ -365,8 +365,12 @@
 
 .ab-database,.ab-database .ab-card{min-width:0}
 
-.ab-schema-dynamic{min-width:0;width:min(100%,calc(var(--ab-field-width) + 7rem))}
-.ab-schema-dynamic .ab-sel{flex:1;min-width:0}
+.ab-schema-dynamic{min-width:0;width:min(100%,var(--ab-field-width))}
+.ab-schema-dynamic>.ab-flex{display:grid;justify-items:end}
+.ab-schema-dynamic .ab-sel{width:100%;min-width:0}
+.ab-setting-actions>.ab-secret-control:has(>input),.ab-setting-actions>.ab-link-field{position:relative}
+.ab-setting-actions>.ab-secret-control:has(>.ab-secret-toggle)>input,.ab-setting-actions>.ab-link-field:has(>a)>input{width:100%;padding-inline-end:2.5rem}
+.ab-setting-actions>.ab-secret-control:has(>input)>.ab-secret-toggle,.ab-setting-actions>.ab-link-field>a{position:absolute;right:4px;top:50%;transform:translateY(-50%)}
 .ab-schema-dynamic small{display:block;margin-top:4px;color:var(--ab-dim)}
 
 /* 配置项左侧状态竖线（必填未填亮红 / 有未保存改动亮当前主题色 / 保存后恢复透明） */

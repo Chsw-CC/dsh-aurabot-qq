@@ -5,8 +5,7 @@ import type { DynamicOptions } from '../../../src/core/config/shape/schema.ts'
 import React from '../../core/ui/react.ts'
 import { accountName, isAccountEnabled } from '../../core/ui/bot-account.ts'
 import { RegexTools } from '../../../packages/modules/outbound-filter/web/client.ts'
-import { useId } from '../../core/ui/react.ts'
-import { Btn, ResetValue, Row, Select, Switch } from '../../core/ui/ui.ts'
+import { Btn, ResetValue, Row, MultiSelect, Select, Switch } from '../../core/ui/ui.ts'
 import { settingsEqual } from '../../core/ui/settings-equal.ts'
 import { fieldVisible, findMissingRequiredFields, isFieldValueEmpty } from './required-fields.ts'
 
@@ -211,7 +210,6 @@ function DynamicSelect({
 
 function FieldInput({ field, value, onChange, saved, accounts, siblings }: Props) {
   const scope = React.useContext(PickerScope)
-  const groupName = useId()
   const label = field.label || field.key
   let input
   if (field.dynamic) {
@@ -336,7 +334,11 @@ function FieldInput({ field, value, onChange, saved, accounts, siblings }: Props
     const flags = field.flags
     const choices = flags
       ? Object.entries(flags).map(([label, value]) => ({ label, value }))
-      : field.item.options.map((o) => (typeof o === 'string' ? { label: o, value: o } : o))
+      : field.item.options.map((o) =>
+          typeof o === 'string'
+            ? { label: o, value: o }
+            : { ...o, label: o.label ?? String(o.value) },
+        )
     const selected = flags
       ? choices
           .filter((c) => (Number(value) & Number(c.value)) === Number(c.value))
@@ -345,48 +347,7 @@ function FieldInput({ field, value, onChange, saved, accounts, siblings }: Props
         ? value
         : []
     const update = (list) => onChange(flags ? list.reduce((n, v) => n | Number(v), 0) : list)
-    if (field.role === 'select')
-      return (
-        <select
-          className="ab-select"
-          multiple
-          aria-label={label}
-          value={selected.map(String)}
-          onChange={(e) =>
-            update(
-              Array.from(
-                e.target.selectedOptions,
-                (opt: HTMLOptionElement) =>
-                  choices.find((c) => String(c.value) === opt.value).value,
-              ),
-            )
-          }
-        >
-          {choices.map((c) => (
-            <option key={String(c.value)} value={String(c.value)}>
-              {c.label}
-            </option>
-          ))}
-        </select>
-      )
-    return (
-      <div className="ab-flex">
-        {choices.map((c) => (
-          <label key={String(c.value)}>
-            <input
-              type="checkbox"
-              checked={selected.includes(c.value)}
-              onChange={(e) =>
-                update(
-                  e.target.checked ? [...selected, c.value] : selected.filter((v) => v !== c.value),
-                )
-              }
-            />
-            {c.label}
-          </label>
-        ))}
-      </div>
-    )
+    return <MultiSelect ariaLabel={label} value={selected} options={choices} onChange={update} />
   }
   if (field.item) {
     const item = field.item
@@ -554,26 +515,6 @@ function FieldInput({ field, value, onChange, saved, accounts, siblings }: Props
         options={[{ value: '', label: '自动（唯一 QQ 账号）' }, ...options]}
       />
     )
-  } else if (field.type === 'select' && field.role === 'radio') {
-    input = (
-      <div className="ab-radio-options" role="radiogroup" aria-label={label}>
-        {(field.options || []).map((option) => {
-          const choice = typeof option === 'string' ? { value: option, label: option } : option
-          return (
-            <label key={String(choice.value)} className="ab-radio-option">
-              <input
-                disabled={choice.disabled}
-                type="radio"
-                name={groupName}
-                checked={choice.value === (value ?? initial(field))}
-                onChange={() => onChange(choice.value)}
-              />
-              {choice.label ?? String(choice.value)}
-            </label>
-          )
-        })}
-      </div>
-    )
   } else if (field.type === 'select') {
     const options = (field.options || []).map((o) =>
       typeof o === 'string' ? { value: o, label: o } : { ...o, label: o.label ?? String(o.value) },
@@ -583,10 +524,6 @@ function FieldInput({ field, value, onChange, saved, accounts, siblings }: Props
         ariaLabel={label}
         value={value ?? initial(field)}
         options={options}
-        compact={
-          options.length > 0 &&
-          options.every((option) => String(option.label || option.value).length <= 6)
-        }
         onChange={onChange}
       />
     )

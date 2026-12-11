@@ -8,7 +8,15 @@ import {
 import { ownerChoices } from '../../../../client/core/ui/bot-account.ts'
 import React, { useState, useEffect } from '../../../../client/core/ui/react.ts'
 import { get, post } from '../../../../client/core/api/api.ts'
-import { Btn, Card, FieldSaved, Row, Select, useField } from '../../../../client/core/ui/ui.ts'
+import {
+  Btn,
+  Card,
+  FieldSaved,
+  Row,
+  MultiSelect,
+  Select,
+  useField,
+} from '../../../../client/core/ui/ui.ts'
 import { PACING_PRESETS, PurposeStatus } from './Activity.tsx'
 
 export function SpeakUp({ st, draft, setDraft, toast }) {
@@ -117,21 +125,31 @@ export function SpeakUp({ st, draft, setDraft, toast }) {
             desc="以下设置仅用于所选机器人。可套用一种节奏，再微调时间。"
           >
             <Row label="允许此账号主动私聊">{f.sw('speakUp.enabled')}</Row>
-            <div className="ab-proactive-presets" role="group" aria-label="联系节奏预设">
-              {PACING_PRESETS.map(({ label, ...values }) => (
-                <button
-                  key={label}
-                  type="button"
-                  aria-pressed={Object.entries(values).every(([k, v]) => settings[k] === v)}
-                  onClick={() => change({ ...settings, ...values })}
-                >
-                  <strong>{label}</strong>
-                  <small>
-                    {'空闲 ' + values.idleMinutes + ' 分钟 · 每日 ' + values.maxPerDay + ' 次'}
-                  </small>
-                </button>
-              ))}
-            </div>
+            <Row label="联系节奏预设">
+              <Select
+                ariaLabel="联系节奏预设"
+                value={
+                  PACING_PRESETS.find(({ label, ...values }) =>
+                    Object.entries(values).every(([k, v]) => settings[k] === v),
+                  )?.label || ''
+                }
+                options={[
+                  { value: '', label: '自定义节奏', disabled: true },
+                  ...PACING_PRESETS.map((p) => ({
+                    value: p.label,
+                    label: p.label,
+                    desc: '空闲 ' + p.idleMinutes + ' 分钟 · 每日 ' + p.maxPerDay + ' 次',
+                  })),
+                ]}
+                onChange={(name) => {
+                  const preset = PACING_PRESETS.find((p) => p.label === name)
+                  if (preset) {
+                    const { label, ...values } = preset
+                    change({ ...settings, ...values })
+                  }
+                }}
+              />
+            </Row>
             <Row label="多久没聊才找你">
               {f.num('speakUp.idleMinutes', { min: 0, max: 1440 })}
               <span className="ab-muted">分钟</span>
@@ -173,25 +191,12 @@ export function SpeakUp({ st, draft, setDraft, toast }) {
         {target && (
           <Card title="找谁" desc="主人以外，还可以主动联系这个机器人私聊白名单中的用户。">
             {contacts.length ? (
-              <div className="ab-proactive-contacts">
-                {contacts.map((id) => (
-                  <label key={id}>
-                    <input
-                      type="checkbox"
-                      checked={settings.allow.includes(id)}
-                      onChange={(e) =>
-                        change({
-                          ...settings,
-                          allow: e.target.checked
-                            ? [...settings.allow, id]
-                            : settings.allow.filter((person) => person !== id),
-                        })
-                      }
-                    />
-                    {id}
-                  </label>
-                ))}
-              </div>
+              <MultiSelect
+                ariaLabel="主动联系的用户"
+                value={settings.allow}
+                options={contacts.map((id) => ({ value: id, label: id }))}
+                onChange={(allow) => change({ ...settings, allow })}
+              />
             ) : (
               <span className="ab-muted">暂无可选联系人。请先在私聊白名单添加具体用户。</span>
             )}

@@ -3,7 +3,7 @@ import { roomKey } from '../../../src/core/bot/room.ts'
 import { boundPersona } from '../../../src/persona/bindings.ts'
 import { onlineOwnerTargets } from '../../../src/core/bot/owner-targets.ts'
 import { createHash } from 'node:crypto'
-import { acknowledged } from '../../../src/core/bot/send-events.ts'
+import { acknowledged, captureSentContent } from '../../../src/core/bot/send-events.ts'
 import { MESSAGE_FORMAT, splitReplyMessages } from '../../../src/chat/reply/format/messages.ts'
 import { fromSatori } from '../../../src/core/message/satori/satori.ts'
 import type { Element } from '../../../src/core/message/element/element.ts'
@@ -47,9 +47,14 @@ export interface OwnerChannel {
   busy(): boolean
   recent(): ConversationLine[]
   facts(): Promise<{ id: string; text: string; changed: number }[]>
-  generate(prompt: string): Promise<string>
+  generate(prompt: string, turn?: object): Promise<string>
   review(prompt: string): Promise<string>
-  send(text: string, literalReminder?: boolean, proactiveCause?: string): Promise<boolean>
+  send(
+    text: string,
+    literalReminder?: boolean,
+    proactiveCause?: string,
+    turn?: object,
+  ): Promise<boolean>
 }
 
 export function ownerTargets(ctx: PluginContext): Target[] {
@@ -85,7 +90,7 @@ export function openOwnerChannel(
     .update(JSON.stringify([self, key]))
     .digest('hex')
   const persona = () =>
-    ctx.get<PersonaService>('persona')?.current() ?? { id: '', name: 'AuraBot', body: '' }
+    ctx.get<PersonaService>('persona')?.current(target) ?? { id: '', name: 'AuraBot', body: '' }
   const timeline = () => ctx.require<RoomTimeline>('room-timeline')
   const snapshot = () => timeline().read(target, self, persona().id)
   const available = () =>
@@ -106,15 +111,26 @@ export function openOwnerChannel(
     const source = timeline()
     const card = persona()
     const state = snapshot()
+    const preparedAt = Date.now()
     if (state.busy && !fixed) return
     const latestUser = (rows: ConversationLine[]) => rows.findLast((row) => row.role === 'user')
     const valid = (continuing = false) => {
       if (!available() || source !== timeline() || persona().id !== card.id) return false
       if (fixed) return true
+      if (Date.now() - preparedAt > 120_000) return false
       const now = snapshot()
-      if (now.busy) return false
+      if (now.busy || now.arrival !== state.arrival) return false
       if (now.revision === state.revision) return true
-      if (!continuing) return false
+      if (!continuing) {
+        const before = state.messages.at(-1),
+          after = now.messages.at(-1)
+        return (
+          before?.role === after?.role &&
+          before?.speaker === after?.speaker &&
+          before?.at === after?.at &&
+          before?.text === after?.text
+        )
+      }
 
       const before = latestUser(state.messages),
         after = latestUser(now.messages)
@@ -133,6 +149,8 @@ export function openOwnerChannel(
             target.platform +
             (friend ? '的朋友私聊' : '的主人私聊') +
             '中准备主动发言。聊天记录供参考。',
+          publish &&
+            ctx.get<{ prompt(target: Target): string }>('conversation-style')?.prompt(target),
           publish && MESSAGE_FORMAT,
         ]
           .filter(Boolean)
@@ -149,7 +167,8 @@ export function openOwnerChannel(
       })
     return { valid, generate, card }
   }
-  let draft: ReturnType<typeof prepare>
+  const drafts = new WeakMap<object, ReturnType<typeof prepare>>()
+  const defaultTurn = {}
   async function facts() {
     const { room, messages } = snapshot()
     const query = messages.filter((row) => row.role === 'user').at(-1)?.text || ''
@@ -167,9 +186,14 @@ export function openOwnerChannel(
     facts,
     busy: () => !available() || snapshot().busy,
     recent: () => snapshot().messages,
-    async generate(prompt) {
-      draft = prepare(prompt)
-      return draft ? draft.generate(true) : ''
+    async generate(prompt, turn = defaultTurn) {
+      drafts.delete(turn)
+      const draft = prepare(prompt)
+      if (!draft) return ''
+      const text = await draft.generate(true)
+      if (!text || !draft.valid()) return ''
+      drafts.set(turn, draft)
+      return text
     },
     async review(prompt) {
       const turn = prepare(prompt)
@@ -177,9 +201,9 @@ export function openOwnerChannel(
       const answer = await turn.generate(false)
       return turn.valid() ? answer : ''
     },
-    async send(text, literalReminder = false, proactiveCause = 'purpose') {
-      const expected = literalReminder ? prepare('', true) : draft
-      if (!literalReminder) draft = undefined
+    async send(text, literalReminder = false, proactiveCause = 'purpose', turn = defaultTurn) {
+      const expected = literalReminder ? prepare('', true) : drafts.get(turn)
+      if (!literalReminder) drafts.delete(turn)
       if (!expected?.valid()) return false
       const { card } = expected
       const account = ctx.bots.get(target.botId, target.platform)
@@ -193,11 +217,14 @@ export function openOwnerChannel(
         if (!content) continue
         if (!expected.valid(sent)) return false
         const before = source.read(target, self, card.id)
-        const receipt = await account.sendPrivateMessage(target.id, h.text(content), {
-          proactive: true,
-          proactiveCause,
-        })
-        if (!acknowledged(receipt)) return false
+        const { result, elements } = await captureSentContent(account, target.id, () =>
+          account.sendPrivateMessage(target.id, h.text(content), {
+            proactive: true,
+            proactiveCause,
+          }),
+        )
+        if (!acknowledged(result)) return false
+        const delivered = elements ? spokenText(elements) : content
         sent = true
         try {
           if (active() && ctx.get<RoomTimeline>('room-timeline') === source && source.enabled()) {
@@ -206,12 +233,12 @@ export function openOwnerChannel(
             if (
               before.revision === after.revision ||
               last?.role !== 'assistant' ||
-              last.text !== content
+              last.text !== delivered
             ) {
               await source.record(target, self, card.id, {
                 role: 'assistant',
                 speaker: card.name,
-                text: content,
+                text: delivered,
                 at: Date.now(),
               })
             }

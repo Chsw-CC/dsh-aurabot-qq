@@ -1730,7 +1730,7 @@ test('代发决断：非主人私聊（朋友/群）不过目，按原文放行'
   assert.equal(hub.turns.length, 0)
 })
 
-test('代发决断：决断为沉默 → 不发；改写 → 用改写文本；出错 → 原文放行', async () => {
+test('代发决断：决断为沉默 → 不发；意外的改写 → 不发；出错 → 原文放行', async () => {
   const silentHub = makeHub({ reply: '[沉默]' })
   const silent = makePurpose(silentHub)
   const r1 = await silent.p.brokerReview({
@@ -1752,12 +1752,7 @@ test('代发决断：决断为沉默 → 不发；改写 → 用改写文本；�
     text: '抖音日报',
     moduleId: 'douyin',
   })
-  assert.equal(r2.send, true)
-  assert.equal(
-    r2.text,
-    '<message>主人，抖音里那条视频我看到最后了，结尾很有意思</message>',
-    '用改写后的文本',
-  )
+  assert.equal(r2.send, false)
 
   const rawHub = makeHub({ reply: '原样' })
   const raw = makePurpose(rawHub)

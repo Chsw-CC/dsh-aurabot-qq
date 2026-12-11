@@ -12,6 +12,7 @@ export interface LogChatOptions {
 
   at?: number
 
+  deliveryChanged?: boolean
   interaction?: unknown[]
   originId?: string
   proactive?: string
@@ -55,13 +56,38 @@ export function createChatLog(deps: ChatLogDeps) {
     cleaningFor,
   } = deps
   let revision = 0
+  const deliveries = new Map<string, Record<string, any>>()
+  const deliveryKey = (room: string, identity = deps.logIdentity?.()) =>
+    JSON.stringify([room, identity?.selfId || '', identity?.personaId || ''])
+  function deliveryCorrection(room: string) {
+    const key = deliveryKey(room)
+    const row = deliveries.get(key)
+    if (!row || Date.now() - row.t > 30 * 60_000) return
+    const [visible] = visibleRows([row])
+    if (visible?.text)
+      return {
+        text: visible.text,
+        acknowledge() {
+          if (deliveries.get(key) === row) deliveries.delete(key)
+        },
+      }
+  }
 
   async function logChat(
     chatId: string,
     who: string,
     text: string,
     uid = '',
-    { via, at, interaction, originId, proactive, images, mid }: LogChatOptions = {},
+    {
+      via,
+      at,
+      interaction,
+      originId,
+      proactive,
+      images,
+      mid,
+      deliveryChanged,
+    }: LogChatOptions = {},
   ) {
     if (simulationStore.getStore() || isBeforeMemoryReset(String(chatId), uid, at ?? Date.now()))
       return false
@@ -107,6 +133,12 @@ export function createChatLog(deps: ChatLogDeps) {
       }
       await (await openLog()).append(day, row)
       revision++
+      if (deliveryChanged && who === 'bot' && (!uid || uid === row.selfId) && !forgotten) {
+        const key = deliveryKey(chatId, row)
+        deliveries.delete(key)
+        deliveries.set(key, row)
+        if (deliveries.size > 2048) deliveries.delete(deliveries.keys().next().value)
+      }
       try {
         hooks?.journal?.({ ...row, ...(originId ? { originId } : {}) })
       } catch (error) {
@@ -171,6 +203,7 @@ export function createChatLog(deps: ChatLogDeps) {
 
   async function deleteChatLog(day: string, pid?: string) {
     await (await openLog(pid)).remove(day)
+    deliveries.clear()
     revision++
   }
 
@@ -218,6 +251,7 @@ export function createChatLog(deps: ChatLogDeps) {
 
   return {
     logChat,
+    deliveryCorrection,
     readChatLog,
     ensureChatLog,
     noteSaid,
@@ -227,6 +261,7 @@ export function createChatLog(deps: ChatLogDeps) {
     chatLogOf,
     proactiveFromChatLog,
     bumpRevision: () => {
+      deliveries.clear()
       revision++
     },
     revision: () => revision,

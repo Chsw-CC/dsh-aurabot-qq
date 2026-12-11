@@ -1,6 +1,6 @@
 import styles from './panel.css'
 import React from '../../core/ui/react.ts'
-import { Card, Row, Switch } from '../../core/ui/ui.ts'
+import { Card, Row, Select, Switch } from '../../core/ui/ui.ts'
 import { useEffect, useState } from '../../core/ui/react.ts'
 import { themes } from '../../../src/core/config/themes.ts'
 import { followsMode, schemeIds } from '../../../src/core/config/appearance-css.ts'
@@ -24,19 +24,12 @@ export function Appearance({
     changeAppearance(next, event)
   }
   const choices = (field, options) => (
-    <div className="ab-seg">
-      {options.map(([id, label]) => (
-        <button
-          key={id}
-          type="button"
-          aria-pressed={appearance[field] === id}
-          className={appearance[field] === id ? 'on' : ''}
-          onClick={(e) => select(field, id, e)}
-        >
-          {label}
-        </button>
-      ))}
-    </div>
+    <Select
+      ariaLabel={{ mode: '明暗模式', accent: '强调色', scheme: '配色方案' }[field]}
+      value={appearance[field]}
+      options={options.map(([value, label]) => ({ value, label }))}
+      onChange={(value) => select(field, value, null)}
+    />
   )
   const modes = supportsModes && (
     <Card title="明暗模式">
@@ -62,33 +55,13 @@ export function Appearance({
       <style>{styles}</style>
       {onboarding && modes}
       <Card title="配色方案" desc="默认与简约黑白支持浅色、暗色和跟随系统。">
-        <div className="v2-themes">
-          {[...schemeIds, ...Object.keys(extraThemes)].map((id) => {
-            const theme =
-              palettes[resolvedKey({ ...appearance, scheme: id }, systemDark, extraThemes)]
-            return (
-              <button
-                type="button"
-                key={id}
-                aria-pressed={appearance.scheme === id}
-                onClick={(e) => select('scheme', id, e)}
-              >
-                <span
-                  className="v2-sample"
-                  data-scheme={resolvedKey({ ...appearance, scheme: id }, systemDark, extraThemes)}
-                >
-                  <i>
-                    {theme.dots.split(' ').map((color, i) => (
-                      <b key={i} style={{ background: color }} />
-                    ))}
-                  </i>
-                </span>
-                <span>{theme.name}</span>
-                {appearance.scheme === id && <em aria-hidden>✓</em>}
-              </button>
-            )
-          })}
-        </div>
+        {choices(
+          'scheme',
+          [...schemeIds, ...Object.keys(extraThemes)].map((id) => [
+            id,
+            palettes[resolvedKey({ ...appearance, scheme: id }, systemDark, extraThemes)].name,
+          ]),
+        )}
       </Card>
       {!onboarding && modes}
       {!onboarding && (

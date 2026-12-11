@@ -402,14 +402,26 @@ export function createChatEngines({ registry, create, log, ownerChat = () => '' 
       if (!hub) return { room, busy: false, revision: 0, messages: [] }
       const rows = [1, 0]
         .flatMap((n) => hub.chatLogOf(day(n), persona || undefined))
-        .filter((row) => row.chatId === room && row.text && !row.forgottenAt)
+        .filter(
+          (row) =>
+            row.chatId === room &&
+            row.text &&
+            !row.forgottenAt &&
+            (!row.selfId || row.selfId === selfId),
+        )
       const messages = rows.slice(-40).map((row) => ({
-        role: row.who === 'bot' || row.uid === selfId ? 'assistant' : 'user',
+        role: (!row.uid && row.who === 'bot') || row.uid === selfId ? 'assistant' : 'user',
         speaker: row.who === 'bot' ? '' : String(row.who || row.uid || ''),
         text: String(row.text),
         at: Number(row.t) || undefined,
       }))
-      return { room, busy: hub.turnRunning(room), revision: hub.chatLogRevision(), messages }
+      return {
+        room,
+        busy: hub.turnRunning(room),
+        revision: hub.chatLogRevision(),
+        arrival: hub.roomArrival(room),
+        messages,
+      }
     },
     async record(target, selfId, persona, line) {
       const room = roomKey(target)

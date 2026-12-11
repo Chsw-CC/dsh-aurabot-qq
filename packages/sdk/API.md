@@ -78,7 +78,7 @@ ctx.command('weather <city:text>')
 
 ```
 
-配置文件使用 `Schema.path({ filters: ['.wav', '.mp3'], allowCreate: true })`。选择器返回相对 `ctx.baseDir` 的路径，文件放在当前插件或实例的 `data/files/` 下。将 `directory` 加入 filters 可以选择目录。仅声明 allowCreate 时提供上传和创建目录。保存草稿之前，上传的文件已经保存在插件目录。
+配置文件使用 `Schema.path({ filters: ['.wav', '.mp3'], allowCreate: true })`。选择宿主文件时，原生对话框返回绝对路径。也可在字段右侧的「编辑 JSON」中输入绝对路径。宿主没有桌面选择器时，可浏览插件或实例的 `data/files/`，已有的相对路径仍按 `ctx.baseDir` 解析。将 `directory` 加入 filters 可以选择目录。启用 `allowCreate` 后，也可以上传文件或创建目录。
 
 基础类型支持 string、number、boolean、date、bitset、object、array、tuple 和 dict。String、Number、Boolean 是相应必填字段的简写。required、default、title、description、hidden、disabled 和 role 可用于嵌套字段。声明式配置使用控制台主题，自定义面板中的原生输入框也继承基础样式，可在面板 CSS 中覆盖。
 
@@ -99,7 +99,7 @@ ctx.command('weather <city:text>')
 
 ### 动态单选候选项
 
-提供方可以发布一个具名的单选列表。其他插件在配置里引用同一个名字即可。列表更新后再次展开下拉框即可看到新选项。普通和动态下拉框都能按显示名称或实际值搜索，方向键选择，回车确认。显式使用 `.role('radio')` 的普通单选项并排显示。
+提供方可以发布一个具名的单选列表。其他插件在配置里引用同一个名字即可。列表更新后再次展开下拉框即可看到新选项。普通和动态下拉框都能按显示名称或实际值搜索，方向键选择，回车确认。单选项统一使用下拉框。枚举数组与位集多选也在下拉框内勾选。
 
 ```ts
 // 提供字体的插件，在字体列表变化时再次调用

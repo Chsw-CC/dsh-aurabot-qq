@@ -19,6 +19,7 @@ import { configForBot } from '../../../../src/core/config/bot-overrides.ts'
 import { assertPublicUrl, fetchImage } from '../../../../src/core/net/index.ts'
 import { isLanFile } from '../../../../src/core/net/lan-file.ts'
 import { sharedRoomId, isSharedRoom, roomOf } from '../../../../src/core/bot/room.ts'
+import { acknowledged, captureSentContent } from '../../../../src/core/bot/send-events.ts'
 import { reallySent } from '../../../../src/core/message/receipt.ts'
 import { isDefiniteFailure } from '../../../../src/core/bot/delivery.ts'
 
@@ -70,6 +71,11 @@ export function createOutbound(deps: OutboundDeps) {
 
   const text = (content) => ({ type: 'text', attrs: { content: String(content ?? '') } })
   const partText = (part) => String(part?.attrs?.content ?? '')
+  const textOf = (parts) =>
+    parts
+      .filter((part) => part.type === 'text')
+      .map(partText)
+      .join('')
 
   function transmit(tgt, message, timeoutMs, sourceUserId?: string, replyTo?: string) {
     const bot = botOf()
@@ -166,6 +172,7 @@ export function createOutbound(deps: OutboundDeps) {
     const tgt = targetOf(chatId)
     if (!tgt) return settleOutboundFailed(verdict)
     const cleaning = cleaningFor(chatId)
+    const attempted = !sensitive && scope?.bubbles ? textOf(message) : ''
     message = cleanOutboundSegments(message, cleaning)
     if (!message.length) return settleOutboundFailed(verdict)
     if (!sensitive && hooks?.send) {
@@ -212,14 +219,35 @@ export function createOutbound(deps: OutboundDeps) {
     const deliveryScope =
       !sensitive && !cfg.debug ? hooks?.deliveryScope?.(chatId, pnow(), botOf()?.selfId) : null
     try {
-      const r: any = await transmit(
-        tgt,
-        message,
-        timeoutMs,
-        opts.sourceUserId,
-        scope?.chatId === chatId ? scope.replyToken?.replyTo : undefined,
+      const { result: r, elements } = await captureSentContent<any>(botOf(), tgt.id, () =>
+        transmit(
+          tgt,
+          message,
+          timeoutMs,
+          opts.sourceUserId,
+          scope?.chatId === chatId ? scope.replyToken?.replyTo : undefined,
+        ),
       )
-      if (r?.cancelled || r?.ok === false) return settleOutboundFailed(verdict)
+      if (!acknowledged(r)) return settleOutboundFailed(verdict)
+      message = elements ?? message
+      if (scope?.chatId === chatId && !sensitive && scope.bubbles) {
+        if (attempted !== textOf(message)) scope.textChanged = true
+        const rendered = message
+          .map((part) => {
+            if (part.type === 'text') return partText(part)
+            if (part.type === 'voice') return opts.spoken || '[语音]'
+            if (part.type === 'image') return '[图片]'
+            if (part.type === 'video') return '[视频]'
+            if (part.type === 'file') return '[文件]'
+            if (part.type === 'face' || part.type === 'sticker') return '[表情]'
+            if (part.type === 'forward') return '[合并转发]'
+            if (part.type === 'at') return '@' + (part.attrs?.name || part.attrs?.id || '')
+            return ''
+          })
+          .join('')
+          .trim()
+        if (rendered) scope.bubbles.push(rendered)
+      }
       const sentId =
         r?.message_id ??
         r?.id ??
@@ -386,7 +414,7 @@ export function createOutbound(deps: OutboundDeps) {
         chatId,
         [voicePart(b64)],
         `[语音·${engine}] ${body.slice(0, 40)}`,
-        { throwOnError: true, timeoutMs: FILE_TIMEOUT_MS },
+        { throwOnError: true, timeoutMs: FILE_TIMEOUT_MS, spoken: body },
       )
       if (r || !getConfig().enabled) {
         if (extras && voiceCfg.emojiSeparate !== false) {

@@ -37,6 +37,14 @@ export function knownChannel(bot: BotLike, id: string) {
   return conversations.get(bot)?.get(id)
 }
 
+type DeliveredContent = { bot: BotLike; id: string; elements?: Element[] }
+const deliveryContent = new AsyncLocalStorage<DeliveredContent>()
+export async function captureSentContent<T>(bot: BotLike, id: string, send: () => Promise<T>) {
+  const record: DeliveredContent = { bot, id }
+  const result = await deliveryContent.run(record, send)
+  return { result, elements: record.elements }
+}
+
 const receipts = new WeakSet<string[]>()
 export function sentIds(result: unknown): string[] {
   const ids = acknowledged(result)
@@ -142,6 +150,14 @@ export function createSendEvents(
     }
     const result = await send(data.elements, changed)
     if (acknowledged(result)) {
+      const observer = deliveryContent.getStore()
+      if (
+        observer &&
+        observer.bot.id === bot.id &&
+        observer.bot.platform === bot.platform &&
+        observer.id === id
+      )
+        observer.elements = data.elements
       const ids = messageIds(result)
       const emitted = new Set<string>()
       for (const receipt of ids.length ? ids : [{}]) {

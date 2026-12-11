@@ -389,16 +389,6 @@ export function registerRoutes(deps: Record<string, any>) {
           return 0
         }
       })(),
-      sayPending: (() => {
-        try {
-          return (JSON.parse(readFileSync(own('say-pending.json'), 'utf8') || '[]') || []).length
-        } catch {
-          return 0
-        }
-      })(),
-      takeover: takeoverView(takeoverBackup()),
-      takenOver: takeoverBackup(),
-
       schedule: schedule.view(),
       observe: observe.stats(),
       feedback: c

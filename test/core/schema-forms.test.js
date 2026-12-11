@@ -33,6 +33,9 @@ test('路径限定、嵌套项、日期、位集和构造函数简写', () => {
     '',
   ])
     assert.equal(validateSchema(s, { path }).ok, false, path)
+  for (const path of ['D:\\音频\\sample.wav', '/Users/demo/sample.wav', '/tmp/参考.wav'])
+    assert.ok(validateSchema(s, { path }).ok, path)
+  assert.equal(validateSchema(s, { path: '/tmp/sample.mp3' }).ok, false)
   const r = validateSchema(s, {
     path: 'data/files/样本.WAV',
     slots: { a: ['点', 4] },

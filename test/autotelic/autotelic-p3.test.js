@@ -235,7 +235,7 @@ test('autotelic_run_python：能力关了就拒；探测不到 Python 也优雅�
   assert.match(r1.message, /没有可用 Python|这项能力关闭/)
 })
 
-test('autotelic_propose_say（场景 11）：安静时段先攒着不 submit；平时交治理；unsupported/dropped 都优雅', async (t) => {
+test('autotelic_propose_say（场景 11）：安静时段只记录观察；平时交治理；unsupported/dropped 都优雅', async (t) => {
   const h = new Date().getHours()
   const awakeFrom = (h + 2) % 24
   const awakeTo = (h + 3) % 24
@@ -249,11 +249,11 @@ test('autotelic_propose_say（场景 11）：安静时段先攒着不 submit；�
   })
   const rq = await quiet.call('autotelic_propose_say', { text: '今天学会了裁切' })
   assert.equal(rq.ok, true)
-  assert.match(rq.message, /攒着/)
+  assert.match(rq.message, /已记为观察/)
   assert.equal(submits, 0, '安静时段绝不直发')
   assert.ok(
-    existsSync(join(quiet.root, 'modules-data', 'autotelic', 'say-pending.json')),
-    '攒的话落了盘（留痕）',
+    existsSync(join(quiet.root, 'modules-data', 'autotelic', 'observations.jsonl')),
+    '产生了可供规划器读取的观察',
   )
 
   const allDay = { awakeFrom: 0, awakeTo: 24 }

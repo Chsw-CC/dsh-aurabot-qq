@@ -169,6 +169,13 @@ function ChatSettingsForm({ draft, setDraft, perRoom = false }) {
               title: '聊起来后继续回应',
             })}
           </Row>
+          <Row label="群聊插话策略" hint="对照观察只记录新策略的判断，沿用原策略发言。">
+            {f.select('group.attentionMode', [
+              { value: 'context', label: '按话题和图片决定' },
+              { value: 'shadow', label: '对照观察' },
+              { value: 'legacy', label: '原有概率策略' },
+            ])}
+          </Row>
           <Row label="主动插话概率" hint="话题越相关，实际概率可能越高；0 表示不主动插话。">
             {f.percent('group.interjectChance')}
           </Row>

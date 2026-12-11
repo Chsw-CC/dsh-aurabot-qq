@@ -1,5 +1,6 @@
 export const DEFAULT_GROUP_POLICY = {
   proactiveEnabled: true,
+  attentionMode: 'context',
   engagedEnabled: null,
   interjectChance: 0.22,
   cooldownSec: 60,
@@ -186,6 +187,10 @@ export function decideGroupReply(p) {
   if (p.mentioned) return { reply: true, mode: 'must', reason: '被 @' }
   if (p.repliedToBot) return { reply: true, mode: 'must', reason: '引用了她的消息' }
   if (hit) return { reply: true, mode: 'must', reason: `叫到了「${hit}」` }
+  if (p.threadReply === 'handoff')
+    return { reply: false, mode: 'none', reason: '参与者把问题交给别人回答，继续观察' }
+  if (p.addressedElsewhere && (pol.attentionMode || 'context') === 'context')
+    return { reply: false, mode: 'none', reason: '群友正在彼此对话' }
   if (p.continuation) return { reply: true, mode: 'engaged', reason: '接着说同一轮的话' }
   if (shortAsk) return { reply: true, mode: 'must', reason: '刚说完被追问' }
   if (p.threadReply === 'direct') return { reply: true, mode: 'engaged', reason: '延续刚才的对话' }
@@ -222,6 +227,7 @@ export function decideGroupReply(p) {
   const last = times.length ? Math.max(...times) : 0
   if (p.now - last < pol.cooldownSec * 1000)
     return { reply: false, mode: 'none', reason: '插话冷却中' }
+  if (p.opportunity) return { reply: true, mode: 'interject', reason: String(p.opportunity) }
   const recent = (p.recentTimes || []).filter((t) => p.now - t < pol.activeWindowSec * 1000).length
   if (recent < pol.minRecentMessages) return { reply: false, mode: 'none', reason: '群里没在聊' }
 
@@ -268,7 +274,7 @@ export function sameNameNote(lines) {
   }
   const dup = [...byName].filter(([, ids]) => ids.size > 1).map(([name]) => `「${name}」`)
   return dup.length
-    ? `【注意：${dup.join('、')}这个名字不止一个人在用，他们是不同的人，按括号里的 QQ 号分清楚，别把一个人的事安到另一个人头上。】
+    ? `【注意：${dup.join('、')}这个名字不止一个人在用，他们是不同的人，按消息的 userId 区分，别把一个人的事安到另一个人头上。】
 `
     : ''
 }

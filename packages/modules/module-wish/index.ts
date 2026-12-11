@@ -13,13 +13,13 @@ export const name = '模块心愿单'
 export const tab = 'module-wish'
 export const botScoped = false
 export const description =
-  '限定主人私聊触发：让 AI 把自己或主人提出的新功能写成 data/modules/<id>.js 单文件脚本，经主人确认后写入并热加载。'
+  '仅主人聊天可用（支持群聊与私聊）：让 AI 把主人要求的新功能写成 data/modules/<id>.js 单文件脚本，经主人确认后写入并热加载。'
 export const usage =
-  '仅在**主人私聊**中开放心愿单工具（群聊与非主人私聊不可见）。AI 可将自己想要或主人提出的新需求写成单文件 ESM 脚本草案（`export function apply(ctx) {}`），**绝不会未经同意直接写入磁盘**；待主人在本页点击「同意并写入」或在私聊中明确回复同意后，才写入 `data/modules/<id>.js` 并自动重载（加载报错自动回滚）。'
+  '仅在**主人聊天**中开放心愿单工具（支持群聊与私聊，非主人不可见且无法触发）。AI 可将主人要求实现的功能写成单文件 ESM 脚本草案（`export function apply(ctx) {}`），**绝不会未经同意直接写入磁盘**；待主人在本页点击「同意并写入」或在对话中明确回复同意后，才写入 `data/modules/<id>.js` 并自动重载（加载报错自动回滚）。'
 
 export const config = Schema.object({
   autoEnableOnApprove: Schema.boolean().default(true).title('主人同意写入后自动启用脚本'),
-  allowChatApprove: Schema.boolean().default(true).title('允许在主人私聊中经明确回复后直接写入'),
+  allowChatApprove: Schema.boolean().default(true).title('允许在主人对话中经明确回复后直接写入'),
 })
 
 interface ModulesService {
@@ -28,17 +28,8 @@ interface ModulesService {
   dir?: () => string
 }
 
-function isOwnerPrivateWhere(where: {
-  target?: { type?: string }
-  chat?: { kind?: string }
-  session?: { authority?: number; isPrivate?: boolean }
-}): boolean {
-  const isPrivate =
-    where?.target?.type === 'private' ||
-    where?.chat?.kind === 'private' ||
-    where?.session?.isPrivate === true
-  const authority = Number(where?.session?.authority ?? 0)
-  return isPrivate && authority >= 4
+function isOwnerWhere(where: { session?: { authority?: number } }): boolean {
+  return Number(where.session?.authority ?? 0) >= 5
 }
 
 function summarizeWish(item: WishRecord) {
@@ -252,27 +243,25 @@ export function apply(ctx: PluginContext) {
     },
     panel,
   )
-
   ;(ctx.reminder?.add ?? ctx.prompt)((where) =>
-    isOwnerPrivateWhere(where)
-      ? '【模块心愿单（仅主人私聊）】当你自己想新增功能，或主人让你写一个单文件 JS 插件脚本（data/modules/<id>.js，ESM 格式并具名导出 export function apply(ctx) {}）时，先调用 aura-tool-wish_propose 提交草案并向主人说明功能与目标文件名；未经主人在后续回复中明确同意（或在控制台「模块心愿单」页面批准），绝对不要直接写入 data/modules/ 或调用 aura-tool-wish_approve。'
+    isOwnerWhere(where)
+      ? '【模块心愿单（仅主人可用，支持群聊与私聊）】仅当主人要求你编写一个单文件 JS 插件脚本（data/modules/<id>.js，ESM 格式并具名导出 export function apply(ctx) {}）时，先调用 aura-tool-wish_propose 提交草案并向主人说明功能与目标文件名；只有主人的要求才可编写脚本，且未经主人在后续回复中明确同意（或在控制台「模块心愿单」页面批准），绝对不要直接写入 data/modules/ 或调用 aura-tool-wish_approve。'
       : '',
   )
 
   const toolNames = ['wish_propose', 'wish_list', 'wish_update', 'wish_approve', 'wish_reject']
 
   ctx.tool((where) => {
-    if (!isOwnerPrivateWhere(where)) return []
     const permitted = () =>
-      isOwnerPrivateWhere(where) &&
-      (typeof ctx.turnFromOwner !== 'function' || ctx.turnFromOwner(where.sessionId))
+      Boolean(where.session?.messageId) && isOwnerWhere(where) && ctx.turnFromOwner(where.sessionId)
+    if (!permitted()) return []
     const currentTurnKey = () => String(where.session?.messageId || where.sessionId || '')
 
     return [
       defineTool({
         name: 'wish_propose',
         description:
-          '仅主人私聊：将自己或主人提出的新功能写成 data/modules/<script_id>.js 单文件 ESM 脚本草案并加入「模块心愿单」待审核（不会直接写入磁盘）。提交后必须先向主人介绍功能、触发方式与文件名，等待主人明确同意。',
+          '仅主人可用（支持群聊与私聊）：将主人要求的新功能写成 data/modules/<script_id>.js 单文件 ESM 脚本草案并加入「模块心愿单」待审核（不会直接写入磁盘）。提交后必须先向主人介绍功能、触发方式与文件名，等待主人明确同意。',
         properties: {
           title: str('模块展示名称，例如「每日摸鱼倒计时」'),
           script_id: str(
@@ -282,27 +271,22 @@ export function apply(ctx: PluginContext) {
           code: str(
             '完整的单文件 ESM JavaScript 代码，必须具名导出 export function apply(ctx) {}，禁止 ../ 越界导入',
           ),
-          requested_by: {
-            type: 'string',
-            enum: ['ai', 'owner'],
-            description: '提出方：ai（自己想要）或 owner（主人提出）',
-          },
         },
         required: ['title', 'script_id', 'description', 'code'],
         execute: async (args) => {
-          if (!permitted()) return { ok: false, message: '模块心愿单仅限主人私聊使用。' }
+          if (!permitted()) return { ok: false, message: '模块心愿单仅限主人本人使用。' }
           try {
             const { wish, updated } = store.propose({
               title: String(args.title || ''),
               scriptId: String(args.script_id || ''),
               description: String(args.description || ''),
               code: String(args.code || ''),
-              requestedBy: args.requested_by === 'owner' ? 'owner' : 'ai',
+              requestedBy: 'owner',
               proposedTurnKey: currentTurnKey(),
             })
             return {
               ok: true,
-              message: `${updated ? '已更新' : '已提交'}心愿草案「${wish.title}」(${wish.id})，目标文件 data/modules/${wish.scriptId}.js，当前状态：待主人审核（尚未写入磁盘）。请向主人简述功能并等待主人明确同意（主人可直接在私聊回复同意，或在控制台「模块心愿单」页面审阅并批准）。`,
+              message: `${updated ? '已更新' : '已提交'}心愿草案「${wish.title}」(${wish.id})，目标文件 data/modules/${wish.scriptId}.js，当前状态：待主人审核（尚未写入磁盘）。请向主人简述功能并等待主人明确同意（主人可直接回复同意，或在控制台「模块心愿单」页面审阅并批准）。`,
               wish: summarizeWish(wish),
             }
           } catch (error) {
@@ -315,7 +299,7 @@ export function apply(ctx: PluginContext) {
       }),
       defineTool({
         name: 'wish_list',
-        description: '仅主人私聊：查看模块心愿单中的草案与历史记录。',
+        description: '仅主人可用（支持群聊与私聊）：查看模块心愿单中的草案与历史记录。',
         properties: {
           status: {
             type: 'string',
@@ -325,7 +309,7 @@ export function apply(ctx: PluginContext) {
         },
         required: [],
         execute: async (args) => {
-          if (!permitted()) return { ok: false, message: '模块心愿单仅限主人私聊使用。' }
+          if (!permitted()) return { ok: false, message: '模块心愿单仅限主人本人使用。' }
           const items = store
             .list(String(args.status || 'all'))
             .slice(0, 20)
@@ -336,7 +320,7 @@ export function apply(ctx: PluginContext) {
       defineTool({
         name: 'wish_update',
         description:
-          '仅主人私聊：按主人意见或报错信息修改心愿单草案的代码、标题或说明（不会直接写入磁盘）。',
+          '仅主人可用（支持群聊与私聊）：按主人意见或报错信息修改心愿单草案的代码、标题或说明（不会直接写入磁盘）。',
         properties: {
           id: str('心愿单 ID（如 wish-a1b2c3）或脚本 ID'),
           title: str('更新后的展示名称（可选）'),
@@ -345,7 +329,7 @@ export function apply(ctx: PluginContext) {
         },
         required: ['id'],
         execute: async (args) => {
-          if (!permitted()) return { ok: false, message: '模块心愿单仅限主人私聊使用。' }
+          if (!permitted()) return { ok: false, message: '模块心愿单仅限主人本人使用。' }
           const found = store.findByIdOrScript(String(args.id || ''))
           if (!found) return { ok: false, message: `未找到心愿单条目：${args.id}` }
           try {
@@ -371,18 +355,18 @@ export function apply(ctx: PluginContext) {
       defineTool({
         name: 'wish_approve',
         description:
-          '仅主人私聊：将已获主人明确同意的心愿草案正式写入 data/modules/<id>.js 并热加载。严禁在刚提出草案的同一轮调用，必须等主人在后续回复中明确表示同意后才能调用！',
+          '仅主人可用（支持群聊与私聊）：将已获主人明确同意的心愿草案正式写入 data/modules/<id>.js 并热加载。严禁在刚提出草案的同一轮调用，必须等主人在后续回复中明确表示同意后才能调用！',
         properties: {
           id: str('心愿单 ID（如 wish-a1b2c3）或脚本 ID'),
           owner_confirmed: bool('仅当主人已在独立回复中明确同意写入此脚本时传 true'),
         },
         required: ['id', 'owner_confirmed'],
         execute: async (args) => {
-          if (!permitted()) return { ok: false, message: '模块心愿单仅限主人私聊使用。' }
+          if (!permitted()) return { ok: false, message: '模块心愿单仅限主人本人使用。' }
           if (ctx.config.allowChatApprove === false) {
             return {
               ok: false,
-              message: '当前配置已关闭私聊直接写入，请主人在控制台「模块心愿单」页面审阅并批准。',
+              message: '当前配置已关闭对话直接写入，请主人在控制台「模块心愿单」页面审阅并批准。',
             }
           }
           if (args.owner_confirmed !== true) {
@@ -417,14 +401,15 @@ export function apply(ctx: PluginContext) {
       }),
       defineTool({
         name: 'wish_reject',
-        description: '仅主人私聊：当主人拒绝或取消某个模块心愿时，将其标记为已拒绝。',
+        description:
+          '仅主人可用（支持群聊与私聊）：当主人拒绝或取消某个模块心愿时，将其标记为已拒绝。',
         properties: {
           id: str('心愿单 ID（如 wish-a1b2c3）或脚本 ID'),
           reason: str('拒绝或取消原因（可选）'),
         },
         required: ['id'],
         execute: async (args) => {
-          if (!permitted()) return { ok: false, message: '模块心愿单仅限主人私聊使用。' }
+          if (!permitted()) return { ok: false, message: '模块心愿单仅限主人本人使用。' }
           const found = store.findByIdOrScript(String(args.id || ''))
           if (!found) return { ok: false, message: `未找到心愿单条目：${args.id}` }
           const wish = store.reject(found.id, String(args.reason || ''))

@@ -6,15 +6,7 @@ import { accountName, isAccountEnabled } from '../../../../client/core/ui/bot-ac
 import { useState, useEffect } from '../../../../client/core/ui/react.ts'
 import { getCached, post } from '../../../../client/core/api/api.ts'
 import { setPath } from '../../../../client/core/ui/format.ts'
-import {
-  BoundField,
-  Btn,
-  Card,
-  FieldSaved,
-  Row,
-  Seg,
-  Select,
-} from '../../../../client/core/ui/ui.ts'
+import { BoundField, Btn, Card, FieldSaved, Row, Select } from '../../../../client/core/ui/ui.ts'
 
 function ChatModels({ draft, setDraft, list, connections = [] }) {
   const cm = draft.chatModels || {
@@ -199,7 +191,7 @@ function ChatModels({ draft, setDraft, list, connections = [] }) {
             ))
           )}
           <div className="ab-flex">
-            <Seg
+            <Select
               value={add.kind}
               onChange={(v) => setAdd({ ...add, kind: v })}
               options={[
@@ -269,7 +261,7 @@ export function GlobalModel({ st, draft, setDraft, toast, save, go }) {
           hint={noReasoning ? '这个模型不支持思考强度，会自动忽略' : '聊天建议「低」，回得快'}
         >
           <BoundField path="model.reasoningEffort" draft={draft} setDraft={setDraft}>
-            <Seg
+            <Select
               value={draft.model.reasoningEffort || 'low'}
               disabled={noReasoning}
               onChange={(v) => setDraft(setPath(draft, 'model.reasoningEffort', v))}

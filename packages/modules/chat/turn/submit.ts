@@ -141,7 +141,7 @@ export function createTurnSubmission({
     )
     sources.userText += '\n' + userText
 
-    const archiveNamespace = String(getConfig().persona?.current || 'default')
+    const archiveNamespace = store.pnow?.() || String(getConfig().persona?.current || 'default')
     const archiveContextAt = Date.now()
     let recentMessages = [],
       recalledConversation = ''
@@ -199,6 +199,14 @@ export function createTurnSubmission({
           type: 'text',
           text: `【这个聊天刚才发生的事，只是记录，不用逐条回应】\n${happened.join('\n')}\n`,
         },
+        ...content,
+      ]
+    }
+    const correction =
+      turnToken && !opts.suppressDelivery && memory.deliveryCorrection?.(chat.chatId)
+    if (correction) {
+      content = [
+        { type: 'text', text: '【有一条回复的实际送达内容与模型原稿不同】\n' + correction.text },
         ...content,
       ]
     }
@@ -277,6 +285,9 @@ export function createTurnSubmission({
       st.archiveNamespace = archiveNamespace
       st.archiveContextAt = archiveContextAt
     }
+    const incomingId = senderId ? String(opts.messageId || message.id) : ''
+    if (queuedNextTurn) st.pendingMessageId = incomingId
+    else st.messageId = incomingId
     const addSender = (u) => {
       st.senders.add(String(u))
       if (queuedNextTurn) {
@@ -341,6 +352,7 @@ export function createTurnSubmission({
       markRunning(chat.chatId, key)
       await withPromptCapture(sources, () => agent.followup(message))
     }
+    correction?.acknowledge?.()
     try {
       if (dsh.sessions && typeof dsh.sessions.flush === 'function')
         await dsh.sessions.flush(agent.session)

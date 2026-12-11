@@ -43,7 +43,7 @@ export interface CommandBuilder {
 }
 
 export interface ToolContext {
-  readonly session?: { readonly authority: number }
+  readonly session?: { readonly authority: number; readonly messageId?: string }
   sessionId: string
   level: string
   target?: Target

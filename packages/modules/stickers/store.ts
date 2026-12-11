@@ -481,7 +481,11 @@ export function createStickerStore({
         if (r.ok && !r.existed) {
           added++
           named.push({ md5, buf })
-        } else failed++
+        } else if (r.existed) existed++
+        else {
+          failed++
+          if (!firstError) firstError = r.reason || '无法保存表情'
+        }
       }
       log.info(
         `从 平台收藏导入表情：新加 ${added} 张，已有 ${existed} 张${failed ? `，${failed} 张下不来（示例原因：${firstError || '未知错误'}）` : ''}`,
@@ -502,7 +506,7 @@ export function createStickerStore({
         })().catch((error) => log.warn('给导入的表情起名出错：', error.message))
       }
       return {
-        ok: true,
+        ok: failed === 0 || added + existed > 0,
         added,
         existed,
         failed,

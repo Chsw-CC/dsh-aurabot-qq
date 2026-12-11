@@ -722,12 +722,7 @@ function Autotelic({ st, draft, setDraft, toast }) {
           {f.sw('ext.autotelic.allowUserModules')}
         </Row>
         <div className="ab-small ab-muted" style={{ margin: '6px 0 2px 2px' }}>
-          {'提案 ' +
-            ((s && s.proposals) || 0) +
-            ' 篇 · 攒着没说 ' +
-            ((s && s.sayPending) || 0) +
-            ' 句' +
-            (s && s.sayPending ? '（安静时段她先把话攒下了）' : '')}
+          {'提案 ' + ((s && s.proposals) || 0) + ' 篇'}
         </div>
         {s && (s.skills || []).length ? (
           <div className="ab-list" style={{ marginTop: 6 }}>

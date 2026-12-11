@@ -7,7 +7,7 @@ import { useState, useEffect } from '../../core/ui/react.ts'
 import { get, post } from '../../core/api/api.ts'
 import { getPath, setPath } from '../../core/ui/format.ts'
 import { confirmAction } from '../../core/ui/dialog.ts'
-import { Btn, Card, Choices, Row, Switch, cx, useField } from '../../core/ui/ui.ts'
+import { Btn, Card, Choices, MultiSelect, Row, Switch, cx, useField } from '../../core/ui/ui.ts'
 import styles from './panel.css'
 import { PocketLanPin } from './PocketLanPin.tsx'
 const prefixField = schemaToField(
@@ -339,28 +339,12 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
         </Row>
         {draft.github?.proxyEnabled && (
           <Row label="镜像线路">
-            <div className="ab-github-mirrors">
-              {GITHUB_MIRRORS.map(({ id, label }) => (
-                <label key={id}>
-                  <input
-                    type="checkbox"
-                    checked={draft.github.proxies.includes(id)}
-                    onChange={(event) =>
-                      setDraft(
-                        setPath(
-                          draft,
-                          'github.proxies',
-                          event.target.checked
-                            ? [...draft.github.proxies, id]
-                            : draft.github.proxies.filter((value) => value !== id),
-                        ),
-                      )
-                    }
-                  />
-                  {label}
-                </label>
-              ))}
-            </div>
+            <MultiSelect
+              ariaLabel="镜像线路"
+              value={draft.github.proxies}
+              options={GITHUB_MIRRORS.map(({ id, label }) => ({ value: id, label }))}
+              onChange={(values) => setDraft(setPath(draft, 'github.proxies', values))}
+            />
           </Row>
         )}
       </Card>

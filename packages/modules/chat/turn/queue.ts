@@ -1,8 +1,23 @@
+import { promptMessage, type PromptMessageRow } from '../format/prompt-message.ts'
+import type { Element } from '../../../../src/core/message/element/element.ts'
 import { completionScore, isConversationLeadIn } from './completeness.ts'
 import { mediaLimits } from '../../../../src/core/message/media/limits.ts'
 import { type ContentBlock } from '../context/context.ts'
 import { isSessionBackoff } from '../../../../src/chat/session-backoff.ts'
 import { isOwner } from '../../../../src/chat/policy/rules/access.ts'
+
+type PrivateMessage = { row: PromptMessageRow; body: Element[]; quote?: string }
+
+function renderWindow(texts: Array<string | PrivateMessage>) {
+  const seenSenders = new Set<string>()
+  return texts
+    .map((item) =>
+      typeof item === 'string'
+        ? item
+        : promptMessage(item.row, item.body, item.quote, '', seenSenders),
+    )
+    .join('\n')
+}
 
 export function createTurnQueue({
   getConfig,
@@ -41,6 +56,7 @@ export function createTurnQueue({
       messageId?: string
       userText?: string
       forwardCaption?: string
+      privateMessage?: PrivateMessage
       groupEntry?: any
       turnNotes?: string[]
     } = {},
@@ -54,7 +70,6 @@ export function createTurnQueue({
         !activeToken.superseded &&
         (chat.kind === 'private' ||
           activeToken.replySenders?.has(String(senderId)) ||
-          isOwner(getConfig(), senderId, chat) ||
           mode === 'must')
       if (canInterrupt) {
         activeToken.superseded = true
@@ -63,10 +78,6 @@ export function createTurnQueue({
           activeToken.delivery?.abort()
         } catch {}
         cancelActiveTurn?.(chat.chatId)
-        busy.delete(chat.chatId)
-        busySessions.delete(chat.chatId)
-        busyTurns.delete(chat.chatId)
-        clearRunning(chat.chatId)
         log.info?.(`${chat.chatId}：收到新消息，打断当前可打断思考并等待对方说完`)
       }
     }
@@ -99,6 +110,7 @@ export function createTurnQueue({
     }
     p.count++
     if ((RANK[mode] || 3) > (RANK[p.mode] || 3)) p.mode = mode
+    if (extra.privateMessage) p.texts.push(extra.privateMessage)
     for (const c of content) {
       if (c.type === 'text') p.texts.push(c.text)
       else if (c.type === 'image' && p.images.length < mediaLimits(getConfig().media).maxImages)
@@ -237,7 +249,7 @@ export function createTurnQueue({
     ) {
       pending.delete(chatId)
       if (p.count > 1) log.info(`${chatId}：合并了 ${p.count} 条消息一起插给她`)
-      const content: ContentBlock[] = [{ type: 'text', text: p.texts.join('\n') }, ...p.images]
+      const content: ContentBlock[] = [{ type: 'text', text: renderWindow(p.texts) }, ...p.images]
       const query = p.queryTexts.join('\n')
       const [first, ...rest] = [...p.senders]
       try {
@@ -245,6 +257,7 @@ export function createTurnQueue({
           wantVoice: p.wantVoice,
           extraSenders: rest,
           queryText: query,
+          messageId: [...p.messageIds].at(-1),
           quoteIds: [...p.messageIds],
           turnNotes: p.turnNotes,
           steer: true,
@@ -311,7 +324,14 @@ export function createTurnQueue({
           0,
           mediaLimits(getConfig().media).maxImages - p.images.length - retainedImages,
         )
-        const gp = await groupPrompt(p.chat, p.mode, imageRoom, refOffset, p.groupEntries)
+        const gp = await groupPrompt(
+          p.chat,
+          p.mode,
+          imageRoom,
+          refOffset,
+          p.groupEntries,
+          (p.seenSenders ??= new Set<string>()),
+        )
         if (isDisposed() || busyTurns.get(chatId) !== turnToken) return
         if (gp.speakers.length) lastSpeaker.set(chatId, [...p.senders].pop() || gp.speakers.at(-1))
         const freshContent = [{ type: 'text', text: gp.text }, ...p.images, ...(gp.images || [])]
@@ -334,7 +354,7 @@ export function createTurnQueue({
         }
         p.directRequester = gp.directRequester
       } else {
-        content = [{ type: 'text', text: p.texts.join('\n') }, ...p.images]
+        content = [{ type: 'text', text: renderWindow(p.texts) }, ...p.images]
       }
       const [first, ...rest] = [...p.senders]
 
@@ -345,6 +365,7 @@ export function createTurnQueue({
         queryText: query,
         speakers: p.speakers,
         autoReply: p.autoReply,
+        messageId: [...p.messageIds].at(-1),
         quoteIds:
           p.chat.kind === 'group'
             ? Object.values<{ mid: string }>(groupRefs.get(p.chat.chatId) || {}).map(

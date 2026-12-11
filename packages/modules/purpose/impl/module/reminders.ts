@@ -7,6 +7,13 @@ import { randomUUID } from 'node:crypto'
 import { dataDir, readJson, writeJson } from '../../../../../src/core/store/index.ts'
 import { currentTimeLine } from '../../../../../src/chat/reply/context/time-context.ts'
 
+type WakePurpose = 'greeting' | 'follow-up'
+
+function wakePurpose(value: unknown, note: string): WakePurpose {
+  if (value === 'greeting' || value === 'follow-up') return value
+  return /早安|早上好|道早|问早|打个?招呼|问候/.test(note) ? 'greeting' : 'follow-up'
+}
+
 export interface CreateRemindersOptions {
   getConfig: () => Record<string, any>
   log: { info(message: string): void; warn(message: string, error?: unknown): void }
@@ -72,6 +79,7 @@ export function createReminders({
       atText: String(raw.atText || '').trim() || reminderText(at),
       note,
       delivery: raw.delivery === 'fixed' ? 'fixed' : 'wake',
+      purpose: wakePurpose(raw.purpose, note),
       careReviewed: raw.careReviewed === true,
       careTopic: String(raw.careTopic || '')
         .trim()
@@ -113,7 +121,13 @@ export function createReminders({
       cfg.speakUp?.reminderEnabled === true
     )
   }
-  function addReminder(value, noteText, delivery: 'fixed' | 'wake' = 'fixed', careTopic = '') {
+  function addReminder(
+    value,
+    noteText,
+    delivery: 'fixed' | 'wake' = 'fixed',
+    careTopic = '',
+    purpose?: WakePurpose,
+  ) {
     const cfg = getConfig()
     if (!cfg.enabled) return { ok: false, message: '插件总开关没开启' }
     if (!isOn(cfg.ext?.purpose)) return { ok: false, message: '目的引擎没开启' }
@@ -137,6 +151,7 @@ export function createReminders({
       atText: reminderText(at),
       note,
       delivery,
+      purpose: wakePurpose(purpose, note),
       careTopic:
         delivery === 'fixed'
           ? String(careTopic || '')
@@ -168,6 +183,20 @@ export function createReminders({
     saveReminders(live.filter((r) => r.id !== key))
     return { ok: true, message: '这个小闹钟已关闭' }
   }
+  function satisfied(reminder, now: number) {
+    if (reminder.delivery === 'fixed') return false
+    if (reminder.purpose === 'greeting') {
+      const day = new Date(reminder.at)
+      day.setHours(0, 0, 0, 0)
+      const since = day.getTime()
+      return channel
+        ? channel
+            .recent()
+            .some((line) => line.role === 'user' && line.at >= since && line.at <= now)
+        : hub.lastOwnerChatAt >= since && hub.lastOwnerChatAt <= now
+    }
+    return channel && followUpStatus(channel.recent(), reminder.note, reminder.createdAt, now)
+  }
   function reminderPrompt(reminder, owner, now = Date.now()) {
     return `${currentTimeLine(new Date(now))}\n【系统提醒，不是${owner}说的话】你在${reminderText(reminder.createdAt)}记下这个念头，现在到了预定复看时间：${reminder.atText}「${reminder.note}」。先看原话之后的私聊：已有结果、已经问过或对方不想谈就保持沉默。普通告别不用追问。只有近况有依据才问现在的状态；否则，有值得惦记的事可以回顾当时的感受或结果。可以用 <message> 和 </message> 包住要对${owner}说的话；如果你觉得现在不适合打扰，就只回 [沉默]。`
   }
@@ -193,13 +222,13 @@ export function createReminders({
           : (await hub.deliver(personRoom(cfg, owner), text, { userText: '小闹钟' }))?.sent
         return { ok: Boolean(sent), error: '投递未确认' }
       }
-      if (channel && followUpStatus(channel.recent(), reminder.note, reminder.createdAt, now))
-        return { ok: true }
+      if (satisfied(reminder, now)) return { ok: true }
       const prompt = reminderPrompt(reminder, cfg.ownerName || '主人', now)
       const room = personRoom(cfg, owner)
       if (channel?.busy()) return { ok: false, error: '私聊忙或账号离线' }
+      const draftTurn = {}
       const turn = channel
-        ? { ok: true, raw: await channel.generate(prompt) }
+        ? { ok: true, raw: await channel.generate(prompt, draftTurn) }
         : await hub.runTurnInChat(room, prompt, {
             noTools: true,
             timeoutMs: REMINDER_WAIT_MS,
@@ -209,11 +238,15 @@ export function createReminders({
       if (!turn.ok) return { ok: false, error: turn.error || turn.reason }
       if (!stillPending()) return { ok: false, error: '提醒已撤销或目标已变更' }
       const text = clean(turn.raw || '')
-      if (!text || (channel && followUpStatus(channel.recent(), text, 0) === 'declined'))
+      if (
+        satisfied(reminder, Date.now()) ||
+        !text ||
+        (channel && followUpStatus(channel.recent(), text, 0) === 'declined')
+      )
         return { ok: true }
       sendingId = reminder.id
       const sent = channel
-        ? await channel.send(text, false, 'reminder')
+        ? await channel.send(text, false, 'reminder', draftTurn)
         : (await hub.deliver(room, text, { userText: '小闹钟', modelReply: true }))?.sent
       return { ok: Boolean(sent), error: '投递未确认' }
     }
@@ -250,8 +283,14 @@ export function createReminders({
     if (reminderBusy) return false
     const cfg = getConfig()
     if (!remindersOn(cfg)) return false
-    const due = reminderList(now).find((r) => r.nextAt <= now)
-    if (!due) return false
+    const live = reminderList(now)
+    const pending = live.filter((r) => !satisfied(r, now))
+    if (pending.length < live.length) {
+      saveReminders(pending)
+      log.info('聊天近况已满足自主唤醒目的，已结束相应计划')
+    }
+    const due = pending.find((r) => r.nextAt <= now)
+    if (!due) return pending.length < live.length
     reminderBusy = true
     try {
       await attemptReminder(due, now)

@@ -1,3 +1,4 @@
+import { searchableText } from '../inspect.ts'
 import workerSource from './match.worker.js'
 import * as React from 'react'
 import { useEffect, useRef, useState } from 'react'
@@ -46,7 +47,7 @@ export function RegexTools({
     }
     proc.onmessage = (event) => finish(event.data)
     proc.onerror = () => finish('无法运行本地测试')
-    proc.postMessage({ patterns, text: sample })
+    proc.postMessage({ patterns, fields: searchableText(sample) })
   }
   const generate = async () => {
     setBusy(true)

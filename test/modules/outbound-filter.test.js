@@ -36,7 +36,19 @@ test('出站正文、链接和附件名在实际投递前过滤，修改规则�
   await blocked(text('配置在C:\\\\Users\\\\tester\\\\settings.json'))
   await blocked(text('文件位于/home/tester/private'))
   await blocked(text('测试【sk-apikey】'))
-  await blocked(text('SK-APIKEY'))
+  for (const value of [
+    'SK-APIKEY',
+    'AB-token1234',
+    'KG_12345678',
+    'API key: test12345',
+    '192.168.3.3',
+    '172.31.5.12',
+    'http://[fd12::17]:8800/',
+    '/workspace/project/config.json',
+    Buffer.from('/tmp/a').toString('base64'),
+    Buffer.from('D:\\音乐\\参考.mp3').toString('base64url'),
+  ])
+    await blocked(text(value))
   await blocked(text('sk-1234567890abcdef'))
   await blocked({ type: 'file', attrs: { name: 'sk-apikey.txt' } })
   await blocked(text('-----BEGIN '), {
@@ -71,8 +83,13 @@ test('出站正文、链接和附件名在实际投递前过滤，修改规则�
 })
 
 test('原样保存的旧默认规则升级，自定义和空规则保留', () => {
-  const legacy = [...schemaDefaults(config).patterns]
-  legacy[2] = String.raw`\b(?:sk-[\w-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16})\b`
+  const legacy = [
+    String.raw`\b[A-Z]:[\\/][^\s<>|]+|file:\/\/|\\\\[\w.-]+\\[^\s<>|]+`,
+    String.raw`(?<![a-z0-9./_-])\/(?:Users|home|root|etc|var|tmp|opt|mnt|srv|private|Volumes|usr|run)\/[^\s<>]+`,
+    String.raw`\b(?:sk-[\w-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16})\b`,
+    String.raw`\b(?:api[_-]?key|access[_-]?token|client[_-]?secret|authorization)\s*["']?\s*[:=]\s*["']?(?:bearer\s+)?[\w./+=-]{8,}`,
+    String.raw`-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----`,
+  ]
   const rules = (patterns) =>
     normalize({ ext: { 'outbound-filter': { patterns } } }).ext['outbound-filter'].patterns
   assert.equal(rules(legacy), undefined)

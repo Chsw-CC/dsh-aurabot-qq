@@ -186,3 +186,46 @@ test('面板隐藏魔搭 Token，保存脱敏配置时保留原值', () => {
   assert.equal(JSON.stringify(pub).includes('secret-ms-example'), false)
   assert.equal(mergeFromPanel(cfg, pub).voice.asrApi.modelscopeToken, 'secret-ms-example')
 })
+
+test('参考音频面板接口读取所选的本地文件并通过 Hugging Face 转写，保留原有识别配置', async (t) => {
+  const { apply } = await import('../../packages/modules/voice/index.ts')
+  const { fileURLToPath } = await import('node:url')
+  const config = normalize({})
+  const calls = []
+  let transcribe
+  apply(
+    {
+      root: { config },
+      get: (id) =>
+        id === 'asr'
+          ? {
+              cloud: (audio, voice) => {
+                calls.push([audio.toString('ascii', 0, 4), voice.asrApi.provider])
+                return '测试字幕'
+              },
+            }
+          : null,
+      on: (event, fn) => {
+        if (event === 'dispose') t.after(fn)
+      },
+      setInterval() {},
+      provide() {},
+      server: {
+        get() {},
+        body: async (req) => req,
+        post(path, fn, options) {
+          if (path === '/voice/transcribe-file') {
+            assert.equal(options.access, 'panel')
+            transcribe = fn
+          }
+        },
+      },
+    },
+    {},
+  )
+  const path = fileURLToPath(new URL('../../data/assets/service-probe.wav', import.meta.url))
+  assert.deepEqual(await transcribe({ path }), { ok: true, text: '测试字幕' })
+  assert.deepEqual(calls, [['RIFF', 'huggingface']])
+  assert.equal(config.voice.asrApi.provider, 'modelscope')
+  assert.equal((await transcribe({ path: path + '.txt' })).ok, false)
+})

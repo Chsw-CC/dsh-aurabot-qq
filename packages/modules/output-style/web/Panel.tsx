@@ -59,7 +59,7 @@ export function OutputStyle({ draft, setDraft, toast }) {
       <OutboundPolicy toast={toast} />
       <Card
         title="去掉模型的人机味"
-        desc="通过提示词引导并在发送文本、语音正文与合并转发前由独立持续会话按当前人格简述审核（quote、at 及图片等非语言块原样保留）：符合人格直接放行，人机味过重时自动改写后再发送。"
+        desc="主模型直接按当前人格组织回复。语气和分段要保留谁在说话、说的是什么。"
         right={
           <BoundField path="ext.output-style.toneEnabled" draft={draft} setDraft={setDraft}>
             <Switch
@@ -99,29 +99,10 @@ export function OutputStyle({ draft, setDraft, toast }) {
                 />
               </BoundField>
             </Row>
-            <Row
-              label="持续会话轮数上限"
-              hint="首次向审核会话发送人格简述，后续仅发待审文本；达到轮数上限后自动开启新会话。"
-            >
-              <BoundField path="ext.output-style.maxHistoryTurns" draft={draft} setDraft={setDraft}>
-                <input
-                  type="number"
-                  min={1}
-                  max={50}
-                  className="ab-input"
-                  aria-label="持续会话轮数上限"
-                  value={tone.maxHistoryTurns}
-                  onChange={(event) => {
-                    const next = event.currentTarget.valueAsNumber
-                    if (Number.isInteger(next) && next >= 1 && next <= 50)
-                      change({ maxHistoryTurns: next })
-                  }}
-                />
-              </BoundField>
-            </Row>
+
             <Row
               label="实时效果对比"
-              hint="由模型生成一段带人机口吻的示例，再按当前人格简述执行一轮发送前风格审核并对比效果。"
+              hint="由模型生成一段带人机口吻的示例，再按当前人格简述单独生成润色示例，仅用于预览。"
             >
               <Btn kind="primary" disabled={busy} onClick={() => void generateDemo()}>
                 {busy ? '生成与润色中…' : '现在就修改一版'}

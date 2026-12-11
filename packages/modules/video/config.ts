@@ -11,7 +11,6 @@ export const config = Schema.intersect([
       option('minimax', 'MiniMax H3'),
       option('custom', '自定义接口'),
     ])
-      .role('radio')
       .title('生成接口')
       .description(
         '可使用本地 video.mjs、MiniMax 云端，或点击「自定义接口」前往「自定义服务」编写脚本接入。',

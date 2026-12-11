@@ -27,7 +27,7 @@ export function formatXmlAttrs(entries: Array<[string, unknown]>): string {
   return parts.length ? ' ' + parts.join(' ') : ''
 }
 
-function formatTimeAttr(time: number): string {
+function formatTimeAttr(time?: number): string {
   if (!time || time <= 0) return ''
   const at = new Date(time < 1e12 ? time * 1000 : time)
   return Number.isFinite(at.getTime()) ? clockLabel(at.getTime()) : ''
@@ -53,7 +53,25 @@ function renderBody(body: Element[]): string {
     .join('')
 }
 
-export function promptMessage(row, body: Element[], quote?: string, prefix = '') {
+export interface PromptMessageRow {
+  mid?: string
+  uid?: string
+  nick?: string
+  isBot?: boolean
+  role?: string
+  authority?: number
+  alias?: string
+  affinity?: string | number
+  t?: number
+}
+
+export function promptMessage(
+  row: PromptMessageRow,
+  body: Element[],
+  quote?: string,
+  prefix = '',
+  seenSenders?: Set<string>,
+) {
   const text = renderBody(body)
   const seqMatch = typeof prefix === 'string' ? prefix.match(/^\s*\[(\d+)\]\s*$/) : null
   const seq = seqMatch ? seqMatch[1] : ''
@@ -66,16 +84,17 @@ export function promptMessage(row, body: Element[], quote?: string, prefix = '')
   const authNum = Number(row?.authority)
   const authority = Number.isFinite(authNum) && authNum > 0 ? String(Math.trunc(authNum)) : ''
   const alias = String(row?.alias ?? '').trim()
-  const affinity = String(row?.affinity ?? '').trim()
+  const first = !uid || !seenSenders?.has(uid)
+  if (uid) seenSenders?.add(uid)
   const attrs = formatXmlAttrs([
-    ['seq', seq],
+    ['seq', first ? seq : ''],
     ['id', id],
     ['userId', uid],
-    ['userName', nick || uid],
-    ['alias', alias && alias !== nick ? alias : ''],
-    ['role', role],
-    ['authority', authority],
-    ['affinity', affinity],
+    ['userName', first ? nick || uid : ''],
+    ['alias', first && alias !== nick ? alias : ''],
+    ['role', first ? role : ''],
+    ['authority', first ? authority : ''],
+    ['affinity', first ? row?.affinity : undefined],
     ['time', formatTimeAttr(row?.t)],
   ])
   return `${leading}${quote || ''}<message${attrs}>${text}</message>`

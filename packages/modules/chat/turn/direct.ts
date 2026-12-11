@@ -216,6 +216,7 @@ export function createDirectTurns({
       owner: true,
     })
     await pushToSession(chat, content, owner, {
+      messageId: originId,
       queryText: text || '[图片]',
       steer: running.has(chatId),
       assertAuthorized: validate,

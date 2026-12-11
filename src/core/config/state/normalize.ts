@@ -712,7 +712,7 @@ export function normalize(raw: RawConfig | null | undefined): AurabotConfig {
       'fish-free',
     ].includes(c.voice.engine)
   )
-    c.voice.engine = 'voxcpm'
+    c.voice.engine = DEFAULTS.voice.engine
   if (!isObj(c.voice.voxcpm)) c.voice.voxcpm = structuredClone(DEFAULTS.voice.voxcpm)
   c.voice.voxcpm.apiOrigin =
     String(c.voice.voxcpm.apiOrigin ?? DEFAULTS.voice.voxcpm.apiOrigin).trim() ||

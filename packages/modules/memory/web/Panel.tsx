@@ -479,23 +479,10 @@ function MemoryPage({ st, draft, setDraft, toast }) {
             label="联想跳数"
             hint="0 关、1 = A→B、2 = A→B→C（默认）、3 最多。再高就是套娃，已封顶。条数上限在上面「每轮最多带几条联想」里调"
           >
-            <div className="ab-flex" style={{ gap: 8 }}>
-              {['0', '1', '2', '3'].map((v) => (
-                <label
-                  key={v}
-                  className="ab-flex"
-                  style={{ gap: 4, cursor: 'pointer', alignItems: 'center' }}
-                >
-                  <input
-                    type="radio"
-                    name="memory.assoc.hops"
-                    checked={String(draft.memory.assoc?.hops ?? 2) === v}
-                    onChange={() => setDraft(setPath(draft, 'memory.assoc.hops', Number(v)))}
-                  />
-                  <span>{v === '0' ? '关' : v === '1' ? '1 跳' : v === '2' ? '2 跳' : '3 跳'}</span>
-                </label>
-              ))}
-            </div>
+            {f.select(
+              'memory.assoc.hops',
+              [0, 1, 2, 3].map((value) => ({ value, label: value ? value + ' 跳' : '关' })),
+            )}
           </Row>
         </div>
         {more('更多设置', [
@@ -591,23 +578,10 @@ function MemoryPage({ st, draft, setDraft, toast }) {
             {f.sw('memory.vector.enabled')}
           </Row>
           <Row label="检索方式" hint="本地模型不用联网；在线服务需要自己准备兼容 OpenAI 的接口">
-            <div className="ab-flex" style={{ gap: 8 }}>
-              {['local', 'remote'].map((v) => (
-                <label
-                  key={v}
-                  className="ab-flex"
-                  style={{ gap: 4, cursor: 'pointer', alignItems: 'center' }}
-                >
-                  <input
-                    type="radio"
-                    name="memory.vector.mode"
-                    checked={(draft.memory.vector?.mode === 'remote' ? 'remote' : 'local') === v}
-                    onChange={() => setDraft(setPath(draft, 'memory.vector.mode', v))}
-                  />
-                  <span>{v === 'local' ? '本地模型（离线，推荐）' : '在线服务（自己配'}</span>
-                </label>
-              ))}
-            </div>
+            {f.select('memory.vector.mode', [
+              { value: 'local', label: '本地模型（离线）' },
+              { value: 'remote', label: '在线服务' },
+            ])}
           </Row>
           {draft.memory.vector?.mode === 'remote'
             ? [

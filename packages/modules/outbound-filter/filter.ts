@@ -1,7 +1,7 @@
+import { searchableText } from './inspect.ts'
 import type { Element, Ctx } from '../../sdk/aurabot.d.ts'
 
 const metadata = ['alt', 'title', 'name', 'filename', 'href', 'url', 'src']
-
 function searchable(elements: Element[]) {
   const text: string[] = [],
     fields: string[] = []
@@ -19,12 +19,13 @@ function searchable(elements: Element[]) {
         /^(?:file:|[a-z]:[\\/]|\/(?!\/)|\\\\)/i.test(value)
       )
         continue
-      if (typeof value === 'string' && !/^(?:data:|base64:\/\/)/i.test(value)) fields.push(value)
+      if (typeof value === 'string' && !(upload && /^(?:data:|base64:\/\/)/i.test(value)))
+        fields.push(value)
     }
     el.children?.forEach(visit)
   }
   elements.forEach(visit)
-  return [text.join(''), ...fields]
+  return [text.join(''), ...fields].flatMap(searchableText)
 }
 
 export function apply(ctx: Ctx) {

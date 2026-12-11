@@ -44,12 +44,7 @@ test('内置输出风格控制仅保留提示词控制，不再注册 fish_* 模
   })
   assert.equal(toolRegistered, 0, '不应再向模型注册 aura-tool-fish_* 工具')
   const beforeSend = subscribed.find((item) => item.event === 'before-send')
-  assert.ok(beforeSend, '应监听 before-send 事件')
-  assert.equal(
-    beforeSend.options?.prepend,
-    true,
-    'before-send 应前置注册，确保 outbound-filter 仍作最终安全兜底',
-  )
+  assert.equal(beforeSend, undefined)
 
   const promptOf = (where) => providers.map((provider) => provider(where)).join('')
   const privateChat = { target: { type: 'private' } }

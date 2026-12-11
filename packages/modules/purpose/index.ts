@@ -32,14 +32,12 @@ export function apply(ctx, config) {
       target?.type !== 'private' ||
       String(chat.userId) !== target.id ||
       !(
-        ctx.services
-          .get('identity-directory')
-          ?.level({
-            kind: 'user',
-            id: chat.userId,
-            platform: target.platform,
-            botId: target.botId,
-          }) >= 4
+        ctx.services.get('identity-directory')?.level({
+          kind: 'user',
+          id: chat.userId,
+          platform: target.platform,
+          botId: target.botId,
+        }) >= 4
       ) ||
       purpose.settings(target)?.enabled !== true
     )
@@ -68,16 +66,20 @@ export function apply(ctx, config) {
             at: str('本地时间 yyyy-mm-dd HH:MM'),
             note: str('到点发送的提醒正文'),
             delivery: str('fixed 明确预约（默认）；wake 自主跟进'),
+            purpose: str(
+              'wake 的目的：greeting 表示在当天尚未聊过时问候；follow-up 表示跟进未解答的问题。',
+            ),
             careTopic: str('可选：前一晚可顺口关心的事项，普通闹钟省略'),
           },
           required: ['at', 'note'],
-          execute: ({ at, note, delivery, careTopic }) => {
+          execute: ({ at, note, delivery, careTopic, purpose }) => {
             if (!authorized()) return { ok: false, message: '只有主人能用小闹钟' }
             return engine.addReminder(
               at,
               note,
               delivery === 'wake' ? 'wake' : 'fixed',
               typeof careTopic === 'string' ? careTopic : '',
+              purpose === 'greeting' || purpose === 'follow-up' ? purpose : undefined,
             )
           },
         }),

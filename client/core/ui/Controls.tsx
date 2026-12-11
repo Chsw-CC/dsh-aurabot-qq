@@ -208,6 +208,8 @@ function Select<T>({
   width,
   ariaLabel,
   compact = false,
+  disabled = false,
+  multipleValues,
   showIdentity = false,
   onOpen,
   customOption,
@@ -218,6 +220,8 @@ function Select<T>({
   placeholder?: string
   width?: string | number
   ariaLabel?: string
+  multipleValues?: readonly T[]
+  disabled?: boolean
   compact?: boolean
   showIdentity?: boolean
   onOpen?: () => void
@@ -242,7 +246,15 @@ function Select<T>({
       : choices
   const trigger = useRef(null)
   const search = useRef(null)
-  const cur = options.find((o) => o.value === value)
+  const selected = (o: Choice<T>) =>
+    multipleValues ? multipleValues.includes(o.value) : o.value === value
+  const cur = options.find(selected)
+  const summary =
+    multipleValues &&
+    options
+      .filter(selected)
+      .map((o) => o.label)
+      .join('、')
   useEffect(() => {
     if (!open) return
     const close = (e) => {
@@ -295,7 +307,7 @@ function Select<T>({
   const pick = (o) => {
     if (o.disabled) return
     onChange(o.value)
-    closeMenu()
+    if (!multipleValues) closeMenu()
   }
   const openAt = () => {
     setQuery('')
@@ -344,13 +356,13 @@ function Select<T>({
           id={listId.current + '-' + i}
           role="option"
           aria-disabled={o.disabled || undefined}
-          aria-selected={o.value === value}
-          className={cx('ab-sel-opt', o.value === value && 'on', i === act && 'act')}
+          aria-selected={selected(o)}
+          className={cx('ab-sel-opt', selected(o) && 'on', i === act && 'act')}
           onMouseEnter={() => setAct(i)}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => pick(o)}
         >
-          <span className="ck">{o.value === value ? '✓' : ''}</span>
+          <span className="ck">{selected(o) ? '✓' : ''}</span>
           <span className="tx">
             <span className="ab-sel-label">{o.optionLabel || o.label}</span>
             {o.desc ? <span className="ds">{o.desc}</span> : null}
@@ -370,10 +382,13 @@ function Select<T>({
       <button
         type="button"
         ref={trigger}
+        disabled={disabled}
         role={open ? undefined : 'combobox'}
         tabIndex={open ? -1 : 0}
         className="ab-sel-btn"
-        data-empty={value == null || value === '' ? true : undefined}
+        data-empty={
+          (multipleValues ? !multipleValues.length : value == null || value === '') || undefined
+        }
         onClick={() => (open ? setOpen(false) : openAt())}
         onKeyDown={onKey}
         aria-label={ariaLabel}
@@ -389,7 +404,8 @@ function Select<T>({
           </span>
         ) : (
           <span className="v">
-            {cur ? cur.label : <span className="ab-muted">{placeholder || '请选择'}</span>}
+            {summary ||
+              (cur ? cur.label : <span className="ab-muted">{placeholder || '请选择'}</span>)}
           </span>
         )}
         <svg
@@ -434,6 +450,7 @@ function Select<T>({
           popover="manual"
           className="ab-sel-pop"
           role="listbox"
+          aria-multiselectable={multipleValues ? true : undefined}
           aria-label={ariaLabel}
         >
           {items.length ? items : <div className="ab-sel-group">没有匹配的选项</div>}
@@ -443,27 +460,32 @@ function Select<T>({
   )
 }
 
-function Choices({ value, options, onChange }) {
+function MultiSelect<T>({
+  value,
+  options,
+  onChange,
+  ariaLabel,
+}: {
+  value: T[]
+  options: Choice<T>[]
+  onChange: (value: T[]) => void
+  ariaLabel?: string
+}) {
   return (
-    <div className="ab-choices" role="radiogroup">
-      {options.map((o) => (
-        <button
-          key={String(o.value)}
-          type="button"
-          role="radio"
-          aria-checked={o.value === value}
-          className={cx('ab-choice', o.value === value && 'on')}
-          onClick={() => onChange(o.value)}
-        >
-          <b>
-            {o.icon || null}
-            {o.label}
-          </b>
-          {o.desc ? <small>{o.desc}</small> : null}
-        </button>
-      ))}
-    </div>
+    <Select
+      value={value[0]}
+      options={options}
+      multipleValues={value}
+      ariaLabel={ariaLabel}
+      onChange={(entry) =>
+        onChange(value.includes(entry) ? value.filter((item) => item !== entry) : [...value, entry])
+      }
+    />
   )
+}
+
+function Choices({ value, options, onChange }) {
+  return <Select value={value} options={options} onChange={onChange} />
 }
 
 function FaceMapCard({ sources = [] }) {
@@ -1151,6 +1173,7 @@ export {
   Card,
   Btn,
   nextSelectId,
+  MultiSelect,
   Select,
   Choices,
   FaceMapCard,

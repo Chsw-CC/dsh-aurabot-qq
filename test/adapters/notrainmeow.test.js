@@ -10,6 +10,7 @@ import {
   checkNotRainMeowEnv,
   cleanupNotRainMeowStaging,
   downloadAndInstallNotRainMeow,
+  downloadNotRainMeowZip,
   ensureNotRainMeowWebuiTokenBootstrap,
   extractNotRainMeowZip,
   fetchWithApifoxFallback,
@@ -107,6 +108,62 @@ test('selectNotRainMeowRelease picks latest non-draft lite zip', () => {
   assert.equal(picked?.tag, 'v0.16.0')
   assert.equal(picked?.assetName, 'NotRainMeow-v0.16.0-lite.zip')
   assert.equal(picked?.downloadUrl, 'https://example.com/lite.zip')
+})
+
+test('压缩包优先直连，慢速时比较实际传输并保持进度单调', async () => {
+  const zip = makeStoredZip([['sample.txt', 'x'.repeat(4096)]])
+  const url = 'https://example.test/example.zip'
+  const mirrors = { proxyEnabled: true, proxies: ['apifox'] }
+  let proxyCalls = 0
+  const fast = await downloadNotRainMeowZip(url, zip.length, {
+    mirrors,
+    fetcher: async (address) => {
+      if (address !== url) proxyCalls++
+      return new Response(zip)
+    },
+  })
+  assert.deepEqual(fast, zip)
+  assert.equal(proxyCalls, 0)
+  const progress = []
+  let directSignal
+  const winner = await downloadNotRainMeowZip(url, zip.length, {
+    mirrors,
+    stallCheckMs: 15,
+    onProgress: (bytes) => progress.push(bytes),
+    fetcher: async (address, init) => {
+      if (address !== url) {
+        proxyCalls++
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(zip.subarray(0, 16))
+              controller.enqueue(zip.subarray(16))
+              controller.close()
+            },
+          }),
+        )
+      }
+      directSignal = init.signal
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(zip.subarray(0, 512))
+            directSignal.addEventListener('abort', () => controller.error(new Error('aborted')), {
+              once: true,
+            })
+          },
+        }),
+      )
+    },
+  })
+  assert.deepEqual(winner, zip)
+  assert.equal(proxyCalls, 1)
+  assert.equal(directSignal.aborted, true)
+  assert.deepEqual(
+    progress,
+    progress.toSorted((a, b) => a - b),
+  )
+  assert.equal(progress.at(-1), zip.length)
 })
 
 test('fetchWithApifoxFallback uses apifox proxy header contract and falls back on error', async () => {

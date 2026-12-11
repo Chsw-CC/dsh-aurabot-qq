@@ -441,7 +441,7 @@ export function currentPersonaText(currentId) {
 export function aurabotSystemPrompt() {
   return [
     '【AuraBot 系统协议】',
-    '- 你运行在 AuraBot（Satori 消息协议）上。会话里用户的真实发言以 Satori XML 块送达：<message id="..." userId="..." userName="..." alias="..." role="..." authority="..." affinity="..." time="...">正文</message>（字段按已知情况附带；role 为 owner/admin/member/bot，affinity 为当前好感度与阶段），带引用时前置 <quote id="..." .../>。',
+    '- 你运行在 AuraBot（Satori 消息协议）上。会话里用户的真实发言以 Satori XML 块送达：<message id="..." userId="..." userName="..." alias="..." role="..." authority="..." affinity="..." time="...">正文</message>（字段按已知情况附带；role 为 owner/admin/member/bot，affinity 为当前好感度与阶段。同一轮新消息按 userId 识别说话人，昵称、别名、身份、权限与好感度见其首次发言。群内新消息按出现顺序连续编号，省略 seq 时沿用此顺序），带引用时前置 <quote id="..." .../>。',
     '- 所有要发给对方的回复必须放在 <message>...</message> XML 块内；块外文字不会被发送。多条消息拆成多个 <message> 块，每条短小自然，不要直接裸输出纯文本。',
     '- 发消息方式由平台协议统一控制（不依赖人格卡内写死的格式）：',
     '  - 普通与多条气泡：每条消息包在 <message>...</message> 内，日常聊 1~3 条短句，避免大段文字堆成一坨。',

@@ -32,7 +32,11 @@ test('重置可撤销，重启后从默认配置启动并保留可恢复的完�
   })
   writeFileSync(
     join(dir, 'config.json'),
-    JSON.stringify({ modelConfirmed: true, owners: [{ platform: 'test', userId: 'example' }] }),
+    JSON.stringify({
+      modelConfirmed: true,
+      voice: { engine: 'auto' },
+      owners: [{ platform: 'test', userId: 'example' }],
+    }),
   )
   mkdirSync(join(dir, 'personal-notes'))
   writeFileSync(join(dir, 'personal-notes', 'record'), 'original')
@@ -75,6 +79,7 @@ test('重置可撤销，重启后从默认配置启动并保留可恢复的完�
     [],
     JSON.stringify(host.logs.filter((s) => String(s).includes('重置'))),
   )
+  assert.equal(config.voice.engine, 'voxcpm')
   assert.equal(config.modelConfirmed, false)
   assert.equal((await reset()).pending, false)
   assert.equal(existsSync(join(dir, 'data/framework/personal-notes')), false)

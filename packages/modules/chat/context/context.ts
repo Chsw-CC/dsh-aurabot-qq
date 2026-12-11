@@ -46,6 +46,8 @@ export interface OutputScope {
     delivery?: AbortController
   }
   sent: number
+  bubbles?: string[]
+  textChanged?: boolean
   sentTypes: Set<string>
   queuedTypes: Set<string>
   blocked: boolean

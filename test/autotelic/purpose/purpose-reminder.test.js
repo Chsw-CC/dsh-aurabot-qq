@@ -75,7 +75,7 @@ function setup({ remind = {}, extPurpose = {}, onTurnEnd = () => ({ ok: true }) 
     use: () => null,
     pet: () => null,
   })
-  return { p, cfg, pushed }
+  return { p, cfg, pushed, hub }
 }
 
 async function makeDue(p, note = '问主人晚饭吃了没', file = remindersPath()) {
@@ -162,4 +162,21 @@ test('可以手动关闭指定提醒', () => {
   assert.equal(p.closeReminder(r.id).ok, true)
   assert.equal(p.state().reminders.length, 0)
   assert.equal(p.closeReminder('missing').ok, false)
+})
+
+test('夜间计划的问候遇到当天聊天自动撤销，明确预约仍按原文发出', async (t) => {
+  const base = new Date(2026, 11, 10, 23).getTime()
+  t.mock.method(Date, 'now', () => base)
+  const { p, hub, pushed } = setup()
+  const at = new Date(2026, 11, 11, 8).getTime()
+  assert.ok(p.addReminder(textOf(at), '给小学道早安', 'wake', '', 'greeting').ok)
+  assert.ok(p.addReminder(textOf(at), '八点打卡', 'fixed').ok)
+  hub.lastOwnerChatAt = at - 10 * 60_000
+  Date.now.mock.mockImplementation(() => at)
+  await p.tick()
+  assert.deepEqual(
+    pushed.map((row) => row.text),
+    ['提醒你：八点打卡'],
+  )
+  assert.equal(p.state().reminders.length, 0)
 })

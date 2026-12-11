@@ -26,6 +26,9 @@ import {
 import { createSongVoice } from './audio/rvc.ts'
 import { toMono16k } from '../../../src/core/message/media/wav.ts'
 import { fileOf } from '../../../src/local/index.ts'
+import { resolveVoxcpmReferencePath } from './tts/voxcpm.ts'
+import { pcmAudio, maxBytes } from '../../../src/core/message/media/audio-input.ts'
+import { readFile, stat } from 'node:fs/promises'
 
 export function asPcmWav(
   file,
@@ -199,6 +202,40 @@ export function apply(ctx, config) {
     }
   })
   ctx.server.post('/voice/install', async () => installEdge(ctx.logger, ctx.python))
+  ctx.server.post(
+    '/voice/transcribe-file',
+    async (req) => {
+      const b = await http.body(req)
+      const rawPath = String(b?.path || '').trim()
+      if (!rawPath) return { ok: false, message: '缺少参考音频路径' }
+      const resolved = resolveVoxcpmReferencePath(rawPath)
+      if (!/\.(wav|mp3|ogg|m4a|aac|flac|opus|webm)$/i.test(resolved))
+        return { ok: false, message: '请选择支持的音频格式' }
+      try {
+        const info = await stat(resolved)
+        if (!info.isFile() || info.size > maxBytes)
+          return { ok: false, message: '请选择 30 MB 以内的音频文件' }
+        const asr = ctx.get('asr')
+        if (!asr?.cloud) return { ok: false, message: '请先启用语音识别插件' }
+        const wav = await pcmAudio(
+          await readFile(resolved),
+          ctx.root.config.local.ffmpegPath,
+          AbortSignal.timeout(60000),
+        )
+        const text = await asr.cloud(wav, {
+          asrApi: { provider: 'huggingface', language: ctx.root.config.voice.asrApi?.language },
+        })
+        if (!text) return { ok: false, message: '未能从参考音频中识别出字幕文本' }
+        return { ok: true, text }
+      } catch (error) {
+        return {
+          ok: false,
+          message: '自动识别参考音频失败：' + String(error?.message || error),
+        }
+      }
+    },
+    { access: 'panel' },
+  )
   ctx.server.post('/voice/asr-provider-test', async (req) => {
     const b = await http.body(req)
     const voice = voiceFromBody(b)

@@ -3,14 +3,13 @@ import { Schema } from '../../sdk/index.ts'
 import { askModel } from '../../../src/core/llm/index.ts'
 import { defaultTone, toneLevels, toneSettings } from './settings.ts'
 import { tonePrompt } from './tone/draft.ts'
-import { createStyleReviewer, resolvePersonaBrief, reviewBeforeSend } from './reviewer.ts'
+import { createStyleReviewer, resolvePersonaBrief } from './reviewer.ts'
 
 export const name = '输出风格控制'
 export const tab = 'output-style'
-export const description =
-  '通过提示词与发送前持续会话审核控制输出风格，并管理所有账号的插件主动推送策略。'
+export const description = '生成回复时按人格调整口吻，管理账号的主动推送策略。'
 export const usage =
-  '在 **去掉模型的人机味** 中开启提示词约束与发送前持续会话审核：仅对即将发出的文本（`text`）、语音正文（`voice`）与合并转发（`forward`）语言内容生效，`quote`、`at` 及图片/文件等非语言元素原样保留；首次向审核会话传入当前人格简述，后续仅发送待审内容，符合人格直接放行，人机味过重时自动润色后再发出。'
+  '口语强度和语气修饰在主模型组织回复时生效。每个气泡尽量表达完整意思；对方要求澄清时，结合已发原话直接解释。'
 export const config = Schema.object({
   toneEnabled: Schema.boolean().default(defaultTone.toneEnabled).title('去掉模型的人机味'),
   strength: Schema.union([...toneLevels])
@@ -20,12 +19,6 @@ export const config = Schema.object({
   marks: Schema.union(['off', ...toneLevels])
     .default(defaultTone.marks)
     .title('语气修饰'),
-  maxHistoryTurns: Schema.number()
-    .min(1)
-    .max(50)
-    .step(1)
-    .default(defaultTone.maxHistoryTurns)
-    .title('持续会话轮数上限'),
 })
 
 const DEMO_TOPICS = [
@@ -44,14 +37,10 @@ const DEMO_TOPICS = [
 export function apply(ctx: PluginContext) {
   const settingsFor = (bot?: { platform?: string; botId?: string; id?: string }) =>
     toneSettings(bot && typeof ctx.configForBot === 'function' ? ctx.configForBot(bot) : ctx.config)
+  const styleFor = (bot) => tonePrompt(settingsFor(bot))
+  ctx.provide?.('conversation-style', { prompt: styleFor })
   const inChat = (where: { target?: { type: string } }) =>
-    ['private', 'group'].includes(where.target?.type)
-  const hasHarnessLlm = () =>
-    Boolean(
-      ctx.harness &&
-        (ctx.harness.llm || (typeof ctx.harness.get === 'function' && ctx.harness.get('llm'))),
-    )
-
+    ['private', 'group', 'channel'].includes(where.target?.type)
   const reviewer = createStyleReviewer({
     logger: ctx.logger,
     ask: (options) =>
@@ -69,27 +58,7 @@ export function apply(ctx: PluginContext) {
   })
 
   ctx.on('dispose', () => reviewer.clear())
-  ;(ctx.reminder?.add ?? ctx.prompt)((where) =>
-    inChat(where) ? tonePrompt(settingsFor(where.target)) : '',
-  )
-
-  ctx.on(
-    'before-send',
-    async (event) => {
-      const botSettings = settingsFor({
-        platform: event.platform,
-        botId: event.botId,
-        id: event.botId,
-      })
-      if (!botSettings.toneEnabled || !hasHarnessLlm()) return
-      await reviewBeforeSend(event, {
-        settings: botSettings,
-        cfg: ctx.root?.config as Record<string, any> | undefined,
-        reviewer,
-      })
-    },
-    { prepend: true },
-  )
+  ;(ctx.reminder?.add ?? ctx.prompt)((where) => (inChat(where) ? styleFor(where.target) : ''))
 
   ctx.server.post(
     '/output-style/live-demo',

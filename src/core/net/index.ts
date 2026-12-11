@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from 'node:fs'
 import { lookup } from 'node:dns/promises'
 import { isIP, type LookupFunction } from 'node:net'
-import { Agent } from 'undici'
+import { Agent, fetch as undiciFetch } from 'undici'
 import { isLanFile, lanFileType } from './lan-file.ts'
 import { fileURLToPath } from 'node:url'
 import {
@@ -266,7 +266,7 @@ export async function assertPublicUrl(url: string): Promise<void> {
 }
 
 export async function fetchGuarded(url: string, o: GuardedOptions = {}): Promise<Response> {
-  const fetchImpl = o.fetchImpl || fetch
+  const fetchImpl = o.fetchImpl ?? undiciFetch
   let current = String(url)
   for (let hop = 0; hop <= 5; hop++) {
     await assertPublicUrl(current)
@@ -283,7 +283,7 @@ export async function fetchGuarded(url: string, o: GuardedOptions = {}): Promise
         try {
           const retryTimeout = AbortSignal.timeout(o.timeoutMs ?? 20000)
           const retrySignal = o.signal ? AbortSignal.any([o.signal, retryTimeout]) : retryTimeout
-          r = await fetchImpl(current, {
+          r = await undiciFetch(current, {
             signal: retrySignal,
             redirect: 'manual' as const,
             dispatcher: qqTls12Agents[mode],
@@ -324,8 +324,10 @@ export async function elementBytes(
     const cached = activeCache.get(cacheKeys)
     if (cached && cached.length <= limit) return cached
   }
-  const tries = [attrs.url, attrs.file, attrs.path].filter(
-    (x): x is string => typeof x === 'string' && Boolean(x.trim()),
+  const tries = new Set(
+    [attrs.url, attrs.file, attrs.path].filter(
+      (x): x is string => typeof x === 'string' && Boolean(x.trim()),
+    ),
   )
   let lastErr: unknown = null
   const reasons: string[] = []
@@ -356,33 +358,35 @@ export async function elementBytes(
   }
   if (bot?.internal) {
     const rawFile = typeof attrs.file === 'string' ? attrs.file.trim() : ''
-    const rawFileId = String(
-      attrs.fileId ??
-        attrs.file_id ??
-        (typeof attrs.url === 'string' ? extractQqFileIdFromUrl(attrs.url) : ''),
-    ).trim()
+    const rawFileId =
+      String(attrs.fileId || attrs.file_id || '').trim() ||
+      (typeof attrs.url === 'string' ? extractQqFileIdFromUrl(attrs.url) : '')
     const queries: Array<Record<string, string>> = []
-    if (rawFile) queries.push({ file: rawFile })
+    const isFileUrl = /^https?:\/\//i.test(rawFile)
+    if (rawFile && !isFileUrl) queries.push({ file: rawFile })
     if (rawFileId) {
       queries.push({ file_id: rawFileId })
       if (rawFileId !== rawFile) queries.push({ file: rawFileId })
     }
+    if (isFileUrl && rawFile !== rawFileId) queries.push({ file: rawFile })
     for (const params of queries) {
       try {
-        const info = await bot.internal<{ file?: string; url?: string; base64?: string }>(
-          'get_image',
-          params,
-          { timeoutMs: 15000 },
-        )
+        const info = await bot.internal<{
+          file?: string
+          path?: string
+          url?: string
+          base64?: string
+        }>('get_image', params, { timeoutMs: 15000 })
         const candidates = [
           info?.file,
+          info?.path,
           info?.url,
           info?.base64 ? `base64://${info.base64}` : '',
         ].filter((x): x is string => typeof x === 'string' && Boolean(x.trim()))
         for (const src of candidates) {
           try {
             const allowLocal =
-              src === info?.file
+              src === info?.file || src === info?.path
                 ? o.allowGatewayLocal !== false || o.allowLocal !== false
                 : o.allowLocal
             const buf = await fetchImage(src, { ...o, allowLocal })

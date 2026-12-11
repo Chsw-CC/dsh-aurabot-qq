@@ -177,8 +177,11 @@ function installExtensions() {
     const pathOptions = schema.meta?.path || {}
     const filters = pathOptions.filters
     const pickerRoot = data === 'data/files' && filters?.includes('directory')
-    if (typeof data !== 'string' || (data && !pickerRoot && !validPickerPath(data))) {
-      throw new Schemastery.ValidationError('请选择插件目录中的路径', options)
+    if (
+      typeof data !== 'string' ||
+      (data && !pickerRoot && !validPickerPath(data) && !validAbsoluteLocalPath(data))
+    ) {
+      throw new Schemastery.ValidationError('请输入有效的本地绝对路径或插件目录路径', options)
     }
     if (
       data &&
@@ -701,4 +704,16 @@ export function validPickerPath(value: string): boolean {
           !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part),
       )
   )
+}
+
+export function validAbsoluteLocalPath(value: string): boolean {
+  const trimmed = String(value || '').trim()
+  if (!trimmed || /[\x00-\x1f]/.test(trimmed)) return false
+  const isWindowsDrive = /^[a-zA-Z]:[\\/]/.test(trimmed)
+  const isUnc = /^\\\\[^\\/\s]+\\[^\\/\s]+/.test(trimmed)
+  const isPosix = trimmed.startsWith('/') && !trimmed.startsWith('//')
+  if (!isWindowsDrive && !isUnc && !isPosix) return false
+  const rest = isWindowsDrive ? trimmed.slice(3) : isUnc ? trimmed.slice(2) : trimmed.slice(1)
+  const parts = rest.split(/[\\/]+/).filter(Boolean)
+  return parts.every((part) => part !== '.' && part !== '..')
 }

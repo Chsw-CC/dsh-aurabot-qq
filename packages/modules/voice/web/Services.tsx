@@ -1,5 +1,5 @@
 import { PasswordInput } from '../../../../client/core/ui/PasswordInput.tsx'
-import React, { useState, Fragment } from '../../../../client/core/ui/react.ts'
+import React, { useState, useEffect, useRef, Fragment } from '../../../../client/core/ui/react.ts'
 import { get, post } from '../../../../client/core/api/api.ts'
 import { getPath, setPath } from '../../../../client/core/ui/format.ts'
 import {
@@ -248,6 +248,30 @@ export function VoiceServices({
 
 export function VoiceServiceFields({ id, st, draft, setDraft, toast, reload, go = undefined }) {
   const f = useField(draft, setDraft)
+  const sequence = useRef(0)
+  const [recognizing, setRecognizing] = useState(false)
+  useEffect(() => {
+    setRecognizing(false)
+    return () => {
+      sequence.current++
+    }
+  }, [id])
+  const selectReference = async (path) => {
+    const request = ++sequence.current
+    const originalTranscript = draft.voice.voxcpm.transcript
+    setDraft((current) => setPath(current, 'voice.voxcpm.referenceAudio', path))
+    setRecognizing(Boolean(path))
+    if (!path) return
+    const result = await post('/voice/transcribe-file', { path })
+    if (request !== sequence.current) return
+    setRecognizing(false)
+    if (!result.ok) return toast(result.message || '字幕识别失败，可手动填写')
+    setDraft((current) => {
+      const ref = current.voice.voxcpm
+      if (ref.referenceAudio !== path || ref.transcript !== originalTranscript) return current
+      return setPath(current, 'voice.voxcpm.transcript', result.text)
+    })
+  }
   if (id === 'voxcpm')
     return [
       <div key="note" className="ab-note">
@@ -283,12 +307,16 @@ export function VoiceServiceFields({ id, st, draft, setDraft, toast, reload, go 
               }}
               value={draft.voice?.voxcpm?.referenceAudio || ''}
               placeholder="选择参考音频（留空用默认大肥鱼）"
-              onChange={(next) => setDraft(setPath(draft, 'voice.voxcpm.referenceAudio', next))}
+              onChange={selectReference}
             />
           </BoundField>
         </PickerScope.Provider>
       </Row>,
-      <Row key="tr" label="参考音频字幕" hint="对应参考音频里的逐字稿，默认已预填大肥鱼台词。">
+      <Row
+        key="tr"
+        label="参考音频字幕"
+        hint={recognizing ? '正在识别参考音频字幕…' : '选择参考音频后自动识别，可手动修改逐字稿。'}
+      >
         {f.area('voice.voxcpm.transcript', {
           size: 'wide',
           rows: 4,

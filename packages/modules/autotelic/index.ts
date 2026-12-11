@@ -786,7 +786,7 @@ export function apply(ctx, config) {
         ctx.defineTool({
           name: 'autotelic_propose_say',
           description:
-            '你想对主人说一句话。不直接发：交给出站治理统筹排程；安静时段先攒着。说不说、怎么说由治理和你判断，但「想过要说」会留痕。',
+            '你想对主人说一句话。不直接发：交给出站治理统筹排程；安静时段只记录想提这件事的缘由，留给以后的规划参考。说不说、怎么说由治理和你判断，但「想过要说」会留痕。',
           properties: {
             text: { type: 'string', description: '想说的话' },
             reason: { type: 'string', description: '为什么现在想说' },
@@ -795,10 +795,18 @@ export function apply(ctx, config) {
           execute: async ({ text, reason }) => {
             const body = clip(text, 2000)
             if (quietNow()) {
-              const pending = readJsonSafe(own('say-pending.json'), [])
-              pending.push({ at: Date.now(), text: body, reason: clip(reason, 200) })
-              writeJsonSafe(own('say-pending.json'), pending.slice(-20))
-              return { ok: true, message: '现在是安静时段，这句先攒着（没丢，安静结束再交给治理）' }
+              const added = observe.append({
+                source: 'note',
+                tag: '牵挂',
+                text: '曾考虑联系主人：' + clip(reason || body, 200),
+              })
+              if (!added.ok) return { ok: false, message: '未记录这条观察' }
+              mkdirSync(own(), { recursive: true })
+              observe.flush()
+              return {
+                ok: true,
+                message: '已记为观察。安静结束后会结合新近聊天重新判断是否值得联系。',
+              }
             }
             const r = await ctx.proactive.submit({
               text: body,

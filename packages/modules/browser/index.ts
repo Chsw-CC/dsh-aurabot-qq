@@ -7,7 +7,7 @@ import { createBrowserTools } from './tools.ts'
 export const kind = 'service'
 export const name = '浏览器'
 export const usage =
-  '在这里配置宿主使用的浏览器，并直接为模型提供真实 Chromium 交互操作工具（打开网页、截图、点击、输入、滚动等）以及可选的必应/谷歌/萌娘百科搜索工具。'
+  '在这里配置宿主使用的浏览器，并直接为模型提供真实 Chromium 交互操作工具（打开网页、截图、点击、输入、滚动等）以及可选的必应/谷歌/萌娘百科搜索工具。支持 Chrome、Edge 等 Chromium 内核浏览器。Firefox 使用不同内核，当前不支持。'
 export const description = '提供本机真实浏览器交互工具、搜索引擎快捷工具和闲置页面回收。'
 
 const observeInteraction = readFileSync(

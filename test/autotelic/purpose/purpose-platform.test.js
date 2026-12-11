@@ -103,6 +103,7 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
     },
   }
   services.set('persona', { current: () => card })
+  services.set('conversation-style', { prompt: (target) => '表达设置 ' + target.botId })
   const rows = new Map()
   const roomOf = (target, self, persona) =>
     JSON.stringify([target.platform, target.botId, target.type, target.id, self, persona])
@@ -156,6 +157,7 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
   assert.equal((await purpose.fire()).outcome, 'select-owner')
   assert.deepEqual(purpose.targets(), targets)
   assert.equal((await purpose.fire('手动', bob)).outcome, 'sent')
+  assert.match(prompts.at(-1).system, /表达设置 work/)
   assert.deepEqual(sent, [
     { target: bob, text: '排练顺利吗？' },
     { target: bob, text: '明天见\n晚安' },
@@ -318,11 +320,11 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
 
   const review = () =>
     purpose.brokerReview({ to: 'private:1234#telegram/work', text: '原消息', moduleId: 'news' })
-  answer = '<message>改写后的消息</message>'
+  answer = '原样'
   assert.deepEqual(await review(), {
     ok: true,
     send: true,
-    text: '<message>改写后的消息</message>',
+    text: '原消息',
     reviewed: true,
   })
   assert.match(prompts.at(-1).system, /小绘精灵/)
@@ -341,6 +343,17 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
     const raw = await channel.generate('准备发言')
     return channel.send(raw)
   }
+  const isolated = openOwnerChannel(ctx, bob, bots[0], () => true)
+  const older = {},
+    newer = {}
+  during = undefined
+  await isolated.generate('旧计划', older)
+  say(bob, '刚聊过了')
+  await isolated.generate('新计划', newer)
+  assert.equal(await isolated.send('旧问候', false, 'purpose', older), false)
+  during = () => say(alice, '另一个账号的消息')
+  const independent = await isolated.generate('本会话仍有效', newer)
+  assert.equal(independent, answer)
   during = () => say(bob, '已经演完啦。')
   assert.equal(await generateDraft(), false)
   during = () => {

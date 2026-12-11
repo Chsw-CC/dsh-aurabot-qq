@@ -83,7 +83,7 @@ test('elementBytes 优先命中短效缓存；缓存未命中且原链过期时�
     async internal(action, params) {
       if (action === 'get_image') {
         getImageCalls++
-        if (params?.file_id === 'EhRfallback99' || params?.file === 'img99.jpg') {
+        if (params?.file_id === 'EhRfallback99') {
           return { base64: png.toString('base64') }
         }
       }
@@ -94,7 +94,7 @@ test('elementBytes 优先命中短效缓存；缓存未命中且原链过期时�
   const failingFetch = async () => new Response('gone', { status: 404 })
 
   const first = await elementBytes(
-    { attrs: { url: expiredUrl, file: 'img99.jpg', fileId: 'EhRfallback99' } },
+    { attrs: { url: expiredUrl, file: expiredUrl, fileId: '' } },
     bot,
     { mediaCache: cache, cache: true, fetchImpl: failingFetch },
   )

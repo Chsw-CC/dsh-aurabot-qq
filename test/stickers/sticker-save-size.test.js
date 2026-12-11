@@ -1,6 +1,10 @@
 import { resolveTurnTool } from '../../src/core/llm/tool-turn.ts'
 
 import { test, before } from 'node:test'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+import { Agent } from 'undici'
+import { stickerSource } from '../../packages/adapters/qq/onebot-v11/src/stickers.ts'
 import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -85,6 +89,7 @@ function fixture({ recent = [], uploadBytes = 0, bots, source, providers } = {})
     harness: {},
     tool: (builder) => builders.push(builder),
     server: {
+      query: (req) => req.query,
       get: (path, handler) => routes.set(path, handler),
       post: (path, handler) => routes.set(path, handler),
       body: async () => ({ data: Buffer.alloc(uploadBytes, 1).toString('base64') }),
@@ -267,4 +272,97 @@ test('按当前实例导入平台收藏，只读接口可用，其他 bot 保有
     providers.get(stickerService(second.platform, second.id)),
   )
   assert.equal(f.tool('import_stickers', first), undefined)
+})
+
+test('宿主 fetch 与项目连接器不兼容时，手动、自动收藏与面板导入均可通过 OneBot 下载', async (t) => {
+  const origin = 'http://1.1.1.1'
+  const images = new Map([
+    ['/manual', pngOf(256, 31)],
+    ['/fresh', pngOf(256, 32)],
+    ['/favorite', pngOf(256, 33)],
+  ])
+  const requests = []
+  const server = createServer((req, res) => {
+    requests.push(req.url)
+    const bytes = images.get(req.url)
+    res.writeHead(bytes ? 200 : 404, { 'content-type': bytes ? 'image/png' : 'text/plain' })
+    res.end(bytes)
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => {
+    server.closeAllConnections()
+    return new Promise((done) => server.close(done))
+  })
+  const dispatch = Agent.prototype.dispatch
+  t.mock.method(Agent.prototype, 'dispatch', function (opts, handler) {
+    assert.equal(String(opts.origin), origin)
+    return dispatch.call(
+      this,
+      { ...opts, origin: 'http://127.0.0.1:' + server.address().port },
+      handler,
+    )
+  })
+  const hostFetch = t.mock.method(globalThis, 'fetch', () => {
+    throw Error('invalid onError method')
+  })
+  const bot = {
+    platform: 'qq',
+    id: 'adapter-onebot-notrainmeow',
+    selfId: 'test-account',
+    status: 'online',
+    supports: () => true,
+  }
+  const queries = []
+  let favoritePath = '/favorite'
+  const source = stickerSource({
+    verified: true,
+    login: { uin: bot.selfId },
+    bot,
+    client: {
+      async call(action, params) {
+        if (action === 'fetch_custom_face') return [origin + favoritePath]
+        if (action === 'get_image') {
+          queries.push(params)
+          if (params.file_id === 'expired-id') return { url: origin + '/fresh' }
+          throw Error('image not found in cache')
+        }
+        return {}
+      },
+    },
+  }).capture()
+  const f = fixture({
+    bots: {
+      list: () => [bot],
+      get: (id, platform) => (id === bot.id && platform === bot.platform ? bot : undefined),
+    },
+    recent: [
+      { userId: OWNER, seg: { type: 'image', attrs: { src: origin + '/manual', sticker: true } } },
+    ],
+    source,
+  })
+  const saved = await f.tool('save_sticker', bot).execute({ index: 1, name: '手动收藏' })
+  assert.equal(saved.ok, true, saved.message)
+  const auto = await f.store.collect(
+    { type: 'image', attrs: { url: origin + '/expired', fileId: 'expired-id', sticker: true } },
+    'group:test',
+  )
+  assert.equal(auto.ok, true, auto.reason)
+  const imported = await f.routes.get('/sticker/import-favorites')({
+    query: { botId: bot.id, platform: bot.platform, selfId: bot.selfId },
+  })
+  assert.equal(imported.added, 1, imported.message)
+  assert.equal(imported.failed, 0)
+  assert.equal(f.store.library().items.length, 3)
+  assert.deepEqual(queries, [{ file_id: 'expired-id' }])
+  assert.deepEqual(requests, ['/manual', '/expired', '/fresh', '/favorite'])
+  favoritePath = '/unavailable'
+  const failed = await f.routes.get('/sticker/import-favorites')({
+    query: { botId: bot.id, platform: bot.platform, selfId: bot.selfId },
+  })
+  assert.equal(failed.ok, false)
+  assert.equal(failed.failed, 1)
+  assert.match(failed.sampleError, /404/)
+  assert.equal(f.store.library().items.length, 3)
+  assert.equal(hostFetch.mock.callCount(), 0)
 })

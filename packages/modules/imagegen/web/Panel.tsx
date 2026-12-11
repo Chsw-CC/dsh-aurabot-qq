@@ -3,7 +3,7 @@ import styles from './panel.css'
 import React, { useState, useEffect, useRef, Fragment } from '../../../../client/core/ui/react.ts'
 import { post } from '../../../../client/core/api/api.ts'
 import { setPath } from '../../../../client/core/ui/format.ts'
-import { Btn, Card, Row, Seg, useField } from '../../../../client/core/ui/ui.ts'
+import { Btn, Card, Row, Select, useField } from '../../../../client/core/ui/ui.ts'
 import { modelSettings } from '../shape.ts'
 import { SchemaRows } from '../../../../client/tabs/system/SchemaRows.tsx'
 import { PaintGallery } from './Gallery.tsx'
@@ -90,7 +90,7 @@ function ImageGen({ st, draft, setDraft, toast, reload, go }) {
         desc="选择图像服务的协议和模型后，可以测试生成效果。"
       >
         <Row label="接口格式">
-          <Seg
+          <Select
             value={tab}
             onChange={(provider) => {
               if (provider === 'custom') {

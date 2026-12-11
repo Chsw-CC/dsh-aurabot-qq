@@ -116,9 +116,10 @@ export function createNudge(deps: Record<string, any>) {
   async function runNudgeTurn(cfg, prompt) {
     if (channel) {
       if (channel.busy()) return 'busy'
-      const text = cleanPurposeMessages(await channel.generate(prompt), {}, getConfig())
+      const draftTurn = {}
+      const text = cleanPurposeMessages(await channel.generate(prompt, draftTurn), {}, getConfig())
       if (!text) return 'silent'
-      return (await channel.send(text, false, 'purpose-nudge')) ? 'sent' : 'unknown'
+      return (await channel.send(text, false, 'purpose-nudge', draftTurn)) ? 'sent' : 'unknown'
     }
     const chatId = chatIdOf(cfg)
     if (typeof hub.runTurnInChat !== 'function') {

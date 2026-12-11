@@ -1,6 +1,6 @@
 import React from '../../../core/ui/react.ts'
 import { setPath } from '../../../core/ui/format.ts'
-import { Card, Row, Seg, Switch, useField } from '../../../core/ui/ui.ts'
+import { Card, Row, Select, Switch, useField } from '../../../core/ui/ui.ts'
 import styles from './panel.css'
 function Security({ draft, setDraft }) {
   const f = useField(draft, setDraft)
@@ -27,7 +27,7 @@ function Security({ draft, setDraft }) {
         desc="限制 ta 下载图片、语音时能访问哪些地址 —— 防止有人用一条链接诱导 ta 去访问你电脑或内网里的服务（路由器管理页、云服务器的 169.254.169.254、本机端口之类）。"
       >
         <Row label="防护强度">
-          <Seg
+          <Select
             value={mode}
             onChange={(v) => setDraft(setPath(draft, 'security.ssrfMode', v))}
             options={[

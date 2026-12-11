@@ -221,6 +221,14 @@ export function createHub({
     })
   }
 
+  let arrivalSequence = 0
+  const arrivals = new Map<string, number>()
+  function noteArrival(room: string) {
+    arrivals.delete(room)
+    arrivals.set(room, ++arrivalSequence)
+    if (arrivals.size > 4096) arrivals.delete(arrivals.keys().next().value)
+  }
+
   const sentIds = new Set()
   const outbox =
     injectedOutbox ??
@@ -335,6 +343,9 @@ export function createHub({
       selfId: target ? account?.selfId : undefined,
       actors: () => turnSenders(where.sessionId),
       session: {
+        get messageId() {
+          return turnState.get(sessionKey(where.sessionId))?.messageId || ''
+        },
         get platformTurn() {
           const state = turnState.get(sessionKey(where.sessionId))
           return Boolean(state?.turnToken && !state.directOwner && !state.system)
@@ -609,6 +620,7 @@ export function createHub({
       noticesFor,
       saidElsewhere,
       proactiveFromChatLog,
+      deliveryCorrection: chatLog.deliveryCorrection,
       proactiveLogAt,
       outputSources,
     },
@@ -746,7 +758,15 @@ export function createHub({
       askModel,
     },
     media: { ...media, faces, stickers, currentMedia },
-    conversation: { stats, logChat, refreshFriends, repliedToBot, sendSegments, outbox },
+    conversation: {
+      stats,
+      logChat,
+      noteArrival,
+      refreshFriends,
+      repliedToBot,
+      sendSegments,
+      outbox,
+    },
     enqueue,
   })
 
@@ -839,7 +859,10 @@ export function createHub({
     turnSendersAllOwner,
     turnDirectFromOwner,
 
-    turnRunning: (chatId) => running.has(String(chatId || '')),
+    turnRunning: (chatId) =>
+      running.has(String(chatId || '')) ||
+      turnGuard.pending.has(String(chatId || '')) ||
+      turnGuard.busyTurns.has(String(chatId || '')),
 
     markSlowNotice: (sessionId) => {
       if (sessionId) slowNoticeSent.add(sessionKey(sessionId))
@@ -882,6 +905,7 @@ export function createHub({
         : [],
     speakersOf: (sessionId) => turnState.get(sessionKey(sessionId))?.speakers || [],
     logChat,
+    roomArrival: (room: string) => arrivals.get(room) || 0,
     chatLogRevision: () => chatLog.revision(),
     refreshFriends,
     isFriend: (id) => isFriend(String(id)),

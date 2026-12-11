@@ -304,3 +304,40 @@ test('单个会话的等待上限同样限制在 30 到 90 秒，无效覆盖值
     assert.equal(cfg.chatRooms[key].chat.maxInputWaitSec, expected)
   }
 })
+
+test('私聊合并后仅首条标注好感度，下一窗口使用最新分数', async (t) => {
+  const { queue, sent, tick } = setup(t, async () => 1)
+  const say = (mid, affinity) =>
+    queue.enqueue({ kind: 'private', chatId: 'private:a' }, [], 'a', false, 'must', {
+      privateMessage: {
+        row: {
+          uid: 'a',
+          mid,
+          affinity,
+          alias: '阿甲',
+          nick: '同名',
+          role: 'owner',
+          authority: 5,
+          t: 1700000000000,
+        },
+        body: [h.text('今天好吗？')],
+      },
+      userText: '今天好吗？',
+    })
+  say('1', '60/友善')
+  say('2', '60/友善')
+  await tick(5000)
+  assert.equal((sent[0][1].match(/ affinity=/g) || []).length, 1)
+  assert.match(sent[0][1], /userName="同名" alias="阿甲" role="owner" authority="5"/)
+  assert.match(sent[0][1], /<message id="2" userId="a" time="[^"]+">/)
+  say('3', '64/友善')
+  await tick(5000)
+  assert.match(
+    sent[1][1],
+    /userName="同名" alias="阿甲" role="owner" authority="5" affinity="64\/友善"/,
+  )
+  say('4', undefined)
+  say('5', undefined)
+  await tick(5000)
+  assert.match(sent[2][1], /<message id="5" userId="a" time="[^"]+">/)
+})

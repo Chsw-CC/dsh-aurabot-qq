@@ -2,7 +2,6 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
 import dns from 'node:dns'
 import {
-  createWriteStream,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -28,6 +27,9 @@ export const NOTRAINMEOW_RELEASES_API =
 export const NOTRAINMEOW_MIN_NODE = '24.0.0'
 export const NOTRAINMEOW_DEV_PASSWORD = 'notrainmeow-dev'
 export const NOTRAINMEOW_DEFAULT_WS_NAME = 'aurabot'
+const DIRECT_HEADSTART_MS = 2500
+const DIRECT_STALL_CHECK_MS = 3500
+const DIRECT_MIN_BYTES_PER_SEC = 64 * 1024
 
 export interface NotRainMeowEnvCheck {
   id: string
@@ -804,6 +806,154 @@ export async function fetchWithApifoxFallback<T>(
   throw lastError instanceof Error ? lastError : new Error(String(lastError || '网络请求失败'))
 }
 
+export async function downloadNotRainMeowZip(
+  url: string,
+  expectedTotal: number,
+  opts?: {
+    mirrors?: GithubMirrorOptions
+    signal?: AbortSignal
+    fetcher?: typeof fetch
+    timeoutMs?: number
+    directHeadstartMs?: number
+    stallCheckMs?: number
+    minBytesPerSec?: number
+    onProgress?: (downloadedBytes: number, totalBytes: number) => void
+  },
+): Promise<Buffer> {
+  const fetcher = opts?.fetcher ?? fetch
+  const selected = proxyOptions(opts?.mirrors)
+  const useApifox = selected.proxyEnabled && selected.proxies.includes('apifox')
+  const timeoutMs = opts?.timeoutMs ?? 180000
+  const headstartMs = opts?.directHeadstartMs ?? DIRECT_HEADSTART_MS
+  const stallCheckMs = opts?.stallCheckMs ?? DIRECT_STALL_CHECK_MS
+  const minBytesPerSec = opts?.minBytesPerSec ?? DIRECT_MIN_BYTES_PER_SEC
+  opts?.signal?.throwIfAborted()
+
+  let maxDownloaded = 0
+  let reportedTotal = expectedTotal > 0 ? expectedTotal : 0
+  const reportProgress = (downloaded: number, total: number) => {
+    if (total > reportedTotal) reportedTotal = total
+    if (downloaded > maxDownloaded) maxDownloaded = downloaded
+    opts?.onProgress?.(maxDownloaded, reportedTotal)
+  }
+
+  const runCandidate = async (
+    address: string,
+    init: RequestInit,
+    viaApifox: boolean,
+    stop: AbortController,
+    onChunk?: (downloaded: number) => void,
+  ): Promise<Buffer> => {
+    const signals: AbortSignal[] = [stop.signal]
+    if (opts?.signal) signals.push(opts.signal)
+    if (timeoutMs > 0) signals.push(AbortSignal.timeout(timeoutMs))
+    const signal = AbortSignal.any(signals)
+    try {
+      const response = await fetcher(address, { ...init, signal })
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      if (viaApifox) {
+        const apiErr = response.headers.get('api-e')
+        if (apiErr) throw new Error(`代理请求上游失败：${apiErr}`)
+        const apiStatus = Number(response.headers.get('api-s') || 0)
+        if (apiStatus >= 400) throw new Error(`上游返回 HTTP ${apiStatus}`)
+      }
+      const headerLen = Number(response.headers.get('content-length') || 0)
+      const total = expectedTotal || headerLen
+      const limit = Math.min(expectedTotal || MAX_ZIP_BYTES, MAX_ZIP_BYTES)
+      if (headerLen > MAX_ZIP_BYTES || total > MAX_ZIP_BYTES) throw new Error('协议端压缩包过大')
+      if (!response.body) throw new Error('协议端下载返回了空响应')
+      const reader = response.body.getReader()
+      const chunks: Buffer[] = []
+      let downloaded = 0
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        signal.throwIfAborted()
+        const piece = Buffer.from(value)
+        if (chunks.length === 0 && piece.length >= 4 && piece.readUInt32LE(0) !== 0x04034b50) {
+          throw new Error('返回的不是有效的 zip 文件')
+        }
+        chunks.push(piece)
+        downloaded += piece.length
+        if (downloaded > limit) throw new Error('下载大小超过压缩包预期')
+        onChunk?.(downloaded)
+        reportProgress(downloaded, total)
+      }
+      if (expectedTotal && downloaded !== expectedTotal) throw new Error('下载的压缩包不完整')
+      const combined = Buffer.concat(chunks)
+      if (combined.length < 22 || combined.readUInt32LE(0) !== 0x04034b50) {
+        throw new Error('下载的压缩包不完整')
+      }
+      return combined
+    } catch (error) {
+      stop.abort()
+      throw error
+    }
+  }
+
+  const directStop = new AbortController()
+  let directBytes = 0
+  const direct = runCandidate(
+    url,
+    { method: 'GET', headers: { accept: '*/*' } },
+    false,
+    directStop,
+    (bytes) => {
+      directBytes = bytes
+    },
+  )
+  if (!useApifox) return direct
+
+  const proxyStop = new AbortController()
+  let startProxy!: () => void
+  const fallback = new Promise<void>((resolve) => {
+    startProxy = resolve
+  })
+  const headstart = setTimeout(() => {
+    if (!directBytes) startProxy()
+  }, headstartMs)
+  let sampleBytes = 0
+  let sampleTime = performance.now()
+  let sampling: ReturnType<typeof setTimeout>
+  const checkSpeed = () => {
+    const now = performance.now()
+    const rate = ((directBytes - sampleBytes) * 1000) / Math.max(1, now - sampleTime)
+    if (rate < minBytesPerSec) return startProxy()
+    sampleBytes = directBytes
+    sampleTime = now
+    sampling = setTimeout(checkSpeed, stallCheckMs)
+  }
+  sampling = setTimeout(checkSpeed, stallCheckMs)
+  direct.catch(startProxy)
+  const proxy = fallback.then(() => {
+    clearTimeout(sampling)
+    proxyStop.signal.throwIfAborted()
+    opts?.signal?.throwIfAborted()
+    return runCandidate(
+      apifoxEndpoint(),
+      {
+        method: 'POST',
+        headers: { 'api-u': url, 'api-o0': 'method=GET', 'content-type': 'application/json' },
+        body: '{}',
+      },
+      true,
+      proxyStop,
+    )
+  })
+  try {
+    return await Promise.any([direct, proxy])
+  } catch (error) {
+    opts?.signal?.throwIfAborted()
+    throw error instanceof AggregateError ? error.errors[0] : error
+  } finally {
+    clearTimeout(headstart)
+    clearTimeout(sampling)
+    directStop.abort()
+    proxyStop.abort()
+    startProxy()
+  }
+}
+
 export async function resolveLatestNotRainMeowRelease(opts?: {
   mirrors?: GithubMirrorOptions
   signal?: AbortSignal
@@ -976,63 +1126,29 @@ export async function downloadAndInstallNotRainMeow(opts?: {
       version: release.tag,
     })
 
-    const zipPath = join(stagingDir, 'download.zip')
-    const zipBuffer = await fetchWithApifoxFallback(
-      release.downloadUrl,
-      async (response) => {
-        const headerLen = Number(response.headers.get('content-length') || 0)
-        const total = headerLen > 0 ? headerLen : release.size
-        if (!response.body) {
-          const ab = await response.arrayBuffer()
-          const buf = Buffer.from(ab)
-          if (buf.length < 22 || buf.readUInt32LE(0) !== 0x04034b50) {
-            throw new Error('返回的不是有效的 zip 文件')
-          }
-          writeFileSync(zipPath, buf)
-          return buf
-        }
-        const reader = response.body.getReader()
-        const chunks: Buffer[] = []
-        let downloaded = 0
-        const stream = createWriteStream(zipPath)
-        try {
-          while (true) {
-            const { done, value } = await reader.read()
-            if (done) break
-            const piece = Buffer.from(value)
-            if (chunks.length === 0 && piece.length >= 4 && piece.readUInt32LE(0) !== 0x04034b50) {
-              throw new Error('镜像返回的内容不是有效的 zip 文件')
-            }
-            chunks.push(piece)
-            stream.write(piece)
-            downloaded += piece.length
-            const ratio = total > 0 ? Math.min(1, downloaded / total) : 0.4
-            opts?.onProgress?.({
-              phase: 'downloading',
-              stage: `正在下载内置协议端 ${release.tag}…`,
-              progress: Math.round(10 + ratio * 65),
-              downloadedBytes: downloaded,
-              totalBytes: total,
-              version: release.tag,
-            })
-          }
-        } finally {
-          await new Promise<void>((res) => stream.end(() => res()))
-        }
-        const combined = Buffer.concat(chunks)
-        if (combined.length < 22 || combined.readUInt32LE(0) !== 0x04034b50) {
-          throw new Error('下载的压缩包不完整')
-        }
-        return combined
+    let maxProgress = 10
+    let maxBytes = 0
+    const zipBuffer = await downloadNotRainMeowZip(release.downloadUrl, release.size, {
+      mirrors: opts?.mirrors,
+      signal: opts?.signal,
+      fetcher: opts?.fetcher,
+      timeoutMs: 180000,
+      onProgress: (downloaded, total) => {
+        const effectiveTotal = total > 0 ? total : release.size
+        if (downloaded > maxBytes) maxBytes = downloaded
+        const ratio = effectiveTotal > 0 ? Math.min(1, maxBytes / effectiveTotal) : 0.4
+        const nextProgress = Math.max(maxProgress, Math.round(10 + ratio * 65))
+        maxProgress = nextProgress
+        opts?.onProgress?.({
+          phase: 'downloading',
+          stage: `正在下载内置协议端 ${release.tag}…`,
+          progress: nextProgress,
+          downloadedBytes: maxBytes,
+          totalBytes: effectiveTotal,
+          version: release.tag,
+        })
       },
-      {
-        mirrors: opts?.mirrors,
-        signal: opts?.signal,
-        fetcher: opts?.fetcher,
-        timeoutMs: 180000,
-        retries: 1,
-      },
-    )
+    })
 
     opts?.signal?.throwIfAborted()
     opts?.onProgress?.({

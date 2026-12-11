@@ -60,7 +60,8 @@ test('群聊把同一人的八张连图依次交给模型，群友插话和同�
   )
   assert.match(labels(result), /发送者 群友甲\(甲\)，共收到 8 张/)
   assert.doesNotMatch(labels(result), /群友乙/)
-  assert.match(result.text, /<message seq="10"[^>]*>这几个角色有什么不同/)
+  const rows = result.text.split('\n').filter((line) => line.startsWith('<message '))
+  assert.match(rows[9], /^<message id="8" userId="甲" time="[^"]+">这几个角色有什么不同/)
 })
 
 test('超限、失效图片及五分钟前的图片不会冒充本轮可见图，原图序号不因失败改变', async () => {
@@ -87,4 +88,21 @@ test('背景图由不同的人发送时只附最近两张，按群消息顺序�
     entries.slice(1).map((x) => x.media[0].attrs.url.slice(9)),
   )
   assert.match(labels(result), /群友乙[\s\S]*群友丙/)
+})
+
+test('群聊按用户 ID 在第一条新消息显示好感度，背景及交错重复发言省略', async () => {
+  const entries = ['甲', '甲', '乙', '甲'].map((uid, i) => ({
+    ...row(i + 1, uid, [], '原文'),
+    nick: '同名',
+    affinity: uid === '甲' ? '60/友善' : 0,
+    fed: i === 0,
+  }))
+  const { text } = await prompt(entries, entries.at(-1))
+  const messages = [...text.matchAll(/<message\b([^>]*)>原文<\/message>/g)].map((m) => m[1])
+  assert.equal(messages.length, 4)
+  assert.doesNotMatch(messages[0], /affinity=/)
+  assert.match(messages[1], /userId="甲".*affinity="60\/友善"/)
+  assert.match(messages[2], /userId="乙".*affinity="0"/)
+  assert.match(messages[3], /userId="甲"/)
+  assert.doesNotMatch(messages[3], /affinity=/)
 })

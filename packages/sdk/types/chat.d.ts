@@ -15,7 +15,7 @@ export interface RoomTimeline {
     target: Target,
     selfId: string,
     persona: string,
-  ): { room: string; busy: boolean; revision: number; messages: ChatLine[] }
+  ): { room: string; busy: boolean; revision: number; arrival?: number; messages: ChatLine[] }
   record(target: Target, selfId: string, persona: string, line: ChatLine): Promise<boolean>
 }
 

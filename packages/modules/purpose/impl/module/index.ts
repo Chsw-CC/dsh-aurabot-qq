@@ -185,15 +185,13 @@ export function createPurpose({
           key: ownerKey,
           type: 'private',
           platform: channel.target.platform,
-          recentMessages: channel
-            .recent()
-            .map((row) => ({
-              text: row.text,
-              time: row.at,
-              isSelf: row.role === 'assistant',
-              isOwner: row.role === 'user',
-              sender: row.speaker,
-            })),
+          recentMessages: channel.recent().map((row) => ({
+            text: row.text,
+            time: row.at,
+            isSelf: row.role === 'assistant',
+            isOwner: row.role === 'user',
+            sender: row.speaker,
+          })),
         },
       ]
     const per = new Map()
@@ -580,13 +578,14 @@ export function createPurpose({
     markPurposeDelivered(state, { now, planned: picked.purpose })
     saveState(state, friend)
 
+    const draftTurn = {}
     let raw = ''
     let genError = null
     const inChat = !channel && typeof hub.runTurnInChat === 'function'
     try {
       log.info?.(`目的（${reason}）：${picked.purpose.text}`)
       if (channel) {
-        raw = await channel.generate(prompt)
+        raw = await channel.generate(prompt, draftTurn)
       } else if (inChat) {
         const r = await hub.runTurnInChat(chatIdOf(cfg, friend), prompt, {
           noTools: true,
@@ -648,7 +647,7 @@ export function createPurpose({
         return { outcome: 'unavailable' }
       }
       if (channel) {
-        const sent = await channel.send(text).catch((error) => {
+        const sent = await channel.send(text, false, 'purpose', draftTurn).catch((error) => {
           log.warn('主动投递失败', error.message)
           return false
         })
@@ -923,16 +922,14 @@ export function createPurpose({
         scoredEmotion: m.scoredEmotion || '',
       })),
       drives: ctx.drives,
-      goals: ctx.goals
-        .slice(0, 5)
-        .map((g) => ({
-          owner: g.owner,
-          domain: g.domain,
-          intent: g.intent,
-          confidence: g.confidence,
-          risk: g.risk,
-          status: g.status,
-        })),
+      goals: ctx.goals.slice(0, 5).map((g) => ({
+        owner: g.owner,
+        domain: g.domain,
+        intent: g.intent,
+        confidence: g.confidence,
+        risk: g.risk,
+        status: g.status,
+      })),
       candidates: picked.candidates.map((c) => ({
         owner: c.goalOwner,
         need: c.need,

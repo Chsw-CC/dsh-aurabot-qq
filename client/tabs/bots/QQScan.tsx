@@ -239,9 +239,14 @@ export function NotRainMeowSetup({
     setStatus(res.status)
   }
 
+  const polling = useRef(false)
   const pollStatus = async () => {
     if (connectedRef.current) return
-    const res = await get('/panel/qq-notrainmeow/status')
+    if (polling.current) return
+    polling.current = true
+    const res = await get('/panel/qq-notrainmeow/status').finally(() => {
+      polling.current = false
+    })
     if (connectedRef.current) return
     if (!res.ok) {
       setError(String(res.message || '读取内置协议端状态失败'))

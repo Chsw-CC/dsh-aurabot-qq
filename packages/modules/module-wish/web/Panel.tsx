@@ -211,7 +211,7 @@ export function ModuleWishPanel({ draft, setDraft, toast, go, reload }) {
     <div className="ab-grid">
       <Card
         title="审核与写入策略"
-        desc="仅在主人私聊中向 AI 开放心愿单工具。AI 提交的单文件脚本不会直接落盘，需经主人审阅同意后才写入 data/modules/<id>.js。"
+        desc="仅在主人聊天（群聊或私聊）中向 AI 开放心愿单工具。AI 提交的单文件脚本不会直接落盘，需经主人审阅同意后才写入 data/modules/<id>.js。"
       >
         <Row
           label="同意写入后自动启用脚本"
@@ -226,13 +226,13 @@ export function ModuleWishPanel({ draft, setDraft, toast, go, reload }) {
           </BoundField>
         </Row>
         <Row
-          label="允许主人私聊回复直接同意"
-          hint="关闭后只能通过本页按钮或 /wish approve <id> 写入，AI 无法通过对话工具直接落盘。"
+          label="允许主人在对话中回复直接同意"
+          hint="关闭后只能通过本页按钮写入，AI 无法通过对话工具直接落盘。"
         >
           <BoundField path="ext.module-wish.allowChatApprove" draft={draft} setDraft={setDraft}>
             <Switch
               on={allowChatApprove}
-              title="允许主人私聊回复直接同意"
+              title="允许主人在对话中回复直接同意"
               onChange={(value) => change({ allowChatApprove: value })}
             />
           </BoundField>
@@ -277,7 +277,7 @@ export function ModuleWishPanel({ draft, setDraft, toast, go, reload }) {
           <p className="ab-note" style={{ margin: 0 }}>
             {loading
               ? '正在加载心愿单…'
-              : '暂无心愿单记录。在主人私聊里直接告诉 AI「帮我写个 xxx 小脚本」，或让它提出自己想要的新功能，草案就会出现在这里等待你审核。'}
+              : '暂无心愿单记录。主人可以在群聊或私聊里告诉 AI「帮我写个 xxx 小脚本」，草案就会出现在这里等待你审核。'}
           </p>
         ) : (
           <div style={{ display: 'grid', gap: 12 }}>
