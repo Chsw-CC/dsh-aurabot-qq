@@ -18,7 +18,10 @@
     ],
     "minPluginVersion": "2.0.0-beta.1",
     "api": 3,
-    "reloadOnConfig": true
+    "reloadOnConfig": true,
+    "inject": [
+      "bilibili"
+    ]
   },
   "private": true
 }

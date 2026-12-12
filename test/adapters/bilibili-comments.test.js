@@ -1,3 +1,4 @@
+import { videoComments } from '../../packages/modules/bilibili/comments.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { AsyncLocalStorage } from 'node:async_hooks'
@@ -8,7 +9,8 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { tempV2Dir } from '../helpers/v2-data.js'
 import { commentChannel, parseResponse } from '../../packages/adapters/bilibili/src/comments.ts'
 import { apply } from '../../packages/adapters/bilibili/src/plugin.ts'
-import { sessionFile, writeSession } from '../../packages/adapters/bilibili/src/session.ts'
+import { accountFile, writeSession } from '../../packages/modules/bilibili/session.ts'
+import { createBilibiliService } from '../../packages/modules/bilibili/service.ts'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
 import { createHub } from '../../packages/modules/chat/index.ts'
 import { normalize } from '../../src/core/config/index.ts'
@@ -53,6 +55,7 @@ function platform() {
     if (path.endsWith('/new_sessions')) return { session_list: [] }
     if (path.includes('/msgfeed/')) return data[path.split('/').pop()]
     if (path.endsWith('/view')) {
+      if (q.get('bvid') === videoA.slice(3)) return { bvid: videoA.slice(3), aid: 11 }
       assert.equal(q.get('aid'), '12')
       return { bvid: videoB.slice(3) }
     }
@@ -74,16 +77,20 @@ function platform() {
 
 async function connect(t, p) {
   const dir = tempV2Dir(join(tmpdir(), 'aurabot-bili-comments-'))
-  writeSession(sessionFile(dir, '42'), 'bili_jct=test')
+  writeSession(accountFile('42', dir), 'bili_jct=test')
   const ctrl = new AbortController(),
     events = []
   t.after(() => ctrl.abort())
   t.mock.method(globalThis, 'fetch', async (input, init) =>
     Response.json({ code: 0, data: await p.request(input, init.body) }),
   )
-  let bot
+  const serviceStop = new AbortController()
+  t.after(() => serviceStop.abort())
+  const service = createBilibiliService({ signal: serviceStop.signal }, dir)
+  let bot, disconnect
   await apply(
     {
+      require: () => service,
       instanceId: 'A',
       on() {},
       dataDir: (...parts) => join(dir, ...parts),
@@ -92,14 +99,27 @@ async function connect(t, p) {
           {},
           { signal: ctrl.signal, emitMessage: (event) => events.push(event) },
         )
+        disconnect = () => spec.disconnect(raw)
         bot = wrapAdapterBot(raw, { allowed: () => true, log() {} })
       },
     },
     { selfId: '42', requestTimeout: 3000, pollInterval: 60000, ignoreOfflineMessages: false },
   )
   await until(() => events.length >= 4)
-  return { bot, events }
+  return { bot, events, disconnect, service }
 }
+
+test('适配器断开后同一账号仍可发一级评论和回复未接收的楼层', async t => {
+  const p = platform()
+  const { disconnect, service } = await connect(t, p)
+  const account = service.account('42')
+  await disconnect()
+  p.data.threads['101'].push({ oid: 11, type: 1, root: 101, parent: 101, rpid: '777' })
+  const bvid = videoA.slice(3)
+  assert.equal((await account.comments.create({ bvid, text: '一级' })).rpid, '601')
+  assert.equal((await account.comments.reply({ bvid, rootRpid: '101', parentRpid: '777', text: '楼中楼' })).rpid, '602')
+  assert.deepEqual(p.posts, [['11', '0', '0', '一级'], ['11', '101', '777', '楼中楼']])
+})
 
 test('01–04 视频频道、真实提及、直接父作者、私信与账号名单', async (t) => {
   const p = platform()
@@ -347,30 +367,35 @@ test('06 翻页重试、相同时间戳、合并通知、重启去重与离线�
     const adapter = commentChannel({
       file,
       uid: '42',
-      csrf: 'test',
       signal: ctrl.signal,
       ignoreOffline,
       interval: 10,
       runtime: { emitMessage: (e) => seen.push(e.messageId), log: (m) => logs.push(m) },
-      request: async (input, body) => {
-        const url = new URL(input)
-        if (!url.pathname.includes('/msgfeed/')) return p.request(input, body)
-        const cursor = url.searchParams.get('id')
-        cursors.push(cursor)
-        if (!cursor)
-          return {
-            items: [p.data.at.items[0]],
-            cursor: { is_end: false, time: 1700000030, id: largeId },
+      api: videoComments(
+        async (input, body) => {
+          const url = new URL(input)
+          if (!url.pathname.includes('/msgfeed/')) return p.request(input, body)
+          const cursor = url.searchParams.get('id')
+          cursors.push(cursor)
+          if (!cursor)
+            return {
+              items: [p.data.at.items[0]],
+              cursor: { is_end: false, time: 1700000030, id: largeId },
+            }
+          assert.equal(url.searchParams.get('at_time'), '1700000030')
+          assert.equal(cursor, largeId)
+          if (fail || retry) {
+            retry = false
+            throw Error('temporary read failure')
           }
-        assert.equal(url.searchParams.get('at_time'), '1700000030')
-        assert.equal(cursor, largeId)
-        if (fail || retry) {
-          retry = false
-          throw Error('temporary read failure')
-        }
-        handled++
-        return complete([{ at_time: 1700000030, items: [p.data.at.items[0], p.data.at.items[1]] }])
-      },
+          handled++
+          return complete([
+            { at_time: 1700000030, items: [p.data.at.items[0], p.data.at.items[1]] },
+          ])
+        },
+        'test',
+        ctrl.signal,
+      ),
     })
     const task = adapter.poll('at')
     return async () => {
@@ -414,8 +439,7 @@ test('07 删除、缺失、跨视频和跨账号目标，以及平台拒绝、�
     uid: '43',
     file: ':memory:',
     signal: ctrl.signal,
-    csrf: 'test',
-    request: p.request,
+    api: videoComments(p.request, 'test', ctrl.signal),
     runtime: {},
     ignoreOffline: false,
     interval: 1000,

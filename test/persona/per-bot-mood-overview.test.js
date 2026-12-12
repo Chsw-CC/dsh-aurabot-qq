@@ -3,13 +3,12 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Script } from 'node:vm'
 import { cleanupDir } from '../helpers/cleanup.js'
 import { normalize } from '../../src/core/config/index.ts'
 import { createModules } from '../../src/core/module/kernel/create.ts'
 import { personaDataDir, seedPersonas } from '../../src/persona/personas.ts'
 import { dataDir } from '../../src/core/store/index.ts'
-import { clientBundleText, injectExports } from '../helpers/client-bundle.js'
+import { clientBundleText, injectExports, PanelScript } from '../helpers/client-bundle.js'
 import * as moodMod from '../../packages/modules/mood/index.ts'
 
 function withTempDataDir(t) {
@@ -182,7 +181,7 @@ function loadPanelComponents(fetchHandler) {
   }
   sandbox.globalThis = sandbox
   sandbox.window.localStorage = storage
-  new Script(source).runInNewContext(sandbox)
+  new PanelScript(source).runInNewContext(sandbox)
   assert.ok(loader, 'client.js 应通过 __ModuleLoader__.load 注册')
   panelTest = loader.factory(() => React).panelTest
 
@@ -330,7 +329,7 @@ test('旧人格 mood.json 首次迁移为各 bot 独立快照，同人格多 bot
   assert.equal(rowA.value, 94)
   assert.equal(rowA.reason, '只夸了机器人 A')
   assert.equal(rowA.personaId, 'dafeiyu')
-  assert.equal(rowA.personaName, '大肥鱼')
+  assert.equal(rowA.personaName, '小鲸鱼')
   assert.equal(rowA.history, undefined, '/mood/bots 摘要不夹带完整 history')
   assert.equal(rowB.value, 57)
   assert.equal(rowB.reason, '机器人 B 被冷落了')

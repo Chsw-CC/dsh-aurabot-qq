@@ -207,13 +207,23 @@ export function createChatLog(deps: ChatLogDeps) {
     revision++
   }
 
+  let warnedHiddenHistory = false
   function visibleRows(rows: Record<string, any>[]) {
-    return rows.map((row) => {
-      const cutoff = chatMemoryCutoff(String(row.chatId || ''), row.uid)
-      const hiddenAt =
-        row.forgottenAt || ((Number(row.t) || 0) <= cutoff && cutoff) || deps.forgottenAt?.(row)
-      return hiddenAt ? { ...row, text: '', forgottenAt: hiddenAt } : row
-    })
+    if (!rows.length) return []
+    try {
+      const visible = rows.map((row) => {
+        const cutoff = chatMemoryCutoff(String(row.chatId || ''), row.uid)
+        const hiddenAt =
+          row.forgottenAt || ((Number(row.t) || 0) <= cutoff && cutoff) || deps.forgottenAt?.(row)
+        return hiddenAt ? { ...row, text: '', forgottenAt: hiddenAt } : row
+      })
+      warnedHiddenHistory = false
+      return visible
+    } catch (error) {
+      if (!warnedHiddenHistory) log.warn('无法确认聊天流水可见性，已隐藏历史：', error.message)
+      warnedHiddenHistory = true
+      return []
+    }
   }
   function chatLogOf(day: string, pid?: string) {
     return visibleRows(deps.snapshot(pid)?.snapshot(day) ?? [])

@@ -6,6 +6,7 @@ import { basename, join } from 'node:path'
 import { dataDir, readJson, writeJson } from '../../../src/core/store/index.ts'
 import { fileLimitBytes } from '../../../src/core/message/media/limits.ts'
 import { imageSize, mimeOf, stickerSizeOk } from '../../../src/core/message/media/inspect.ts'
+import type { GifGridResult } from '../gif-to-grid/engine.ts'
 import { askModel, canSeeImages } from '../../../src/core/llm/index.ts'
 
 interface AddOptions {
@@ -16,7 +17,9 @@ interface AddOptions {
   element?: Element
 }
 const metadataOf = (element?: Element) =>
-  Object.fromEntries(Object.entries(element?.attrs ?? {}).filter(([key]) => key.includes(':')))
+  Object.fromEntries(Object.entries(element?.attrs ?? {}).filter(([key, value]) =>
+    key.includes(':') && !(typeof value === 'string' && /^(?:https?:|data:|file:)/i.test(value)),
+  ))
 interface CaptionOptions {
   all?: boolean
   limit?: number
@@ -27,6 +30,7 @@ interface StoreOptions {
   dsh: Parameters<typeof canSeeImages>[0]
   generate?: (options: any) => Promise<string>
   getConfig: () => any
+  grid?: (buf: Buffer) => Promise<GifGridResult>
   source?: () => StickerSource | undefined
   log: { info: Function; warn: Function; debug: Function }
   directory?: string
@@ -97,6 +101,7 @@ export function createStickerStore({
   getConfig,
   source = () => undefined,
   log,
+  grid,
   directory = dataDir('stickers'),
 }: StoreOptions) {
   const recent: number[] = []
@@ -130,12 +135,24 @@ export function createStickerStore({
     }
   }
 
+  async function preview(buf: Buffer) {
+    const mime = mimeOf(buf)
+    if (mime !== 'image/gif') return { bytes: buf, type: mime, note: '' }
+    if (!grid) throw Error('需要 GIF 抽帧服务才能整理动图，原图已保留')
+    const frames = await grid(buf)
+    return {
+      bytes: frames.buffer,
+      type: frames.mediaType,
+      note: `这是同一张 GIF 动图的关键帧预览（${frames.cols}×${frames.rows}，最多九宫格），从左到右、自上而下阅读。描述角色和连续动作；不要把格子当成多张独立图片。`,
+    }
+  }
+
   function captionModelOf(cfg = getConfig()) {
     const m = cfg && cfg.stickers && cfg.stickers.captionModel
     return m && m.provider && m.model ? { provider: m.provider, model: m.model } : null
   }
 
-  async function caption(buf, mime, hint) {
+  async function caption(buf, hint) {
     try {
       const cfg = getConfig()
       const target = captionModelOf(cfg)
@@ -144,17 +161,16 @@ export function createStickerStore({
         log.debug('模型不支持看图，跳过表情起名')
         return { name: '', tags: [], noVision: true }
       }
+      const image = await preview(buf)
       const ask = (extra = {}) =>
         generate({
           module: 'stickers',
           cfg,
           ...(target ? { model: target } : {}),
           system:
-            '你给表情包起名字。只输出一行：不超过 12 个字的中文备注，描述这个表情表达的情绪或内容（例如「委屈巴巴的小猫」「得意地叉腰」）。然后空格，再写 1~3 个标签，从这些里挑：' +
-            DEFAULT_TAGS.join('、') +
-            '。格式：备注 #标签1 #标签2',
-          text: hint ? `平台给的描述是「${hint}」。请看图起名。` : '请看图起名。',
-          images: [{ data: buf.toString('base64'), mediaType: mime }],
+            '整理表情包。输出 JSON 对象，description 为至多10个字的中文画面描述，优先写可辨认的角色、动作或图中文字，拿不准角色就写外观。subject 为画面中可辨认的角色名或主体外观，不能根据备注猜测身份，category 为主要情绪或用途，tags 为最多三个简短的角色、场景或情绪标签。不要输出链接。',
+          text: [image.note, hint ? '平台备注（仅供参考）：' + hint : '', '根据实际画面整理。'].filter(Boolean).join('\n'),
+          images: [{ data: image.bytes.toString('base64'), mediaType: image.type }],
 
           maxTokens: 1000,
           temperature: 0.2,
@@ -167,21 +183,16 @@ export function createStickerStore({
         text = await ask({ reasoningEffort: 'off', maxTokens: 2500, temperature: 0.1 })
       }
       if (!text) log.warn('看图起名：重试后仍然没有文字')
-      const line =
-        text
-          .split(/\r?\n/)
-          .map((s) => s.trim())
-          .find(Boolean) || ''
-      const tags = [...line.matchAll(/#\s*([^\s#]+)/g)]
-        .map((m) => m[1])
-        .filter((t) => t.length <= 6)
-        .slice(0, 3)
-      const name = line
-        .replace(/#\s*[^\s#]+/g, '')
-        .replace(/[「」"'“”]/g, '')
-        .trim()
-        .slice(0, 12)
-      return { name, tags }
+      const parsed = JSON.parse(String(text).trim().replace(/^```(?:json)?\s*|\s*```$/gi, ''))
+      const short = (s: unknown, n: number) =>
+        typeof s === 'string' ? Array.from(s.trim()).slice(0, n).join('') : ''
+      const name = short(parsed.description, 10)
+      const category = short(parsed.category, 8)
+      const subject = short(parsed.subject, 24)
+      const tags: string[] = Array.isArray(parsed.tags)
+        ? [...new Set<string>(parsed.tags.map((t) => short(t, 8)).filter(Boolean))].slice(0, 3)
+        : []
+      return { name, category, subject, tags }
     } catch (error) {
       log.warn('看图起名失败：', error.message)
       return { name: '', tags: [] }
@@ -248,29 +259,30 @@ export function createStickerStore({
     log.info(`收了一张表情 ${md5.slice(0, 8)}（${width}x${height}）`)
     await trim()
 
-    if (getConfig().stickers.caption) {
-      caption(buf, mime, item.summary)
-        .then(async ({ name, tags }) => {
-          const l = loadLibrary()
-          const it = l.items.find((i) => i.md5 === md5)
-          if (!it || it.revision !== item.revision || disposed || !current()) return
-          it.name = it.name || name || item.summary || '表情'
-          it.tags = tags.length ? tags : it.tags
-          saveLibrary(l)
-          if (it.emojiId && it.name) {
-            try {
-              await accountFor(it)?.rename?.(it.emojiId, it.name)
-            } catch (error) {
-              log.warn('写回平台备注失败：', error.message)
-            }
-          }
-          log.info(
-            `表情 ${md5.slice(0, 8)} 起名「${it.name}」${it.tags.length ? ' #' + it.tags.join(' #') : ''}`,
-          )
-        })
-        .catch((error) => log.warn('表情起名收尾出错：', error.message))
-    }
+    labelInBackground(item, current)
     return { ok: true, item }
+  }
+
+  let pendingLabels = Promise.resolve()
+  function labelInBackground(item, current = () => true) {
+    if (!getConfig().stickers.caption) return
+    pendingLabels = pendingLabels.then(async () => {
+      if (disposed || !current() || !getConfig().stickers.caption) return
+      const saved = loadLibrary().items.find((row) => row.md5 === item.md5 && row.revision === item.revision)
+      if (!saved || (saved.description && saved.category)) return
+      const label = await caption(readFileSync(stickerPath(saved)), saved.summary || '')
+      if (!label.name || disposed || !current()) return
+      const lib = loadLibrary()
+      const it = lib.items.find((row) => row.md5 === item.md5 && row.revision === item.revision)
+      if (!it) return
+      it.description = label.name
+      it.subject = label.subject
+      it.category = label.category
+      it.name ||= label.name
+      if (!it.tags?.length) it.tags = label.tags
+      saveLibrary(lib)
+      if (it.emojiId) await accountFor(it)?.rename?.(it.emojiId, it.name)
+    }).catch((error) => log.warn('表情整理失败：', error.message))
   }
 
   async function addFromBuffer(
@@ -318,6 +330,7 @@ export function createStickerStore({
     }
     lib.items.push(item)
     saveLibrary(lib)
+    labelInBackground(item)
     await syncFavorite(item, account)
     return { ok: true, item }
   }
@@ -433,8 +446,9 @@ export function createStickerStore({
     const img = picture(item.md5)
     if (!img) return null
     return h.image('data:' + img.type + ';base64,' + img.bytes.toString('base64'), {
-      ...source()?.attributes?.(item),
-      ...item.metadata,
+      // A native pack reference can make the adapter ignore the supplied file.
+      // Animated stickers must go out as the exact GIF saved on disk.
+      ...(img.type === 'image/gif' ? {} : { ...source()?.attributes?.(item), ...item.metadata }),
       sticker: true,
       alt: '[' + (item.name || '表情') + ']',
     })
@@ -459,7 +473,6 @@ export function createStickerStore({
       let existed = 0
       let failed = 0
       let firstError = ''
-      const named = []
       for (const url of urls) {
         let buf
         try {
@@ -480,7 +493,6 @@ export function createStickerStore({
         const r = await addFromBuffer(buf, { from: 'chat', upload: false })
         if (r.ok && !r.existed) {
           added++
-          named.push({ md5, buf })
         } else if (r.existed) existed++
         else {
           failed++
@@ -491,20 +503,6 @@ export function createStickerStore({
         `从 平台收藏导入表情：新加 ${added} 张，已有 ${existed} 张${failed ? `，${failed} 张下不来（示例原因：${firstError || '未知错误'}）` : ''}`,
       )
 
-      if (named.length && getConfig().stickers.caption) {
-        ;(async () => {
-          for (const { md5, buf } of named) {
-            const { name, tags } = await caption(buf, mimeOf(buf), '')
-            const l = loadLibrary()
-            const it = l.items.find((i) => i.md5 === md5)
-            if (!current()) break
-            if (!it || it.name) continue
-            it.name = name || '表情'
-            if (tags.length) it.tags = tags
-            saveLibrary(l)
-          }
-        })().catch((error) => log.warn('给导入的表情起名出错：', error.message))
-      }
       return {
         ok: failed === 0 || added + existed > 0,
         added,
@@ -563,7 +561,7 @@ export function createStickerStore({
 
   function captionTargets({ all = false }: CaptionOptions = {}) {
     const items = loadLibrary().items.filter((i) => existsSync(stickerPath(i)))
-    return all ? items : items.filter((i) => !String(i.name || '').trim() || !(i.tags || []).length)
+    return all ? items : items.filter((i) => !i.description || !i.category)
   }
 
   async function captionLibrary({ all = false, limit = 0 }: CaptionOptions = {}) {
@@ -594,7 +592,7 @@ export function createStickerStore({
       return {
         ok: true,
         total: 0,
-        message: all ? '表情库里还没有表情' : '每张都有名字和标签了（想全部重做就勾「全部重做」）',
+        message: all ? '表情库里还没有表情' : '每张已有画面描述和分类（想全部重做就勾「全部重做」）',
       }
     const job = {
       running: true,
@@ -627,7 +625,7 @@ export function createStickerStore({
         if (job.cancel) break
 
         const it = loadLibrary().items.find((i) => i.md5 === want.md5)
-        if (!it || (!all && String(it.name || '').trim() && (it.tags || []).length)) {
+        if (!it || (!all && it.description && it.category)) {
           job.skipped++
           job.done++
           continue
@@ -641,7 +639,7 @@ export function createStickerStore({
           job.done++
         }
         if (!buf) continue
-        const { name, tags, noVision } = await caption(buf, mimeOf(buf), it.summary || '')
+        const { name, category, subject, tags, noVision } = await caption(buf, it.summary || '')
         if (job.cancel || disposed) break
         if (!name) {
           job.failed++
@@ -657,13 +655,16 @@ export function createStickerStore({
         streak = 0
         const l = loadLibrary()
         const cur = l.items.find((i) => i.md5 === it.md5)
-        if (!cur) {
+        if (!cur || cur.revision !== it.revision) {
           job.skipped++
           job.done++
           continue
         }
-        cur.name = name
-        if (tags.length) cur.tags = tags
+        cur.name ||= name
+        cur.description = name
+        cur.subject = subject
+        cur.category = category
+        if (tags.length && (all || !cur.tags?.length)) cur.tags = tags
         saveLibrary(l)
         if (cur.emojiId) {
           try {
@@ -705,6 +706,7 @@ export function createStickerStore({
     removeMany,
     rename,
     elementFor,
+    preview,
     picture,
     stickerPath,
     markUsed,
@@ -715,7 +717,14 @@ export function createStickerStore({
     captionTargets,
     dispose,
     library: loadLibrary,
-    match: (q) => matchSticker(loadLibrary().items, q),
+    match: (q) => {
+      const items = loadLibrary().items
+      if (String(q).startsWith('id:')) return items.find((it) => it.md5 === q.slice(3)) ?? null
+      // Old replies may contain a name or tag. Never choose randomly between different pictures.
+      const names = items.filter((item) => item.name && item.name === q)
+      const matches = names.length ? names : items.filter((item) => matchSticker([item], q))
+      return matches.length === 1 ? matches[0] : null
+    },
     pickForReply: (t) => pickForReply(loadLibrary().items, t),
   }
 }

@@ -54,10 +54,9 @@ export function createIncomingMessages({
       personaScope.run(personaId, () => onPersonaMessage(session, quoteDeleted, receivedAt))
     const dispatch = () =>
       session.target ? chatSettingsScope.run(chatSettingsKey(session.target), run) : run()
-    if (session.type === 'private') return dispatch()
     // Quote lookups, module hooks and ASR may finish out of order. Preserve arrival order
     // up to enqueue, without serializing model generation or independent groups.
-    const key = JSON.stringify([session.bot.platform, session.bot.id, session.channelId])
+    const key = JSON.stringify([session.bot.platform, session.bot.id, session.type, session.channelId])
     const previous = ingress.get(key)
     const current = previous ? previous.then(dispatch, dispatch) : dispatch()
     ingress.set(key, current)
@@ -88,6 +87,19 @@ export function createIncomingMessages({
       currentMedia() !== account || isBeforeMemoryReset(msg.chatId, msg.userId, now)
 
     if (isDisposed() || wasCleared()) return
+    if (session.trigger === 'message-deleted') {
+      if (!cfg.enabled || cfg.chat?.triggers?.private === false || !checkAllowed(cfg, msg).allowed ||
+          isMuted?.(msg.chatId)) return
+      const text = '【平台事件】' + JSON.stringify({
+        type: 'message-deleted', userId: msg.userId, channelId: msg.channelId,
+        messageId: session.deletedId, timestamp: session.timestamp || now,
+      }) + ' 用户撤回了这条消息。请结合之后的发言调整本轮回复，可以保持沉默。'
+      if (turnGuard.busyTurns.get(msg.chatId)?.interruptible !== false)
+        conversation.outbox?.discardReplies?.(msg.chatId, msg.userId)
+      enqueue(msg, [{ type: 'text', text }], msg.userId, false, 'must')
+      await logChat(msg.chatId, '系统', text)
+      return
+    }
     stats.bump('received')
 
     const allowed = checkAllowed(cfg, msg)
@@ -421,6 +433,7 @@ export function createIncomingMessages({
           ((msg.mentioned && triggers.mention !== false) ||
             (quotedBot && triggers.quote !== false)),
       )
+      groupEntry.wake = Boolean(enabledCall || poke)
       groupEntry.budgetPolicy = pol
       groupEntry.scene = { ...scene, reason: decision.reason }
       mode = decision.mode
@@ -432,8 +445,8 @@ export function createIncomingMessages({
     if (
       !session.replyTo &&
       (msg.kind === 'private' ||
-        (turnGuard.busyTurns.get(msg.chatId)?.sceneId === groupEntry?.scene?.sceneId &&
-          turnGuard.busyTurns.get(msg.chatId)?.sceneScope === groupEntry?.sceneScope)) &&
+        (groupEntry?.wake &&
+          turnGuard.busyTurns.get(msg.chatId)?.sceneScope === groupEntry.sceneScope)) &&
       turnGuard.busyTurns.get(msg.chatId)?.interruptible !== false
     )
       conversation.outbox?.discardReplies?.(msg.chatId, msg.userId)
@@ -487,7 +500,12 @@ export function createIncomingMessages({
 
     const imgs = msg.kind === 'private' ? await imagesOf(msg) : []
     if (isDisposed() || wasCleared()) return
-    const turnNotes: string[] = []
+    const turnNotes: string[] = poke
+      ? ['【平台事件】' + JSON.stringify({
+          type: 'poke', userId: msg.userId, targetId: session.pokeTarget || self,
+          channelId: msg.channelId, timestamp: session.timestamp || now,
+        })]
+      : []
     if (imgs.length) {
       for (let i = 0; i < imgs.length; i++) {
         content.push({

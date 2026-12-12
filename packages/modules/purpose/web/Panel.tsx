@@ -113,7 +113,7 @@ export function SpeakUp({ st, draft, setDraft, toast }) {
           <div className="ab-flex" style={{ marginTop: 12, gap: 10, flexWrap: 'wrap' }}>
             <span className="ab-muted ab-small">
               {current
-                ? '今天已联系 ' + current.count + ' 次'
+                ? '今天已尝试主动搭话 ' + current.count + ' 次'
                 : key
                   ? '正在读取会话'
                   : '请选择机器人和主人'}
@@ -175,7 +175,10 @@ export function SpeakUp({ st, draft, setDraft, toast }) {
                 {f.num('speakUp.maxIntervalMinutes', { min: 5 })}分钟
               </span>
             </Row>
-            <Row label="每天最多" hint="每个人单独算；填 0 表示不限次数">
+            <Row
+              label="每天最多"
+              hint="每位联系人单独计算尝试次数，填 0 表示不限。有些天会跳过寒暄。"
+            >
               {f.num('speakUp.maxPerDay', { min: 0, max: 20 })}
               <span className="ab-muted">次</span>
             </Row>

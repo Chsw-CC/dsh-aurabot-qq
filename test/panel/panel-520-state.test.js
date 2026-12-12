@@ -50,7 +50,9 @@ test('保存回执的 dirty 基线用完整草稿而不是脱敏快照', () => {
     /for \(const dots of committed\) savedDraft = setPath/,
     '已提交字段以服务端归一化快照为准',
   )
-  assert.match(src, /不再立即 loadConfigDraft/, '保存后不能马上用脱敏快照覆盖基线')
+  const saved = src.slice(src.indexOf('draftBaseRef.current = savedDraft'), src.indexOf('const [savedAt, setSavedAt]'))
+  assert.match(saved, /if \(current === draft\) return clone\(savedDraft\)/)
+  assert.doesNotMatch(saved, /loadConfigDraft\(/)
 })
 
 test('vector.mode 真的落盘：mergeFromPanel 后 commitConfig 返回 local，config.json 带 mode，重载仍 local', () => {
@@ -90,8 +92,8 @@ test('显式 local 模式不会回退远端（隐私承诺）', () => {
     new URL('../../packages/modules/memory/engine/vector/index.ts', import.meta.url),
     'utf8',
   )
-  assert.match(src, /if \(hasBase && c\.mode !== 'local'\) return createVectorIndex/)
-  assert.match(src, /hasBase && c\.mode !== 'local' \? createVectorIndex/)
+  assert.match(src, /if \(hasBase && c\.mode !== 'local'\)\s+return createVectorIndex/)
+  assert.match(src, /hasBase && c\.mode !== 'local'\s+\? createVectorIndex/)
 })
 
 test('保存回执同步 *Set 标志并在在途草稿里清掉已提交的旧 secret', () => {

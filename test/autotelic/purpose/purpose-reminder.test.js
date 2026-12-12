@@ -62,6 +62,7 @@ function setup({ remind = {}, extPurpose = {}, onTurnEnd = () => ({ ok: true }) 
     },
   }
   const p = createPurpose({
+    socialRandom: () => 0.8,
     getConfig: () => cfg,
     setConfig: (next) => {
       Object.assign(cfg, next)

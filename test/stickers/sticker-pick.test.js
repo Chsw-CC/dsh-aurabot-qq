@@ -95,7 +95,7 @@ test('访客可按标签查询当前库，工具清单仅公开一个收藏入�
   const f = fixture([], { isOwner: false, items })
   assert.deepEqual(
     f.tools.map((t) => t.name),
-    ['aura-tool-send_sticker', 'aura-tool-list_stickers', 'aura-tool-save_sticker'],
+    ['aura-tool-send_sticker', 'aura-tool-list_stickers', 'aura-tool-sticker_detail', 'aura-tool-save_sticker'],
   )
   const result = await f.run({ query: '开心' }, 'list_stickers')
   assert.deepEqual(result.items, [items[0]])
@@ -126,4 +126,16 @@ test('主人传入网址或文件路径时不会读取地址，也不会改存�
       assert.equal((await f.run(args, tool)).ok, false)
   }
   assert.equal(f.saved.length, 0)
+})
+
+test('两个开心表情按画面主体查出具体 ID，详情默认只读取索引', async () => {
+  const items = [
+    { md5: 'one', subject: '哆啦A梦', category: '开心', description: '蓝猫举起双手' },
+    { md5: 'two', subject: '柴犬', category: '开心', description: '柴犬摇尾巴' },
+  ]
+  const f = fixture([], { items })
+  const found = await f.run({ query: '哆啦A梦' }, 'list_stickers')
+  assert.deepEqual(found.items.map((it) => it.id), ['one'])
+  assert.match((await f.run({ id: 'one' }, 'sticker_detail')).message, /蓝猫举起双手/)
+  assert.equal((await f.run({ id: 'other' }, 'sticker_detail')).ok, false)
 })

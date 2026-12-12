@@ -1,5 +1,7 @@
-.ab-schema-path { min-width: 0; max-width: 100%; }
-.ab-schema-path > .ab-btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.ab-schema-path { display: flex; align-items: center; gap: 4px; width: min(100%, var(--ab-field-width)); min-width: 0; max-width: 100%; }
+.ab-schema-path > .ab-btn { flex: none; white-space: nowrap; }
+.ab-schema-path > button[aria-haspopup="dialog"] { flex: 1 1 0; min-width: 0; text-align: start; }
+.ab-schema-path > button[aria-haspopup="dialog"] > span { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ab-path-dialog {
   box-sizing: border-box;
   inset: 0;

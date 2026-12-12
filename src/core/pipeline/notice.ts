@@ -37,6 +37,8 @@ export function platformNotice(event: string, payload: unknown, bot: BotLike, ex
     event === 'message-deleted' && source.messageId != null && source.channelId != null
       ? {
           ...source,
+          user: source.user ?? (source.userId != null ? { id: source.userId } : undefined),
+          operator: source.operator ?? (source.operatorId != null ? { id: source.operatorId } : undefined),
           message: { id: source.messageId },
           channel: { id: source.channelId, type: source.type === 'private' ? 1 : 0 },
         }

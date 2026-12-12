@@ -12,7 +12,7 @@ import {
   ensurePurposeDay,
   ensurePurposeSchedule,
   planNextFire,
-  evaluatePurposeTick,
+  socialSkipReason,
   markPurposeDelivered,
   markPurposeSkip,
   applyPurposeOutcome,
@@ -38,29 +38,32 @@ type BrokerReviewOptions = Partial<Record<'to' | 'text' | 'moduleId' | 'itemId',
 import { MINUTE, MOOD_PREFIX, SILENCE, purposeConfig, cleanPurposeMessages } from './config.ts'
 
 export function createNudge(deps: Record<string, any>) {
-  const { channel, chatIdOf, nudgeFile, recentInbound, state, getConfig, hub, log } = deps
+  const {
+    channel,
+    chatIdOf,
+    nudgeFile,
+    recentInbound,
+    socialRandom = Math.random,
+    getConfig,
+    hub,
+    log,
+  } = deps
 
   async function maybeNudge(cfg, config, state, now = Date.now()) {
     const su = cfg.speakUp || {}
-    if (!cfg.enabled || !su.enabled || !config.nudge) return false
+    if (!cfg.enabled || !su.enabled || !config.nudge || state.socialDay === 'rest') return false
     const recentMessages = channel?.recent() || []
     const lb = channel
       ? recentMessages.findLast((row) => row.role === 'assistant')
       : hub.lastBotToOwner
-    if (!lb || channel?.busy()) return false
+    if (!lb || channel?.busy() || lb.text?.startsWith('提醒你：')) return false
     const userAt = channel
       ? recentMessages.findLast((row) => row.role === 'user')?.at || 0
       : hub.lastOwnerChatAt
     const quietMs = now - (lb.at || 0)
     if (!lb.at || lb.at <= userAt) return false
-    if (
-      state?.lastSentAt > 0 &&
-      Math.abs(lb.at - state.lastSentAt) < 2 * MINUTE &&
-      userAt < state.lastSentAt
-    )
+    if (state.lastSentAt && Math.max(userAt, state.lastInboundAt || 0) < state.lastSentAt)
       return false
-    const flag = readJson(nudgeFile(), {})
-    if (flag.nudgedFor === lb.at) return false
 
     if (!/[？?]|(?:吗|呢|嘛|没)$/.test(String(lb.text || '').trim())) return false
     if (!(quietMs > 15 * MINUTE && quietMs < 40 * MINUTE)) return false
@@ -69,7 +72,12 @@ export function createNudge(deps: Record<string, any>) {
     if (config.dailyMax > 0 && state.countToday >= config.dailyMax) return false
     if (!channel && hub.systemSessionCooldown?.('purpose-nudge')) return false
 
-    if (Math.random() >= 0.5) return true
+    const flag = readJson(nudgeFile(), {})
+    if (flag.nudgedFor === lb.at) return false
+    if (socialSkipReason(state, now, socialRandom, false) || Math.random() >= 0.5) {
+      writeJson(nudgeFile(), { ...flag, nudgedFor: lb.at })
+      return false
+    }
     const owner = cfg.ownerName || '主人'
     const idle = Math.round(quietMs / MINUTE)
     const recent = recentInbound(cfg, '', 2)
@@ -99,6 +107,7 @@ export function createNudge(deps: Record<string, any>) {
       }
 
       if (outcome === 'sent') {
+        state.lastSentAt = Date.now()
         const after = channel
           ? channel.recent().findLast((row) => row.role === 'assistant')?.at
           : hub.lastBotToOwner.at

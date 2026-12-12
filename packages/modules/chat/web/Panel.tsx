@@ -203,7 +203,7 @@ function ChatSettingsForm({ draft, setDraft, perRoom = false }) {
           ].map(([key, label, hint]) => (
             <Row key={key} label={label} hint={hint}>
               {f.sw('chat.triggers.' + key, {
-                on: draft.chat?.triggers?.[key] ?? key !== 'poke',
+                on: draft.chat?.triggers?.[key] ?? true,
                 title: label,
               })}
             </Row>

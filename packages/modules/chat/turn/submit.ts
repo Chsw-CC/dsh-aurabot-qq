@@ -193,7 +193,6 @@ export function createTurnSubmission({
     assertActive()
     const happened = noticesFor.get(chat.chatId)
     if (happened?.length) {
-      noticesFor.delete(chat.chatId)
       content = [
         {
           type: 'text',
@@ -252,7 +251,7 @@ export function createTurnSubmission({
     assertActive()
     opts.assertAuthorized?.()
     assertMemoryCurrent()
-    if (turnToken && chat.kind === 'group') checkTurn(chat.chatId, turnToken)
+    if (!opts.steer || chat.kind === 'group') checkTurn(chat.chatId, turnToken)
     startTyping(key, chat)
     if (chat.kind !== 'system' && getConfig().conversationContext?.enabled === true) {
       try {
@@ -269,7 +268,7 @@ export function createTurnSubmission({
     assertActive()
     opts.assertAuthorized?.()
     assertMemoryCurrent()
-    if (turnToken && chat.kind === 'group') checkTurn(chat.chatId, turnToken)
+    if (!opts.steer || chat.kind === 'group') checkTurn(chat.chatId, turnToken)
     const message = {
       id: randomUUID(),
       role: 'user',
@@ -345,15 +344,19 @@ export function createTurnSubmission({
         }
       }
     }
+    if (queuedNextTurn) st.pendingTurnToken = turnToken
+    else if (!steer) st.turnToken = turnToken
     turnState.set(key, st)
     refreshTools?.(key)
     if (chat.kind === 'group') applyGroupGate(key, turnSendersAllOwner(sessionId, st))
     outputSources.set(chat.chatId, sources)
+    // A turn superseded during preparation never received its notices. A newly
+    // appended snapshot remains available to the next turn, including its latest events.
+    if (happened && noticesFor.get(chat.chatId) === happened) noticesFor.delete(chat.chatId)
     if (steer) {
       log.info(`${chat.chatId}：她还在忙，这句直接插进当前这一轮（steer）`)
       await withPromptCapture(sources, () => agent.steer(message))
     } else {
-      st.turnToken = turnToken
       busySessions.set(chat.chatId, key)
       markRunning(chat.chatId, key)
       await withPromptCapture(sources, () => agent.followup(message))

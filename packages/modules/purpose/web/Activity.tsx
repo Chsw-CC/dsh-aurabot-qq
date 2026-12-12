@@ -2,6 +2,18 @@ import React, { useState, useEffect } from '../../../../client/core/ui/react.ts'
 import { get, post } from '../../../../client/core/api/api.ts'
 import { Btn, Card, Row } from '../../../../client/core/ui/ui.ts'
 
+const skipLabels = {
+  'rest-day': '今天暂停主动闲聊',
+  'already-chatted': '今天已经聊过，取消寒暄',
+  'awaiting-reply': '上次搭话尚未收到回复',
+  quiet: '处于静默时段',
+  'daily-max': '达到当天的次数上限',
+  'owner-active': '刚刚聊过',
+  'topic-closed': '话题已经结束',
+  materials: '可用素材不足',
+  'no-candidate': '暂无合适的话题',
+}
+
 const DRIVE_LABELS = {
   play: '玩闹',
   learn: '学习',
@@ -103,6 +115,13 @@ function PurposeStatus({ target, toast }) {
           ))}
         </div>
       ) : null}
+      {p.enabled && s.lastSkip?.at && skipLabels[s.lastSkip.reason] && (
+        <Row label="上次跳过">
+          <span className="ab-muted ab-small">
+            {new Date(s.lastSkip.at).toLocaleString()} · {skipLabels[s.lastSkip.reason]}
+          </span>
+        </Row>
+      )}
       {p.enabled && drives.length ? (
         <Row label="驱力" hint="越高越想说这类话题">
           <div style={{ flex: 1, minWidth: 180 }}>

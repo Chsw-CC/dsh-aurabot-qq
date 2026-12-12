@@ -3,19 +3,18 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Script } from 'node:vm'
 import { normalize, mergeFromPanel, saveConfig, loadConfig } from '../../src/core/config/index.ts'
 import { createMemoryStore } from '../helpers/memory-engine.js'
 import { openPersonaMemories } from '../../packages/modules/memory/engine/store/store.ts'
 import { testDatabase } from '../helpers/database.js'
-import { clientBundleText, injectExports } from '../helpers/client-bundle.js'
+import { clientBundleText, injectExports, PanelScript } from '../helpers/client-bundle.js'
 import { cleanupDir } from '../helpers/cleanup.js'
 
 function panelHarness(initial = {}) {
   const source = clientBundleText()
   let loader
 
-  new Script(
+  new PanelScript(
     injectExports(
       source,
       '{ capacityTest: { Mood, MemoryPage: typeof MemoryPage === "function" ? MemoryPage : undefined, resizeMemoryCapacity } }',

@@ -79,6 +79,7 @@ function mountMarket(respond) {
       const reply = await respond(call)
       return { ok: true, status: 200, json: async () => reply }
     },
+    URL,
     URLSearchParams,
     AbortController,
     setTimeout,
@@ -166,7 +167,8 @@ test('Spec 65 & 64：顶部大标题切换无重复标题，详情页结构化�
     {
       id: 'seabreeze',
       name: '海风',
-      description: '沿海旅行者',
+      description: '沿海旅行者 DeepSeek',
+      referenceImages: ['https://example.org/index.png'],
       tags: ['海边', '温柔'],
       sha256: 'sha-sea',
       installed: true,
@@ -187,6 +189,7 @@ test('Spec 65 & 64：顶部大标题切换无重复标题，详情页结构化�
       'description: 沿海旅行者',
       'tags: [海边, 温柔]',
       'wakeWords: [海风, 风风]',
+      'referenceImages: [https://github.com/test/cards/blob/main/card.png, https://example.org/index.png]',
       '---',
       '',
       '你喜欢听海浪声。',
@@ -211,13 +214,13 @@ test('Spec 65 & 64：顶部大标题切换无重复标题，详情页结构化�
       return { ok: true, raw: raws[id] }
     }
     if (call.path.startsWith('/persona/market/install')) {
-      return { ok: true }
+      return { ok: true, id: call.body.localId || 'seabreeze-2' }
     }
     if (call.path === '/persona/use') {
       return { ok: true, message: '已切换默认人格' }
     }
     if (call.path.startsWith('/persona/market')) {
-      return { ok: true, current: 'dafeiyu', generatedAt: '2026-12-08T06:00:00.000Z', cards }
+      return { ok: true, current: 'seabreeze', generatedAt: '2026-12-08T06:00:00.000Z', cards }
     }
     return { ok: true }
   })
@@ -246,6 +249,20 @@ test('Spec 65 & 64：顶部大标题切换无重复标题，详情页结构化�
   const duplicateHeadings = findAll(tree, (n) => n.type === 'h2' && text(n).trim() === '人格市场')
   assert.equal(duplicateHeadings.length, 0, '移除人格市场内部重复大标题')
 
+  assert.equal(findAll(tree, (n) => n.props?.['aria-label'] === '按标签筛选').length, 0)
+  const search = findAll(tree, (n) => n.props?.['aria-label'] === '搜索人格')[0]
+  for (const [term, name] of [['deepseek', '海风'], ['日常', '小猫']]) {
+    search.props.onChange({ target: { value: term } })
+    tree = ui.render()
+    assert.deepEqual(findAll(tree, (n) => n.props?.className === 'ps-title').map(text), [name])
+  }
+  search.props.onChange({ target: { value: '' } })
+  tree = ui.render()
+  const downloads = findAll(tree, (n) => n.type === 'button' && text(n) === '下载')
+  assert.equal(downloads.length, 2)
+  await downloads[0].props.onClick()
+  await flush()
+  assert.ok(ui.calls.some((c) => c.path === '/persona/market/install' && c.body.id === 'seabreeze'))
   const viewBtns = findAll(tree, (n) => n.type === 'button' && text(n) === '查看原文')
   assert.equal(viewBtns.length, 2)
   await viewBtns[0].props.onClick()
@@ -287,12 +304,20 @@ test('Spec 65 & 64：顶部大标题切换无重复标题，详情页结构化�
   assert.match(String(backBtn.props.className || ''), /\bps-button\b/)
   assert.match(String(backBtn.props.className || ''), /\bps-back-btn\b/)
 
-  const useLocalBtn = findAll(topBar, (n) => n.type === 'button' && text(n) === '使用本机人格')[0]
+  const downloadBtn = findAll(topBar, (n) => n.type === 'button' && text(n) === '下载')[0]
+  assert.deepEqual(findAll(detail, (n) => n.type === 'img').map((n) => n.props.src),
+    ['https://raw.githubusercontent.com/test/cards/main/card.png', 'https://example.org/index.png'])
   const saveAsBtn = findAll(topBar, (n) => n.type === 'button' && text(n) === '另存为新人格')[0]
-  assert.ok(useLocalBtn, '应保留“使用本机人格”按钮')
+  assert.ok(downloadBtn)
   assert.ok(saveAsBtn, '应保留“另存为新人格”按钮')
 
-  saveAsBtn.props.onClick()
+  await downloadBtn.props.onClick()
+  await flush()
+  tree = ui.render()
+  await findAll(tree, (n) => n.type === 'button' && text(n) === '查看原文')[0].props.onClick()
+  await flush()
+  tree = ui.render()
+  findAll(tree, (n) => n.type === 'button' && text(n) === '另存为新人格')[0].props.onClick()
   tree = ui.render()
   const saveCopyBtn = findAll(tree, (n) => n.type === 'button' && text(n) === '保存副本')[0]
   assert.ok(saveCopyBtn, '点击另存为新人格应展开保存副本表单')
@@ -324,6 +349,7 @@ test('Spec 65 & 64：顶部大标题切换无重复标题，详情页结构化�
     '点击返回后退出详情页',
   )
 
+  assert.equal(ui.calls.some((c) => c.path === '/persona/use'), false)
   const css = readFileSync(
     new URL('../../client/tabs/system/personas.css', import.meta.url),
     'utf8',

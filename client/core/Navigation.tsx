@@ -568,7 +568,7 @@ function NavBar({
             <small className="v2-archive-count">{archivedTotal}</small>
           )}
           {community && <small className="v2-community">社区</small>}
-          {!isEntry(id) && mark(t)}
+          {!archivable && !isEntry(id) && mark(t)}
         </button>
         {archivable ? (
           <button
@@ -586,6 +586,7 @@ function NavBar({
         ) : (
           scope && grip
         )}
+        {archivable && !isEntry(id) && mark(t)}
       </div>
     )
   }

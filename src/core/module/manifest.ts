@@ -21,6 +21,7 @@ export interface ModuleManifest {
   kind: 'plugin' | 'adapter' | 'service'
 
   reusable: boolean
+  protocol?: string
   platforms: string[]
   capabilities: string[]
   minPluginVersion: string
@@ -126,6 +127,7 @@ export function readManifest(dir: string, options: { id?: string } = {}): Manife
       sidebarIcon: typeof aurabot.sidebarIcon === 'string' ? aurabot.sidebarIcon : undefined,
       kind: aurabot.kind === 'adapter' || aurabot.kind === 'service' ? aurabot.kind : 'plugin',
       reusable: aurabot.reusable === true,
+      ...(aurabot.kind === 'adapter' && typeof aurabot.protocol === 'string' && { protocol: aurabot.protocol }),
       platforms:
         aurabot.kind === 'adapter'
           ? adapterPlatforms(aurabot.platforms)

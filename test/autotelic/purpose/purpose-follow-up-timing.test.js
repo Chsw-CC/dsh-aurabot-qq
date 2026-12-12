@@ -148,6 +148,8 @@ test('到点复看时读入后文；已结束可以沉默，新消息能拦住�
   assert.equal(channel.available(), true)
   const setup = () =>
     createReminders({
+      intentionSkip: () => '',
+      noteSocialDelivery() {},
       getConfig: () => cfg,
       channel,
       hub: {},
@@ -222,6 +224,8 @@ test('单次自然追问已经达成关心意图，预约提醒独立存在', as
   const lines = []
   const sent = []
   const plans = createReminders({
+    intentionSkip: () => '',
+    noteSocialDelivery() {},
     getConfig: () => cfg,
     purposeDir: (name) => join(directory, name),
     log: { info() {}, warn() {} },
@@ -372,6 +376,8 @@ test('饭局念头和代发消息只去除重复问候，显式预约保留原�
     memoryOf: () => null,
   }
   const plans = createReminders({
+    intentionSkip: () => '',
+    noteSocialDelivery() {},
     ...deps,
     clean: (value) => value,
     purposeDir: (file) => join(dir, file),

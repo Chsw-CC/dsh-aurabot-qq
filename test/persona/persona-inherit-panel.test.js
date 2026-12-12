@@ -2,12 +2,11 @@ import { dialogDocument } from '../helpers/dialog-document.js'
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Script } from 'node:vm'
-import { clientBundleText, injectExports } from '../helpers/client-bundle.js'
+import { clientBundleText, injectExports, PanelScript } from '../helpers/client-bundle.js'
 
 function loadPanel(routes) {
   const source = clientBundleText()
-  const script = new Script(injectExports(source, '{ panelTest: { MemoryInherit } }'), {
+  const script = new PanelScript(injectExports(source, '{ panelTest: { MemoryInherit } }'), {
     filename: 'dist/client.js',
   })
   const calls = []

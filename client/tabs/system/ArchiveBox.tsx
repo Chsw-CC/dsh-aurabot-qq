@@ -113,7 +113,7 @@ export function ArchiveBox({ navTabs = [], go, markTab, toast }: any) {
       >
         {grouped.length === 0 ? (
           <div className="ab-note">
-            当前收纳箱为空。将鼠标移到左侧设置分组里的任意插件入口，单击右侧的小盒子图标即可归档到这里（按住拖动可调整顺序）。
+            当前收纳箱为空。在导航中点击插件旁的小盒子即可收纳，按住拖动可调整顺序。使用鼠标时，将指针移到插件上即可看到小盒子。
           </div>
         ) : (
           <div style={{ display: 'grid', gap: 12 }}>

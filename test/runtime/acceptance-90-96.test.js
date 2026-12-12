@@ -226,5 +226,5 @@ test('#96: 群聊默认策略参数已适度调高活跃度', () => {
   assert.equal(DEFAULT_GROUP_POLICY.cooldownSec, 60)
   assert.equal(DEFAULT_GROUP_POLICY.maxPerHour, 10)
   assert.equal(DEFAULT_GROUP_POLICY.minRecentMessages, 2)
-  assert.equal(DEFAULT_GROUP_POLICY.minRelevance, 0.18)
+  assert.equal(DEFAULT_GROUP_POLICY.activeWindowSec, 300)
 })

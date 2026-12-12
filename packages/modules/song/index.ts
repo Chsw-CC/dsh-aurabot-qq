@@ -113,6 +113,24 @@ export function apply(ctx) {
         !ctx.bots.get(target.botId, target.platform)?.supports('voice', target.type)
       )
         return []
+      const senders = actors?.() || []
+      const users = senders.length ? senders : [chat?.userId]
+      const permitted = () =>
+        !settings().ownerOnly ||
+        Boolean(delegated?.('song')) ||
+        users.every(
+          (user) =>
+            user &&
+            ctx.services
+              .get('identity-directory')
+              ?.level({
+                kind: 'user',
+                id: user,
+                platform: target.platform,
+                botId: target.botId,
+              }) >= 4,
+        )
+      if (!permitted() || !studio.configured()) return []
       return ctx.defineTool({
         name: 'song_cover',
         description:
@@ -126,23 +144,6 @@ export function apply(ctx) {
         },
         required: ['song'],
         execute({ song, pitch, acapella, start_sec, duration_sec }) {
-          const senders = actors?.() || []
-          const users = senders.length ? senders : [chat?.userId]
-          const permitted = () =>
-            !settings().ownerOnly ||
-            Boolean(delegated?.('song')) ||
-            users.every(
-              (user) =>
-                user &&
-                ctx.services
-                  .get('identity-directory')
-                  ?.level({
-                    kind: 'user',
-                    id: user,
-                    platform: target.platform,
-                    botId: target.botId,
-                  }) >= 4,
-            )
           return request(
             { song, pitch, acapella, startSec: start_sec, durationSec: duration_sec },
             target,

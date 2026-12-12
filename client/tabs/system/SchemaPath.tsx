@@ -54,11 +54,12 @@ export function SchemaPath({ field, value, onChange, placeholder = '' }) {
         type="button"
         className="ab-btn"
         aria-haspopup="dialog"
+        title={value ? String(value) : label}
         data-empty={!value || String(value).trim() === '' ? '' : undefined}
         disabled={picking}
         onClick={() => pick(directories && !files)}
       >
-        {value || placeholder || (files ? '选择文件' : label)}
+        <span>{value || placeholder || (files ? '选择文件' : label)}</span>
       </button>
       {directories && files && (
         <Btn small disabled={picking} onClick={() => pick(true)}>

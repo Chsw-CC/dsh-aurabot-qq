@@ -10,6 +10,54 @@
 
 用 `ctx.on('dispose', cleanup)` 登记停用时要执行的回调。需要同时描述资源的创建和释放时，使用 `ctx.effect(setup)`。宿主立即调用 `setup`，并在停用时调用其返回的清理函数或对象的 `dispose()`。`ctx.setTimeout(fn, ms)` 和 `ctx.setInterval(fn, ms)` 注册的定时器随实例停用而取消。
 
+## 哔哩哔哩账号服务
+
+在服务「哔哩哔哩账号」中扫码，或沿用适配器已登录的 UID。声明 `export const inject = ['bilibili']` 后，插件可通过 `ctx.bilibili` 使用服务。关闭聊天适配器后，以下调用仍可使用。
+
+```ts
+const service = ctx.bilibili!
+const account = service.account(uid) // uid 来自插件配置，service.accounts() 可列出已登录的 UID
+const receipt = await account.comments.create({ bvid, text })
+await account.comments.reply({ bvid, rootRpid, parentRpid, text })
+```
+
+`receipt.rpid` 是新评论的字符串 ID。回复一级评论时，`rootRpid` 和 `parentRpid` 都填该评论 ID；回复楼中楼时，分别填写一级评论和直接父评论 ID。平台未确认写入结果时，请先核对站内记录。私信支持 `account.messages.sendText(to, text)`、`sendImage(to, blob)` 和 `recall(to, messageId)`。其他平台查询可使用 `account.internal('getVideoInfo', { bvid })`。聊天通知轮询和引用回复继续由适配器管理。
+
+### 指定发布账号
+
+`ctx.bilibili.accounts()` 返回本机已保存登录态的 UID。每个适配器实例用自己的 `selfId` 收发私信和回复评论。社区插件在自己的配置中保存发布 UID，每次用 `account(uid)` 选定发件人。多个插件可以并发选择不同账号。账号退出或 UID 未登录时，调用会报错。
+
+```ts
+import { openAsBlob } from 'node:fs'
+import type { Ctx } from '@aurabot/plugin-api'
+
+export const inject = ['bilibili']
+
+// 在命令或事件处理器中调用，uid、文件路径和投稿分区来自插件配置或用户输入。
+async function publishUpdate(ctx: Ctx, uid: string, imagePath: string) {
+  const account = ctx.bilibili!.account(uid)
+  const image = await openAsBlob(imagePath, { type: 'image/png' })
+  return account.dynamics.publish({ text: '新一期制作进度', images: [image] })
+}
+
+async function submitEpisode(ctx: Ctx, uid: string, videoPath: string, tid: number) {
+  const account = ctx.bilibili!.account(uid)
+  return account.videos.submit({
+    file: await openAsBlob(videoPath),
+    fileName: 'episode.mp4',
+    title: '制作记录第一期',
+    tid,
+    tags: ['制作记录'],
+    copyright: 1,
+    description: '本期记录从草稿到成片的过程。',
+  })
+}
+```
+
+使用发布时的同一个 UID 调用 `await account.dynamics.remove(dynamicId)` 可以删除该条动态。动态 ID 始终按字符串传递。
+
+纯文字动态只传 `{ text }`，图文动态按 `images` 顺序发布，最多九张，返回 `{ dynamicId }`。视频按平台给出的分片大小上传，合并成功后提交单个视频稿件。自制稿传 `copyright: 1`，转载稿传 `copyright: 2` 和 `source`。返回的 `{ aid, bvid }` 表示平台已接受投稿，审核状态以创作中心为准。最终提交出现 `outcome === 'unknown'` 时，请先在该 UID 的空间或创作中心核对记录，再决定是否重发。
+
 ## 最小例子
 
 ```ts
@@ -278,6 +326,8 @@ JSONL 提供 `kind: 'records'`。框架使用 Minato 的 JavaScript 查询引擎
 
 发送目标是 `{ platform, botId, type, id }`，`type` 为 `private`、`group` 或 `channel`，`id` 原样使用平台给的频道或用户 ID（任意字符串，不限数字）。同一个人在不同 Bot 下是不同的目标。
 
+工具工厂可在执行时读取 `where.actors?.()` 获取当前回合的发言者。真实平台回合还可用 `where.sourceMessage?.(messageId)` 核对本轮发言人的 userId、原话与权限。后台任务或面板模拟可能没有消息来源。
+
 群聊工具可用 `ctx.chat.turnSenders(sessionId)` 获取发起当前回合的用户 ID 列表。多人同时发起时，根据具体操作向用户确认归属。`ctx.chat.speakersOf(sessionId)` 返回聊天上下文中出现的发言人 ID。两个方法在会话不可用时都返回空数组。
 
 `roomKey(target)` 生成房间键 `type:id#platform/botId`，`ctx.chat` 和记忆服务都用它。
@@ -297,7 +347,9 @@ Bot 承载平台 API，方法面对齐 Satori：
 
 OneBot v11 机器人额外提供 `bot._request(action, params, options?)`，用当前实例的连接向协议端发送原始动作。
 
-`bot.nativeActions` 是当前适配器连接明确支持的原生操作名列表（可选）。OneBot 网关可选择上报此列表，空列表也可能表示网关未提供动作枚举。插件可通过所选账号的 `bot.internal(action, params)` 调用网关扩展，并处理网关返回的结果或错误。自定义面板的 `accounts` 属性也提供这份列表。
+`bot.protocol` 表示实际接入协议。普通 OneBot v11 和托管 NotRainMeow 均声明 `onebot`，QQ 开放平台声明 `qq-official`。适配器可在清单的 `aurabot.protocol` 和 Bot 对象上声明同一标识，让面板在账号离线时也能展示协议。
+
+`bot.nativeActions` 是网关公布的原生操作名列表。字段缺省表示网关尚未提供枚举，空数组表示网关明确返回了空列表。插件通过所选账号的 `bot.internal(action, params)` 调用网关扩展，并处理返回结果或错误。自定义面板的 `accounts` 也提供 `protocol` 和 `nativeActions`。
 
 插件通过 `bot.supportsApi('editMessage')` 查询当前实例是否实现方法，通过 `bot.supportsEvent('poke')` 查询事件声明（未声明时返回 undefined）。编辑用 `await bot.editMessage(channelId, messageId, content)`，撤回用 `await bot.deleteMessage(channelId, messageId)`。当前实例缺少所调用的标准编辑或撤回方法时，宿主记录带实例名和方法名的错误日志，并向调用方抛出 `UnsupportedApiError`（错误码 `UNSUPPORTED_API`）。调用已实现的方法遇到权限或网络错误时，Promise 会拒绝。需要返回资源的查询和创建方法无法执行时抛出 `UnsupportedApiError`。
 

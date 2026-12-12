@@ -1,6 +1,7 @@
 import { testDatabase } from '../helpers/database.js'
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
+import { createContextUsage } from '../../src/core/llm/usage/context.ts'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -145,6 +146,44 @@ test('代理区分并发会话与后台请求，提前退出仍结算最后一�
   ])
   assert.equal((await snap()).runs - before.runs, 2)
   assert.equal((await snap()).tokens - before.tokens, 220)
+})
+
+test('概览按主聊天请求统计实际提供的 AuraBot 工具，排除附件、子会话和后台任务', async () => {
+  const { sessionStreamProxy, modelProxy } = await import('../../src/core/llm/usage/proxy.ts')
+  const usage = createContextUsage(() => ['aura-tool-a', 'aura-tool-b'])
+  const stream = sessionStreamProxy(
+    (id) => ({ main: 'group:1', task: 'system:song' })[id],
+    (id) => id === 'child' ? 'main' : undefined,
+    usage.observe,
+  )
+  const tools = Object.freeze([
+    { name: 'aura-tool-a', description: '执行', parameters: { type: 'object' } },
+    { name: 'shell', description: 'host' },
+  ])
+  const request = Object.freeze({
+    sessionId: 'main',
+    system: '系统提示',
+    messages: [{ role: 'user', content: [{ type: 'text', text: 'test' }, { type: 'image', data: 'x'.repeat(4096) }] }],
+    tools,
+  })
+  const empty = async function* () {}
+  assert.equal(usage.latest(), undefined)
+  stream(request, empty)
+  const sample = usage.latest()
+  assert.equal(sample.registered, 2)
+  assert.equal(sample.available, 1)
+  assert.equal(sample.systemTokens, 2)
+  assert.equal(sample.messageTokens, 1)
+  assert.ok(sample.toolTokens > 0 && sample.inputTokens > sample.toolTokens + 3)
+  assert.equal(sample.toolShare, sample.toolTokens / sample.inputTokens)
+  assert.doesNotMatch(JSON.stringify(sample), /系统提示|test|shell|aura-tool/)
+  for (const sessionId of ['task', 'child', 'foreign'])
+    stream({ sessionId, messages: [] }, empty)
+  assert.equal(usage.latest(), sample)
+  const direct = modelProxy({ stream: empty }, {}, usage.observe)
+  direct.stream({ ...request, tools: [] })
+  assert.equal(usage.latest().available, 0)
+  assert.equal(usage.latest().toolShare, 0)
 })
 
 test('媒体服务重复轮询同一任务只入账一次，未返回 token 的响应原样交付', async () => {

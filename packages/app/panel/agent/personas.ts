@@ -25,7 +25,7 @@ import {
 import { isValidPersonaId, normalizeReferenceImages } from '../../../../src/persona/frontmatter.ts'
 import { bindingKey, type PersonaTarget } from '../../../../src/persona/bindings.ts'
 import { dataDir } from '../../../../src/core/store/index.ts'
-import { linkSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { linkSync, mkdirSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 
@@ -130,20 +130,21 @@ export function registerPersonaRoutes({
   })
   route('/persona/market/install', async (req, res) => {
     if (!personaPost(req, res)) return
-    const { id, sha256, localId = id } = await readBody(req)
+    const { id, sha256, localId: requestedId } = await readBody(req)
+    const base = requestedId === undefined ? id : requestedId
     if (
-      typeof localId !== 'string' ||
-      !/^[a-z0-9_-]{1,40}$/.test(localId) ||
-      /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(localId)
+      typeof base !== 'string' ||
+      base !== base.trim().toLowerCase() ||
+      !isValidPersonaId(base)
     )
       return { ok: false, message: '请输入有效的本机人格 ID' }
     const conflict = { ok: false, message: '本机已有这个 ID 的人格，请换一个 ID' }
-    if (readPersona(localId)) return conflict
+    if (requestedId !== undefined && readPersona(base)) return conflict
     const { card, raw } = await community.personaFile(id, sha256, 'install')
     const parsed = parsePersona('', raw)
     if (!parsed.body) throw Error('人格正文为空')
     let installed = raw
-    if (!parsed.name && card.name !== localId) {
+    if (!parsed.name && card.name) {
       const name = card.name.replace(/[\r\n]+/g, ' ')
       const text = raw.replace(/^\uFEFF/, '')
       const header = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text)
@@ -151,14 +152,31 @@ export function registerPersonaRoutes({
         ? '---\n' + header[1] + '\nname: ' + name + '\n---\n' + text.slice(header[0].length)
         : '---\nname: ' + name + '\n---\n\n' + text
     }
-    const folder = join(dataDir('personas'), localId)
-    mkdirSync(folder, { recursive: true })
-    const tmp = join(folder, '.' + randomUUID() + '.tmp')
+    const root = personaDir()
+    let localId = base
+    let folder = join(root, localId)
+    for (let number = 2; ; number++) {
+      try {
+        mkdirSync(folder)
+        break
+      } catch (error) {
+        if (error.code !== 'EEXIST') throw error
+        if (requestedId !== undefined) return conflict
+        const suffix = '-' + number
+        localId = base.slice(0, 40 - suffix.length) + suffix
+        folder = join(root, localId)
+      }
+    }
+    const tmp = join(root, '.' + randomUUID() + '.tmp')
     try {
       writeFileSync(tmp, installed, { flag: 'wx' })
       linkSync(tmp, join(folder, localId + '.md'))
     } catch (error) {
-      if (error.code === 'EEXIST') return conflict
+      try {
+        rmdirSync(folder)
+      } catch (cleanupError) {
+        if (cleanupError.code !== 'ENOTEMPTY') throw cleanupError
+      }
       throw error
     } finally {
       rmSync(tmp, { force: true })

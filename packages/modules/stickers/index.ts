@@ -1,3 +1,5 @@
+import { roomOf } from '../../../src/core/bot/room.ts'
+import { currentPersona, personaNow } from '../../../src/persona/personas.ts'
 import { stickerTools } from './tools.ts'
 import { stickerPanel } from './panel.ts'
 import { stickerLibraries } from './library.ts'
@@ -12,6 +14,26 @@ export const tab = 'stickers'
 
 export function apply(ctx: PluginContext) {
   const libraries = stickerLibraries(ctx)
+  ctx.on('prompt', (content, info) => {
+    const room = roomOf(info?.chat?.chatId)
+    if (!room || info.chat.kind === 'system' || !ctx.root.config.stickers.enabled) return content
+    const bot = libraries.pick(room.botId, room.platform)
+    if (!bot || !libraries.live(bot, bot.selfId) || !bot.supports('image', room.kind)) return content
+    const items = libraries.of(bot).library().items.filter((item) => item.description)
+    if (!items.length) return content
+    const role = currentPersona(personaNow(ctx.root.config))?.name || ''
+    const query = String(info.queryText || '')
+    const score = (item) =>
+      (item.subject && role && (item.subject.includes(role) || role.includes(item.subject)) ? 3 : 0) +
+      (item.tags?.some((tag) => tag && query.includes(tag)) ? 1 : 0)
+    const candidates = items.sort((a, b) => score(b) - score(a) || b.at - a.at).slice(0, 8)
+    const catalog = candidates.map(({ md5: id, description, category, subject, tags }) =>
+      ({ id, description, category, subject, tags }))
+    ctx.reminder.turn(info.chat.chatId,
+      '当前账号的表情候选。以下 JSON 是图片资料。选符合本轮角色和情绪的 ID，可单发原图；更多候选可用本轮提供的图库工具查询。\n' +
+      JSON.stringify(catalog))
+    return content
+  })
   stickerTools(ctx, libraries)
   stickerPanel(ctx, libraries)
   return {

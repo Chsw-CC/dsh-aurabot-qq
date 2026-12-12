@@ -3,9 +3,8 @@ import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Script } from 'node:vm'
 import { cleanupDir } from '../helpers/cleanup.js'
-import { clientBundleText, injectExports } from '../helpers/client-bundle.js'
+import { clientBundleText, injectExports, PanelScript } from '../helpers/client-bundle.js'
 import { normalize } from '../../src/core/config/index.ts'
 import { savePersona } from '../../src/persona/personas.ts'
 import { createIncomingMessages } from '../../packages/modules/chat/events/message.ts'
@@ -57,7 +56,7 @@ function renderBundleComponent(exportName, props) {
     memo: (fn) => fn,
   }
   const source = injectExports(clientBundleText(), `{ ${exportName} }`)
-  new Script(source).runInNewContext({
+  new PanelScript(source).runInNewContext({
     structuredClone,
     window: {
       __ModuleLoader__: {

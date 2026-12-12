@@ -422,6 +422,7 @@ export interface PluginContext extends ScopeFactory {
       },
     ): Promise<string>
   } | null
+  readonly bilibili?: import('../../../packages/sdk/types/bilibili.js').BilibiliService
   readonly ffmpeg: FfmpegService | null
   readonly silk: import('./silk.ts').SilkService | null
   readonly instanceId: string
@@ -546,7 +547,7 @@ export interface PluginContext extends ScopeFactory {
 
   has: (id: string) => boolean
 
-  accessOf(session: SessionLike): 'owner' | 'blacklisted' | 'whitelisted' | 'ordinary'
+  accessOf(session: Pick<SessionLike, 'authority' | 'bot' | 'type' | 'channelId' | 'userId'>): 'owner' | 'blacklisted' | 'whitelisted' | 'ordinary'
 
   reminder: ReminderFacade
 

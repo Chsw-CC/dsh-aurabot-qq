@@ -26,3 +26,4 @@ dist/*
 HANDOFF.md
 data\dev.out.log
 data\dev.err.log
+design

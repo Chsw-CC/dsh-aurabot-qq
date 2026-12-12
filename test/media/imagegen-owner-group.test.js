@@ -101,7 +101,7 @@ function setup(t, { beforeDraw } = {}) {
       },
     },
     hooks: { groupDecide: () => ({ reply: true, mode: 'must' }) },
-    buildTools: (info) => [buildImage(info)],
+    buildTools: (info) => [buildImage(info)].flat(),
   })
   apply({
     root: { read: () => cfg, config: cfg },
@@ -186,7 +186,7 @@ for (const [name, messages] of [
     const s = setup(t),
       result = await s.batch(...messages())
     assert.equal(s.draws(), 0)
-    assert.match(result.message, /只给主人/)
+    assert.equal(result.message, 'no such tool')
   })
 
 test('直接请求授权在轮次结束后清除，旧群聊上下文不能给下一轮借权', async (t) => {
@@ -195,7 +195,7 @@ test('直接请求授权在轮次结束后清除，旧群聊上下文不能给�
   assert.equal(s.draws(), 1)
   const result = await s.batch(event(OTHER, '现在给我画图'))
   assert.equal(s.draws(), 1)
-  assert.match(result.message, /只给主人/)
+  assert.equal(result.message, 'no such tool')
   assert.equal(s.snapshots[1].directOwner, false)
 })
 
@@ -239,9 +239,7 @@ test('群友拒绝后，主人下一轮仅用昵称提出请求仍按当前轮�
   const s = setup(t)
   const denied = await s.batch(event(OTHER, '请给他改图', { at: true }))
   assert.equal(s.draws(), 0)
-  assert.match(denied.message, /本轮未获绘图授权/)
-  assert.match(denied.message, /群聊也能画/)
-  assert.match(denied.message, /转私聊不会自动放行/)
+  assert.equal(denied.message, 'no such tool')
   await s.batch(event(OWNER, '心软给他画'))
   assert.equal(s.draws(), 1, '旧的拒绝不阻止主人新一轮请求')
   assert.deepEqual(s.snapshots[1], { allOwner: true, directOwner: false })

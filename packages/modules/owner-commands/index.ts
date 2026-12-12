@@ -207,7 +207,7 @@ export function apply(ctx) {
   ctx.tool(
     ({ session, sessionId, actors, target, chat }) => {
       const permitted = () => session?.authority >= 4 && ctx.turnFromOwner(sessionId)
-      if (!target || !(session?.authority >= 4)) return []
+      if (!target || !permitted()) return []
       const bot = ctx.bots.get(target.botId, target.platform)
       if (!bot) return []
       const ref: ChatRef = {

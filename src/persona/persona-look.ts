@@ -4,7 +4,9 @@ import { dataDir, readJson, writeJson, ensureDir } from '../core/store/index.ts'
 import { askModel, canSeeImages, type AskModelOptions } from '../core/llm/index.ts'
 import { githubDownload, type DownloadFetch } from '../core/net/github-download.ts'
 import { proxyOptions, type GithubMirrorOptions } from '../core/config/github-mirrors.ts'
-import { normalizeReferenceImages } from './frontmatter.ts'
+import { githubRawImageUrl, normalizeReferenceImages } from './frontmatter.ts'
+
+export { githubRawImageUrl }
 
 type LookReferencesOptions = Partial<Record<'lazy', any>>
 type SaveLookImageOptions = Partial<Record<'imageId' | 'append', any>>
@@ -261,22 +263,6 @@ export function deleteLook(id) {
     if (existsSync(file)) unlinkSync(file)
   }
   for (const file of [p.image, p.meta]) if (existsSync(file)) unlinkSync(file)
-}
-
-export function githubRawImageUrl(rawUrl: string): string {
-  const trimmed = String(rawUrl || '').trim()
-  try {
-    const url = new URL(trimmed)
-    if (url.hostname === 'github.com') {
-      const blobMatch = url.pathname.match(/^\/([^/]+)\/([^/]+)\/(?:blob|raw)\/([^/]+)\/(.+)$/)
-      if (blobMatch) {
-        return `https://raw.githubusercontent.com/${blobMatch[1]}/${blobMatch[2]}/${blobMatch[3]}/${blobMatch[4]}`
-      }
-    }
-    return url.href
-  } catch {
-    return trimmed
-  }
 }
 
 async function readImageResponse(response: Response): Promise<Buffer> {

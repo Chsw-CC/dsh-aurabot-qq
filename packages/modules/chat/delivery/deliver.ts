@@ -324,6 +324,7 @@ export function createDeliver(deps: DeliverDeps) {
 
     if (
       !interim &&
+      !opts.modelReply &&
       cfg.stickers.enabled &&
       !items.some((i) => i.kind === 'sticker') &&
       !(inGroup && items.length >= 2) &&

@@ -129,6 +129,8 @@ export interface BotLike {
   readonly replyConstraints?: string
   readonly reactionFormat?: 'qq-face' | 'emoji'
 
+  readonly protocol?: string
+  /** Undefined when the gateway does not enumerate its actions. */
   readonly nativeActions?: readonly string[]
   readonly id: string
   readonly platform: string

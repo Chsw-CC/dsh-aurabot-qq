@@ -351,10 +351,7 @@ test('Gallery module is built-in, isolated per persona, supports multi-source sa
     assert.equal(sentImages.length, 1)
     assert.equal(existsSync(sentImages[0].absPath), true)
 
-    const deniedManage = await toolsOf(4)
-      .find((t) => t.name === 'aura-tool-gallery_manage')
-      .execute({ action: 'delete', id: saveRecent.item.id })
-    assert.equal(deniedManage.ok, false)
+    assert.equal(toolsOf(4).find((t) => t.name === 'aura-tool-gallery_manage'), undefined)
 
     const okManage = await ownerTools
       .find((t) => t.name === 'aura-tool-gallery_manage')

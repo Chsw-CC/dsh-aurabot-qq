@@ -16,7 +16,14 @@ async function bundleSandboxWeb(root, source, target) {
     minifyWhitespace: true,
     legalComments: 'none',
   })
-  for (const file of ['index.html', 'chat.css', 'microphone-worklet.mjs']) {
+  await build({
+    entryPoints: [join(source, 'web/microphone-worklet.ts')],
+    outfile: join(web, 'microphone-worklet.mjs'),
+    platform: 'browser',
+    target: 'es2022',
+    format: 'esm',
+  })
+  for (const file of ['index.html', 'chat.css']) {
     await copyFile(join(source, 'web', file), join(web, file))
   }
   await copyFile(join(root, 'src/core/config/appearance.css'), join(web, 'appearance.css'))
@@ -60,7 +67,12 @@ export async function bundleAdapters(root, output) {
     )
     await copyFile(join(root, 'LICENSE'), join(target, 'LICENSE'))
     if (['iirose', 'yunhu', 'bilibili'].includes(folder)) {
-      await copyFile(join(source, 'src/protocol/LICENSE.txt'), join(target, 'LICENSE.upstream.txt'))
+      await copyFile(
+        folder === 'bilibili'
+          ? join(root, 'packages/modules/bilibili/protocol/LICENSE.txt')
+          : join(source, 'src/protocol/LICENSE.txt'),
+        join(target, 'LICENSE.upstream.txt'),
+      )
     }
     if (folder === 'sandbox') await bundleSandboxWeb(root, source, target)
   }

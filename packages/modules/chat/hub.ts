@@ -324,35 +324,41 @@ export function createHub({
     const chat = where?.chat
     const account = botOf()
     const target = targetForAccount(chat?.chatId, account)
+    function sourceMessage(id: string) {
+      const state = turnState.get(sessionKey(where.sessionId))
+      const token = state?.turnToken
+      if (
+        !target ||
+        !token ||
+        token.superseded ||
+        state.system ||
+        state.directOwner ||
+        turnGuard.busyTurns.get(chat.chatId) !== token
+      )
+        return undefined
+      const source = token.sourceMessages?.get(id)
+      if (!source) return undefined
+      const current = services?.('session-authority')?.read(
+        { platform: target.platform, botId: target.botId },
+        { type: target.type, channelId: target.id, userId: source.userId },
+      )
+      return { ...source, authority: Math.min(source.authority, current ?? source.authority) }
+    }
     return {
       ...where,
       target,
       selfId: target ? account?.selfId : undefined,
       actors: () => turnSenders(where.sessionId),
+      sourceMessage,
       session: {
+        get userId() {
+          const senders = turnSenders(where.sessionId)
+          return senders.length === 1 ? senders[0] : undefined
+        },
         get messageId() {
           return turnState.get(sessionKey(where.sessionId))?.messageId || ''
         },
-        sourceMessage(id: string) {
-          const state = turnState.get(sessionKey(where.sessionId))
-          const token = state?.turnToken
-          if (
-            !target ||
-            !token ||
-            token.superseded ||
-            state.system ||
-            state.directOwner ||
-            turnGuard.busyTurns.get(chat.chatId) !== token
-          )
-            return undefined
-          const source = token.sourceMessages?.get(id)
-          if (!source) return undefined
-          const current = services?.('session-authority')?.read(
-            { platform: target.platform, botId: target.botId },
-            { type: target.type, channelId: target.id, userId: source.userId },
-          )
-          return { ...source, authority: Math.min(source.authority, current ?? source.authority) }
-        },
+        sourceMessage,
         get platformTurn() {
           const state = turnState.get(sessionKey(where.sessionId))
           return Boolean(state?.turnToken && !state.directOwner && !state.system)
@@ -517,7 +523,7 @@ export function createHub({
     fitForModel,
     groupPrompt,
   } = media
-  const { onGroupFile, onPoke } = createGroupEvents({
+  const { onGroupFile, onPoke, onRecall } = createGroupEvents({
     isDisposed,
     getConfig,
     getSelfId: () => activity.selfId,
@@ -608,6 +614,10 @@ export function createHub({
     sessionKey,
   })
 
+  function refreshTools(key: string) {
+    const rec = mounted.get(key)
+    if (rec) mount(rec.agent, rec.chat, rec.level)
+  }
   const { pushToSession, clearSeed } = createTurnSubmission({
     getConfig,
     log,
@@ -633,10 +643,7 @@ export function createHub({
     hooks: turnHooks,
     release,
     startTyping,
-    refreshTools: (key) => {
-      const rec = mounted.get(key)
-      if (rec) mount(rec.agent, rec.chat, rec.level)
-    },
+    refreshTools,
     applyGroupGate,
     turnSendersAllOwner,
   })
@@ -721,6 +728,10 @@ export function createHub({
     onActivity,
   })
   const { onSessionEvent } = createTurnEvents({
+    refreshQueuedTools(key: string) {
+      refreshTools(key)
+      if (mounted.get(key)?.chat.kind === 'group') applyGroupGate(key, turnSendersAllOwner(key))
+    },
     isDisposed,
     selfId: () => activity.selfId,
     sessionToChat,
@@ -875,11 +886,13 @@ export function createHub({
       if (sessionId) slowNoticeSent.add(sessionKey(sessionId))
     },
     onNotice: (ev) =>
-      ev.action === 'poke'
-        ? onPoke(ev)
-        : ev.action === 'file'
-          ? onGroupFile(ev)
-          : notices.onNotice(ev),
+      ev.action === 'recall'
+        ? onRecall(ev)
+        : ev.action === 'poke'
+          ? onPoke(ev)
+          : ev.action === 'file'
+            ? onGroupFile(ev)
+            : notices.onNotice(ev),
     turnHasOwner,
     turnSenders,
     resetChat,

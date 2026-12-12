@@ -80,8 +80,15 @@ async function setup(
     hub.dispose()
     fake.dispose()
   })
-  const send = (text, chat = ownerChat, options = {}) =>
-    hub.pushToSession(chat, [{ type: 'text', text }], chat.userId, { queryText: text, ...options })
+  const send = async (text, chat = ownerChat, options = {}) => {
+    const ended = Promise.withResolvers()
+    await hub.pushToSession(chat, [{ type: 'text', text }], chat.userId, {
+      queryText: text,
+      ...options,
+      onTurnEnd: ended.resolve,
+    })
+    return ended.promise
+  }
   return { root, storage, cfg, fake, hub, send }
 }
 
@@ -90,6 +97,8 @@ test('原话保存默认关闭，关闭时扩展也拿不到旧档案', async (t
   const infos = []
   const s = await setup(t, {
     enabled: false,
+    brain: async ({ inputText }) =>
+      inputText.includes('Coffee八十八度') ? '<message>水温确实高</message>' : '<message>已收到</message>',
     prompt: (content, info) => {
       infos.push(info)
       return content
@@ -100,7 +109,8 @@ test('原话保存默认关闭，关闭时扩展也拿不到旧档案', async (t
   assert.deepEqual(await s.hub.recentMessagesOf(ownerChat.chatId), [])
   assert.equal(existsSync(join(s.root, 'conversation-context')), false)
   s.cfg.conversationContext.enabled = true
-  await s.send('Coffee八十八度')
+  const receipt = await s.send('Coffee八十八度')
+  assert.equal(receipt.result?.sent, '水温确实高', JSON.stringify(receipt))
   assert.equal((await s.hub.recentMessagesOf(ownerChat.chatId)).length, 2)
   const before = await s.hub.recentMessagesOf(ownerChat.chatId)
   assert.equal((await s.storage.get('chat_evidence', {})).length, 2)
@@ -207,13 +217,13 @@ test('运行中排队的下一人格不会改变上一轮回复的归属', async
   await Promise.all([first, second])
   const replies = await s.hub.recentMessagesOf(ownerChat.chatId)
   assert.ok(
-    replies.some((m) => m.role === 'assistant' && m.text === '<message>回复2</message>'),
+    replies.some((m) => m.role === 'assistant' && m.text === '回复2'),
     JSON.stringify(replies),
   )
   s.cfg.persona.current = 'paperboat'
   const original = await s.hub.recentMessagesOf(ownerChat.chatId)
-  assert.ok(original.some((m) => m.role === 'assistant' && m.text === '<message>回复1</message>'))
-  assert.ok(!original.some((m) => m.text === '<message>回复2</message>'))
+  assert.ok(original.some((m) => m.role === 'assistant' && m.text === '回复1'))
+  assert.ok(!original.some((m) => m.text === '回复2'))
 })
 
 test('真实群聊批次保存每条新消息的实际发送者', async (t) => {
@@ -363,6 +373,9 @@ test('损坏的忘记规则不恢复已忘记的档案', async (t) => {
   mkdirSync(join(s.root, 'conversation-context'), { recursive: true })
   writeFileSync(join(s.root, 'conversation-context', 'forgotten.json'), '{broken')
   const restored = await setup(t, { storage: s.storage, directory: s.root })
+  for (const day of restored.hub.chatLogDays()) {
+    assert.deepEqual(restored.hub.chatLogOf(day), [])
+  }
   await restored.send('Coffee约定')
   assert.doesNotMatch(restored.fake.turns.at(-1).userText, /八十八度/)
   await assert.rejects(() => restored.hub.recentMessagesOf(ownerChat.chatId))

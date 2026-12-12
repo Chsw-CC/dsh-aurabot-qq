@@ -166,7 +166,7 @@ export async function apply(ctx: PluginContext) {
         const ids = typeof actors === 'function' ? actors() : []
         return ids.length === 1 ? String(ids[0]) : ''
       }
-      const tools = [
+      const tools = sender() ? [
         ctx.defineTool({
           name: 'set_my_nickname',
           description: '在对方明确说出希望使用的称呼时，记录当前发言用户的昵称。',
@@ -185,7 +185,7 @@ export async function apply(ctx: PluginContext) {
             }
           },
         }),
-      ]
+      ] : []
       if (isOwnerRoom(ctx.root.config, chat.chatId))
         tools.push(
           ctx.defineTool({

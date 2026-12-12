@@ -228,7 +228,7 @@ export function createModuleCatalog({
                 level: 'full',
                 sessionId: '',
                 images: [],
-                actors: [],
+                actors: () => [],
               })
             : b
         for (const t of [].concat(r || [])) if (t?.name) names.add(withAuraToolPrefix(t.name))

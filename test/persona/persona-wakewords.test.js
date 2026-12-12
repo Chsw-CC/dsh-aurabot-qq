@@ -245,16 +245,13 @@ test('savePersona/readPersona/listPersonas 与面板接口保存并读取 wakeWo
   assert.deepEqual(listRes.list.find((item) => item.id === 'star').wakeWords, ['星绘', '阿星'])
 })
 
-test('内置人格卡补齐默认唤醒词，且未修改旧卡可升级、已修改旧卡保留', (t) => {
+test('内置人格卡带有默认唤醒词，刷新已修改的卡时保留自定义内容', (t) => {
   withTempDataDir(t)
   seedPersonas(true)
 
   const dafeiyu = readPersona('dafeiyu')
-  const xiaohui = readPersona('xiaohui')
-  const alice = readPersona('alice')
+  assert.equal(dafeiyu.name, '小鲸鱼')
   assert.deepEqual(dafeiyu.wakeWords, ['大肥鱼', '肥鱼', '鱼鱼', '鲸鱼', '小鲸鱼', 'DeepSeek娘'])
-  assert.deepEqual(xiaohui.wakeWords, ['小绘', '小绘精灵', '星绘', '绘绘', '星绘喵'])
-  assert.deepEqual(alice.wakeWords, ['爱丽丝', '天童爱丽丝', '勇者爱丽丝', 'Aris', 'Alice'])
 
   const customRaw =
     '---\nname: 大肥鱼\ntags: [自定义]\nwakeWords: [专属鱼]\n---\n\n我的自定义正文。\n'

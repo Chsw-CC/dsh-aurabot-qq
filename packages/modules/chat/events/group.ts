@@ -65,6 +65,33 @@ export function createGroupEvents(deps: GroupEventDeps) {
     })
   }
 
+  // Duplicate gateway deliveries must not wake a private turn twice.
+  const recalled = new Set<string>()
+  async function onRecall(ev) {
+    if (!ev.messageId || deps.isDisposed()) return
+    const bot = account()
+    const chat = chatOf(ev)
+    const actor = String(ev.operatorId || ev.userId || '')
+    if (
+      !actor || actor === bot.selfId ||
+      !acceptsInbound(deps.getConfig().inboundAccess, bot, {
+        type: chat.kind, channelId: String(ev.channelId), userId: actor,
+      })
+    ) return
+    const key = JSON.stringify([bot.selfId, chat.chatId, ev.messageId])
+    if (recalled.has(key)) return
+    recalled.add(key)
+    if (recalled.size > 512) recalled.delete(recalled.values().next().value!)
+    if (chat.kind !== 'private') return deps.recordNotice(ev)
+    if (actor !== chat.userId) return
+    const target = { platform: bot.platform, botId: bot.id, type: 'private', id: chat.userId }
+    return deps.onMessage({
+      trigger: 'message-deleted', deletedId: String(ev.messageId),
+      timestamp: ev.timestamp, bot, target, type: 'private',
+      channelId: ev.channelId, userId: chat.userId, elements: [],
+    })
+  }
+
   async function onPoke(ev) {
     if (deps.isDisposed()) return
     const self = account().selfId
@@ -106,6 +133,8 @@ export function createGroupEvents(deps: GroupEventDeps) {
     deps.log.info(`${chat.chatId}：${nickname} 戳了戳她`)
     await deps.onMessage({
       trigger: 'poke',
+      pokeTarget: self,
+      timestamp: ev.timestamp,
       authority: deps.authority?.(ev) ?? 0,
       target,
       bot: account(),
@@ -113,7 +142,7 @@ export function createGroupEvents(deps: GroupEventDeps) {
       channelId: ev.channelId,
       userId: poker,
       userName: nickname,
-      messageId: '0',
+      messageId: '',
       elements: [
         { type: 'at', attrs: { id: self } },
         {
@@ -124,5 +153,5 @@ export function createGroupEvents(deps: GroupEventDeps) {
     })
   }
 
-  return { onGroupFile, onPoke }
+  return { onGroupFile, onPoke, onRecall }
 }

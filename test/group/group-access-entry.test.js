@@ -1,7 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { clientBundleText, injectExports } from '../helpers/client-bundle.js'
-import { Script } from 'node:vm'
+import { clientBundleText, injectExports, PanelScript } from '../helpers/client-bundle.js'
 import { normalize } from '../../src/core/config/index.ts'
 const source = clientBundleText()
 const publicPanel = source.includes('function GroupPermissions(')
@@ -32,7 +31,7 @@ function fixture() {
       return [slots[i], (v) => (slots[i] = typeof v === 'function' ? v(slots[i]) : v)]
     },
   }
-  new Script(injectExports(source, `{ Entry: ${entry}, GroupOverrides }`)).runInNewContext({
+  new PanelScript(injectExports(source, `{ Entry: ${entry}, GroupOverrides }`)).runInNewContext({
     structuredClone,
     window: { __ModuleLoader__: { load: (v) => (loader = v) } },
   })

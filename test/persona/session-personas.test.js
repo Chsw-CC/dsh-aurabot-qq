@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createTransport } from '../../packages/app/runtime/transport.ts'
-import { currentPersona, personaNow, personaDataDir } from '../../src/persona/personas.ts'
+import { currentPersona, personaNow, personaDataDir, savePersona } from '../../src/persona/personas.ts'
 import { createMemoryStore } from '../helpers/memory-engine.js'
 import { removeSeededOwnerFacts } from '../../packages/modules/memory/owner-facts.ts'
 
@@ -19,6 +19,7 @@ test('同一位主人并发发来私聊和群聊，各自的提示词取对应�
     else process.env.AURABOT_DATA_DIR = previous
     rmSync(dir, { recursive: true, force: true })
   })
+  savePersona('xiaohui', { name: '小绘精灵', body: '来自星庇所。' })
   const bot = { platform: 'test-platform', id: 'agent-A', selfId: 'self' }
   const cfg = normalize({
     enabled: true,
@@ -66,7 +67,7 @@ test('同一位主人并发发来私聊和群聊，各自的提示词取对应�
     ),
   )
   assert.deepEqual(seen.map(([type, name]) => [type, name]).sort(), [
-    ['group', '大肥鱼'],
+    ['group', '小鲸鱼'],
     ['private', '小绘精灵'],
   ])
   assert.match(seen.find((row) => row[0] === 'private')[2], /星庇所/)
@@ -83,7 +84,7 @@ test('同一位主人并发发来私聊和群聊，各自的提示词取对应�
     userId: 'someone-else',
     content: '你叫什么名字？',
   })
-  assert.equal(seen.at(-1)[1], '大肥鱼')
+  assert.equal(seen.at(-1)[1], '小鲸鱼')
   const stores = new Map()
   const memory = (id) => {
     if (!stores.has(id)) {

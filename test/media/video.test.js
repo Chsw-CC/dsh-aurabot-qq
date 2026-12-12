@@ -309,14 +309,15 @@ test('失败时告诉对方', async () => {
 
 test('只有主人能生成，后台会话和没配好时没有工具，规则跟着开关走', async () => {
   const s = setup({ owner: false })
-  assert.equal((await s.get().execute({ prompt: 'x' })).ok, false)
+  assert.deepEqual(s.get(), [])
   assert.equal(s.calls.length, 0)
   assert.deepEqual(s.get({ chatId: 'system:x', kind: 'system' }), [])
   const off = setup({ active: false })
   assert.deepEqual(off.get(), [])
-  assert.match(s.get().description, /等待生成/)
-  s.bot.supports = (_cap, type) => type === 'group'
-  assert.deepEqual(s.get(), [])
+  const allowed = setup()
+  assert.match(allowed.get().description, /等待生成/)
+  allowed.bot.supports = (_cap, type) => type === 'group'
+  assert.deepEqual(allowed.get(), [])
 })
 
 test('一次只跑一段', async () => {

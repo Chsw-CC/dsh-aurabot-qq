@@ -2,8 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { setImmediate as flush } from 'node:timers/promises'
 import { normalize } from '../../src/core/config/index.ts'
-import { Script } from 'node:vm'
-import { clientBundleText, injectExports } from '../helpers/client-bundle.js'
+import { clientBundleText, injectExports, PanelScript } from '../helpers/client-bundle.js'
 
 const CLIENT = () =>
   injectExports(clientBundleText(), '{ panelTest: { AurabotPage, TABS, nativePages } }')
@@ -65,7 +64,7 @@ function makeReact() {
 
 function loadPanel(tab = 'overview') {
   const source = CLIENT()
-  const script = new Script(source, { filename: 'dist/client.js' })
+  const script = new PanelScript(source, { filename: 'dist/client.js' })
   const store = new Map([['aurabot.tab', tab]])
   const calls = []
   const intervals = []

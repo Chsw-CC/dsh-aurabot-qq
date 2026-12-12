@@ -2,9 +2,9 @@ import type { MessageQuery } from '../../../../src/types/adapter/bot.ts'
 import { createHash } from 'node:crypto'
 import { MessagingBot, mediaBlob, fallback } from '../../messaging.ts'
 import { audioVideo } from './audio.ts'
-import { Internal } from './protocol/internal.mjs'
-import { parameters } from './protocol/arguments.mjs'
-import { yunhuEmojiMap } from './protocol/emoji.mjs'
+import { Internal } from './protocol/internal.ts'
+import { parameters } from './protocol/arguments.ts'
+import { yunhuEmojiMap } from './protocol/emoji.ts'
 import { h } from '../../../../src/core/message/element/element.ts'
 
 export const qualified = (id: string) => (/^(private|group):/.test(id) ? id : 'group:' + id)
@@ -72,8 +72,9 @@ export class YunhuBot extends MessagingBot {
   getGuild(id: string) {
     return this.native.getGuild(id)
   }
-  getGuildMember(id: string, user: string) {
-    return this.native.getGuildMember(id, user)
+  async getGuildMember(id: string, user: string) {
+    const member = await this.native.getGuildMember(id, user)
+    return { ...member, user: member }
   }
   async getGuildPage(next?: string) {
     return this.native.getBotGroups(Number(next) || 1, 100)

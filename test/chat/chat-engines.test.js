@@ -33,12 +33,12 @@ test('插件的会话时间线排除已撤回消息及其他机器人的流水',
       chatLogOf: () => rows.splice(0),
       turnRunning: () => false,
       chatLogRevision: () => 0,
+      roomArrival: () => 7,
     }),
   })
-  assert.deepEqual(
-    engine.timeline.read(target, 'bot', 'persona').messages.map((row) => row.text),
-    ['可见'],
-  )
+  const timeline = engine.timeline.read(target, 'bot', 'persona')
+  assert.equal(timeline.arrival, 7)
+  assert.deepEqual(timeline.messages.map((row) => row.text), ['可见'])
 })
 
 test('插件创建后接入和移除引擎，聊天状态和本轮发起人随宿主更新', () => {

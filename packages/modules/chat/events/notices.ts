@@ -36,6 +36,8 @@ export function createNoticeHandler(deps: NoticeHandlerDeps) {
       faceName: deps.faces.nameOf,
     })
     if (!note) return
+    if (ev.action === 'recall' && ev.messageId)
+      note.text += ' ' + JSON.stringify({ type: 'message-deleted', messageId: String(ev.messageId) })
     await deps.logChat(note.chatId, '系统', `【系统】${note.text}`)
     deps.noticesFor.set(
       note.chatId,

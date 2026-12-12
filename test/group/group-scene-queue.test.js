@@ -67,7 +67,7 @@ function harness(t, { read, submit, history = [] } = {}) {
       queue.release(chat.chatId, turn)
     },
   })
-  function say(mid, uid, text, { image = false, waitMs = 5, sceneId = 'one', mode = 'must' } = {}) {
+  function say(mid, uid, text, { image = false, waitMs = 5, sceneId = 'one', mode = 'must', wake = true } = {}) {
     const row = {
       mid,
       uid,
@@ -75,6 +75,7 @@ function harness(t, { read, submit, history = [] } = {}) {
       text,
       t: Date.now(),
       sceneScope: scope,
+      wake,
       scene: { sceneId, kind: 'direct', reason: '被叫到', waitMs },
       media: image ? [photo] : [],
     }
@@ -288,4 +289,20 @@ test('无引用的单独呼叫可以看紧邻的本群裸图；已寻址、超�
     assert.deepEqual(result.speakers, ['甲'])
     assert.equal(result.images.length, 0)
   }
+})
+
+test('群聊同话题的普通补充不取消思考，另一位群友直接唤醒可以打断', async (t) => {
+  const hold = Promise.withResolvers()
+  const { say, tick, calls } = harness(t, {
+    submit: async (_turn, n) => { if (n === 1) await hold.promise },
+  })
+  say('1', '甲', '群里聊个话题', { mode: 'interject', wake: false })
+  await tick(5)
+  assert.equal(calls.length, 1)
+  say('2', '乙', '我也来聊聊', { mode: 'engaged', wake: false })
+  assert.equal(calls[0].turn.delivery.signal.aborted, false)
+  say('3', '丙', '@机器人 单独问你', { sceneId: 'second' })
+  assert.equal(calls[0].turn.delivery.signal.aborted, true)
+  hold.resolve()
+  await tick(1000)
 })

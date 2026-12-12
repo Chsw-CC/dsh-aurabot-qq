@@ -56,6 +56,7 @@ function mediaType(type: string, voiceEnabled: boolean) {
 
 export class QQOfficialBot extends Bot {
   readonly platform = 'qq'
+  readonly protocol = 'qq-official'
   declare readonly replyElements?: ReplyElements
   private readonly api: QQOpenApi
   private readonly voiceData?: QQOfficialBotInit['voiceData']

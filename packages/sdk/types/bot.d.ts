@@ -28,6 +28,7 @@ export interface ModuleSendOptions extends SendOptions {
 }
 
 export declare abstract class Bot {
+  readonly protocol?: string
   readonly replyElements?: ReplyElements
   readonly replyConstraints?: string
   readonly nativeActions?: readonly string[]

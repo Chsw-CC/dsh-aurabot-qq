@@ -51,11 +51,15 @@ test('群聊里这一轮说话的全是主人：能发到群里', async () => {
 
 test('群里主人和别人同处这一轮：拒绝，一条都不发', async () => {
   const s = setup({ kind: 'group', level: 'social', ownerAll: false })
-  const r = await s.tool.execute({ file: '/tmp/a.zip' })
+  assert.equal(s.tool, undefined)
+  let owner = true
+  const before = setup({ kind: 'group', level: 'social', hubOver: { turnSendersAllOwner: () => owner } })
+  owner = false
+  const r = await before.tool.execute({ file: '/tmp/a.zip' })
   assert.equal(r.ok, false)
   assert.match(r.message, /只有主人开口时才能发文件/)
-  assert.deepEqual(s.sent, [])
-  assert.deepEqual(s.images, [])
+  assert.deepEqual(before.sent, [])
+  assert.deepEqual(before.images, [])
 })
 
 test('别人私聊里根本没有这个工具', () => {
@@ -122,18 +126,23 @@ test('target 不在白名单里：拒绝', async () => {
 
 test('群里只有主人当轮可读图片文件；拒绝时不取文件、不查视觉', async () => {
   let reads = 0
+  let owner = false
   const hub = {
-    turnSendersAllOwner: () => false,
+    turnSendersAllOwner: () => owner,
     recentFiles: () => {
       reads++
       return []
     },
   }
-  const read = chatToolsFor({
+  const getTool = () => chatToolsFor({
     config: { allow: { private: [], groups: [] } },
     hub,
     where: { kind: 'group', level: 'social' },
   }).find((x) => x.name === 'aura-tool-read_file')
+  assert.equal(getTool(), undefined)
+  owner = true
+  const read = getTool()
+  owner = false
   const r = await read.execute({ name: 'a.jpg' })
   assert.equal(r.ok, false)
   assert.equal(reads, 0)

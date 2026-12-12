@@ -27,6 +27,7 @@ import {
   ensurePurposeSchedule,
   planNextFire,
   evaluatePurposeTick,
+  socialSkipReason,
   markPurposeDelivered,
   markPurposeSkip,
   applyPurposeOutcome,
@@ -76,6 +77,7 @@ export function createPurpose({
   memory,
   personaText,
   use,
+  socialRandom = Math.random,
   channel = undefined as OwnerChannel | undefined,
 }) {
   const moodOf = () => {
@@ -125,6 +127,7 @@ export function createPurpose({
     reminderList,
     intentionList,
     tickReminders,
+    tickAppointments,
     claimCare,
   } = createReminders({
     getConfig,
@@ -132,11 +135,31 @@ export function createPurpose({
     hub,
     purposeDir,
     channel,
+    intentionSkip: (greeting, now) => {
+      const config = purposeConfig(getConfig())
+      const state = loadState(config, now)
+      observeInbound(state, '')
+      const reason = inQuietHours(now, config)
+        ? 'quiet'
+        : socialSkipReason(state, now, socialRandom, greeting)
+      if (reason) markPurposeSkip(state, { now, reason })
+      saveState(state)
+      return reason
+    },
+    noteSocialDelivery: () => {
+      const state = loadState(purposeConfig(getConfig()))
+      state.lastSentAt = Date.now()
+      saveState(state)
+    },
     clean: (raw) => cleanPurposeMessages(raw, {}, getConfig()),
   })
 
-  function loadState(config, now = Date.now(), friend = '') {
-    const raw = readJson(stateFile(friend), null)
+  function loadState(
+    config,
+    now = Date.now(),
+    friend = '',
+    raw = readJson(stateFile(friend), null),
+  ) {
     const state = normalizePurposeState(raw, now)
     if (state.lastOutcome === 'pending') {
       state.lastOutcome = 'interrupted'
@@ -643,6 +666,14 @@ export function createPurpose({
       Date.now(),
       channel || friend ? 0 : hub.lastOwnerChatAt,
     )
+    observeInbound(state, friend)
+    const finishedAt = Date.now()
+    ensurePurposeDay(state, finishedAt)
+    const skip = force
+      ? ''
+      : inQuietHours(finishedAt, config)
+        ? 'quiet'
+        : socialSkipReason(state, finishedAt, socialRandom)
     const topicClosed = Boolean(
       draft &&
         (!text ||
@@ -654,7 +685,8 @@ export function createPurpose({
               Date.now(),
             ))),
     )
-    if (!text || topicClosed) {
+    if (skip) markPurposeSkip(state, { now: finishedAt, reason: skip })
+    if (skip || !text || topicClosed) {
       outcome = genError ? 'failed' : 'silent'
     } else {
       const live = getConfig()
@@ -705,7 +737,7 @@ export function createPurpose({
       config,
       outcome,
       text,
-      memo: following || care || topicClosed ? null : memo,
+      memo: following || care || topicClosed || skip ? null : memo,
       planned: picked.purpose,
     })
     if (!friend) reportMood(picked.purpose, outcome, memo, chatIdOf(cfg, friend))
@@ -809,7 +841,7 @@ export function createPurpose({
     chatIdOf,
     nudgeFile,
     recentInbound,
-    state,
+    socialRandom,
     getConfig,
     hub,
     log,
@@ -823,10 +855,21 @@ export function createPurpose({
     return enginePolicySource
   }
 
+  function observeInbound(state, friend) {
+    const at =
+      channel || friend ? recentInbound(getConfig(), friend, 1).at(-1)?.at : hub.lastOwnerChatAt
+    state.lastInboundAt = Math.max(state.lastInboundAt, Number(at) || 0)
+  }
+
   async function tickOne(cfg, config, friend = '') {
     const now = Date.now()
-    const state = loadState(config, now, friend)
-    if (!friend && (await maybeNudge(cfg, config, state, now))) return true
+    const saved = readJson(stateFile(friend), null)
+    const state = loadState(config, now, friend, saved)
+    observeInbound(state, friend)
+    if (!friend && (await maybeNudge(cfg, config, state, now))) {
+      saveState(state, friend)
+      return true
+    }
     if (channel ? channel.busy() : hub.systemSessionCooldown?.('purpose', { key: friend }))
       return false
     const env = {
@@ -838,6 +881,7 @@ export function createPurpose({
       busy: false,
       friendOk: true,
       budgetBlocked: false,
+      socialRandom,
       ownerIdleMs: now - lastPrivateAt(cfg, friend),
     }
     const verdict = evaluatePurposeTick({ now, config, state, env })
@@ -848,7 +892,14 @@ export function createPurpose({
           reason: verdict.reason,
           nextFireAt: verdict.nextFireAt || state.nextFireAt,
         })
-      saveState(state, friend)
+      if (
+        verdict.reason !== 'waiting' ||
+        saved?.nextFireAt !== state.nextFireAt ||
+        saved?.day !== state.day ||
+        saved?.lastInboundAt !== state.lastInboundAt ||
+        saved?.socialDay !== state.socialDay
+      )
+        saveState(state, friend)
       return false
     }
     await runOnce({ reason: friend ? '定时（白名单）' : '定时', config, state, friend })
@@ -1007,6 +1058,10 @@ export function createPurpose({
 
   return {
     tick,
+    tickAppointments: () => {
+      if (channel?.friend || isMuted?.(chatIdOf(getConfig()))) return false
+      return tickAppointments()
+    },
     fire,
     state,
     status,

@@ -4,9 +4,9 @@ import { isPrivateIp } from '../../../../src/core/net/index.ts'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { decoder } from './protocol/decoder/index.mjs'
-import { Internal } from './protocol/bot/internal.mjs'
-import { parameters } from './protocol/arguments.mjs'
+import { decoder } from './protocol/decoder/index.ts'
+import { Internal } from './protocol/bot/internal.ts'
+import { parameters } from './protocol/arguments.ts'
 import { h } from '../../../../src/core/message/element/element.ts'
 import type { AdapterRuntime } from '../../../../src/types/adapter/adapter.ts'
 import type { Message } from '../../../../src/types/adapter/bot.ts'
@@ -300,7 +300,7 @@ export function roseConnection(
         const channelId = data.channelId.replace(/^private:/, '')
         messages.delete(JSON.stringify([channelId, data.messageId]))
         runtime.emitEvent?.('message-deleted', {
-          channel: { id: channelId },
+          channel: { id: channelId, type: data.channelId.startsWith('private:') ? 1 : 0 },
           message: { id: data.messageId },
           user: { id: data.userId },
         })

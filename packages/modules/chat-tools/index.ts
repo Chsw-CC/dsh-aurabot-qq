@@ -1,4 +1,5 @@
 import { fileLimitBytes } from '../../../src/core/message/media/limits.ts'
+import { configForBot } from '../../../src/core/config/bot-overrides.ts'
 import { importWorkspaceFile } from './import-file.ts'
 import { groupOwnerTools } from '../../../src/chat/policy/rules/access.ts'
 import { authorizedGroup, receivesGroupMemory } from '../../../src/chat/memory-sharing.ts'
@@ -45,6 +46,11 @@ export function apply(ctx, config) {
       const bot = ctx.bots.get(target.botId, target.platform)
       if (!bot || bot.status !== 'online') return []
       const hub = ctx.chat.available ? ctx.chat : undefined
+      const maySend = () =>
+        chat.kind === 'group' ? ctx.turnFromOwner?.(sessionId) : level === 'full'
+      const mayReadFile = () =>
+        level === 'full' || ctx.turnFromOwner?.(sessionId) ||
+        groupOwnerTools(ctx.root.config, chat) === 'members'
       const canRecall = () => Boolean(hub && receivesGroupMemory(ctx.root.config, chat.chatId))
       const self = bot.selfId
       const sharedRow = (row) => {
@@ -144,7 +150,7 @@ export function apply(ctx, config) {
         }),
       ]
       tools.push(...chatListTools(ctx, { chat, target, bot, actors, session }))
-      if (session?.authority >= 4)
+      if (session?.authority >= 4 && session.platformTurn !== false && actors?.().length === 1)
         tools.push(
           defineTool({
             name: 'grant_user_authority',
@@ -249,7 +255,7 @@ export function apply(ctx, config) {
           },
         }),
       )
-      tools.push(
+      if (mayReadFile()) tools.push(
         defineTool({
           name: 'read_file',
           description: '读取当前聊天收到的文本文件或 JPG/PNG 图片文件；不填 name 读最新文件。',
@@ -261,11 +267,7 @@ export function apply(ctx, config) {
             return v.ok && v.image?.attachment ? [text, v.image] : [text]
           },
           execute: async ({ name }) => {
-            if (
-              level !== 'full' &&
-              !ctx.turnFromOwner(sessionId) &&
-              groupOwnerTools(ctx.root.config, chat) !== 'members'
-            )
+            if (!mayReadFile())
               return { ok: false, message: '当前会话没有读取附件的权限' }
             const list = hub.recentFiles(chat.chatId)
             if (!list.length)
@@ -290,7 +292,7 @@ export function apply(ctx, config) {
           },
         }),
       )
-      if (session?.authority >= 4 && ctx.root.config.files?.enabled)
+      if (session?.authority >= 4 && ctx.root.config.files?.enabled && ctx.turnFromOwner?.(sessionId))
         tools.push(
           defineTool({
             name: 'import_workspace_file',
@@ -308,7 +310,7 @@ export function apply(ctx, config) {
         )
 
       if (
-        (level === 'full' || chat.kind === 'group') &&
+        maySend() &&
         ctx.root.config.files?.enabled &&
         [target.type, 'private', 'group'].some(
           (type) => bot.supports?.('file', type) || bot.supports?.('image', type),
@@ -369,15 +371,22 @@ export function apply(ctx, config) {
           }),
         )
 
-      if (level === 'full' || chat.kind === 'group')
+      if (maySend()) {
+        const voice = configForBot<{ enabled?: boolean }>(ctx.root.config, 'voice', chat.chatId)
+        const tts = ctx.get?.('voice')
+        const canSpeak =
+          voice?.enabled &&
+          typeof tts?.speak === 'function' &&
+          ['private', 'group'].some((type) => bot.supports?.('voice', type)) &&
+          tts.configured?.(chat.chatId) !== false
         tools.push(
           defineTool({
             name: 'send_message',
             description: '向同账号下白名单内的其他私聊或群主动发消息（不用于回复当前聊天）。',
             properties: {
               target: str('private:用户ID 或 group:群ID'),
-              text: str('消息内容：普通消息用 <message>…</message>；voice=true 时只填纯正文'),
-              voice: bool('true 时发语音（仅影响本次）；以回执为准'),
+              text: str(canSpeak ? '普通消息用 <message>…</message>；voice=true 时只填纯正文' : '消息内容用 <message>…</message>'),
+              ...(canSpeak ? { voice: bool('true 时发语音（仅影响本次）；以回执为准') } : {}),
             },
             required: ['target', 'text'],
             execute: async ({ target: to, text, voice }) => {
@@ -468,6 +477,7 @@ export function apply(ctx, config) {
             },
           }),
         )
+      }
       const groupSettings = groupSettingsTool(ctx, { chat, sessionId, bot, target })
       if (groupSettings) tools.push(groupSettings)
       return tools

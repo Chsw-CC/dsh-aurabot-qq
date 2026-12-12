@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
+import type { ChatRequest } from './context.ts'
 import { moduleLabel, recordUsage, type RecordUsageOptions } from './usage.ts'
 
 const directDispatch = new AsyncLocalStorage<boolean>()
@@ -20,19 +21,19 @@ async function* meter<T extends { type?: string; usage?: Usage }>(
   }
 }
 
-export function modelProxy(llm, source: Attribution) {
+export function modelProxy(llm, source: Attribution, observeChat?: (request: ChatRequest) => void) {
   return {
-    stream: (params) =>
-      meter<any>(
-        directDispatch.run(true, () => llm.stream(params)),
-        source,
-      ),
+    stream: (params) => {
+      observeChat?.(params)
+      return meter<any>(directDispatch.run(true, () => llm.stream(params)), source)
+    },
   }
 }
 
 export function sessionStreamProxy(
   chatOfSession: (id: string) => string,
   parentOf?: (id: string) => string | undefined,
+  observeChat?: (request: ChatRequest) => void,
 ) {
   function owningChat(id?: string) {
     const seen = new Set<string>()
@@ -47,7 +48,9 @@ export function sessionStreamProxy(
     let chat: string | undefined
     if (!directDispatch.getStore()) {
       try {
-        chat = owningChat(options.sessionId)
+        chat = chatOfSession(options.sessionId)
+        if (chat && /^(private|group|channel):/.test(chat)) observeChat?.(options)
+        if (!chat) chat = owningChat(parentOf?.(options.sessionId))
       } catch {}
     }
     const upstream = next()

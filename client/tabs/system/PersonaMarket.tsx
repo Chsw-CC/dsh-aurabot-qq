@@ -1,6 +1,10 @@
 import React, { useEffect, useState } from '../../core/ui/react.ts'
 import { get, post } from '../../core/api/api.ts'
-import { parsePersonaFrontMatter } from '../../../src/persona/frontmatter.ts'
+import {
+  githubRawImageUrl,
+  normalizeReferenceImages,
+  parsePersonaFrontMatter,
+} from '../../../src/persona/frontmatter.ts'
 import { formatMarketUpdatedAt } from './market-time.ts'
 
 export function PersonaMarket({ toast, reload }) {
@@ -8,16 +12,12 @@ export function PersonaMarket({ toast, reload }) {
   const [preview, setPreview] = useState(null)
   const [busy, setBusy] = useState(false)
   const [search, setSearch] = useState('')
-  const [tag, setTag] = useState('')
   const [copy, setCopy] = useState(null)
-  const [saved, setSaved] = useState(null)
   async function load(force = false) {
     setBusy(true)
     try {
       const next = await get('/persona/market' + (force ? '?force=1' : ''))
       setMarket(next)
-      if (next.ok)
-        setTag((value) => (next.cards.some((card) => card.tags?.includes(value)) ? value : ''))
       setPreview(null)
     } finally {
       setBusy(false)
@@ -38,20 +38,20 @@ export function PersonaMarket({ toast, reload }) {
       setBusy(false)
     }
   }
-  async function select(card, localId?: string) {
+  async function download(card, localId?: string) {
     setBusy(true)
     try {
-      const activate = card.installed && localId === undefined
-      const result = activate
-        ? await post('/persona/use', { id: card.id })
-        : await post('/persona/market/install', { id: card.id, sha256: card.sha256, localId })
+      const result = await post('/persona/market/install', {
+        id: card.id,
+        sha256: card.sha256,
+        localId,
+      })
       if (!result.ok) {
         toast(result.message, 'err')
         return
       }
       setCopy(null)
-      setSaved(localId ? { id: localId, source: card.id } : null)
-      toast(activate ? result.message : '人格已下载，可以立即使用', 'ok')
+      toast(`已下载为 ${result.id}，可在人格插件中切换`, 'ok')
       await load()
       await reload()
     } finally {
@@ -61,10 +61,8 @@ export function PersonaMarket({ toast, reload }) {
   const term = search.trim().toLowerCase()
   const cards = market?.cards || []
   const updatedAtLabel = formatMarketUpdatedAt(market?.generatedAt)
-  const tags = Array.from(new Set<string>(cards.flatMap((card) => card.tags || [])))
   const visible = cards.filter(
     (card) =>
-      (!tag || card.tags?.includes(tag)) &&
       [card.name, card.id, card.description, ...(card.tags || [])]
         .join(' ')
         .toLowerCase()
@@ -83,6 +81,10 @@ export function PersonaMarket({ toast, reload }) {
   const hasGroupStyle =
     previewMeta?.minRecentMessages !== undefined ||
     previewMeta?.activeWindowSec !== undefined
+  const referenceImages = new Set(normalizeReferenceImages([
+    ...(previewMeta?.referenceImages || []),
+    ...(preview?.referenceImages || []),
+  ]).map(githubRawImageUrl))
   const previewBody = previewMeta?.body ?? preview?.raw ?? ''
   return (
     <section className="persona-square">
@@ -94,23 +96,10 @@ export function PersonaMarket({ toast, reload }) {
                 type="search"
                 className="ps-search"
                 aria-label="搜索人格"
-                placeholder="搜索名称、设定或标签…"
+                placeholder="搜索名称、简介或标签…"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
-              {tags.length > 0 && (
-                <select
-                  className="ps-select"
-                  aria-label="按标签筛选"
-                  value={tag}
-                  onChange={(e) => setTag(e.target.value)}
-                >
-                  <option value="">全部标签</option>
-                  {tags.map((value) => (
-                    <option key={value}>{value}</option>
-                  ))}
-                </select>
-              )}
             </div>
           )}
           <button type="button" className="ps-button" disabled={busy} onClick={() => load(true)}>
@@ -155,23 +144,11 @@ export function PersonaMarket({ toast, reload }) {
                   <button className="ps-link" disabled={busy} onClick={() => show(card)}>
                     查看原文
                   </button>
-                  {market.current === card.id && <span className="ps-status active">使用中</span>}
-                  {market.current !== card.id && (
-                    <button className="ps-button" disabled={busy} onClick={() => select(card)}>
-                      {card.installed ? '使用本机人格' : '下载人格'}
-                    </button>
-                  )}
+                  <button className="ps-button" disabled={busy} onClick={() => download(card)}>
+                    下载
+                  </button>
                 </div>
               </div>
-              {saved?.source === card.id && (
-                <button
-                  className="ps-button"
-                  disabled={busy}
-                  onClick={() => select({ id: saved.id, installed: true })}
-                >
-                  使用副本 {saved.id}
-                </button>
-              )}
             </article>
           ))}
         </div>
@@ -205,7 +182,7 @@ export function PersonaMarket({ toast, reload }) {
                   type="button"
                   className="ps-button primary"
                   disabled={busy || !copy.id.trim()}
-                  onClick={() => select(preview, copy.id.trim())}
+                  onClick={() => download(preview, copy.id.trim())}
                 >
                   保存副本
                 </button>
@@ -220,16 +197,14 @@ export function PersonaMarket({ toast, reload }) {
               </div>
             ) : (
               <div className="ps-actions">
-                {market?.current !== preview.id && (
-                  <button
-                    type="button"
-                    className="ps-button primary"
-                    disabled={busy}
-                    onClick={() => select(preview)}
-                  >
-                    {preview.installed ? '使用本机人格' : '下载人格'}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className="ps-button primary"
+                  disabled={busy}
+                  onClick={() => download(preview)}
+                >
+                  下载
+                </button>
                 {preview.installed && (
                   <button
                     type="button"
@@ -314,6 +289,18 @@ export function PersonaMarket({ toast, reload }) {
                 </div>
               )}
             </dl>
+            {referenceImages.size > 0 && (
+              <div className="ps-reference-images" role="group" aria-label="人设参考图">
+                {Array.from(referenceImages, (url, index) => (
+                  <img
+                    key={url}
+                    src={url}
+                    alt={`${previewName}人设参考图 ${index + 1}`}
+                    referrerPolicy="no-referrer"
+                  />
+                ))}
+              </div>
+            )}
             <div className="ps-body-card">
               <div className="ps-body-label">正文</div>
               <div className="ps-body-content">{previewBody}</div>

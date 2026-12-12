@@ -50,6 +50,10 @@ export const DEFAULT_CONFIG: PipelineConfig = {
   middlewareAfterCommand: false,
 }
 
+function matchesPrefix(text: string, prefix: string): boolean {
+  return text.startsWith(prefix) || (prefix === '/' && text.startsWith('／'))
+}
+
 interface Entry {
   name: string
   kind: 'middleware'
@@ -292,7 +296,7 @@ export class Pipeline {
     const text = String(content ?? '').trimStart()
     for (const prefix of this.config.commandPrefixes) {
       if (prefix === null) continue
-      if (prefix && text.startsWith(prefix)) {
+      if (prefix && matchesPrefix(text, prefix)) {
         const rest = text.slice(prefix.length).trimStart()
         const { command, args } = splitWord(rest)
         return { prefix, command, args }
@@ -452,7 +456,7 @@ export class Pipeline {
 
     for (const prefix of this.config.commandPrefixes) {
       if (!prefix) continue
-      if (!text.startsWith(prefix)) continue
+      if (!matchesPrefix(text, prefix)) continue
       const found = this.lookup(text.slice(prefix.length).trimStart(), session, filtered)
       if (found) return { ...found, prefixed: true }
     }

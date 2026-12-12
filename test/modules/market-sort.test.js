@@ -1,7 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { clientBundleText, injectExports } from '../helpers/client-bundle.js'
-import { Script } from 'node:vm'
+import { clientBundleText, injectExports, PanelScript } from '../helpers/client-bundle.js'
 import { readClientSource } from '../helpers/client-source.js'
 
 async function loadMarketTest(marketData) {
@@ -10,7 +9,7 @@ async function loadMarketTest(marketData) {
     '{ marketTest: { Market: PluginMarket, sortMarketModules, marketTimeOf } }',
   )
   let loader
-  new Script(source).runInNewContext({
+  new PanelScript(source).runInNewContext({
     window: {
       innerWidth: 1200,
       __ModuleLoader__: {

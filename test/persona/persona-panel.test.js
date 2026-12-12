@@ -7,14 +7,13 @@ import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Script } from 'node:vm'
 import { normalize } from '../../src/core/config/index.ts'
 import { createMemoryStore } from '../helpers/memory-engine.js'
 import { readMemoryState } from '../helpers/memory-state.js'
 import { startMockOneBot } from '../helpers/mock-onebot.js'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
 import { createConversationArchive } from '../../packages/modules/chat/recall.ts'
-import { clientBundleText, injectExports } from '../helpers/client-bundle.js'
+import { clientBundleText, injectExports, PanelScript } from '../helpers/client-bundle.js'
 import { cleanupDir } from '../helpers/cleanup.js'
 import { installMemory } from '../helpers/memory-plugin.js'
 
@@ -413,9 +412,9 @@ test('面板注册人物记忆及四个子页，旧人格页仍可访问', () =>
   const source = clientBundleText()
   const instrumented = injectExports(
     source,
-    '{ panelTest: { TABS, TAB_MODS, NAV_GROUPS, AurabotPage, PersonaMemory, PersonaFact, GistLine } }',
+    '{ panelTest: { TABS, TAB_MODS, NAV_GROUPS, nativePages, Persona, MemoryTab, PersonaMemory, PersonaFact, GistLine } }',
   )
-  const script = new Script(instrumented, { filename: 'dist/client.js' })
+  const script = new PanelScript(instrumented, { filename: 'dist/client.js' })
   const storage = new Map()
   const localStorage = {
     getItem: (key) => storage.get(key) ?? null,
@@ -472,15 +471,10 @@ test('面板注册人物记忆及四个子页，旧人格页仍可访问', () =>
   assert.ok(Array.from(panel.TAB_MODS.memory).includes('memory'))
   const self = panel.NAV_GROUPS.find((group) => group.id === 'self')
   assert.ok(!self.tabs.includes('persona'), 'self 组里不能再有 persona')
-  assert.match(source, /character: Persona/)
-
-  assert.ok(!/persona: PersonaMemory/.test(source))
-  assert.match(source, /memory: MemoryTab/)
-  assert.ok(
-    !source
-      .slice(source.indexOf('function Mood('), source.indexOf('const PERSON_FIELDS'))
-      .includes('ProfilesCard'),
-  )
+  assert.equal(panel.nativePages.character, panel.Persona)
+  assert.equal(panel.nativePages.memory, panel.MemoryTab)
+  assert.equal(panel.nativePages.persona, undefined)
+  assert.doesNotMatch(panel.nativePages.mood.toString(), /ProfilesCard/)
 
   const render = () => {
     hook = 0

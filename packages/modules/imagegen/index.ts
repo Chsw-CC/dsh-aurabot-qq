@@ -205,8 +205,13 @@ export function apply(ctx, config) {
     ]
   })
   ctx.tool(
-    ({ chat, sessionId, target }) =>
-      chat.kind !== 'system' && acceptsImage(target) && canDraw()
+    ({ chat, sessionId, target }) => {
+      const permitted = () =>
+        !ctx.root.config.imageGen.ownerOnly ||
+        ctx.turnFromOwner(sessionId) ||
+        (chat.kind === 'group' && hub.turnDirectFromOwner(sessionId)) ||
+        privateCapabilityAllowed(ctx.root.config, chat, 'image')
+      return chat.kind !== 'system' && acceptsImage(target) && canDraw() && permitted()
         ? defineTool({
             name: 'draw_image',
             description:
@@ -250,11 +255,6 @@ export function apply(ctx, config) {
               const cfg = ctx.root.config
               const bot = ctx.bots.get(target.botId, target.platform)
               const selfId = bot?.selfId
-              const permitted = () =>
-                !ctx.root.config.imageGen.ownerOnly ||
-                ctx.turnFromOwner(sessionId) ||
-                (chat.kind === 'group' && hub.turnDirectFromOwner(sessionId)) ||
-                privateCapabilityAllowed(ctx.root.config, chat, 'image')
               const current = () =>
                 ctx.scope.isActive &&
                 permitted() &&
@@ -567,7 +567,8 @@ export function apply(ctx, config) {
               return out
             },
           })
-        : [],
+        : []
+    },
     ['draw_image'],
   )
   return {

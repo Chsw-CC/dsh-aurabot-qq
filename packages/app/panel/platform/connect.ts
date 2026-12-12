@@ -4,10 +4,10 @@ import { type OwnerPairing } from '../../../../src/core/bot/owner-pairing.ts'
 import { discoverSatoriLogins, satoriEndpoints } from '../../../adapters/satori/src/client.ts'
 import { listPersonas } from '../../../../src/persona/personas.ts'
 import { randomUUID } from 'node:crypto'
-import { existsSync, rmSync } from 'node:fs'
-import { accountSessionFile } from './bilibili-session.ts'
-import { writeSession } from '../../../adapters/bilibili/src/session.ts'
-import { biliQrFailureMessage, startBiliQr } from '../../../adapters/bilibili/src/qr.ts'
+import { rmSync } from 'node:fs'
+import { accountFile, readSession, writeSession } from '../../../modules/bilibili/session.ts'
+import { biliQrFailureMessage, startBiliQr } from '../../../modules/bilibili/qr.ts'
+import { qrSessions } from '../../../qr-sessions.ts'
 import { qqScanSessions } from '../../../adapters/qq/qq-official/src/qr.ts'
 import { createNotRainMeowController } from '../../../adapters/qq/onebot-v11/src/notrainmeow.ts'
 import { redact } from '../../../../src/core/support/log/redact.ts'
@@ -52,7 +52,7 @@ export function registerConnectionRoutes({
   setConfig,
   onReloadError,
   qqScans = qqScanSessions(),
-  biliScans = qqScanSessions(startBiliQr, biliQrFailureMessage),
+  biliScans = qrSessions(startBiliQr, biliQrFailureMessage),
   notRainMeow,
 }: Options) {
   const nrm =
@@ -133,11 +133,13 @@ export function registerConnectionRoutes({
         const existing = rows.find((row) => row.instance === instance)
         if (existing) {
           if (!existing.platform) existing.platform = platform
+          existing.protocol ??= adapter.protocol
           continue
         }
         rows.push({
           instance,
           platform,
+          protocol: adapter.protocol,
           id: instance,
           selfId: '',
           status: 'offline',
@@ -444,12 +446,6 @@ export function registerConnectionRoutes({
       matchesScope: removedScope,
     })
     void botProfiles?.remove(instance)
-    if (id === 'adapter-bilibili') {
-      const uid = suffix
-        ? (record(rows.find((r) => String(r.id ?? r.name) === suffix)?.config).selfId ?? old.selfId)
-        : old.selfId
-      if (uid) rmSync(accountSessionFile(suffix || '', String(uid)), { force: true })
-    }
     await mods.sync()
     return { ok: true }
   })
@@ -713,25 +709,20 @@ export function registerConnectionRoutes({
         }
       }
     }
-    const file = sessionCookie && accountSessionFile(instance || '', String(input.selfId))
-    const newFile = file && !existsSync(file)
+    const file = sessionCookie && accountFile(String(input.selfId))
+    const previousCookie = file && readSession(file)
     if (file) writeSession(file, sessionCookie)
     try {
       if (!isDeepStrictEqual(cfg, next)) setConfig(next)
       else if (file || connections().some((row) => row.instance === key && row.status === 'error'))
         void mods.reload(key).catch(onReloadError)
     } catch (error) {
-      if (newFile) rmSync(file, { force: true })
+      if (file) {
+        if (previousCookie) writeSession(file, previousCookie)
+        else rmSync(file, { force: true })
+      }
       throw error
     }
-    if (file && revising) {
-      const previousUid = instance ? record(row?.config).selfId : old.selfId
-      if (previousUid && previousUid !== input.selfId)
-        rmSync(accountSessionFile(instance || '', String(previousUid)), {
-          force: true,
-        })
-    }
-
     if (typeof body.scanTicket === 'string' && body.phase !== 'connect')
       scanRoutes.find((route) => route.adapterId === id)?.scans.cancel(body.scanTicket)
     const bot = connections().find(

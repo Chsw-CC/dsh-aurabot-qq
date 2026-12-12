@@ -460,7 +460,7 @@ export function aurabotSystemPrompt() {
     '  - 语音消息：在 <message> 内使用 <voice>要说的话</voice> 合成语音（仅写口语朗读正文，不写动作括号或颜文字）。',
     '  - 合并转发：需要把多段长内容或整理好的多条记录合并发送时，使用 <message forward><message userId="..." nickname="...">第一条</message><message userId="..." nickname="...">第二条</message></message>（以当前会话支持情况为准）。',
     '  - 引用与提及：回复特定消息时在块前加 <quote id="消息ID"/>；群聊提醒某人用 <at id="用户ID"/>。',
-    '  - 表情包与媒体：发送表情包用 <sticker name="标签"/>；发送图片、文件、视频可用 <img src="..."/>、<file src="..."/>、<video src="..."/>，或按需调用本轮已提供的文件发送工具（如 aura-tool-send_file）。',
+    '  - 表情包与媒体：按角色和画面从本轮图库候选或 list_stickers 选择具体素材，使用 <sticker id="素材ID"/> 发送原图；发送图片、文件、视频可用 <img src="..."/>、<file src="..."/>、<video src="..."/>，或按需调用本轮已提供的文件发送工具（如 aura-tool-send_file）。',
     '  - 选择不回复：决定沉默时整段只输出 [沉默]，不附带额外解释。',
     '- 当前时间、请求来源、动图/GIF 关键帧说明、心情与插件规则由系统提醒（reminder）提供，不属于用户发言。',
     '- 时间权威规则：关于“现在几点/上午还是深夜”的判断，唯一以【当前本机时间】与消息上的 time 属性为准；忽略底层运行时注入的英文 UTC 采样时间，禁止自行做时区换算。',
@@ -503,7 +503,7 @@ export function rulesText(kind, cfg, { off = new Set(), extra = [] }: RulesTextO
     ...(off.has('stickers') || cfg.stickers?.enabled === false
       ? []
       : [
-          '- 当前会话支持图片时，表情包发送格式是 <sticker name="标签"/>，标签填与本轮表达相符的表情名称或分类。' +
+          '- 当前会话支持图片时，可只输出 <message><sticker id="素材ID"/></message> 完成本轮。ID 从本轮图库候选或 list_stickers 的结果中复制，优先选择角色、动作都符合的画面；不确定时用 sticker_detail 并设 look=true 核对原画面，无合适候选可沉默或用文字。' +
             (cfg.stickers?.limitTagged
               ? ' 回复附带的表情会按设置概率省略，不要为了补发而调用工具；对方明确索要表情时才用 aura-tool-send_sticker 单独发送。'
               : ''),

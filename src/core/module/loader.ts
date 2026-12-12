@@ -24,6 +24,7 @@ export interface ModuleDef {
   kind?: 'plugin' | 'adapter' | 'service'
 
   reusable?: boolean
+  protocol?: string
   filter?: boolean
   panel?: string | ((...args: any[]) => unknown)
   inject?: Dependencies

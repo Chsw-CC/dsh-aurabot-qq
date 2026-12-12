@@ -20,7 +20,11 @@ function buildTool({ config, localActive = false, external = null, bots } = {}) 
     tool: (fn) => {
       build = fn
     },
-    ...hostCtx({ bots, hub: {}, local: { active: (slot) => slot === 'image' && localActive } }),
+    ...hostCtx({
+      bots,
+      hub: { turnSendersAllOwner: () => true },
+      local: { active: (slot) => slot === 'image' && localActive },
+    }),
   })
   return (kind = 'private') =>
     build({

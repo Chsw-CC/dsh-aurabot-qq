@@ -164,6 +164,26 @@ export function createContributions(
     return claims.get(rec)?.get(builder)
   }
 
+  function registeredNames() {
+    const names = new Set<string>()
+    for (const rec of live.values()) {
+      for (const builder of rec.tools) {
+        const declared = builder.declaredNames
+        let active: Iterable<string> | undefined = registeredToolNames(rec, builder)
+        if (typeof declared === 'function') {
+          try {
+            active = declared()
+          } catch {
+            // A broken dynamic declaration must not discard the rest of the request statistics.
+          }
+        }
+        for (const name of active || []) names.add(withAuraToolPrefix(name))
+      }
+      for (const tool of rec.dshTools || []) names.add(withAuraToolPrefix(tool.name))
+    }
+    return names
+  }
+
   function validateTools(rec: ModuleRecord) {
     for (const builder of rec.tools) {
       const declared =
@@ -192,7 +212,7 @@ export function createContributions(
                   target,
                   sessionId: '',
                   images: [],
-                  actors: [],
+                  actors: () => [],
                 })
               : builder
         } catch {
@@ -312,6 +332,7 @@ export function createContributions(
     )
   return {
     toolCatalog,
+    registeredNames,
     registeredToolNames,
     validateTools,
     buildTools,

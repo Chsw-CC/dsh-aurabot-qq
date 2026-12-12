@@ -15,7 +15,8 @@ import { registerBackups } from './panel/system/backups.ts'
 import { registerLocalRoutes } from './panel/system/local.ts'
 import { registerConnectionRoutes } from './panel/platform/connect.ts'
 import { migrateBilibiliSessions } from './panel/platform/bilibili-session.ts'
-import { biliQrFailureMessage, startBiliQr } from '../adapters/bilibili/src/qr.ts'
+import { biliQrFailureMessage, startBiliQr } from '../modules/bilibili/qr.ts'
+import { qrSessions } from '../qr-sessions.ts'
 import { qqScanSessions } from '../adapters/qq/qq-official/src/qr.ts'
 import {
   createNotRainMeowController,
@@ -74,6 +75,7 @@ import { createMediaAccess } from '../../src/core/message/media/media.ts'
 import { prepareStorage } from '../../src/core/store/layout.ts'
 import { dataDir, ensureDir } from '../../src/core/store/index.ts'
 import { sessionStreamProxy } from '../../src/core/llm/usage/proxy.ts'
+import { createContextUsage } from '../../src/core/llm/usage/context.ts'
 import { initUsage, usageReport, closeUsage } from '../../src/core/llm/usage/usage.ts'
 import { createBotsAccessor } from '../../src/core/bot/instance/registry.ts'
 import { registerDebugRoutes } from './debug.ts'
@@ -374,8 +376,8 @@ export function apply(ctx) {
         if (message.userId !== bot.selfId) messageCounts.stats.bump('received')
         return gateway.beforeMessage(bot, message)
       },
-      beforeEvent: (event, data, bot) =>
-        mods?.has('chat') ? gateway.beforeEvent(event, data, bot) : undefined,
+      beforeEvent: (event, data, bot, enqueue) =>
+        mods?.has('chat') ? gateway.beforeEvent(event, data, bot, enqueue) : undefined,
       respond: (session) => {
         const claimed = mods?.has('chat') && gateway.respond(session, adapterRegistry)
         return claimed ? claimed.result : mods?.emitAsync('llm', session)
@@ -488,11 +490,13 @@ export function apply(ctx) {
   void migrateSessionTitles(ctx, getConfig, log).catch((error) =>
     log.warn('迁移会话标题失败：' + error.message),
   )
+  const contextUsage = createContextUsage(() => mods.registeredNames())
   ctx.on(
     'llm/stream',
     sessionStreamProxy(
       (id) => hub.chatOfSession(id),
       (id) => ctx.sessions?.get(id)?.header?.parentSession,
+      contextUsage.observe,
     ),
   )
   const http = createHttp({ ctx, getConfig, log, prefix: PREFIX, getMods: () => mods })
@@ -579,7 +583,7 @@ export function apply(ctx) {
       session.authority >= 4 &&
       directory.authority({ platform: session.platform, botId: session.bot.id }, session) >= 4,
     tools: (where) => mods.buildTools(where, true),
-    generate: (prompt, turn) => generate({ ...prompt, module: 'chat', turn }),
+    generate: (prompt, turn) => generate({ ...prompt, module: 'chat', turn, observeChat: contextUsage.observe }),
   })
   mods = createModules({
     ctx,
@@ -626,7 +630,7 @@ export function apply(ctx) {
   core.bridge = bridge
   core.modules = mods
   const qqScans = qqScanSessions()
-  const biliScans = qqScanSessions(startBiliQr, biliQrFailureMessage)
+  const biliScans = qrSessions(startBiliQr, biliQrFailureMessage)
   const notRainMeow = createNotRainMeowController({
     getGithubOptions: () => getConfig().github,
     log: logger.child('notrainmeow'),
@@ -1023,7 +1027,7 @@ export function apply(ctx) {
   route('/usage', async (req) => {
     const { range, from, to } = query(req)
     try {
-      return { ok: true, ...(await usageReport({ range, from, to })) }
+      return { ok: true, ...(await usageReport({ range, from, to })), latestContext: contextUsage.latest() }
     } catch (error) {
       return {
         ok: false,

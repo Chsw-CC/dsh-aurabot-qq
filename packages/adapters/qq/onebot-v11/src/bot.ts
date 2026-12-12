@@ -46,6 +46,7 @@ const pokeAttributes = {
 
 export class OneBotBot extends Bot {
   readonly platform = 'qq'
+  readonly protocol = 'onebot'
   readonly reactionFormat = 'qq-face'
   readonly replyConstraints =
     '合并转发请使用已有的转发 ID，例如 <message><message id="转发ID" forward/></message>。自行拼接的子消息只会按普通内容发送。'
@@ -77,10 +78,10 @@ export class OneBotBot extends Bot {
     { app_name?: string; name?: string; app_version?: string } | undefined
   >
   private loginGeneration = 0
-  private actions: readonly string[] = []
+  private actions?: readonly string[]
 
-  get nativeActions(): readonly string[] {
-    return this.status === 'online' ? this.actions : []
+  get nativeActions(): readonly string[] | undefined {
+    return this.status === 'online' ? this.actions : undefined
   }
 
   constructor(init: OneBotBotInit) {
@@ -130,13 +131,13 @@ export class OneBotBot extends Bot {
   markOnline(): void {
     this.loginGeneration++
     this.versionInfo = undefined
-    this.actions = []
+    this.actions = undefined
     this.state = 'online'
   }
 
   markOffline(reason?: string): void {
     this.loginGeneration++
-    this.actions = []
+    this.actions = undefined
     this.versionInfo = undefined
     this.state = 'offline'
     if (reason) this.lastError = reason
@@ -163,7 +164,7 @@ export class OneBotBot extends Bot {
     if (generation === this.loginGeneration && this.status === 'online') {
       this.actions = Array.isArray(names)
         ? names.filter((name): name is string => typeof name === 'string')
-        : []
+        : undefined
     }
   }
 

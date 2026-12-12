@@ -51,7 +51,7 @@ export function createTurnQueue({
     busy,
   } = turnGuard
   const { groupRefs, groupEngagedRun, groupInterjects, groupMusts } = groups
-  const activeGroupBatches = new WeakMap<object, any>()
+  const activeBatches = new WeakMap<object, any>()
 
   // Two scenes may reach the same model session in separate submissions. Record the
   // overlap on both batches while both exist. These identities can restrict tools
@@ -111,6 +111,7 @@ export function createTurnQueue({
     const sceneId = extra.groupEntry?.scene?.sceneId
     const sceneScope = extra.groupEntry?.sceneScope
     const sameScene = (batch) => batch?.sceneId === sceneId && batch?.sceneScope === sceneScope
+    let unsubmittedPrivate
     let interruptedGroup
     let submitted = false
     if (!chat.replyTo && isBusy(chat.chatId)) {
@@ -121,13 +122,16 @@ export function createTurnQueue({
         !activeToken.superseded &&
         (chat.kind === 'private' ||
           (sceneId
-            ? sameScene(activeToken)
+            ? (extra.groupEntry.wake ?? extra.groupEntry.scene.kind === 'direct') &&
+              activeToken.sceneScope === sceneScope
             : activeToken.replySenders?.has(String(senderId)) || mode === 'must'))
       if (canInterrupt) {
         if (sceneScope && sameScene(activeToken)) {
-          interruptedGroup = activeGroupBatches.get(activeToken)
+          interruptedGroup = activeBatches.get(activeToken)
           submitted = busySessions.has(chat.chatId)
         }
+        if (chat.kind === 'private' && !busySessions.has(chat.chatId))
+          unsubmittedPrivate = activeBatches.get(activeToken)
         activeToken.superseded = true
         activeToken.interrupted = true
         try {
@@ -160,6 +164,18 @@ export function createTurnQueue({
       firstAt: Date.now(),
       mode,
       count: 0,
+    }
+    if (unsubmittedPrivate) {
+      // The harness never saw this input. Preserve arrival order when restarting preparation.
+      p.texts.unshift(...unsubmittedPrivate.texts)
+      p.queryTexts.unshift(...unsubmittedPrivate.queryTexts)
+      p.images = [...unsubmittedPrivate.images, ...p.images].slice(0, mediaLimits(getConfig().media).maxImages)
+      p.turnNotes = [...new Set([...unsubmittedPrivate.turnNotes, ...p.turnNotes])]
+      p.messageIds = new Set([...unsubmittedPrivate.messageIds, ...p.messageIds])
+      p.sourceMessages = new Map([...unsubmittedPrivate.sourceMessages, ...p.sourceMessages])
+      for (const uid of unsubmittedPrivate.senders) p.senders.add(uid)
+      p.wantVoice ||= unsubmittedPrivate.wantVoice
+      p.count += unsubmittedPrivate.count
     }
     if (interruptedGroup) {
       // Once the harness has received a turn it may already have used tools or
@@ -452,7 +468,7 @@ export function createTurnQueue({
       delivery: new AbortController(),
     }
     busyTurns.set(chatId, turnToken)
-    if (p.sceneScope) activeGroupBatches.set(turnToken, p)
+    activeBatches.set(turnToken, p)
     busySessions.delete(chatId)
     clearRunning(chatId)
     busy.set(chatId, Date.now())

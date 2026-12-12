@@ -408,6 +408,18 @@ test('主人私聊「在吗」：建会话（完整权限 preset）、按两个 
   const agent = fake.agents.get(ws.sessionIds[0])
   assert.ok(!agent.tools.has('aura-tool-qq_send_qzone'), '空间工具只在安装社区包后可用')
   assert.ok(agent.tools.has('aura-tool-chat_whitelist'))
+  const tools = [...agent.tools.values()]
+  fake.emit('llm/stream', {
+    sessionId: ws.sessionIds[0],
+    messages: [{ role: 'user', content: '在吗' }],
+    system: '模拟聊天',
+    tools: [...tools, { name: 'shell', description: 'host' }],
+  }, async function* () {})
+  const sample = (await fake.call('/usage')).json().latestContext
+  assert.equal(sample.available, tools.filter((t) => t.name.startsWith('aura-tool-')).length)
+  assert.ok(sample.registered >= sample.available && sample.available > 0)
+  assert.ok(sample.toolTokens > 0 && sample.toolShare > 0 && sample.toolShare < 1)
+  assert.doesNotMatch(JSON.stringify(sample), /在吗|模拟聊天|shell/)
 })
 
 test('主人私聊处理中改口：新请求得到回复，已过时的结果不再投递', async () => {
@@ -512,14 +524,8 @@ test('群聊：没叫她不回；@她必回（群聊 preset，只有主人那一
   assert.deepEqual(reply[1], { type: 'at', data: { qq: '777' } }, '回复真实 @ 对方')
   const agent = fake.agents.get(turn.sessionId)
   assert.ok(!agent.tools.has('aura-tool-qq_send_qzone'), '群聊会话没有发空间这类主人工具')
-  assert.ok(
-    agent.tools.has('aura-tool-send_message'),
-    '群聊会话有跨聊天发送工具，但 execute 里只放行「这一轮说话的全是主人」',
-  )
-  assert.ok(
-    agent.tools.has('aura-tool-send_file'),
-    '群聊会话有发文件工具，但 execute 里只放行「这一轮说话的全是主人」',
-  )
+  assert.ok(!agent.tools.has('aura-tool-send_message'), '普通群友的请求不挂跨聊天发送工具')
+  assert.ok(!agent.tools.has('aura-tool-send_file'), '普通群友的请求不挂发文件工具')
 })
 
 test('群聊：叫名字（唤醒词）必回', async () => {
@@ -603,6 +609,11 @@ test('管理员用聊天工具暂停群聊，管理员再次发言时恢复', as
   await until(() => fake.turns.length > turns)
 })
 
+function groupTurnsSince(groupId, before) {
+  const sid = api.hub.sessions()[`group:${groupId}#qq/adapter-onebot`]?.sessionId
+  return fake.turns.slice(before).filter((turn) => turn.sessionId === sid)
+}
+
 test('群聊一段一回：好几个人连着 @ 她，她看完整段只回一次，提示词里有每个人的话', async () => {
   const before = fake.turns.length
   const at = (t) => [
@@ -613,9 +624,9 @@ test('群聊一段一回：好几个人连着 @ 她，她看完整段只回一�
   mock.push(grp('558', '702', at('第二个人说话'), '乙'))
   mock.push(grp('558', '703', text('第三个人没叫她'), '丙'))
   mock.push(grp('558', '704', at('第四个人说话'), '丁'))
-  await until(() => fake.turns.length > before)
+  await until(() => groupTurnsSince('558', before).length > 0, 20000)
   await sleep(1500)
-  const mine = fake.turns.slice(before).filter((t) => t.userText.includes('群聊'))
+  const mine = groupTurnsSince('558', before)
   assert.equal(mine.length, 1, '只交给她一次')
   for (const w of ['第一个人', '第二个人', '第三个人', '第四个人'])
     assert.ok(mine[0].userText.includes(w), w)
@@ -644,9 +655,9 @@ test('群聊：她还在回上一段时新来的消息先攒着，回完再一�
   mock.push(grp('558', '721', at('补充一句A'), '己'))
   mock.push(grp('558', '722', at('补充一句B'), '庚'))
   mock.push(grp('558', '723', at('补充一句C'), '辛'))
-  await until(() => fake.turns.length >= before + 2, 12000)
+  await until(() => groupTurnsSince('558', before).length >= 2, 20000)
   await sleep(1500)
-  const mine = fake.turns.slice(before).filter((t) => t.userText.includes('群聊'))
+  const mine = groupTurnsSince('558', before)
   assert.equal(mine.length, 2, '第一段一轮，她想的时候来的三条合成第二轮')
   assert.ok(['补充一句A', '补充一句B', '补充一句C'].every((w) => mine[1].userText.includes(w)))
 })
@@ -1063,7 +1074,11 @@ test('引用消息：群聊里也能看到被引用的内容', async () => {
   try {
     const before = fake.turns.length
     mock.push(
-      grp('557', OWNER, [{ type: 'reply', data: { id: '7101' } }, ...text('你看这个')], '主人'),
+      grp('557', OWNER, [
+        { type: 'reply', data: { id: '7101' } },
+        { type: 'at', data: { qq: BOT } },
+        ...text('你看这个'),
+      ], '主人'),
     )
     await until(
       () => fake.turns.slice(before).some((t) => /昨晚那把打得好/.test(String(t.userText))),

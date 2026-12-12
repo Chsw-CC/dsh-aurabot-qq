@@ -55,6 +55,7 @@ export function chatListTools(ctx, { chat, target, session, actors, bot }) {
   )
     return []
   if (ctx.root.config.whitelistLevel === 'off' || session?.authority !== 5) return []
+  if (session.platformTurn === false || new Set(actors?.() ?? []).size !== 1) return []
   const scope = { platform: target.platform, botId: target.botId }
   const self = bot.selfId
   const inGroup = target.type !== 'private'

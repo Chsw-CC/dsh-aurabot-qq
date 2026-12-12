@@ -176,6 +176,8 @@ export function createPurposeState(now = Date.now()) {
     version: PURPOSE_STATE_VERSION,
     day: localDateKey(now),
     countToday: 0,
+    socialDay: '',
+    lastInboundAt: 0,
     lastRunAt: 0,
     lastAttemptAt: 0,
     lastSentAt: 0,
@@ -260,6 +262,8 @@ export function normalizePurposeState(raw, now = Date.now()) {
   base.countToday = clampInt(raw.countToday, 0, 0, 99)
   base.lastRunAt = Number(raw.lastRunAt) || 0
   base.lastAttemptAt = Number(raw.lastAttemptAt) || 0
+  base.socialDay = ['open', 'rest'].includes(raw.socialDay) ? raw.socialDay : ''
+  base.lastInboundAt = Number(raw.lastInboundAt) || 0
   base.lastSentAt = Number(raw.lastSentAt) || 0
   base.lastOutcome = String(raw.lastOutcome ?? '').slice(0, 24)
   base.lastPurpose = clip(raw.lastPurpose, 120)
@@ -304,8 +308,40 @@ export function ensurePurposeDay(state, now = Date.now()) {
   if (state.day !== day) {
     state.day = day
     state.countToday = 0
+    state.socialDay = ''
   }
   return state
+}
+
+function spreadContactTime(start, config, random) {
+  const end = new Date(start)
+  const { hh, mm } = parseClock(config.quietStart)
+  end.setHours(hh, mm, 0, 0)
+  if (end.getTime() <= start) end.setDate(end.getDate() + 1)
+  const available =
+    config.quietStart === config.quietEnd ? 180 : Math.floor((end.getTime() - start) / MINUTE) - 1
+  const max = Math.max(0, Math.min(180, available))
+  const min = Math.min(15, max)
+  return start + (min + Math.floor(random() * (max - min + 1))) * MINUTE
+}
+
+function tomorrowContactTime(now, config, random) {
+  const midnight = new Date(now)
+  midnight.setHours(24, 0, 0, 0)
+  const start = midnight.getTime()
+  return spreadContactTime(
+    inQuietHours(start, config) ? quietEndAfter(start, config) : start,
+    config,
+    random,
+  )
+}
+
+export function socialSkipReason(state, now, random, greeting = true) {
+  if (greeting && state.lastInboundAt && localDateKey(state.lastInboundAt) === localDateKey(now))
+    return 'already-chatted'
+  if (state.lastSentAt && state.lastInboundAt < state.lastSentAt) return 'awaiting-reply'
+  if (!state.socialDay) state.socialDay = random() < 0.25 ? 'rest' : 'open'
+  return state.socialDay === 'rest' ? 'rest-day' : ''
 }
 
 export function ensurePurposeSchedule(
@@ -316,13 +352,21 @@ export function ensurePurposeSchedule(
     random = Math.random,
   }: EnsurePurposeScheduleOptions = {},
 ) {
+  const skip = state.lastSkip
+  if (
+    skip &&
+    ['quiet', 'daily-max'].includes(skip.reason) &&
+    config.quietStart !== config.quietEnd &&
+    state.nextFireAt === quietEndAfter(skip.at, config)
+  ) {
+    state.nextFireAt = spreadContactTime(state.nextFireAt, config, random)
+  }
   if (!state.nextFireAt) {
     let at = now + Math.max(MINUTE, Math.min(config.initialDelayMinMs, config.gapMinMs))
 
     const shift = bestReplyHourShift(at, state.replyHours)
     if (shift > 0) at += shift
-    if (inQuietHours(at, config))
-      at = quietEndAfter(at, config) + Math.round(random() * 20 * MINUTE)
+    if (inQuietHours(at, config)) at = spreadContactTime(quietEndAfter(at, config), config, random)
     state.nextFireAt = at
   }
   return state
@@ -405,7 +449,7 @@ export function planNextFire({
   const gap = Math.round(min + random() * (max - min))
   let at
   if (config.dailyMax > 0 && countToday >= config.dailyMax) {
-    at = nextDayStartAfter(now, config)
+    at = tomorrowContactTime(now, config, random)
   } else if (lastRunAt > 0) {
     at = lastRunAt + gap
 
@@ -419,7 +463,7 @@ export function planNextFire({
 
   const dayShift = bestReplyWeekdayShift(at, replyWeekday)
   if (dayShift > 0) at += dayShift
-  if (inQuietHours(at, config)) at = quietEndAfter(at, config) + Math.round(random() * 20 * MINUTE)
+  if (inQuietHours(at, config)) at = spreadContactTime(quietEndAfter(at, config), config, random)
   return at
 }
 
@@ -440,13 +484,22 @@ export function evaluatePurposeTick({
   if (env.dshReady === false) return waitUntil(now + 5 * MINUTE, 'dsh')
   if (env.paused === true) return waitUntil(now + 10 * MINUTE, 'paused')
   if (env.ownerAllowed === false) return waitUntil(now + HOUR, 'owner-not-allowed')
-  if (inQuietHours(now, config)) {
-    return waitUntil(quietEndAfter(now, config), 'quiet')
-  }
-  if (config.dailyMax > 0 && state.countToday >= config.dailyMax) {
-    return waitUntil(nextDayStartAfter(now, config), 'daily-max')
-  }
   if (state.nextFireAt && now < state.nextFireAt) return waitUntil(state.nextFireAt, 'waiting')
+  if (inQuietHours(now, config))
+    return waitUntil(spreadContactTime(quietEndAfter(now, config), config, random), 'quiet')
+  if (
+    state.nextFireAt &&
+    config.quietStart !== config.quietEnd &&
+    inQuietHours(now - 15 * MINUTE, config)
+  ) {
+    const start = quietEndAfter(now - 15 * MINUTE, config)
+    if (state.nextFireAt < start)
+      return waitUntil(spreadContactTime(start, config, random), 'quiet')
+  }
+  if (config.dailyMax > 0 && state.countToday >= config.dailyMax)
+    return waitUntil(tomorrowContactTime(now, config, random), 'daily-max')
+  const socialReason = socialSkipReason(state, now, env.socialRandom ?? random)
+  if (socialReason) return waitUntil(tomorrowContactTime(now, config, random), socialReason)
   if (env.busy === true) return waitUntil(now + 5 * MINUTE, 'busy')
   const idle = Number(env.ownerIdleMs)
   if (Number.isFinite(idle) && idle >= 0 && idle < config.idleThresholdMs) {

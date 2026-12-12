@@ -20,7 +20,10 @@
 .v2-item [aria-current=page]{color:var(--acc);font-weight:650}.v2-indicator{position:absolute;top:0;left:0;right:0;border-radius:8px;background:var(--acc-wash);pointer-events:none;transition:transform 130ms cubic-bezier(.25,1.25,.42,1),height 100ms,opacity 100ms}
 .v2-grip{visibility:hidden;position:absolute;right:2px;top:50%;transform:translateY(-50%);touch-action:none;cursor:grab;background:var(--panel);line-height:24px;border-radius:4px;padding:0 3px;z-index:1}
 .v2-item:hover>.v2-grip,.v2-group-head:hover>.v2-grip{visibility:visible}
-.v2-archive-grip{visibility:hidden;position:absolute;right:3px;top:50%;transform:translateY(-50%);display:inline-grid;place-items:center;width:22px;height:22px;min-height:22px;padding:0;border-radius:6px;background:var(--panel);color:var(--sub);cursor:grab;touch-action:none;z-index:2;flex:none}
+.v2-has-archive{gap:4px;padding-inline-end:6px}
+.v2-has-archive>button:first-child{flex:1;min-width:0;width:auto}
+.v2-has-archive>.ab-dot{margin-left:0}
+.v2-archive-grip{visibility:hidden;display:inline-grid;place-items:center;width:22px;height:22px;min-height:22px;padding:0;border-radius:6px;background:var(--panel);color:var(--sub);cursor:grab;touch-action:none;z-index:2;flex:none}
 .v2-archive-grip:active{cursor:grabbing}
 .v2-archive-grip svg{width:13px;height:13px;pointer-events:none}
 .v2-archive-grip:hover,.v2-archive-grip:focus-visible{color:var(--acc);background:var(--acc-wash);visibility:visible}

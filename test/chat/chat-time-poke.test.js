@@ -387,3 +387,91 @@ test('群聊戳完后紧接着追问，无需 @ 也能越过刹车和关闭插�
   await settle()
   assert.equal(s.fake.turns.length, 2, '群友互相追问不能误判成在叫她')
 })
+
+test('私聊第四条之后撤回第一条，保持输入顺序并拦下未送出的旧回答', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
+  const hold = deferred()
+  const inputs = []
+  const s = setup(t, { brain: async ({ inputText }) => {
+    inputs.push(inputText)
+    if (inputs.length === 1) {
+      await hold.promise
+      return '<message>过期的回答</message>'
+    }
+    return '<message>已调整</message>'
+  } })
+  const first = event('private', '第一条')
+  for (const ev of [first, event('private', '第二条'), event('private', '第三条')])
+    await s.hub.onMessage(ev)
+  t.mock.timers.tick(20001)
+  await until(() => inputs.length === 1)
+  await s.hub.onMessage(event('private', '第四条'))
+  const deletion = { action: 'recall', type: 'private', userId: OWNER, channelId: OWNER,
+    messageId: String(first.message_id), timestamp: Date.now() }
+  await s.hub.onNotice(deletion)
+  await s.hub.onNotice(deletion)
+  hold.resolve()
+  await settle()
+  t.mock.timers.tick(20001)
+  await until(() => inputs.length === 2 && s.sent().length > 0)
+  assert.match(inputs[0], /第一条[\s\S]*第二条[\s\S]*第三条/)
+  assert.match(inputs[1], /第四条[\s\S]*message-deleted/)
+  assert.equal(inputs[1].match(/message-deleted/g).length, 1)
+  assert.ok(inputs[1].includes('"messageId":"' + first.message_id + '"'))
+  assert.doesNotMatch(JSON.stringify(s.sent()), /过期的回答/)
+  assert.match(JSON.stringify(s.sent()), /已调整/)
+})
+
+test('群友互戳和撤回留到下轮，直接戳机器人打断尚未发送的回复', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
+  const hold = deferred()
+  const frames = []
+  const s = setup(t, { brain: async (frame) => {
+    frames.push(frame)
+    if (frames.length === 1) {
+      await hold.promise
+      return '<message>原回答</message>'
+    }
+    return '<message>戳到啦</message>'
+  } })
+  await s.hub.onMessage(event('group', '你在吗', [at]))
+  t.mock.timers.tick(20001)
+  await until(() => frames.length === 1)
+  const base = { type: 'group', userId: OWNER, channelId: GROUP }
+  await s.hub.onNotice({ ...base, action: 'poke', targetId: '900009' })
+  await s.hub.onNotice({ ...base, action: 'recall', messageId: 'earlier-1' })
+  assert.equal(frames.length, 1)
+  await s.hub.onPoke(poke('group'))
+  hold.resolve()
+  await settle()
+  t.mock.timers.tick(20001)
+  await until(() => frames.length === 2 && s.sent().length > 0)
+  assert.doesNotMatch(JSON.stringify(s.sent()), /原回答/)
+  assert.match(JSON.stringify(s.sent()), /戳到啦/)
+  const input = frames[1].text + frames[1].ctxText
+  assert.match(input, /戳/)
+  assert.match(input, /earlier-1/)
+  assert.match(input, /900009/)
+})
+
+test('仅群友撤回或互戳时，正在思考的回答仍能发出', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
+  const hold = deferred(), started = deferred()
+  const s = setup(t, { brain: async () => {
+    started.resolve()
+    await hold.promise
+    return '<message>原回答仍然有效</message>'
+  } })
+  await s.hub.onMessage(event('group', '你怎么看', [at]))
+  t.mock.timers.tick(20001)
+  await started.promise
+  const base = { type: 'group', userId: OWNER, channelId: GROUP }
+  await s.hub.onNotice({ ...base, action: 'poke', targetId: '900009' })
+  await s.hub.onNotice({ ...base, action: 'recall', messageId: 'unrelated' })
+  hold.resolve()
+  await until(() => s.sent().length === 1)
+  assert.match(JSON.stringify(s.sent()), /原回答仍然有效/)
+  t.mock.timers.tick(20001)
+  await settle()
+  assert.equal(s.fake.turns.length, 1)
+})

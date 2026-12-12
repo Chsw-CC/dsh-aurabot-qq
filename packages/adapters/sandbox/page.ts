@@ -23,7 +23,10 @@ const assets = new Map([
   ['/index.html', ['index.html', 'text/html']],
   ['/chat.css', ['chat.css', 'text/css']],
   ['/chat.js', [source ? 'chat.ts' : 'chat.js', 'text/javascript']],
-  ['/microphone-worklet.mjs', ['microphone-worklet.mjs', 'text/javascript']],
+  [
+    '/microphone-worklet.mjs',
+    [source ? 'microphone-worklet.ts' : 'microphone-worklet.mjs', 'text/javascript'],
+  ],
   ['/markdown-it.js', ['markdown-it.min.js', 'text/javascript']],
 ])
 

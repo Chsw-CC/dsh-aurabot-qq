@@ -3,14 +3,14 @@ import test from 'node:test'
 import { apply, Config } from '../../packages/modules/owner-commands/index.ts'
 import { schemaDefaults } from '../../src/core/config/shape/schema.ts'
 
-test('主人命令默认只提供工具，执行时重新校验当前权限', async () => {
+test('群名单指令默认限主人，管理工具执行时重新校验当前权限', async () => {
   const registered = []
   let build
   const ctx = {
     config: schemaDefaults(Config),
     provide() {},
-    command(name) {
-      registered.push(name)
+    command(name, description, options) {
+      return { action: (handler) => registered.push({ name, options, handler }) }
     },
     tool: (fn) => {
       build = fn
@@ -22,7 +22,13 @@ test('主人命令默认只提供工具，执行时重新校验当前权限', as
     get: () => null,
   }
   apply(ctx)
-  assert.deepEqual(registered, [])
+  assert.deepEqual(registered.map((entry) => entry.name).sort(), [
+    '将此群移出黑名单', '将此群移出白名单', '将此群添加至白名单', '将此群添加至黑名单',
+  ].sort())
+  for (const { options, handler } of registered) {
+    assert.equal(options.authority, 5)
+    assert.equal(typeof handler, 'function')
+  }
   assert.deepEqual(Object.keys(ctx.config).sort(), ['help', 'inspect', 'mood', 'state'])
   const session = { authority: 3 }
   const where = {

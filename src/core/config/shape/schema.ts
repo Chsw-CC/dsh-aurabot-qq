@@ -162,7 +162,7 @@ function hasBadge(schema: AnySchema, text: string): boolean {
 }
 
 function installExtensions() {
-  if ((Schemastery as any)[kAuraExtended]) return
+  if ((Schemastery as any)[kAuraExtended]) return Schemastery
   ;(Schemastery as any)[kAuraExtended] = true
 
   Schemastery.prototype.title = function title(label: string) {

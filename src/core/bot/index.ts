@@ -63,6 +63,7 @@ export class UnsupportedApiError extends Error {
 }
 
 export abstract class Bot implements BotLike {
+  declare readonly protocol?: string
   declare readonly replyElements?: ReplyElements
   declare readonly replyConstraints?: string
   abstract readonly id: string

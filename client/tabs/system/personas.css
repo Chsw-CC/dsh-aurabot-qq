@@ -49,12 +49,11 @@
 .ps-updated { margin: -8px 0 16px; font-size: 13px; color: var(--ps-muted); }
 .persona-square .ps-heading h2 { margin: 0; font-size: clamp(22px, 3vw, 30px); letter-spacing: -.035em; color: inherit; }
 .ps-tools { margin-bottom: 20px; }
-.persona-square .ps-search, .persona-square .ps-select {
+.persona-square .ps-search {
   color: var(--ps-ink); background: var(--ps-paper); border: 1px solid var(--ps-line); border-radius: 9px;
   font: inherit; padding: 9px 12px; min-width: 0; box-sizing: border-box;
 }
 .ps-search { flex: 1 1 210px; }
-.ps-select { max-width: 100%; }
 .ps-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 320px),1fr)); gap: 18px; }
 .persona-square .ps-card {
   display: flex; flex-direction: column; gap: 14px; padding: clamp(16px, 2vw, 24px); margin: 0;
@@ -132,6 +131,20 @@
 }
 .ps-empty { color: var(--ps-muted); }
 .ps-wake-tag { color: var(--ps-ink); background: var(--ps-soft); }
+.ps-reference-images {
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+  height: clamp(72px, 16vh, 128px);
+  overflow-x: auto;
+}
+.ps-reference-images img {
+  height: 100%;
+  width: 148px;
+  max-width: 100%;
+  flex: none;
+  object-fit: contain;
+}
 .ps-body-card {
   border: 1px solid var(--ps-line);
   border-radius: 12px;
@@ -170,6 +183,5 @@
   .ab-market-tab { font-size: 20px; }
   .ps-tools { gap: 8px; }
   .ps-search { flex-basis: 155px; }
-  .ps-select { max-width: 44%; }
   .ps-grid { gap: 12px; }
 }

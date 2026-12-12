@@ -158,6 +158,9 @@
 .ab-root .v2-nav .v2-community{border-radius:5px;background:var(--t-tint)}
 .ab-root .v2-nav .v2-grip{background:var(--canvas);color:var(--dim)}
 .ab-root .v2-nav .v2-archive-grip{width:22px;height:22px;min-height:22px;padding:0;background:var(--canvas);color:var(--dim);border-radius:6px}
+@media (hover:none), (pointer:coarse) {
+  .ab-root .v2-nav .v2-archive-grip{visibility:visible;width:36px;height:36px}
+}
 .ab-root .v2-nav .v2-archive-grip:hover{background:var(--acc-wash);color:var(--acc)}
 .ab-root .v2-nav .v2-archive-count{background:var(--t-tint);color:var(--sub)}
 .ab-root .v2-nav footer{display:flex;align-items:center;gap:6px;border-top:1px solid var(--t-line);margin-top:4px;padding:10px 2px 6px}

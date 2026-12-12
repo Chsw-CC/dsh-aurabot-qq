@@ -6,6 +6,7 @@ export function chatToolsFor({
   hub = {},
   bot = {},
   realBot,
+  services = {},
   where = {},
   ownerTurn,
   logger,
@@ -13,6 +14,7 @@ export function chatToolsFor({
 } = {}) {
   let build
   const ctx = {
+    get: (name) => services[name],
     bots: {
       get: () =>
         realBot || {

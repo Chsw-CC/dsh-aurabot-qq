@@ -4,15 +4,14 @@ import assert from 'node:assert/strict'
 import { readFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Script } from 'node:vm'
 import { normalize, mergeFromPanel, saveConfig, loadConfig } from '../../src/core/config/index.ts'
-import { clientBundleText, injectExports } from '../helpers/client-bundle.js'
+import { clientBundleText, injectExports, PanelScript } from '../helpers/client-bundle.js'
 
 const label = '使用学来的语气与相处建议'
 function harness(initial) {
   const source = clientBundleText()
   let loader
-  new Script(injectExports(source, '{ styleTest: Mood }')).runInNewContext({
+  new PanelScript(injectExports(source, '{ styleTest: Mood }')).runInNewContext({
     window: {
       __ModuleLoader__: {
         load: (value) => {

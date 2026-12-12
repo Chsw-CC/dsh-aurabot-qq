@@ -1002,6 +1002,8 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
     } catch (e) {}
   }
   const titles = edit ? edit.secs.map((s) => s.title) : []
+  const personaLabel = (p) =>
+    list.some((other) => other.id !== p.id && other.name === p.name) ? `${p.name}（${p.id}）` : p.name
   const suggest = PSEC_SUGGEST.filter((t) => !titles.includes(t))
   return (
     <div className="ab-persona">
@@ -1018,7 +1020,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
           >
             {list.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.name}
+                {personaLabel(p)}
               </option>
             ))}
           </select>
@@ -1046,7 +1048,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
             }}
           >
             <div className="nm">
-              {p.name}
+              {personaLabel(p)}
               {p.id === current ? <span className="ab-badge">默认</span> : null}
             </div>
             <div className="tg">{(p.tags || []).join(' · ') || p.id + ' · ' + p.chars + ' 字'}</div>

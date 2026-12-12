@@ -429,7 +429,7 @@ test('缺少人设时行为不变；权限先于读图；只有文字也可画�
   )
   assert.match(requests[1].prompt, /红色裙子/)
   const denied = setup(cfgOf(), { owner: false })
-  assert.equal((await denied.tool.execute({ prompt: '散步', image: 'self' })).ok, false)
+  assert.deepEqual(denied.tool, [])
   assert.equal(denied.reads(), 0)
   assert.equal(requests.length, 2)
   const onlyImage = setup(cfgOf({ img2img: false }), { look: { image: PNG } })

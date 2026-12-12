@@ -8,6 +8,14 @@
 .ab-usage .ab-seg{margin-bottom:16px}
 .ab-usage-body{container:ab-usage / inline-size;display:grid;gap:18px}
 .ab-usage-body>small{line-height:1.5}
+.ab-usage-context{container-type:inline-size;margin-top:18px;padding-top:16px;border-top:1px solid var(--t-line,rgb(0 0 0 / .08))}
+.ab-usage-context header{display:flex;align-items:baseline;justify-content:space-between;gap:4px 12px;flex-wrap:wrap;font-size:14px}
+.ab-usage-context time,.ab-usage-context dt{font-size:12px;color:var(--sub)}
+.ab-usage-context dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 8px;margin:14px 0}
+.ab-usage-context dd{margin:3px 0 0;color:var(--ink);font-size:18px;font-weight:650;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.ab-usage-context dl>div:nth-child(3) dd{color:var(--acc)}
+.ab-usage-context small{display:block;margin-top:10px;line-height:1.55}
+@container (max-width:310px){.ab-usage-context dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 /* 构成环 */
 .ab-usage-mix{display:flex;align-items:center;gap:22px}

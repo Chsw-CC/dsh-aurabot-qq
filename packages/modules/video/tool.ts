@@ -90,6 +90,25 @@ export function registerVideoTool(
       const bot = ctx.bots.get(target.botId, target.platform)
       if (!bot || (!bot.supports('video', target.type) && !bot.supports('file', target.type)))
         return []
+      const senders = turnActors?.() || []
+      const actors: string[] = senders.length
+        ? senders.map(String)
+        : [String(chat.userId || '')]
+      const allowed = () =>
+        (actors.length &&
+          actors.every(
+            (id) =>
+              ctx.services
+                .get('identity-directory')
+                ?.level({
+                  kind: 'user',
+                  id: id,
+                  platform: target.platform,
+                  botId: target.botId,
+                }) >= 4,
+          )) ||
+        Boolean(delegated?.('video'))
+      if (!allowed() || bot.status !== 'online') return []
       const self = bot.selfId
       const key = room(target, self)
       return defineTool({
@@ -106,24 +125,6 @@ export function registerVideoTool(
           if (!text) return { ok: false, message: '缺少画面描述' }
           if (!bot.supports('video', target.type) && !bot.supports('file', target.type))
             return { ok: false, message: '目标会话不支持发送视频或文件。' }
-          const senders = turnActors?.() || []
-          const actors: string[] = senders.length
-            ? senders.map(String)
-            : [String(chat.userId || '')]
-          const allowed = () =>
-            (actors.length &&
-              actors.every(
-                (id) =>
-                  ctx.services
-                    .get('identity-directory')
-                    ?.level({
-                      kind: 'user',
-                      id: id,
-                      platform: target.platform,
-                      botId: target.botId,
-                    }) >= 4,
-              )) ||
-            Boolean(delegated?.('video'))
           const current = () =>
             Boolean(
               ctx.scope.isActive &&

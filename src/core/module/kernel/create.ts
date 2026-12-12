@@ -304,6 +304,7 @@ export function createModules({
   }
   const {
     toolCatalog,
+    registeredNames,
     registeredToolNames,
     validateTools,
     buildTools,
@@ -1477,6 +1478,7 @@ export function createModules({
     },
     switchDatabase,
     toolCatalog: () => toolCatalog(core.bots?.list() || []),
+    registeredNames,
     builtinInventory,
     setBuiltinInstalled,
     testService: probes.test,

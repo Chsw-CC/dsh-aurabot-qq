@@ -1,4 +1,3 @@
-import { createHash, randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Schema } from '../../../../src/core/config/shape/schema.ts'
 import { h } from '../../../../src/core/message/element/element.ts'
@@ -7,12 +6,13 @@ import type { PluginContext } from '../../../../src/types/plugin/ctx.ts'
 
 import type { Capability, Message, MessageQuery } from '../../../../src/types/adapter/bot.ts'
 import { unreadDirectMessages } from './dm.ts'
-import { biliNative } from './native.ts'
+import type { biliNative } from '../../../modules/bilibili/native.ts'
+import type { BilibiliProvider } from '../../../modules/bilibili/service.ts'
 import { commentChannel, parseResponse, videoChannel } from './comments.ts'
-import { readSession, sessionFile } from './session.ts'
 
 export const name = 'adapter-bilibili'
 export const usage = '在控制台扫码登录哔哩哔哩账号，再设置消息和评论通知的轮询间隔。'
+export const inject = ['bilibili']
 export const kind = 'adapter'
 export const reusable = true
 export const reloadOnConfig = true
@@ -35,13 +35,6 @@ export const config = Schema.object({
   pollFailureThreshold: Schema.natural().min(1).default(10),
   pollAutoShutdownThreshold: Schema.natural().min(1).default(30),
 })
-
-const api = 'https://api.bilibili.com'
-const im = 'https://api.vc.bilibili.com'
-const mix = [
-  46, 47, 18, 2, 53, 8, 23, 32, 15, 50, 10, 31, 58, 3, 45, 35, 27, 43, 5, 49, 33, 9, 42, 19, 29, 28,
-  14, 39, 12, 38, 41, 13,
-]
 
 function privateUid(target: string) {
   const id = target.replace(/^private:/, '')
@@ -132,97 +125,21 @@ export async function apply(ctx: PluginContext, cfg) {
       platform: 'bilibili',
       events: ['message-created'],
       async connect(_, runtime) {
-        const cookie = readSession(sessionFile(ctx.dataDir(), String(cfg.selfId)))
-        if (!cookie) throw Error('未找到哔哩哔哩登录缓存，请重新扫码')
-        const signal = runtime.signal ? AbortSignal.any([stop.signal, runtime.signal]) : stop.signal
-        const deadline = () => AbortSignal.any([signal, AbortSignal.timeout(cfg.requestTimeout)])
-        async function request(url: string, body?: URLSearchParams | FormData) {
-          const res = await fetch(url, {
-            method: body ? 'POST' : 'GET',
-            body,
-            signal: deadline(),
-            redirect: 'error',
-            headers: {
-              Cookie: cookie,
-              Referer: 'https://message.bilibili.com/',
-              Origin: 'https://message.bilibili.com',
-              'User-Agent': 'Mozilla/5.0',
-            },
-          })
-          const retryAfter = Number(res.headers.get('retry-after')) || 0
-          if (!res.ok) throw Object.assign(Error('哔哩哔哩 HTTP ' + res.status), { retryAfter })
-          const result = parseResponse(await res.text())
-          if (result.code !== 0)
-            throw Object.assign(Error('哔哩哔哩 API 返回 ' + result.code), {
-              apiCode: result.code,
-              retryAfter,
-            })
-          return result.data
-        }
-        const nav = () => request(api + '/x/web-interface/nav')
-        let info = await nav()
-        if (!info.isLogin || String(info.mid) !== String(cfg.selfId))
-          throw Error('扫码账号与登录 UID 不一致，请重新扫码')
-        let keyTime = Date.now()
-        const uid = String(info.mid)
-        const device = randomUUID().toUpperCase()
-        const csrf = /(?:^|;\s*)bili_jct=([^;]+)/.exec(cookie)?.[1]
-        if (!csrf) throw Error('扫码凭据缺少 CSRF，请重新扫码')
-        async function sign(values: Record<string, any>) {
-          if (Date.now() - keyTime > 3600000) {
-            info = await nav()
-            keyTime = Date.now()
-          }
-          const keys = [info.wbi_img.img_url, info.wbi_img.sub_url]
-            .map((url) => new URL(url).pathname.split('/').pop()!.split('.')[0])
-            .join('')
-          const params = new URLSearchParams({
-            ...values,
-            wts: String(Math.floor(Date.now() / 1000)),
-          })
-          params.sort()
-          params.set(
-            'w_rid',
-            createHash('md5')
-              .update(
-                Array.from(
-                  params,
-                  ([k, v]) =>
-                    encodeURIComponent(k) + '=' + encodeURIComponent(v.replace(/[!'()*]/g, '')),
-                ).join('&') + mix.map((i) => keys[i]).join(''),
-              )
-              .digest('hex'),
-          )
-          return { wts: params.get('wts'), w_rid: params.get('w_rid') }
-        }
-        async function send(id: string, type: string, content: object | string) {
-          const base = { w_sender_uid: uid, w_receiver_id: id, w_dev_id: device }
-          const params = new URLSearchParams({ ...base, ...(await sign(base)) })
-          const body = new URLSearchParams({
-            build: '0',
-            mobi_app: 'web',
-            csrf: csrf!,
-            csrf_token: csrf!,
-          })
-          for (const [k, v] of Object.entries({
-            sender_uid: uid,
-            receiver_id: id,
-            receiver_type: '1',
-            msg_type: type,
-            msg_status: '0',
-            content: typeof content === 'string' ? content : JSON.stringify(content),
-            timestamp: params.get('wts')!,
-            dev_id: device,
-            new_face_version: '1',
-          }))
-            body.set('msg[' + k + ']', v)
-          return (await request(im + '/web_im/v1/web_im/send_msg?' + params, body)).msg_key
-        }
+        const adapterSignal = runtime.signal
+          ? AbortSignal.any([stop.signal, runtime.signal])
+          : stop.signal
+        const provider = ctx.require<BilibiliProvider>('bilibili')
+        const account = await provider.connect(
+          String(cfg.selfId),
+          adapterSignal,
+          cfg.requestTimeout,
+        )
+        const { uid, deadline, signal } = account
+        signal.throwIfAborted()
         const comments = commentChannel({
           file: ctx.dataDir('adapter', name, uid + '.comments.sqlite'),
           uid,
-          csrf,
-          request,
+          api: account.comments,
           runtime,
           signal,
           ignoreOffline: cfg.ignoreOfflineMessages,
@@ -232,7 +149,7 @@ export async function apply(ctx: PluginContext, cfg) {
           'bilibili',
           ctx.instanceId,
           uid,
-          info.uname,
+          account.name,
           ['text', 'image'],
           async (target, direct, elements, options) => {
             if (!direct && videoChannel(target))
@@ -242,7 +159,7 @@ export async function apply(ctx: PluginContext, cfg) {
               last: string | undefined
             async function flush() {
               if (text) {
-                last = await send(id, '1', { content: text })
+                last = await account.messages.sendText(id, text)
                 text = ''
               }
             }
@@ -254,35 +171,23 @@ export async function apply(ctx: PluginContext, cfg) {
               await flush()
               const src = String(e.attrs.url || e.attrs.src || e.attrs.file || '')
               const blob = await mediaBlob(src, deadline())
-              const form = new FormData()
-              form.append('file_up', blob, 'image.' + (blob.type.split('/')[1] || 'png'))
-              form.append('biz', 'im')
-              form.append('csrf', csrf)
-              const img = await request(api + '/x/dynamic/feed/draw/upload_bfs', form)
-              last = await send(id, '2', {
-                url: img.image_url,
-                width: img.image_width,
-                height: img.image_height,
-                size: img.img_size ?? Math.ceil(blob.size / 1024),
-                original: 1,
-              })
+              last = await account.messages.sendImage(id, blob)
             }
             await flush()
             return { id: last }
           },
         )
+        signal.addEventListener(
+          'abort',
+          () => {
+            bot.status = 'offline'
+            if (!adapterSignal.aborted)
+              runtime.statusChanged?.('哔哩哔哩账号已断开，请重新登录并重连')
+          },
+          { once: true },
+        )
         bot.history = async (id, query) => {
-          const limit = Math.min(100, Math.max(1, query.limit ?? 20))
-          const params = new URLSearchParams({
-            talker_id: id,
-            session_type: '1',
-            size: String(limit),
-            mobi_app: 'web',
-            build: '0',
-          })
-          if (query.next)
-            params.set(query.direction === 'after' ? 'begin_seqno' : 'end_seqno', query.next)
-          const page = await request(im + '/svr_sync/v1/svr_sync/fetch_session_msgs?' + params)
+          const page = await account.messages.history(id, query)
           const rows: Message[] = []
           for (const row of page.messages || []) {
             const sender = String(row.sender_uid),
@@ -297,7 +202,7 @@ export async function apply(ctx: PluginContext, cfg) {
           )
         }
         bot.commentMessage = comments.message
-        bot.recall = (id, mid) => send(id, '5', mid)
+        bot.recall = account.messages.recall
         let feeds: AbortController
         const control = {
           startPolling(interval = (cfg.commentPollInterval || 30) * 1000) {
@@ -324,13 +229,7 @@ export async function apply(ctx: PluginContext, cfg) {
             ).id
           },
         }
-        bot.native = biliNative({
-          uid,
-          csrf,
-          cookie,
-          signal,
-          deadline,
-          sign,
+        bot.native = account.native({
           runtime,
           comments: control,
           dataDir: ctx.dataDir('adapter', name),
@@ -346,11 +245,7 @@ export async function apply(ctx: PluginContext, cfg) {
           let failures = 0
           while (!signal.aborted) {
             try {
-              const sessions = await request(
-                im +
-                  '/session_svr/v1/session_svr/new_sessions?build=0&mobi_app=web&begin_ts=' +
-                  since,
-              )
+              const sessions = await account.messages.newSessions(since)
               const rows = [...(sessions.session_list || [])]
               let pageOfSessions = sessions
               let boundary = Number.POSITIVE_INFINITY
@@ -358,11 +253,7 @@ export async function apply(ctx: PluginContext, cfg) {
                 const oldest = Number(rows.at(-1).session_ts)
                 if (!oldest || oldest <= since || oldest >= boundary) break
                 boundary = oldest
-                pageOfSessions = await request(
-                  im +
-                    '/session_svr/v1/session_svr/get_sessions?session_type=1&build=0&mobi_app=web&size=100&end_ts=' +
-                    oldest,
-                )
+                pageOfSessions = await account.messages.olderSessions(oldest)
                 const older = (pageOfSessions.session_list || []).filter(
                   (row) => row.session_ts > since && row.session_ts < oldest,
                 )
@@ -382,17 +273,8 @@ export async function apply(ctx: PluginContext, cfg) {
                   cursor,
                   Math.floor(started / 1000),
                   cfg.ignoreOfflineMessages,
-                  (before) => {
-                    const params = new URLSearchParams({
-                      talker_id: partner,
-                      session_type: '1',
-                      end_seqno: String(before),
-                      size: '20',
-                      build: '0',
-                      mobi_app: 'web',
-                    })
-                    return request(im + '/svr_sync/v1/svr_sync/fetch_session_msgs?' + params)
-                  },
+                  (before) =>
+                    account.messages.history(partner, { next: String(before), limit: 20 }),
                 )
                 signal.throwIfAborted()
                 for (const m of pending) {
@@ -411,7 +293,9 @@ export async function apply(ctx: PluginContext, cfg) {
                     const removed = String(m.content).replace(/^"|"$/g, '')
                     bot.dm.delete(partner + '/' + removed)
                     runtime.emitEvent?.('message-deleted', {
-                      channel: { id: partner },
+                      channel: { id: partner, type: 1 },
+                      user: { id: String(m.sender_uid) },
+                      timestamp: time,
                       message: { id: removed },
                       raw: m,
                     })

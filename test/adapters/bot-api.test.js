@@ -21,6 +21,10 @@ test('OneBot 只记录网关返回的操作名，调用扩展无需事先枚举'
     calls.map(([action]) => action),
     ['get_supported_actions'],
   )
+  assert.equal(bot.protocol, 'onebot')
+  assert.equal(bot.nativeActions, undefined)
+  actions = []
+  await bot.discoverNativeActions()
   assert.deepEqual(bot.nativeActions, [])
   assert.deepEqual(await bot.internal('custom_action', { id: 1 }), { value: 42 })
   assert.deepEqual(calls.at(-1), ['custom_action', { id: 1 }])
@@ -37,7 +41,7 @@ test('OneBot 只记录网关返回的操作名，调用扩展无需事先枚举'
   bot.markOnline()
   finish(['old_action'])
   await previous
-  assert.deepEqual(bot.nativeActions, [])
+  assert.equal(bot.nativeActions, undefined)
 })
 
 function onebot() {

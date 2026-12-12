@@ -2,6 +2,7 @@ import { runToolTurn, type ToolTurn } from './tool-turn.ts'
 import { randomUUID } from 'node:crypto'
 import { cleanText } from '../support/util/text.ts'
 import { modelProxy } from './usage/proxy.ts'
+import type { ChatRequest } from './usage/context.ts'
 import { moduleLabel } from './usage/usage.ts'
 
 type ModelReasoningOptions = Partial<Record<'refresh', any>>
@@ -172,6 +173,7 @@ export interface AskModelHistoryItem {
 }
 
 export interface AskModelOptions {
+  observeChat?: (request: ChatRequest) => void
   turn?: ToolTurn
   system?: string
   text: string
@@ -243,7 +245,7 @@ export async function askModel(dsh, o: AskModelOptions): Promise<string> {
     task: o.usageTask,
     provider: t.provider,
     model: t.model,
-  })
+  }, o.observeChat)
   if (o.turn?.available().length) {
     return runToolTurn(
       proxy,

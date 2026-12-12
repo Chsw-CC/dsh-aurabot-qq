@@ -22,6 +22,7 @@ export function connectionRows(
     selfId: string
     status: string
     nativeActions?: readonly string[]
+    protocol?: string
     appId?: string
     nickname?: string
     avatar?: string
@@ -36,7 +37,8 @@ export function connectionRows(
       ...(row.appId && { appId: row.appId }),
       ...(row.nickname && { nickname: row.nickname }),
       ...(row.avatar && { avatar: row.avatar }),
-      nativeActions: row.nativeActions ?? [],
+      nativeActions: row.nativeActions,
+      protocol: row.protocol,
       platform: row.platform,
       instanceId: row.instance,
       ...(row.configured !== undefined && { configured: row.configured }),

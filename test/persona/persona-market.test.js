@@ -96,7 +96,14 @@ test('从市场预览、下载新卡，立即列出并切换，同时保留本�
   assert.equal((await call('/persona/use', { id })).ok, true)
   assert.equal(currentPersonaText(cfg.persona.current), '你喜欢看海。')
   savePersona(id, { name: '海风', body: '本机修改' })
-  assert.equal((await call('/persona/market/install', card)).ok, false)
+  const downloads = await Promise.all([
+    call('/persona/market/install', card),
+    call('/persona/market/install', card),
+  ])
+  assert.ok(downloads.every((result) => result.ok))
+  assert.deepEqual(downloads.map((result) => result.id).sort(), [id + '-2', id + '-3'])
+  for (const result of downloads) assert.equal(readPersona(result.id).raw, raw)
+  assert.equal(cfg.persona.current, id)
   assert.equal(readPersona(id).description, '沿海旅行者')
   assert.equal(currentPersonaText(id), '本机修改')
   for (const localId of ['../other', 'CON', 'nul', '']) {

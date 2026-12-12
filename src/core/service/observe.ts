@@ -12,6 +12,7 @@ const operations: Record<string, readonly string[]> = {
   ffmpeg: ['run'],
   puppeteer: ['render', 'launch', 'page'],
   browser: [],
+  bilibili: [],
   paintings: [],
   database: ['get', 'set', 'create', 'remove', 'upsert', 'eval', 'getStats'],
   'database-backend': [],

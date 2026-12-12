@@ -90,6 +90,29 @@ function setup(
 const types = (s) => s.calls.flatMap((c) => c.params.message || []).map((x) => x.type)
 const send = (s, args) => s.tool.execute({ target: 'group:9#qq/adapter-onebot', ...args })
 
+test('发送消息仅在当前账号能合成并投递语音时提供 voice 参数，文字始终可用', () => {
+  const tts = { speak() {}, configured: (chatId) => chatId === 'private:1#qq/adapter-onebot' }
+  function parameters(voice, enabled = true, capable = true) {
+    const tools = chatToolsFor({
+      config: normalize({ voice: { enabled } }),
+      services: { voice },
+      bot: { supports: (type) => type !== 'voice' || capable },
+    })
+    return tools.find((tool) => tool.name === 'aura-tool-send_message').parameters.properties
+  }
+  assert.ok(parameters(tts).voice)
+  for (const properties of [
+    parameters(undefined),
+    parameters(tts, false),
+    parameters(tts, true, false),
+    parameters({ ...tts, configured: () => false }),
+  ]) {
+    assert.ok(properties.text)
+    assert.equal(properties.voice, undefined)
+    assert.doesNotMatch(properties.text.description, /voice/)
+  }
+})
+
 test('voice=true 长正文直接发到目标群，不依赖标签和300字兜底，也不改变下一次私聊', async (t) => {
   const s = setup(t)
   const body = Array.from({ length: 30 }, (_, i) => `第${i + 1}点，给群里的朋友解释一下。`).join('')
@@ -237,7 +260,7 @@ test('白名单、当前聊天限制和群聊主人权限保持生效', async (t
   )
   assert.equal(s.calls.length, 0)
   const group = setup(t, { kind: 'group', level: 'social' })
-  assert.equal((await send(group, { text: '晚上好', voice: true })).ok, false)
+  assert.equal(group.tool, undefined)
   assert.equal(group.calls.length, 0)
 })
 

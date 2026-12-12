@@ -3,7 +3,8 @@ import { assertTarget } from '../../../src/core/pipeline/target.ts'
 import { defineTool, str } from '../../../src/tools/index.ts'
 
 export const name = '主动私聊'
-export const usage = '设置主动私聊的节奏，查看机器人积累的观察和候选话题。机器人会按计划联系主人。'
+export const usage =
+  '设置主动私聊的节奏，查看机器人积累的观察和候选话题。当天聊过就跳过寒暄，上次搭话未获回复时会等待对方回应。预约提醒按约定时间发送。'
 
 export const version = '1.0.0'
 
@@ -25,6 +26,7 @@ export function apply(ctx, config) {
     use: (id) => ctx.get(id),
     personaText: () => ctx.chat.persona.current(),
   })
+  ctx.setInterval(() => purpose.tickAppointments(), 5_000, '预约提醒')
   ctx.setInterval(() => purpose.tick(), 60_000, '主动私聊')
   const ownerEngine = ({ chat, target }) => {
     if (

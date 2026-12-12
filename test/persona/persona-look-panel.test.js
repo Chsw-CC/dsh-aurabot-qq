@@ -2,9 +2,8 @@ import { dialogDocument } from '../helpers/dialog-document.js'
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Script } from 'node:vm'
 import { readFileSync } from 'node:fs'
-import { clientBundleText, injectExports } from '../helpers/client-bundle.js'
+import { clientBundleText, injectExports, PanelScript } from '../helpers/client-bundle.js'
 
 const source = clientBundleText()
 const flush = async () => {
@@ -55,7 +54,7 @@ function mount(component, props, respond) {
     source,
     '{ panelTest: { PersonaLook, Persona, PersonaImageSettings } }',
   )
-  new Script(instrumented).runInNewContext({
+  new PanelScript(instrumented).runInNewContext({
     window: {
       __ModuleLoader__: {
         load: (value) => {

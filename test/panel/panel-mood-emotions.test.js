@@ -1,7 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Script } from 'node:vm'
-import { clientBundleText, injectExports } from '../helpers/client-bundle.js'
+import { clientBundleText, injectExports, PanelScript } from '../helpers/client-bundle.js'
 import { readClientFile } from '../helpers/client-source.js'
 
 const source = clientBundleText()
@@ -41,7 +40,7 @@ function makeReact() {
 }
 
 function loadPanel() {
-  const script = new Script(
+  const script = new PanelScript(
     injectExports(
       source,
       '{ panelTest: { Mood, PurposeStatus, EmotionEditor, EMOTION_DEFAULTS, EMOTION_KEY_RE } }',

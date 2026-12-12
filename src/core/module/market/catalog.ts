@@ -7,6 +7,8 @@ export const PAGES_URL = 'https://aureth-labs.github.io/dsh-aurabot-qq-market-de
 export const MAX_ZIP_BYTES = 25 * 1024 * 1024
 
 export interface CommunityModuleEntry {
+  kind?: 'plugin' | 'adapter' | 'service'
+  updatedAt?: string
   id: string
   owner: string
   name: string

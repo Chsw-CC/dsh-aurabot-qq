@@ -83,6 +83,7 @@ function makePurpose(hub, overrides = {}) {
 
   const use = (id) => (overrides.modules && overrides.modules[id]) || null
   const p = createPurpose({
+    socialRandom: () => 0.8,
     getConfig: () => cfg,
     hub,
     log: { info() {}, warn() {}, debug() {} },
@@ -155,13 +156,13 @@ test('deliver 没真发出去（sent 空）：按 silent 结算，不算说过�
   assert.equal(s.lastOutcome, 'silent', '没实际发出的文字不能算 sent')
 })
 
-test('闸门：主人刚说过话（空闲不足）时到点也不发，记 owner-active 跳过', async () => {
+test('闸门：主人今天已经聊过，到点取消当天寒暄', async () => {
   const hub = makeHub({ lastOwnerChatAt: Date.now() - 2 * MIN })
   const { p } = makePurpose(hub)
   await setupTick(p, hub)
   assert.equal(hub.delivered.length, 0)
   const s = JSON.parse(readFileSync(stateFile(), 'utf8'))
-  assert.equal(s.lastSkip.reason, 'owner-active')
+  assert.equal(s.lastSkip.reason, 'already-chatted')
 })
 
 test('闸门：安静时段（醒着窗口外）不发，推到安静结束', async () => {
@@ -515,12 +516,12 @@ test('silent：模型只输出内部备忘（跳过）也被清洗成 silent', a
   assert.equal(memo.status, '跳过')
 })
 
-test('清洗：去掉备忘段、引号和「大肥鱼：」前缀', () => {
+test('清洗：去掉备忘段、引号和当前人格名前缀', () => {
   assert.equal(
     cleanReply('「主人，晚上一起打游戏吗」\n【目的】邀请主人玩游戏\n【状态】完成'),
     '主人，晚上一起打游戏吗',
   )
-  assert.equal(cleanReply('大肥鱼：想你了'), '想你了')
+  assert.equal(cleanReply('小鲸鱼：想你了'), '想你了')
 })
 
 test('记忆适配：aurabot 0~1 重要度 ×100 后能过引擎阈值，成为素材', async () => {
@@ -582,7 +583,7 @@ test('提示词：不带 qq_send_private_message 发送指令；带反注入与�
 
 test('白名单：朋友单独排程，提示词里没有主人的记忆和群聊，发给朋友本人', async () => {
   const FRIEND = '20000009'
-  const now = Date.now()
+  const now = Date.now() - 24 * 3600_000
   const rows = [
     {
       t: now - 7200000,
@@ -640,6 +641,7 @@ test('白名单：朋友单独排程，提示词里没有主人的记忆和群�
     ext: { purpose: { enabled: true, initialDelayMinutes: 1, minMaterials: 0 } },
   }
   const p = createPurpose({
+    socialRandom: () => 0.8,
     getConfig: () => cfg,
     hub,
     log: { info() {}, warn() {}, debug() {} },
@@ -672,7 +674,7 @@ test('白名单：朋友单独排程，提示词里没有主人的记忆和群�
 
 test('白名单：朋友不吃主人人格卡（persona 为空，不生成「我是…」人格目标）', async () => {
   const FRIEND = '20000011'
-  const now = Date.now()
+  const now = Date.now() - 24 * 3600_000
   const rows = [
     {
       t: now - 7200000,
@@ -714,6 +716,7 @@ test('白名单：朋友不吃主人人格卡（persona 为空，不生成「我
     ext: { purpose: { enabled: true, initialDelayMinutes: 1, minMaterials: 0 } },
   }
   const p = createPurpose({
+    socialRandom: () => 0.8,
     getConfig: () => cfg,
     hub,
     log: { info() {}, warn() {}, debug() {} },
@@ -760,6 +763,7 @@ test('白名单：没聊过的朋友不找，人设再完整也不凭空开口',
     ext: { purpose: { enabled: true, initialDelayMinutes: 1, minMaterials: 0 } },
   }
   const p = createPurpose({
+    socialRandom: () => 0.8,
     getConfig: () => cfg,
     hub,
     log: { info() {}, warn() {}, debug() {} },
@@ -1045,8 +1049,7 @@ test('needFeedback 接线：runOnce 把 formGoalHypotheses 的反馈结算真正
     },
   ]
   writeFileSync(stateFile(), JSON.stringify(s))
-  dueNow()
-  await p.tick()
+  await p.fire('手动检查反馈')
   const s2 = JSON.parse(readFileSync(stateFile(), 'utf8'))
   assert.ok(
     s2.needFeedback && s2.needFeedback.play && s2.needFeedback.play.positive >= 1,
@@ -1531,6 +1534,7 @@ test('代发决断：记忆里刚记下同样的内容 ≠ 已经跟主人说过
   ]
   const hub = { ...makeHub({ reply: '原样' }), chatLogDays: () => ['d'], chatLogOf: () => rows }
   const p = createPurpose({
+    socialRandom: () => 0.8,
     getConfig: () => ({
       enabled: true,
       owners: [{ platform: 'qq', userId: String(OWNER) }],
@@ -1592,6 +1596,7 @@ test('代发决断：聊天流水里确实发过类似内容 → 明确提示重
   ]
   const hub = { ...makeHub({ reply: '原样' }), chatLogDays: () => ['d'], chatLogOf: () => rows }
   const p = createPurpose({
+    socialRandom: () => 0.8,
     getConfig: () => ({
       enabled: true,
       owners: [{ platform: 'qq', userId: String(OWNER) }],
@@ -1650,6 +1655,7 @@ test('代发决断：提示词注入人格、心情、相关记忆、人物档�
   const nudges = []
   const moodChats = []
   const p = createPurpose({
+    socialRandom: () => 0.8,
     getConfig: () => ({
       enabled: true,
       owners: [{ platform: 'qq', userId: String(OWNER) }],
@@ -1944,6 +1950,7 @@ test('追问：句尾「吗」「呢」「没」都算提问，句中的不算',
       ['你说呢 我先去忙', 0],
       ['去哪了吗我说', 0],
     ]) {
+      process.env.AURABOT_DATA_DIR = tempV2Dir(join(tmpdir(), 'aurabot-nudge-'))
       const s = nudgeScene({ lastBot: { at: Date.now() - 20 * MIN, text } })
       await s.p.tick()
       assert.equal(s.hub.chatTurns.length, want, `「${text}」应当 ${want ? '追问' : '不追问'}`)
@@ -1953,18 +1960,21 @@ test('追问：句尾「吗」「呢」「没」都算提问，句中的不算',
   }
 })
 
-test('追问：抽空不发时不消耗 nudgedFor（下一分钟还能再追）', async () => {
+test('追问：同一条消息决定不追问后，下次轮询不再抽签', async () => {
   const restore = stubRandom([0.9, 0.9, 0.9])
   try {
     const { hub, p } = nudgeScene()
     await p.tick()
     assert.equal(hub.chatTurns.length, 0, '抽空决定不发，这一分钟不该生成')
     const flag = existsSync(NUDGE_FILE()) ? JSON.parse(readFileSync(NUDGE_FILE(), 'utf8')) : {}
-    assert.notEqual(
+    assert.equal(
       flag.nudgedFor,
       hub.lastBotToOwner.at,
-      '没真发就不能写 nudgedFor，否则永久吃掉这条消息的追问机会',
+      '本轮决定不追问应保存',
     )
+    Math.random = () => 0
+    await p.tick()
+    assert.equal(hub.chatTurns.length, 0)
   } finally {
     restore()
   }
@@ -2129,7 +2139,7 @@ test('追问：追出来的新话不会变成下一条追问的由头（不连�
     s.hub.lastOwnerChatAt = 0
     s.hub.lastBotToOwner = { at: Date.now() - 20 * MIN, text: '那你今晚还来不来呢？' }
     await s.p.tick()
-    assert.equal(s.hub.chatTurns.length, 2, '之后的新话要能正常触发追问（不能永久封死）')
+    assert.equal(s.hub.chatTurns.length, 1, '对方没回复，换个问句也不能继续追问')
   } finally {
     restore()
   }

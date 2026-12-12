@@ -42,8 +42,25 @@ export interface CommandBuilder {
   dispose(): void
 }
 
+export interface ToolSourceMessage {
+  readonly userId: string
+  readonly text: string
+  readonly authority: number
+  readonly verifiedBotQuote?: string
+}
+
 export interface ToolContext {
-  readonly session?: { readonly authority: number; readonly messageId?: string }
+  /** 当前回合发起者。工具执行前读取，避免使用上一轮的身份。 */
+  readonly actors?: () => string[]
+  readonly sourceMessage?: (id: string) => ToolSourceMessage | undefined
+  readonly session?: {
+    readonly authority: number
+    readonly messageId?: string
+    readonly userId?: string
+    readonly platformTurn?: boolean
+    /** 按本轮真实消息 ID 取来源，回合已结束、被取代或消息不属于本轮时返回 undefined。 */
+    readonly sourceMessage?: ToolContext['sourceMessage']
+  }
   sessionId: string
   level: string
   target?: Target

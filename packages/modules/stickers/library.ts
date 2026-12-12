@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import type { BotLike } from '../../../src/types/adapter/bot.ts'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
 import { stickerService, type StickerSource } from '../../../src/core/message/media/sticker.ts'
+import type { GifGridResult } from '../gif-to-grid/engine.ts'
 import { createStickerStore } from './store.ts'
 
 export type StickerStore = ReturnType<typeof createStickerStore>
@@ -43,6 +44,11 @@ export function stickerLibraries(ctx: PluginContext) {
     const store = createStickerStore({
       dsh: ctx.harness,
       generate: ctx.ask,
+      grid: (buf) => {
+        const service = ctx.get<{ convertBuffer(data: Buffer): Promise<GifGridResult> }>('gif-to-grid')
+        if (!service) throw Error('请启用 GIF 帧转图片服务后重新整理动图')
+        return service.convertBuffer(buf)
+      },
       getConfig: () => ctx.root.config,
       log: ctx.logger,
       directory: ctx.dataDir('accounts', libraryDir(bot.platform, bot.id, self)),

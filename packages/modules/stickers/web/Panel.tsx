@@ -59,7 +59,7 @@ function Stickers({ st, draft, setDraft, toast }) {
         className="ab-sticker-preferences"
         title="表情包"
         right={f.sw('stickers.enabled')}
-        desc="聊天时从表情库配图；关闭后不发表情包。"
+        desc="模型按角色和画面选择图库中的原图，也可以单独发一张表情。"
       >
         <Row
           label={draft.stickers.limitTagged ? '回复配表情的概率' : '自动配表情的概率'}
@@ -68,7 +68,7 @@ function Stickers({ st, draft, setDraft, toast }) {
               ? draft.stickers.keywordExemption
                 ? '有正文且未命中关键词时按此概率；纯表情或命中关键词时保留。'
                 : '每段回复按此概率决定是否配表情；0% 不配，100% 不限。'
-              : '只控制自动补图，会随心情变化；模型自己选的表情仍会发送。'
+              : '用于传统回复的自动配图。模型聊天根据画面选择具体素材，单独选择的表情会直接发送。'
           }
         >
           {f.percent('stickers.autoChance')}
@@ -122,14 +122,14 @@ function Stickers({ st, draft, setDraft, toast }) {
           <span className="ab-muted">张</span>
         </Row>
         <Row
-          label="看图起名"
-          hint="收下后让模型看图起个 12 字以内的备注；库里已有的名字可以点右边「AI 补全标签」批量补"
+          label="收录时整理画面"
+          hint="为每张图生成十字以内的画面描述，并识别主体、分类和标签。动图以关键帧识别，发送时使用原 GIF。"
         >
           {f.sw('stickers.caption')}
         </Row>
         <Row
-          label="起名用的模型"
-          hint="AI 补全标签 / 看图起名都要看图：留空就用「模型」页那个聊天模型，也可以单独挑一个 DSH 里已经接好的视觉模型。"
+          label="整理图库的视觉模型"
+          hint="留空使用聊天模型，也可以为图片整理单独指定一个支持视觉的模型。"
         >
           <Select
             value={cmKey}
@@ -510,7 +510,7 @@ function Library({ scope, toast }) {
           small
           kind="primary"
           disabled={jobRunning}
-          title="用「起名用的模型」看图（默认跟随聊天模型），给还没有名字或标签的表情起名字、打标签（后台跑，可以关掉面板）"
+          title="后台补全缺少描述或分类的表情，可用于整理旧图库"
           onClick={startCaption}
         >
           AI 补全标签
@@ -681,9 +681,10 @@ function StickerCell({
     >
       <img
         src={API + scoped('/sticker/image?md5=' + it.md5)}
-        alt={it.name || '表情'}
+        alt={it.description || it.name || '表情'}
         loading="lazy"
       />
+      <small className="ab-muted">{[it.category, it.description, it.subject].filter(Boolean).join(' · ') || '尚无画面索引'}</small>
       {picking ? <span className="ck">{selected ? '✓' : ''}</span> : null}
       <input
         className="nm"

@@ -77,6 +77,9 @@ test('Satori 的引用、提及和图片进入已有的发送链路', () => {
   assert.deepEqual(kinds(parseReply('<message><sticker name="开心"/></message>')), [
     ['sticker', '开心'],
   ])
+  assert.deepEqual(kinds(parseReply('<message><sticker id="asset-1"/></message>', { modelReply: true })), [
+    ['sticker', 'id:asset-1'],
+  ])
 })
 
 test('模型和工具用声明保留属性、缩进与附件，仅执行实例自有的标签', () => {

@@ -331,6 +331,9 @@ test('BUILTINS exposes independent reusable adapter-onebot and adapter-onebot-no
   assert.equal(managed.reusable, true)
   assert.deepEqual(manual.platforms, ['qq'])
   assert.deepEqual(managed.platforms, ['qq'])
+  assert.equal(manual.protocol, 'onebot')
+  assert.equal(managed.protocol, 'onebot')
+  assert.equal(BUILTINS.find((m) => m.id === 'adapter-qq-official').protocol, 'qq-official')
 })
 
 test('migrateOneBotNotRainMeow splits notrainmeow instances into adapter-onebot-notrainmeow', () => {

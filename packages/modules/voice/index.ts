@@ -365,20 +365,21 @@ export function apply(ctx, config) {
     '领 Breeze 额度',
   )
 
-  ctx.provide('voice', { speak, edgeInstalled })
+  const configured = (bot?: BotRef) => {
+    const voice = readVoiceConfig(bot)
+    if (local?.active?.('tts') || systemVoiceEngine()) return true
+    if (voice.engine && !['auto', 'windows', 'edge', 'say'].includes(voice.engine)) return true
+    return !['windows', 'say'].includes(voice.engine) && edgeInstalled()
+  }
+  ctx.provide('voice', { speak, edgeInstalled, configured })
   ctx.provide('tts', {
     speak: async (text: string, opts?: SpeakOptions) =>
       String((await speak(text, opts))?.file ?? ''),
   })
-  const checkService = () => {
-    if (local.active('tts') || systemVoiceEngine() || edgeInstalled()) return true
-    const voice = ctx.root.config.voice
-    return Boolean(voice.engine && !['auto', 'windows', 'edge'].includes(voice.engine))
-  }
   return {
     speak,
     edgeInstalled,
-    checkService,
+    checkService: () => configured(),
     async testService() {
       const { file } = await speak('你好，今天晴天。')
       if (!readFileSync(file).length) throw Error('没有收到合成的语音')

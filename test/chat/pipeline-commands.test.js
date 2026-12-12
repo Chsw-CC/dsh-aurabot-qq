@@ -31,6 +31,7 @@ test('指令：全角斜杠、大小写、中文名粘参数、别名去重列�
     [['remember', ['记住']]],
   )
   assert.equal(pipe.resolve('/记住x').name, 'remember')
+  assert.deepEqual(pipe.parseCommand('／记住 x／y'), { prefix: '/', command: '记住', args: 'x／y' })
 })
 
 test('权限不够：带前缀吞掉，委托判定放行；help 只列能用的', async () => {

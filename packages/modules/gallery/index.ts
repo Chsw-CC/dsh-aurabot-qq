@@ -103,7 +103,7 @@ export function apply(ctx: PluginContext) {
         return Number.isFinite(val) ? val : 0
       }
 
-      return [
+      const tools = [
         defineTool({
           name: 'gallery_save',
           description:
@@ -258,6 +258,9 @@ export function apply(ctx: PluginContext) {
             }
           },
         }),
+      ]
+      const account = ctx.bots.get(target.botId, target.platform)
+      if (ctx.chat.available && account?.status === 'online' && account.supports('image', target.type)) tools.push(
         defineTool({
           name: 'gallery_send',
           description:
@@ -359,6 +362,8 @@ export function apply(ctx: PluginContext) {
             }
           },
         }),
+      )
+      if (authority() >= MIN_MANAGE_AUTHORITY) tools.push(
         defineTool({
           name: 'gallery_manage',
           description:
@@ -451,7 +456,8 @@ export function apply(ctx: PluginContext) {
             return { ok: false, message: `不支持的操作类型：${op}` }
           },
         }),
-      ]
+      )
+      return tools
     },
     ['gallery_save', 'gallery_list', 'gallery_send', 'gallery_manage'],
   )

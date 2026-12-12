@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Script } from 'node:vm'
 import { normalize, mergeFromPanel } from '../../src/core/config/index.ts'
 import { createMemoryStore, buildIndex, search, memoryLine } from '../helpers/memory-engine.js'
 import {
@@ -15,7 +14,7 @@ import {
 import { installMemory } from '../helpers/memory-plugin.js'
 import { tempV2Dir } from '../helpers/v2-data.js'
 import { readMemoryState, writeMemoryState } from '../helpers/memory-state.js'
-import { clientBundleText, injectExports } from '../helpers/client-bundle.js'
+import { clientBundleText, injectExports, PanelScript } from '../helpers/client-bundle.js'
 import { cleanupDir } from '../helpers/cleanup.js'
 
 const OWNER = '10000001',
@@ -595,7 +594,7 @@ function panelHarness(name, props, respond = async () => ({ ok: true })) {
       }
     },
   }
-  new Script(
+  new PanelScript(
     injectExports(
       source,
       '{ absorbTest: { PersonaDetail, RelatedMemories, PersonaFact, MemoryPlatforms, Mood, MemoryPage } }',

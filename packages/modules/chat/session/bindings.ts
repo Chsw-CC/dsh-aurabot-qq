@@ -195,17 +195,14 @@ export function createSessionBindings({
     } catch (error) {
       gen = 0
     }
-    const toolsKey =
-      mergedTools
-        .map((t) => t.name)
-        .sort()
-        .join(',') +
-      '|' +
-      denied.join(',') +
-      '|gen:' +
-      gen +
-      '|account:' +
-      (botSelfId() || '')
+    // A role or service change can narrow the parameters without changing the name.
+    const toolsKey = JSON.stringify({
+      tools: mergedTools.map(({ name, description, parameters }) => [name, description, parameters]),
+      denied,
+      gen,
+      account: botSelfId(),
+      senders: [...(turnState.get(sid)?.senders || [])],
+    })
     const prev = mounted.get(sid)
 
     if (prev && prev.agent === agent && prev.chatId === chat.chatId && prev.toolsKey === toolsKey)

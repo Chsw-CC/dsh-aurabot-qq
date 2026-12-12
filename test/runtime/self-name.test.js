@@ -96,16 +96,16 @@ function assertName(prompt, name = 'Claude') {
   if (name !== '大肥鱼') assert.doesNotMatch(prompt, /大肥鱼|肥鱼|鱼鱼/)
 }
 
-test('默认人格仍叫大肥鱼；名字和正文同步切换，保存同一人格的名字也立即生效', (t) => {
+test('默认人格叫小鲸鱼；名字和正文同步切换，保存同一人格的名字也立即生效', (t) => {
   const s = setup(t)
-  assert.equal(selfName(s.cfg), '大肥鱼')
+  assert.equal(selfName(s.cfg), '小鲸鱼')
   s.select('claude', 'Claude')
   assert.equal(selfName(s.cfg), 'Claude')
   assert.match(currentPersonaText(s.cfg.persona.current), /Claude/)
   savePersona('claude', { name: 'Alice', body: '你是Alice。' })
   assert.equal(selfName(s.cfg), 'Alice')
   s.cfg.persona.current = 'dafeiyu'
-  assert.equal(selfName(s.cfg), '大肥鱼')
+  assert.equal(selfName(s.cfg), '小鲸鱼')
 })
 
 test('缺少 name、空白 name、无可用人格、读取失败时回退；失效 id 与正文选用同一张卡', (t) => {
@@ -387,7 +387,7 @@ test('联动工具描述刷新后使用当前人格名', (t) => {
   t.after(() => bridge.dispose())
   bridge.refresh()
   assert.equal(tools.size, 3)
-  for (const tool of tools.values()) assertName(tool.description, '大肥鱼')
+  for (const tool of tools.values()) assertName(tool.description, '小鲸鱼')
   for (const name of ['Claude', 'Alice']) {
     s.select('custom', name)
     bridge.refresh()

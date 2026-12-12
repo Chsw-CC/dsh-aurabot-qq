@@ -166,6 +166,7 @@ export const skipped = (rel: string): boolean =>
   /^(?:modules-data|data\/plugins)\/(?:@aurabot-plugin\/)?adapter-bilibili\/(?:instances\/[^/]+\/)?adapter\/adapter-bilibili(?:\/|$)/.test(
     rel,
   ) ||
+  /^(?:modules-data|data\/plugins)\/(?:@aurabot-plugin\/)?bilibili\/accounts(?:\/|$)/.test(rel) ||
   SKIP.some((s) => rel === s || rel.startsWith(s + '/')) ||
   rel.split('/').some((part) => part === 'node_modules' || part === '.aurabot-cache') ||
   rel.endsWith('.tmp') ||

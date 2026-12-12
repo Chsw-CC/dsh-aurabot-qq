@@ -69,7 +69,8 @@ interface TransportOptions {
   emitAsync(event: string, data: unknown): Promise<void>
   sendEvents: ReturnType<typeof createSendEvents>
   beforeMessage(bot: BotLike, message: InboundMessage): unknown
-  beforeEvent(event: string, payload: unknown, bot: BotLike): boolean | void
+  beforeEvent(event: string, payload: unknown, bot: BotLike,
+    enqueue: (work: () => Promise<unknown> | void) => void): boolean | void
   respond: LlmHandler
 }
 
@@ -100,7 +101,29 @@ export function createTransport({
     onError: ({ stage, error }) => log.warn('管线 ' + stage + ' 出错', String(error)),
     getCommandOverrides: () => getConfig().commands,
   })
-  pipeline.onLlm(respond)
+  // Reserve before asynchronous directory, quote and plugin lookups. Only the
+  // handoff to chat is ordered; independent rooms and command handlers can run concurrently.
+  const tails = new Map<string, Promise<void>>()
+  function reserve(bot: BotLike, type: string, channelId: string) {
+    const key = JSON.stringify([bot.platform, bot.id, bot.selfId, type, channelId])
+    const previous = tails.get(key) ?? Promise.resolve()
+    let finish!: () => void
+    const done = new Promise<void>((resolve) => { finish = resolve })
+    const tail = previous.then(() => done)
+    tails.set(key, tail)
+    void tail.then(() => { if (tails.get(key) === tail) tails.delete(key) })
+    return { previous, finish }
+  }
+  const slots = new WeakMap<object, ReturnType<typeof reserve>>()
+  pipeline.onLlm(async (session) => {
+    const slot = slots.get(session)
+    if (slot) await slot.previous
+    try {
+      return await respond(session)
+    } finally {
+      slot?.finish()
+    }
+  })
 
   const allowed = (bot: Pick<BotLike, 'platform' | 'id'>): boolean =>
     !closed &&
@@ -113,6 +136,7 @@ export function createTransport({
   }
 
   async function dispatchInbound(bot: BotLike, message: InboundMessage, fromAdapter = false) {
+    let slot: ReturnType<typeof reserve> | undefined
     try {
       if (!allowed(bot)) return
       const gate = getConfig().inboundAccess
@@ -193,6 +217,7 @@ export function createTransport({
         }
         return
       }
+      slot = reserve(bot, message.type, message.channelId)
       const authority = await directory.observe(scope, message)
       const nickname = directory.nickname?.({ ...scope, id: message.userId, kind: 'user' })
       if (nickname) message = { ...message, userName: nickname }
@@ -236,6 +261,7 @@ export function createTransport({
         directory.authorize(scope, actor, userId, level),
       )
       if (!session.content.trim() && !session.elements.length) return
+      slots.set(session, slot)
       session.reparsed = reparsed
       const result = await personaScope.run(
         boundPersona(getConfig(), session.target, session.userId),
@@ -248,6 +274,7 @@ export function createTransport({
             commandPrefixes: commandPrefixesOf(cfg),
             middlewareAfterCommand: !!cfg.middlewareAfterCommand,
           }
+          if (pipeline.resolveSession(session, true)) slot?.finish()
           return pipeline.dispatch(session)
         },
       )
@@ -256,6 +283,8 @@ export function createTransport({
     } catch (error) {
       log.error('处理消息出错', String(error))
       return { handled: false, by: null, error: String(error) }
+    } finally {
+      slot?.finish()
     }
   }
 
@@ -302,6 +331,9 @@ export function createTransport({
           event === 'message-deleted' && notice?.channelId && notice.messageId
             ? {
                 type: notice.type,
+                userId: notice.userId,
+                operatorId: (notice.data.operator as { id?: string } | undefined)?.id,
+                timestamp: notice.timestamp,
                 channelId: notice.channelId,
                 messageId: notice.messageId,
                 raw: payload,
@@ -311,7 +343,16 @@ export function createTransport({
           void quotes
             .recall(bot, detail as MessageDeletion)
             .catch((error) => log.warn('记录撤回失败', String(error)))
-        if (beforeEvent(event, detail, bot) === false) return
+        const enqueue = (work: () => Promise<unknown> | void) => {
+          const row = detail as { type: string; channelId: string }
+          const slot = reserve(bot, row.type, row.channelId)
+          const self = bot.selfId
+          void slot.previous.then(() => {
+            if (allowed(bot) && bot.selfId === self && botRegistry.get(bot.id, bot.platform) === bot)
+              return work()
+          }).catch((error) => log.warn('聊天事件处理失败', String(error))).finally(slot.finish)
+        }
+        if (beforeEvent(event, detail, bot, enqueue) === false) return
         if (event === 'chat-notice') {
           const resource = (payload as { resourceEvent?: { name: string; data: unknown } })
             ?.resourceEvent

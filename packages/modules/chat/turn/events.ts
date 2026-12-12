@@ -29,6 +29,7 @@ function replyAuthor(state): string | undefined {
 }
 
 export function createTurnEvents({
+  refreshQueuedTools,
   isDisposed,
   selfId,
   sessionToChat,
@@ -86,18 +87,16 @@ export function createTurnEvents({
         !chatId.startsWith('system:') &&
         getConfig().conversationContext?.enabled === true
       const speakerId = enabled ? selfId() || '' : ''
-      return (receipt) => {
-        if (enabled && receipt?.sent) {
+      return async (receipt) => {
+        if (enabled && receipt?.sent && getConfig().conversationContext?.enabled === true) {
           try {
-            void conversationArchive(namespace)
-              .append(chatId, {
-                role: 'assistant',
-                text: receipt.sent,
-                id: key + ':' + id,
-                contextAt,
-                speakerId,
-              })
-              .catch((error) => log.warn('对话记忆保存失败：', error.message))
+            await conversationArchive(namespace).append(chatId, {
+              role: 'assistant',
+              text: receipt.sent,
+              id: key + ':' + id,
+              contextAt,
+              speakerId,
+            })
           } catch (error) {
             log.warn('对话记忆保存失败：', error.message)
           }
@@ -378,8 +377,11 @@ export function createTurnEvents({
       st.pendingDirectRequester = null
       st.directOwner = false
       st.system = null
-      st.turnToken = null
+      st.turnToken = st.pendingTurnToken || null
+      st.pendingTurnToken = null
       st.wantVoice = false
+      // 入队时仍在使用上一轮的权限。接手后按新发言人和来源消息重建工具。
+      if (st.senders.size) refreshQueuedTools?.(key)
       if (sys) {
         if (completed) sys.resolve(text)
         else sys.reject(new Error('这一轮没正常结束：' + (d.reason?.kind || '?')))
@@ -453,8 +455,8 @@ export function createTurnEvents({
           incomingReply: Boolean(turnToken),
           replyToken: turnToken,
         })
+          .then(recordFinal)
           .then((result) => {
-            recordFinal(result)
             try {
               onTurnEnd?.({
                 ok: Boolean(result?.silent || (result && !result.failed && result.sent)),

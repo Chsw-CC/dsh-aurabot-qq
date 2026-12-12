@@ -51,8 +51,8 @@ after(async () => {
 test('宿主连接快照只有通用字段，OneBot 细节在适配器自己的接口里', async () => {
   const { adapters } = (await fake.call('/panel/adapters')).json()
   assert.deepEqual(
-    adapters.filter((adapter) => adapter.id.includes('onebot')).map((adapter) => adapter.id),
-    ['adapter-onebot'],
+    adapters.filter((adapter) => adapter.id.includes('onebot')).map((adapter) => adapter.id).sort(),
+    ['adapter-onebot', 'adapter-onebot-notrainmeow'],
   )
   const { connections } = (await fake.call('/panel/connections')).json()
   const row = connections.find((c) => c.platform === 'qq')

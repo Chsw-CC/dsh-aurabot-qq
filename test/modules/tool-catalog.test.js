@@ -24,6 +24,7 @@ test('工具目录按当前加载实例显示真实声明，支持按频道生�
   const live = new Map([[record.key, record]])
   const registry = createContributions(live, () => ({}), assert.fail, assert.fail)
   registry.validateTools(record)
+  assert.deepEqual([...registry.registeredNames()], ['aura-tool-items'])
   assert.equal(registry.toolCatalog()[0].name, 'aura-tool-items')
   registry.buildTools({ target: { platform: 'local', id: 'allowed' } })
   const [info] = registry.toolCatalog()
@@ -33,6 +34,7 @@ test('工具目录按当前加载实例显示真实声明，支持按频道生�
   assert.deepEqual(info.input.required, input.required)
   assert.deepEqual(info.output, output)
   live.delete(record.key)
+  assert.equal(registry.registeredNames().size, 0)
   assert.deepEqual(registry.toolCatalog(), [])
 })
 

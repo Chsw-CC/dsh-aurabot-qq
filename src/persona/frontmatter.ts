@@ -84,6 +84,22 @@ export function normalizePersonaList(raw: unknown): string[] {
 
 export const MAX_REFERENCE_IMAGES = 8
 
+export function githubRawImageUrl(rawUrl: string): string {
+  const trimmed = String(rawUrl || '').trim()
+  try {
+    const url = new URL(trimmed)
+    if (url.hostname === 'github.com') {
+      const blobMatch = url.pathname.match(/^\/([^/]+)\/([^/]+)\/(?:blob|raw)\/([^/]+)\/(.+)$/)
+      if (blobMatch) {
+        return `https://raw.githubusercontent.com/${blobMatch[1]}/${blobMatch[2]}/${blobMatch[3]}/${blobMatch[4]}`
+      }
+    }
+    return url.href
+  } catch {
+    return trimmed
+  }
+}
+
 export function normalizeReferenceImages(raw: unknown): string[] {
   let items: string[] = []
   if (Array.isArray(raw)) {

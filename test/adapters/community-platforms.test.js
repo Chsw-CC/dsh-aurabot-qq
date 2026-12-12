@@ -2,7 +2,8 @@ import { gzipSync } from 'node:zlib'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { tempV2Dir } from '../helpers/v2-data.js'
-import { sessionFile, writeSession } from '../../packages/adapters/bilibili/src/session.ts'
+import { accountFile, writeSession } from '../../packages/modules/bilibili/session.ts'
+import { createBilibiliService } from '../../packages/modules/bilibili/service.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { h } from '../../src/core/message/element/element.ts'
@@ -442,9 +443,10 @@ test('Bilibili DM polling, filtering and sending work while comment feeds are ra
   t.after(() => stop.abort())
   let bot
   const root = tempV2Dir(join(tmpdir(), 'aurabot-bili-session-'))
-  writeSession(sessionFile(root, '42'), 'bili_jct=csrf')
+  writeSession(accountFile('42', root), 'bili_jct=csrf')
   await bilibili(
     {
+      require: () => createBilibiliService({ signal: stop.signal }, root),
       instanceId: 'test',
       dataDir: (...parts) => join(root, ...parts),
       on() {},

@@ -1,3 +1,4 @@
+import { BilibiliAccounts } from '../bots/BilibiliAccounts.tsx'
 import { SchemaRows } from './SchemaRows.tsx'
 import type { BotScopeOption } from './BotScopeBar.tsx'
 import { PersonaMarket } from './PersonaMarket.tsx'
@@ -250,6 +251,7 @@ const CAP_LABEL = {
 const CATEGORY_LABEL = {
   builtin: '内置插件',
   adapter: '适配器',
+  service: '服务',
   platform: '逛平台',
   social: '聊天互动',
   creative: '创作',
@@ -500,11 +502,11 @@ function PluginMarket({ st, toast, reload, go }) {
   const list =
     cat === 'builtin'
       ? builtins
-      : cat === 'adapter'
+      : cat === 'adapter' || cat === 'service'
         ? [
-            ...builtins.filter((m) => m.kind === 'adapter'),
+            ...builtins.filter((m) => m.kind === cat),
             ...community.filter(
-              (m) => m.kind === 'adapter' && !builtins.some((b) => b.id === m.id),
+              (m) => m.kind === cat && !builtins.some((b) => b.id === m.id),
             ),
           ]
         : community
@@ -518,6 +520,7 @@ function PluginMarket({ st, toast, reload, go }) {
   const cats = [
     ...new Set([
       'adapter',
+      'service',
       ...((data && data.list) || []).map(marketCategory).filter(Boolean),
       'builtin',
     ]),
@@ -528,7 +531,7 @@ function PluginMarket({ st, toast, reload, go }) {
   const timeMode = effectiveSort === 'latest' || effectiveSort === 'updated' ? effectiveSort : ''
   const filtered = list.filter(
     (m) =>
-      (!cat || (cat === 'builtin' ? m.builtin : marketCategory(m) === cat)) &&
+      (!cat || (cat === 'builtin' ? m.builtin : m.kind === cat || marketCategory(m) === cat)) &&
       (show === 'all' ||
         (show === 'installed' && m.installed) ||
         (show === 'update' && m.update)) &&
@@ -591,7 +594,8 @@ function PluginMarket({ st, toast, reload, go }) {
           {'v' +
             (m.builtin ? m.version : m.installed || m.version) +
             (m.update ? ' → v' + m.version : '') +
-            (Number(m.api) >= 2 ? ' · 接口 v2' : '') +
+            (Number(m.api) >= 2 ? ' · 接口 v' + m.api : '') +
+            (m.kind === 'service' ? ' · 服务' : '') +
             (CATEGORY_LABEL[marketCategory(m)] ? ' · ' + CATEGORY_LABEL[marketCategory(m)] : '') +
             (m.author ? ' · ' + m.author : '') +
             (m.license ? ' · ' + m.license : '')}
@@ -949,6 +953,7 @@ function ExtPanel({
           return body === undefined ? get(base + p) : post(base + p, body)
         }
         const ui = {
+          ...(m.id === 'bilibili' && { BilibiliAccounts }),
           ...(m.id === 'ffmpeg' && { FfmpegPanel: createFfmpegView(call) }),
           usePanelStyle,
           Card,
@@ -988,12 +993,13 @@ function ExtPanel({
       <div className="ab-plugin-panel">
         <Comp
           running={Boolean(m.running)}
-          accounts={accounts.map(({ platform, id, selfId, nickname, nativeActions }) => ({
+          accounts={accounts.map(({ platform, id, selfId, nickname, nativeActions, protocol }) => ({
             platform,
             id,
             selfId,
             nickname,
             nativeActions,
+            protocol,
           }))}
           settings={settings}
           draftSettings={draftSettings}

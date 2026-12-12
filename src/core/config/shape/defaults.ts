@@ -356,7 +356,7 @@ export const DEFAULTS = {
       mention: true,
       quote: true,
       name: true,
-      poke: false,
+      poke: true,
     },
     seedHistory: true,
     seedHistoryCount: 20,

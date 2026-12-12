@@ -13,6 +13,7 @@ function describe(def: ModuleDef) {
   return {
     id: def.id,
     name: def.name || def.id,
+    protocol: def.protocol,
     platforms: Array.isArray(def.platforms) ? def.platforms.filter((p) => p !== '*') : [],
     reusable: Boolean(def.reusable),
     fields:

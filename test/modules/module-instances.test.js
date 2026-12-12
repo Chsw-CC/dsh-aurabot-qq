@@ -238,7 +238,7 @@ test('内置适配器与独立包共用异步启动、实例配置及卸载', as
 })
 
 test('添加机器人保存账号与人格，私聊验证后再绑定主人，相同请求与删除均按实例隔离', async (t) => {
-  const { listPersonas } = await import('../../src/persona/personas.ts')
+  const { listPersonas, savePersona } = await import('../../src/persona/personas.ts')
   const { normalize } = await import('../../src/core/config/index.ts')
   const { boundPersona } = await import('../../src/persona/bindings.ts')
   const plugin = {
@@ -252,6 +252,7 @@ test('添加机器人保存账号与人格，私聊验证后再绑定主人，�
   }
   const wildcard = { ...plugin, id: 'multi-protocol', platforms: ['*', 'another'] }
   const f = fixture(t, {}, [plugin, wildcard])
+  savePersona('second', { name: '第二人格', body: '独立的测试人格。' })
   const cards = listPersonas()
   assert.ok(cards.length >= 2)
   let cfg = normalize({ enabled: false })
@@ -323,24 +324,29 @@ test('添加机器人保存账号与人格，私聊验证后再绑定主人，�
   assert.equal((await create({ adapterId: 'multi-protocol', platform: 'another' })).ok, true)
 })
 
-test('B站旧配置迁移到各实例的本地缓存，重启沿用且备份排除登录态', async (t) => {
+test('B站配置与实例登录文件迁移到共享账号目录，重启沿用且备份排除登录态', async (t) => {
   const { normalize, loadConfig, commitConfig } = await import('../../src/core/config/index.ts')
   const { prepareStorage } = await import('../../src/core/store/layout.ts')
   const { migrateBilibiliSessions, accountSessionFile } = await import(
     '../../packages/app/panel/platform/bilibili-session.ts'
   )
-  const { readSession } = await import('../../packages/adapters/bilibili/src/session.ts')
+  const { accountFile, readSession } = await import('../../packages/modules/bilibili/session.ts')
   const { skipped } = await import('../../packages/app/backup/backup.ts')
   fixture(t)
   prepareStorage()
   const id = 'adapter-bilibili'
+  const { writeSession } = await import('../../packages/modules/bilibili/session.ts')
+  writeSession(accountSessionFile('existing', '43'), 'saved-cookie')
   const old = commitConfig(
     normalize({
       ext: {
         [id]: {
           selfId: '21',
           cookie: 'base-secret',
-          instances: [{ id: 'second', config: { selfId: '42', cookie: 'other-secret' } }],
+          instances: [
+            { id: 'second', config: { selfId: '42', cookie: 'other-secret' } },
+            { id: 'existing', config: { selfId: '43' } },
+          ],
         },
       },
     }),
@@ -350,14 +356,17 @@ test('B站旧配置迁移到各实例的本地缓存，重启沿用且备份排�
   const restored = loadConfig()
   assert.equal(migrateBilibiliSessions(restored), restored)
   assert.doesNotMatch(JSON.stringify(restored.ext[id]), /cookie|secret/)
-  assert.equal(readSession(accountSessionFile('', '21')), 'base-secret')
-  assert.equal(readSession(accountSessionFile('second', '42')), 'other-secret')
+  assert.equal(readSession(accountFile('21')), 'base-secret')
+  assert.equal(readSession(accountFile('42')), 'other-secret')
+  assert.equal(readSession(accountFile('43')), 'saved-cookie')
+  assert.equal(readSession(accountSessionFile('existing', '43')), undefined)
   assert.equal(readSession(accountSessionFile('second', '21')), undefined)
   assert.ok(
     skipped(
       'modules-data/@aurabot-plugin/adapter-bilibili/instances/second/adapter/adapter-bilibili/42.json',
     ),
   )
+  assert.ok(skipped('data/plugins/@aurabot-plugin/bilibili/accounts/42.json'))
   assert.ok(!skipped('modules-data/@aurabot-plugin/adapter-bilibili/settings.json'))
 })
 
@@ -396,18 +405,15 @@ test('B站扫码从面板建号，凭据留在服务端并绑定到对应实例'
   await new Promise((resolve) => setImmediate(resolve))
   const status = await scan('status', ticket)
   assert.equal(status.instance, id, status.message)
-  const { accountSessionFile } = await import(
-    '../../packages/app/panel/platform/bilibili-session.ts'
-  )
-  const { readSession } = await import('../../packages/adapters/bilibili/src/session.ts')
-  const file = accountSessionFile('', '42')
+  const { accountFile, readSession } = await import('../../packages/modules/bilibili/session.ts')
+  const file = accountFile('42')
   assert.equal(readSession(file), 'synthetic-cookie')
   assert.ok(!JSON.stringify(cfg).includes('synthetic-cookie'))
   assert.equal(cfg.ext[id].selfId, '42')
   assert.ok(!JSON.stringify(status).includes('synthetic-cookie'))
   assert.ok(!JSON.stringify(await routes.get('/panel/adapters')()).includes('synthetic-cookie'))
   assert.equal((await invoke('/panel/connect/remove', { instance: id })).ok, true)
-  assert.equal(readSession(file), undefined)
+  assert.equal(readSession(file), 'synthetic-cookie')
 })
 
 test('扫码授权回调直接启动 AppID 实例，人格可并行保存，只有上线后才签发绑定码', async (t) => {

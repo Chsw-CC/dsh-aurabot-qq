@@ -102,10 +102,10 @@ export function parseReply(text, options) {
       (tag, type, attribute, _quote, arg, offset) => {
         if (
           insideCode(inlineCode, offset, offset + tag.length) ||
-          attribute !== (type === 'at' ? 'id' : 'name')
+          (type === 'at' && attribute !== 'id')
         )
           return tag
-        return '<' + type + ':' + arg + '>'
+        return '<' + type + ':' + (type === 'sticker' && attribute === 'id' ? 'id:' : '') + arg + '>'
       },
     )
     const partCode = part === inline ? inlineCode : codeRanges(part)
@@ -224,13 +224,13 @@ function modelMessageItems(tree: ReturnType<typeof fromSatori>) {
       flush()
       replyTo = (el.type === 'quote' ? 'id:' : '') + String(el.attrs.id || '')
     } else if (
-      (el.type === 'sticker' && el.attrs.name) ||
+      (el.type === 'sticker' && (el.attrs.id || el.attrs.name)) ||
       (el.type === 'voice' && !el.attrs.url && el.children?.length)
     ) {
       flush()
       add({
         kind: el.type,
-        value: String(el.attrs.name ?? el.attrs.id ?? toText(el.children || [])),
+        value: el.type === 'sticker' && el.attrs.id ? 'id:' + el.attrs.id : String(el.attrs.name ?? toText(el.children || [])),
       })
     } else elements.push(el)
   }

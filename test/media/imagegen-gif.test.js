@@ -175,13 +175,14 @@ function tool(t, { owner = true, extra = {}, fetchImpl = async () => response() 
     tool: (fn) => (build = fn),
     ...hostCtx({ hub, local: { active: () => false } }),
   })
+  const draw = build({
+    target: { platform: 'qq', botId: 'adapter-onebot', type: 'private', id: '10001' },
+    chat: { kind: 'private', chatId: 'private:10001#qq/adapter-onebot', userId: '10001' },
+    sessionId: 'gif-test',
+  })
   return {
-    run: (args) =>
-      build({
-        target: { platform: 'qq', botId: 'adapter-onebot', type: 'private', id: '10001' },
-        chat: { kind: 'private', chatId: 'private:10001#qq/adapter-onebot', userId: '10001' },
-        sessionId: 'gif-test',
-      }).execute(args),
+    draw,
+    run: (args) => draw.execute(args),
     sent,
   }
 }
@@ -206,8 +207,7 @@ test('非主人不能利用 GIF 绕过权限', async (t) => {
       return response()
     },
   })
-  const out = await s.run({ prompt: '猫', format: 'gif' })
-  assert.equal(out.ok, false)
+  assert.deepEqual(s.draw, [])
   assert.equal(calls, 0)
   assert.equal(s.sent.length, 0)
 })

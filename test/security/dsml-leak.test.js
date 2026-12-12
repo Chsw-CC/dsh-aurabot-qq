@@ -293,7 +293,7 @@ test('items 钩子加入的工具文字不能进入 TTS 或文字回落', async 
 })
 
 test('桌宠的独立出口清洗正文', () => {
-  assert.equal(cleanReply(`大肥鱼：${block}`), '')
+  assert.equal(cleanReply(`小鲸鱼：${block}`), '')
   assert.equal(cleanReply(`前${block}后`), '前后')
 })
 

@@ -30,6 +30,8 @@ interface Intention extends Entry {
 }
 
 export interface CreateRemindersOptions {
+  intentionSkip: (greeting: boolean, now: number) => string
+  noteSocialDelivery: () => void
   getConfig: () => Record<string, any>
   log: { info(message: string): void; warn(message: string, error?: unknown): void }
   hub: Record<string, any>
@@ -93,6 +95,8 @@ export function createReminders({
   hub,
   purposeDir,
   channel,
+  intentionSkip,
+  noteSocialDelivery,
   clean,
 }: CreateRemindersOptions) {
   const appointments = openList<Appointment>(
@@ -111,7 +115,9 @@ export function createReminders({
     )
   }
   let busy = false
-  let sending = ''
+  const sending = new Set<string>()
+  let checkingAppointments = false
+  let appointmentRevision = 0
 
   function makeEntry(value: unknown, noteText: unknown): Entry | { ok: false; message: string } {
     const cfg = getConfig()
@@ -188,7 +194,7 @@ export function createReminders({
     return receipt(row, '待复看的念头')
   }
   function close<T extends Entry>(store: ReturnType<typeof openList<T>>, id: string) {
-    if (id === sending) return { ok: false, message: '这条消息已交给平台发送，无法撤销' }
+    if (sending.has(id)) return { ok: false, message: '这条消息已交给平台发送，无法撤销' }
     const ok = store.update(id, () => false)
     return { ok, message: ok ? '已关闭' : '记录不存在或已结束' }
   }
@@ -208,27 +214,35 @@ export function createReminders({
   }
   async function sendAppointment(row: Appointment) {
     if (!current(row, appointments.list)) return false
-    sending = row.id
+    sending.add(row.id)
     const text = '提醒你：' + row.note
-    return channel
-      ? channel.send(text, true, 'reminder')
+    const delivered = channel
+      ? await channel.send(text, true, 'reminder')
       : Boolean(
           (await hub.deliver(personRoom(getConfig(), row.owner), text, { userText: '预约提醒' }))
             ?.sent,
         )
+    if (delivered) appointmentRevision++
+    return delivered
   }
   async function review(row: Intention) {
+    const revision = appointmentRevision
     if (satisfied(row, Date.now())) return true
     if (!current(row, intentions.list) || channel?.busy()) return false
+    const skip = intentionSkip(row.purpose === 'greeting', Date.now())
+    if (skip) {
+      log.info('自主念头已取消：' + skip)
+      return true
+    }
     const cfg = getConfig()
-    const prompt = `${currentTimeLine(new Date())}\n【系统提醒，不是${cfg.ownerName || '主人'}说的话】你在${formatTime(row.createdAt)}记下了念头「${row.note}」。现在是复看时间。${row.completeWhen ? '这件事的结束条件：' + JSON.stringify(row.completeWhen) + '。' : ''}先看原话之后的私聊：已有结果、已经问过或对方不想谈就保持沉默。普通告别不用追问。值得开口才用 <message> 和 </message> 写一句当前想说的话，否则只回 [沉默]。`
+    const prompt = `${currentTimeLine(new Date(Date.now()))}\n【系统提醒，不是${cfg.ownerName || '主人'}说的话】你在${formatTime(row.createdAt)}记下了念头「${row.note}」。现在是复看时间。${row.completeWhen ? '这件事的结束条件：' + JSON.stringify(row.completeWhen) + '。' : ''}先看原话之后的私聊：已有结果、已经问过或对方不想谈就保持沉默。普通告别不用追问。值得开口才用 <message> 和 </message> 写一句当前想说的话，否则只回 [沉默]。`
     const turn = {}
     const room = personRoom(cfg, row.owner)
     let raw: string
     if (channel) {
       raw = await channel.generate(prompt, turn)
       // A draft invalidated by a concurrent inbound message must be reconsidered.
-      if (!raw) return Boolean(satisfied(row, Date.now()))
+      if (!raw) return revision !== appointmentRevision || Boolean(satisfied(row, Date.now()))
     } else {
       const result = await hub.runTurnInChat(room, prompt, {
         noTools: true,
@@ -239,8 +253,9 @@ export function createReminders({
       if (!result.ok) throw new Error(result.error || result.reason || '生成未完成')
       raw = result.raw || ''
     }
-    if (satisfied(row, Date.now())) return true
+    if (revision !== appointmentRevision || satisfied(row, Date.now())) return true
     if (!current(row, intentions.list)) return false
+    if (intentionSkip(row.purpose === 'greeting', Date.now())) return true
     const text = pendingSocialText(
       channel?.recent() || [],
       clean(raw),
@@ -249,10 +264,12 @@ export function createReminders({
       channel ? 0 : hub.lastOwnerChatAt,
     )
     if (!text) return true
-    sending = row.id
-    return channel
-      ? channel.send(text, false, 'intention', turn)
+    sending.add(row.id)
+    const delivered = channel
+      ? await channel.send(text, false, 'intention', turn)
       : Boolean((await hub.deliver(room, text, { userText: '自主念头', modelReply: true }))?.sent)
+    if (delivered) noteSocialDelivery()
+    return delivered || revision !== appointmentRevision
   }
   async function attempt<T extends Entry>(
     store: ReturnType<typeof openList<T>>,
@@ -270,6 +287,7 @@ export function createReminders({
     } catch (cause) {
       error = String(cause?.message || cause)
     }
+    const submitted = sending.delete(row.id)
     store.update(row.id, (current) => {
       if (done || getConfig().speakUp?.reminderRetry === false) return false
       if (!enabled() || (channel && !channel.available())) return true
@@ -282,9 +300,21 @@ export function createReminders({
       return true
     })
     const source = 'purpose' in row ? '自主念头' : '预约提醒'
-    if (done)
-      log.info(`${source}已完成：${row.id}（${sending === row.id ? '已送达' : '静默结束'}）`)
+    if (done) log.info(`${source}已完成：${row.id}（${submitted ? '已送达' : '静默结束'}）`)
     else log.warn(`${source}本次未完成：${row.id}（${error}）`)
+  }
+  async function tickAppointments(now = Date.now()) {
+    if (checkingAppointments) return true
+    if (!enabled()) return false
+    const due = appointments.list(now).filter((row) => row.nextAt <= now)
+    if (!due.length || (channel && !channel.available())) return false
+    checkingAppointments = true
+    try {
+      for (const row of due) await attempt(appointments, row, sendAppointment)
+      return true
+    } finally {
+      checkingAppointments = false
+    }
   }
   async function tickReminders(now = Date.now()) {
     if (busy || !enabled()) return false
@@ -300,11 +330,7 @@ export function createReminders({
         return !resolved
       })
       if (open.length !== pending.length) intentions.save(open)
-      const due = appointments.list(now).find((row) => row.nextAt <= now)
-      if (due) {
-        await attempt(appointments, due, sendAppointment)
-        return true
-      }
+      if (await tickAppointments(now)) return true
       const thought = open.find((row) => row.nextAt <= now)
       if (thought) {
         await attempt(intentions, thought, review)
@@ -312,7 +338,6 @@ export function createReminders({
       }
       return open.length !== pending.length
     } finally {
-      sending = ''
       busy = false
     }
   }
@@ -331,6 +356,7 @@ export function createReminders({
     reminderList: appointments.list,
     intentionList: intentions.list,
     tickReminders,
+    tickAppointments,
     claimCare,
   }
 }

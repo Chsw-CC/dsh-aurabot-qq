@@ -55,7 +55,7 @@ test('5. 未保存离开弹窗：右下角默认主按钮为「留在此页」�
   const dialogSrc = read('client/core/ui/dialog.ts')
   assert.match(
     dialogSrc,
-    /\[\['discard', options\.discard\], \['accept', options\.accept \|\| '确定'\], \['cancel', '留在此页'\]\]/,
+    /\[\s*\['discard', options\.discard\],\s*\['accept', options\.accept \|\| '确定'\],\s*\['cancel', '留在此页'\],?\s*\]/,
     '三按钮顺序应把「留在此页」放在右下角最后一位',
   )
   assert.match(

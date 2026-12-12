@@ -30,6 +30,7 @@ export interface AdapterRegistryDeps {
 }
 
 interface ConnectionInfo {
+  protocol?: string
   nativeActions?: readonly string[]
   instance: string
   platform: string
@@ -279,6 +280,7 @@ export class AdapterRegistry {
         nickname: user?.nick || user?.name,
         avatar: user?.avatar,
         nativeActions: bot.nativeActions,
+        protocol: bot.protocol,
         instance: instance || '',
         platform,
         id: bot.id,

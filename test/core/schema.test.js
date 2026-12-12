@@ -18,6 +18,12 @@ const config = Schema.object({
   beta: Schema.boolean().default(false).experimental(),
 })
 
+test('同一进程重新加载 Schema 时复用已经扩展的构造器', async () => {
+  const { Schema: reloaded } = await import('../../src/core/config/shape/schema.ts?second-load')
+  assert.equal(reloaded, Schema)
+  assert.equal(reloaded.path, Schema.path)
+})
+
 test('默认值从 Schema 派生', () => {
   assert.deepEqual(schemaDefaults(config), {
     enabled: true,

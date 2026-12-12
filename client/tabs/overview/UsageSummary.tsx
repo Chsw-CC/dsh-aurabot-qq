@@ -16,6 +16,36 @@ const today = () =>
   new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())
 const hit = (row) => (row.cacheHitRate == null ? '—' : (row.cacheHitRate * 100).toFixed(1) + '%')
 
+function ChatContextUsage({ sample }) {
+  const number = (n: number) => n.toLocaleString('zh-CN')
+  const time = sample && new Date(sample.at).toLocaleString('zh-CN', {
+    month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit',
+  })
+  return (
+    <section className="ab-usage-context" aria-label="最近一次聊天请求">
+      <header>
+        <strong>最近一次聊天请求</strong>
+        {sample && <time dateTime={new Date(sample.at).toISOString()}>{time}</time>}
+      </header>
+      {sample ? (
+        <>
+          <dl>
+            <div><dt>已注册工具</dt><dd>{number(sample.registered)}</dd></div>
+            <div><dt>本次可用工具</dt><dd>{number(sample.available)}</dd></div>
+            <div><dt>工具占输入</dt><dd>{sample.toolShare == null ? '—' : (sample.toolShare * 100).toFixed(1) + '%'}</dd></div>
+            <div><dt>工具定义</dt><dd>{number(sample.toolTokens)}</dd></div>
+            <div><dt>系统提示词</dt><dd>{number(sample.systemTokens)}</dd></div>
+            <div><dt>聊天记录</dt><dd>{number(sample.messageTokens)}</dd></div>
+          </dl>
+          <small className="ab-muted">
+            工具仅统计 AuraBot 已声明或已识别的工具。输入约 {number(sample.inputTokens)} Token，含本轮消息及其他工具定义，按文本估算。
+          </small>
+        </>
+      ) : <small className="ab-muted">启动后的首次聊天请求会在这里显示。</small>}
+    </section>
+  )
+}
+
 export function UsageSummary() {
   const [range, setRange] = useState('today'),
     [from, setFrom] = useState(today),
@@ -117,6 +147,7 @@ export function UsageSummary() {
         !error && <p role="status">正在读取用量…</p>
       )}
       {!invalid && error && <p role="alert">{error}</p>}
+      {value && <ChatContextUsage sample={value.latestContext} />}
     </Card>
   )
 }

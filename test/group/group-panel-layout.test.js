@@ -1,8 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { clientBundleText, injectExports } from '../helpers/client-bundle.js'
+import { clientBundleText, injectExports, PanelScript } from '../helpers/client-bundle.js'
 import { readClientSource } from '../helpers/client-source.js'
-import { Script } from 'node:vm'
 import { normalize } from '../../src/core/config/index.ts'
 
 const source = clientBundleText()
@@ -42,7 +41,7 @@ function panel() {
     useCallback: (fn) => fn,
     Fragment: 'fragment',
   }
-  new Script(injectExports(source, '{ GroupOverrides, Group }')).runInNewContext({
+  new PanelScript(injectExports(source, '{ GroupOverrides, Group }')).runInNewContext({
     structuredClone,
     window: {
       __ModuleLoader__: {

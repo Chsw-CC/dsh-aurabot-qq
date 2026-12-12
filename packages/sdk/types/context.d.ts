@@ -186,7 +186,11 @@ interface AuraContext {
 
   commands(session?: Session): CommandInfo[]
 
-  tool(builder: ToolSpec | ((where: ToolContext) => ToolSpec | ToolSpec[] | null)): () => void
+  /** names 声明可能注册的全部工具，用于冲突检测和数量统计。实际提供的工具仍由 builder 决定。 */
+  tool(
+    builder: ToolSpec | ((where: ToolContext) => ToolSpec | ToolSpec[] | null),
+    names?: readonly string[] | (() => readonly string[]),
+  ): () => void
 
   reminder: {
     add(entry: string | ((where: ToolContext) => string | string[] | null | undefined)): () => void
@@ -357,6 +361,7 @@ interface AuraContext {
   readonly proactive: ProactiveFacade
 
   readonly harness: Record<string, any>
+  readonly bilibili?: import('./bilibili.js').BilibiliService
   readonly bots: BotsAccessor
   broadcast(
     channels: readonly string[],
@@ -442,7 +447,7 @@ interface AuraContext {
     download(url: string, maxBytes: number): Promise<Buffer>
     inspect(bytes: Buffer): { width: number; height: number; mime: string }
   }
-  accessOf(session: Session): 'owner' | 'blacklisted' | 'whitelisted' | 'ordinary'
+  accessOf(session: Pick<Session, 'authority' | 'bot' | 'type' | 'channelId' | 'userId'>): 'owner' | 'blacklisted' | 'whitelisted' | 'ordinary'
 
   dataDir(...parts: string[]): string
 

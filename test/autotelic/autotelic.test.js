@@ -418,7 +418,9 @@ test('模块启动后公开状态路由与审计信息', async (t) => {
   assert.equal(status.audit.today, 0)
   assert.equal(status.audit.chain.ok, true, '空目录 = 完好的空链')
   assert.deepEqual(status.tasks, [], '默认关时账本是空的')
-  assert.equal(status.takenOver !== undefined, true, 'v5：接管原值备份在状态里透明')
+  const takeover = await routes['/autotelic/takeover-status']()
+  assert.equal(takeover.on, false)
+  assert.deepEqual(takeover.takeover, { active: false, targets: [] })
   assert.deepEqual(
     Object.keys(routes).sort(),
     [

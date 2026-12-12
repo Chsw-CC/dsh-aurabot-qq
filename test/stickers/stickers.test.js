@@ -26,7 +26,7 @@ const log = { info() {}, warn() {}, debug() {} }
 
 test('#31 关掉表情包：提示词里不再教她写 <sticker:…>', () => {
   const on = rulesText('private', normalize({ owners: [{ platform: 'qq', userId: '10001' }] }))
-  assert.match(on, /<sticker name="标签"\/>/)
+  assert.match(on, /<sticker id="素材ID"\/>/)
   const off = rulesText(
     'private',
     normalize({ owners: [{ platform: 'qq', userId: '10001' }], stickers: { enabled: false } }),
@@ -48,10 +48,14 @@ test('#31 商城表情：收进来记住 emoji_id / 包 id / key，发出去按�
     onebot: { call: async () => ({}) },
     log,
   })
+  const png = Buffer.alloc(64)
+  png.write('89504e470d0a1a0a', 'hex')
+  png.writeUInt32BE(120, 16)
+  png.writeUInt32BE(120, 20)
   const market = {
     type: 'image',
     data: {
-      url: 'base64://' + gif(1).toString('base64'),
+      url: 'base64://' + png.toString('base64'),
       summary: '[开心]',
       sub_type: 0,
       emoji_id: 'abcdef0123456789abcdef0123456789',
@@ -64,7 +68,7 @@ test('#31 商城表情：收进来记住 emoji_id / 包 id / key，发出去按�
   const item = store.library().items.find((i) => i.metadata['qq:emoji'])
   const el = store.elementFor({ ...item, name: '开心' })
   assert.equal(el.attrs.sticker, true)
-  assert.match(el.attrs.url, /^data:image\/gif;base64,/)
+  assert.match(el.attrs.url, /^data:image\/png;base64,/)
   const [seg] = toOneBot(el)
   assert.deepEqual(seg, {
     type: 'image',
@@ -114,4 +118,41 @@ test('#31 面板改名字 / 标签：去掉 #、去重、最多 5 个，名字�
   assert.equal(r.item.name, '一个特别特别长的表情名字')
   assert.deepEqual(r.item.tags, ['开心', '卖萌', '一二三四五六七八', 'a', 'b'])
   assert.equal(store.rename('nope', 'x').ok, false)
+})
+
+test('入库用 GIF 分镜建立画面索引，按素材 ID 发送原始 GIF', async (t) => {
+  const original = gif(9)
+  const preview = Buffer.from('test-jpeg')
+  const cfg = normalize({ model: { vision: 'on' }, stickers: { caption: true } })
+  const calls = []
+  const store = createStickerStore({
+    dsh: {}, getConfig: () => cfg, log,
+    directory: mkdtempSync(join(tmpdir(), 'sticker-index-')),
+    grid: async (bytes) => {
+      assert.deepEqual(bytes, original)
+      return { buffer: preview, mediaType: 'image/jpeg', cols: 3, rows: 3 }
+    },
+    generate: async (opts) => {
+      calls.push(opts)
+      return JSON.stringify({ description: '哆啦A梦开心地举起双手跳舞', subject: '哆啦A梦',
+        category: '开心', tags: ['跳舞', '开心', '开心', '挥手', '多余'] })
+    },
+  })
+  t.after(() => store.dispose())
+  const { item } = await store.addFromBuffer(original, {
+    name: '主人备注', upload: false,
+    element: { type: 'image', attrs: { 'qq:emoji': 'native-pack-id', 'qq:pack': '42' } },
+  })
+  for (let i = 0; i < 30 && !store.library().items[0].description; i++) await new Promise(setImmediate)
+  assert.equal(calls.length, 1)
+  assert.match(calls[0].text, /同一张 GIF.*从左到右、自上而下/)
+  assert.deepEqual(calls[0].images, [{ data: preview.toString('base64'), mediaType: 'image/jpeg' }])
+  const indexed = store.match('id:' + item.md5)
+  assert.equal(indexed.name, '主人备注')
+  assert.equal(Array.from(indexed.description).length, 10)
+  assert.equal(indexed.subject, '哆啦A梦')
+  assert.equal(indexed.category, '开心')
+  assert.deepEqual(indexed.tags, ['跳舞', '开心', '挥手'])
+  assert.equal(store.match('id:开心'), null)
+  assert.equal(toOneBot(store.elementFor(indexed))[0].data.file, 'base64://' + original.toString('base64'))
 })

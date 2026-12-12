@@ -80,7 +80,11 @@ test('消费者按运行时注册状态访问 ctx.python，Edge TTS 通过服务
   assert.equal(ctx.python, null)
   assert.equal((await installEdge(null, ctx.python)).ok, false)
   const remove = services.provide('python', {
-    detect({ executable, modules }) {
+    detect({ executable, modules, userSite }) {
+      if (executable === undefined) {
+        assert.equal(userSite, true)
+        return null
+      }
       assert.ok(isAbsolute(executable))
       assert.deepEqual(modules, ['edge_tts'])
       return { path: executable, version: '3.12.9', modules: { edge_tts: true } }

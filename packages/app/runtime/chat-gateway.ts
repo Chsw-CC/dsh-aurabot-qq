@@ -105,7 +105,8 @@ export function createChatGateway({
     flushOutbox,
     respond,
     beforeMessage: (bot: BotLike, message: InboundMessage) => claimPrivateReply(bot, message),
-    beforeEvent: (event: string, payload: unknown, bot: BotLike) => {
+    beforeEvent: (event: string, payload: unknown, bot: BotLike,
+      enqueue: (work: () => Promise<unknown> | void) => void) => {
       if (event === 'chat-notice') {
         const notice = payload as {
           type: InboundMessage['type']
@@ -125,23 +126,31 @@ export function createChatGateway({
           )
         )
           return false
-        engines()
-          .hubFor(bot)
-          ?.onNotice(notice)
-          ?.catch?.((error) => log.debug('处理通知出错：', error.message))
+        // OneBot also publishes chat-notice for plugins. The standard deletion
+        // event below owns the single model input and quote invalidation.
+        if (notice.action === 'recall') return
+        enqueue(() => engines().hubFor(bot)?.onNotice(notice))
       }
       if (event === 'message-deleted') {
         const row = payload as {
           type: InboundMessage['type']
           channelId: string
           messageId: string
+          userId?: string
+          operatorId?: string
+          timestamp?: number
         }
-        engines()
-          .hubFor(bot)
-          ?.recallQuote(
-            roomKey({ platform: bot.platform, botId: bot.id, type: row.type, id: row.channelId }),
-            row.messageId,
-          )
+        const actor = row.operatorId || row.userId || (row.type === 'private' ? row.channelId : '')
+        engines().hubFor(bot)?.recallQuote(
+          roomKey({ platform: bot.platform, botId: bot.id, type: row.type, id: row.channelId }),
+          row.messageId,
+        )
+        if (actor) enqueue(() => {
+          if (directory.authority(
+            { platform: bot.platform, botId: bot.id }, { ...row, userId: String(actor) },
+          ))
+            return engines().hubFor(bot)?.onNotice({ ...row, action: 'recall', userId: row.userId || actor })
+        })
       }
     },
   }

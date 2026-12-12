@@ -41,6 +41,44 @@ test('平台记忆重启后保留，读取和遗忘均按会话、人格和发�
   assert.equal((await tool(w, 'forget').execute({ id })).removed, true)
 })
 
+test('同一长会话的角色变化会更新同名工具参数，移除权限会注销工具', () => {
+  const tools = new Map()
+  let actions = ['ban', 'title']
+  const agent = {
+    id: 'role',
+    ctx: {
+      tools: {
+        register(tool) {
+          tools.set(tool.name, tool)
+          return () => tools.delete(tool.name)
+        },
+      },
+      systemPrompt: { context: () => () => {} },
+    },
+  }
+  const bindings = createSessionBindings({
+    log: console,
+    assertActive() {},
+    botSelfId: () => 'account',
+    buildTools: () => actions.length
+      ? [{ name: 'aura-tool-admin', parameters: { properties: { action: { enum: actions } } } }]
+      : [],
+    turnGuard: {},
+    outbound: {},
+    turnState: new Map(),
+  })
+  const mount = () => bindings.mount(agent, { chatId: 'group:g', kind: 'group' }, 'social')
+  mount()
+  assert.equal(tools.size, 1)
+  actions = ['ban']
+  mount()
+  assert.deepEqual(tools.get('aura-tool-admin').parameters.properties.action.enum, ['ban'])
+  actions = []
+  mount()
+  assert.equal(tools.size, 0)
+  bindings.dispose()
+})
+
 test('DSH 长会话在请求冻结前注册工具，仅续用历史请求头中的旧名称', async () => {
   const current = {
     name: 'save_sticker',

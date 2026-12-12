@@ -125,8 +125,11 @@ test('沙盒适配器产物可独立加载页面、收发消息并回放附件',
         t.after(() => browser.close())
         const page = await browser.newPage()
         page.setDefaultTimeout(8000)
+        page.setDefaultNavigationTimeout(30000)
         page.on('pageerror', (error) => errors.push(error.message))
-        await page.goto(url)
+        // Online, history and attachment checks below wait for actual application readiness.
+        const navigation = { waitUntil: 'domcontentloaded' }
+        await page.goto(url, navigation)
         const online = () => page.waitForSelector('#status[data-connected="true"]')
         await online()
         const send = async (text) => {
@@ -153,7 +156,7 @@ test('沙盒适配器产物可独立加载页面、收发消息并回放附件',
         await send('group')
         await checkReply('group')
         for (let i = 0; i < 100; i++) await handle.bot.sendMessage('sandbox-1', '历史消息 ' + i)
-        await page.reload()
+        await page.reload(navigation)
         await page.waitForSelector('#earlier:not([hidden])')
         assert.equal(await page.$('#log .bubble strong'), null)
         await page.click('#earlier')
@@ -195,7 +198,7 @@ test('沙盒适配器产物可独立加载页面、收发消息并回放附件',
             [...document.querySelectorAll('#log img')].some((img) => img.naturalWidth > 0),
           )
         await loadedImage()
-        await page.reload()
+        await page.reload(navigation)
         await online()
         await checkReply('private')
         await loadedImage()

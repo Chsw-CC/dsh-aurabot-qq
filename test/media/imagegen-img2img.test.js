@@ -515,14 +515,21 @@ test('draw_image 的 image 可选；quote 来源传递；沿用发送、存盘�
 
 test('ownerOnly 和 img2img 在读图前检查；拒绝时不生成、不发送、不记经历', async (t) => {
   sandbox(t)
-  for (const [cfg, overrides, message] of [
-    [config(), { turnSendersAllOwner: () => false }, /只给主人/],
-    [config({ img2img: false }), {}, /参考图功能已关闭/],
+  for (const [cfg, stillOwner, message] of [
+    [config(), false, /只给主人/],
+    [config({ img2img: false }), true, /参考图功能已关闭/],
   ]) {
-    const s = drawTool(cfg, overrides)
+    let owner = true
+    const s = drawTool(cfg, { turnSendersAllOwner: () => owner })
+    owner = stillOwner
     const out = await s.tool.execute({ prompt: '猫', image: 'last' })
     assert.equal(out.ok, false)
     assert.match(out.message, message)
+    if (!owner) {
+      assert.match(out.message, /本轮未获绘图授权/)
+      assert.match(out.message, /群聊也能画/)
+      assert.match(out.message, /转私聊不会自动放行/)
+    }
     assert.equal(s.references.length + s.generated.length + s.sent.length + s.events.length, 0)
   }
   let calls = 0
@@ -561,12 +568,11 @@ test('发送失败沿用原流程：不保存画作、不记成功经历', async
   assert.ok(!readdirSync(dir).includes('imagegen'))
 })
 
-test('绘图说明区分本轮权限与参考图来源，工具定义不随请求者改变', (t) => {
+test('绘图说明区分本轮权限与参考图来源，未授权请求隐藏整个工具', (t) => {
   sandbox(t)
   const owner = drawTool(config()).tool
   const guest = drawTool(config(), { turnSendersAllOwner: () => false }).tool
-  assert.equal(owner.description, guest.description)
-  assert.deepEqual(owner.parameters, guest.parameters)
+  assert.deepEqual(guest, [])
   assert.match(owner.description, /群聊和私聊都支持绘图/)
   assert.match(owner.description, /不要沿用旧轮次的拒绝结论/)
   assert.match(owner.parameters.properties.image.description, /引用机器人的文字回复不等于引用原图/)
@@ -704,7 +710,9 @@ test('精确图片编号沿用权限、发送和存图流程，不获权不读�
   const result = await allowed.tool.execute({ prompt: '改这张图', image: 'msg:-501:2' })
   assert.equal(result.ok, true, result.message)
   assert.deepEqual(allowed.references, [{ chat: privateChat, source: 'msg:-501:2' }])
-  const denied = drawTool(config(), { turnSendersAllOwner: () => false })
+  let owner = true
+  const denied = drawTool(config(), { turnSendersAllOwner: () => owner })
+  owner = false
   assert.equal((await denied.tool.execute({ prompt: '改图', image: 'msg:-501:2' })).ok, false)
   assert.equal(denied.references.length + denied.generated.length, 0)
 })

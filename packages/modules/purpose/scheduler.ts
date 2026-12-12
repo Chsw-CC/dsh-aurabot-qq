@@ -23,6 +23,7 @@ export function createPurposeScheduler(ctx: PluginContext, deps: Dependencies) {
         personaScope.run(persona, fn, ...args)
     return {
       tick: scope(engine.tick),
+      tickAppointments: scope(engine.tickAppointments),
       fire: scope(engine.fire),
       brokerReview: scope(engine.brokerReview),
       status: scope(engine.status),
@@ -108,6 +109,11 @@ export function createPurposeScheduler(ctx: PluginContext, deps: Dependencies) {
     return all.length === 1 ? all[0].engine : undefined
   }
 
+  async function tickAppointments() {
+    if (!ctx.scope.isActive || !ctx.root.config.enabled || ctx.root.config.debug) return
+    await Promise.all(entries().map(({ engine }) => engine.tickAppointments()))
+  }
+
   async function tick() {
     if (!ctx.scope.isActive || working || !ctx.root.config.enabled || ctx.root.config.debug) return
     working = true
@@ -165,6 +171,7 @@ export function createPurposeScheduler(ctx: PluginContext, deps: Dependencies) {
   return {
     select,
     tick,
+    tickAppointments,
     fire,
     run: fire,
     setEnginePolicySource(policy: unknown) {
