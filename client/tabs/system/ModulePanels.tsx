@@ -249,7 +249,6 @@ const CAP_LABEL = {
 }
 
 const CATEGORY_LABEL = {
-  builtin: '内置插件',
   adapter: '适配器',
   service: '服务',
   platform: '逛平台',
@@ -292,12 +291,29 @@ const sortMarketModules = (list, mode) => {
   return arr
 }
 
-const marketCategory = (m) =>
-  m.kind === 'adapter' ? 'adapter' : m.builtin ? 'builtin' : m.category
-const marketName = (m) =>
-  m.kind === 'adapter' || m.category === 'adapter'
-    ? 'adapter-' + String(m.id.split('/').pop()).replace(/^adapter[-\s·]*/i, '')
-    : m.name
+function marketCategories(m) {
+  const categories: string[] = []
+  if (m.kind === 'adapter' || m.kind === 'service') categories.push(m.kind)
+  if (m.category && !categories.includes(m.category)) categories.push(m.category)
+  return categories
+}
+
+// 发布者可能是组织。清单明确提供 GitHub 用户名时，优先按作者归类。
+function marketAuthor(m): string {
+  for (const value of [m.author, m.owner]) {
+    const login = typeof value === 'string' ? value.trim().replace(/^@/, '') : ''
+    if (/^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/i.test(login)) return login
+  }
+  return ''
+}
+
+function marketQuery(input: string) {
+  const match = /(?:^|\s)author:@?([a-z0-9-]+)(?=\s|$)/i.exec(input)
+  return {
+    author: match?.[1] || '',
+    keyword: (match ? input.replace(match[0], '') : input).trim(),
+  }
+}
 
 function Market(props) {
   const [section, setSection] = useState('modules')
@@ -346,6 +362,15 @@ function PluginMarket({ st, toast, reload, go }) {
   const [busy, setBusy] = useState('')
   const [prog, setProg] = useState(null)
   const [q, setQ] = useState('')
+  const [author, setAuthor] = useState('')
+  const search = useRef(null)
+  const query = marketQuery(q)
+  const activeAuthor = (query.author || author).toLowerCase()
+  const selectAuthor = (login: string) => {
+    setAuthor(login)
+    setQ(query.keyword)
+    search.current?.focus()
+  }
   const [show, setShow] = useState('all')
   const [cat, setCat] = useState('')
   const [sort, setSort] = useState('hot')
@@ -371,14 +396,6 @@ function PluginMarket({ st, toast, reload, go }) {
   }
   useEffect(() => {
     load()
-  }, [])
-  const [builtins, setBuiltins] = useState([])
-  const loadBuiltins = () =>
-    get('/modules/builtins').then((r) =>
-      setBuiltins((r.list || []).filter((m) => !internalFeatures.has(m.id))),
-    )
-  useEffect(() => {
-    loadBuiltins()
   }, [])
 
   useEffect(() => {
@@ -443,7 +460,7 @@ function PluginMarket({ st, toast, reload, go }) {
       '\n版本：' +
       m.version +
       '\n作者：' +
-      m.author +
+      (marketAuthor(m) || m.author || '未提供') +
       '\n能力：' +
       caps +
       '\n\n此插件未经人为审核，未经实践审核，确认安装吗？'
@@ -476,69 +493,33 @@ function PluginMarket({ st, toast, reload, go }) {
       setBusy('')
     }
   }
-  const changeBuiltin = async (m) => {
-    const purge = m.installed
-      ? await confirmRemoval(m.name, '可从模块市场重新安装。清理仅作用于插件专属数据目录与配置。')
-      : false
-    if (purge === null) return
-    setBusy(m.id)
-    try {
-      const result = await post('/modules/builtins/install-state', {
-        id: m.id,
-        installed: !m.installed,
-        purge,
-      })
-      toast(result.message, result.ok ? 'ok' : 'err')
-      await loadBuiltins()
-      await reload()
-    } catch (error) {
-      toast(error.message, 'err')
-    } finally {
-      setBusy('')
-    }
-  }
-  const community = data?.list || []
-  const updates = community.filter((m) => m.installed && m.update && !m.blocked && !m.foreign)
-  const list =
-    cat === 'builtin'
-      ? builtins
-      : cat === 'adapter' || cat === 'service'
-        ? [
-            ...builtins.filter((m) => m.kind === cat),
-            ...community.filter(
-              (m) => m.kind === cat && !builtins.some((b) => b.id === m.id),
-            ),
-          ]
-        : community
+  const source = (data?.list || []).filter((m) => !m.builtin && m.category !== 'builtin')
+  const updates = source.filter((m) => m.installed && m.update && !m.blocked && !m.foreign)
+  const cats = [...new Set<string>(source.flatMap(marketCategories))]
+  const activeCategory = cats.includes(cat) ? cat : ''
+  const word = query.keyword.toLowerCase()
+  const list = source.filter(
+    (m) =>
+      (!activeAuthor || marketAuthor(m).toLowerCase() === activeAuthor) &&
+      (!activeCategory || marketCategories(m).includes(activeCategory)) &&
+      (!word ||
+        [m.name, m.id, m.description, ...(m.tags || [])]
+          .join(' ')
+          .toLowerCase()
+          .includes(word)),
+  )
   const stats = (data && data.downloads) || {}
   const counts = {
     all: list.length,
     installed: list.filter((m) => m.installed).length,
     update: list.filter((m) => m.update).length,
   }
-  const word = q.trim().toLowerCase()
-  const cats = [
-    ...new Set([
-      'adapter',
-      'service',
-      ...((data && data.list) || []).map(marketCategory).filter(Boolean),
-      'builtin',
-    ]),
-  ]
-
-  const canHot = !stats.failed && list.some((m) => Number(m.downloads) > 0)
+  const canHot = !stats.failed && source.some((m) => Number(m.downloads) > 0)
   const effectiveSort = sort === 'hot' && !canHot ? 'default' : sort
   const timeMode = effectiveSort === 'latest' || effectiveSort === 'updated' ? effectiveSort : ''
   const filtered = list.filter(
     (m) =>
-      (!cat || (cat === 'builtin' ? m.builtin : m.kind === cat || marketCategory(m) === cat)) &&
-      (show === 'all' ||
-        (show === 'installed' && m.installed) ||
-        (show === 'update' && m.update)) &&
-      (!word ||
-        (marketName(m) + ' ' + m.id + ' ' + (m.description || '') + ' ' + (m.tags || []).join(' '))
-          .toLowerCase()
-          .includes(word)),
+      show === 'all' || (show === 'installed' && m.installed) || (show === 'update' && m.update),
   )
   const shown = sortMarketModules(filtered, effectiveSort)
   const updatedAtLabel = formatMarketUpdatedAt(data?.generatedAt)
@@ -569,8 +550,9 @@ function PluginMarket({ st, toast, reload, go }) {
       .filter(Boolean)
       .join(' · ')
     const url = repoUrl(m)
-    const displayName = marketName(m)
-    const protectedAdapter = builtins.some((item) => item.id === m.id && item.kind === 'adapter')
+    const displayName = m.name || m.id
+    const login = marketAuthor(m)
+    const category = CATEGORY_LABEL[marketCategories(m)[0]]
     const title = url ? (
       <a
         href={url}
@@ -588,17 +570,14 @@ function PluginMarket({ st, toast, reload, go }) {
       <div key={m.id} className="ab-card" style={{ display: 'flex', flexDirection: 'column' }}>
         <h3>
           {title}
-          {m.update ? <span className="ab-badge">可更新</span> : null}
+          {m.update && (
+            <span className="ab-badge" title={'已安装 v' + m.installed}>
+              可更新
+            </span>
+          )}
         </h3>
         <div className="ab-small ab-muted">
-          {'v' +
-            (m.builtin ? m.version : m.installed || m.version) +
-            (m.update ? ' → v' + m.version : '') +
-            (Number(m.api) >= 2 ? ' · 接口 v' + m.api : '') +
-            (m.kind === 'service' ? ' · 服务' : '') +
-            (CATEGORY_LABEL[marketCategory(m)] ? ' · ' + CATEGORY_LABEL[marketCategory(m)] : '') +
-            (m.author ? ' · ' + m.author : '') +
-            (m.license ? ' · ' + m.license : '')}
+          {[m.version && 'v' + m.version, category].filter(Boolean).join(' · ')}
         </div>
         {canHot ? (
           <div className="ab-small ab-muted" style={{ marginTop: 2 }}>
@@ -625,13 +604,13 @@ function PluginMarket({ st, toast, reload, go }) {
             {note}
           </div>
         ) : null}
-        <div className="ab-flex" style={{ marginTop: 'auto' }}>
+        <div className="ab-flex ab-market-footer">
           {!m.installed && !m.foreign ? (
             <Btn
               small
               kind="primary"
               disabled={Boolean(busy || m.blocked)}
-              onClick={() => (m.builtin ? changeBuiltin(m) : install(m))}
+              onClick={() => install(m)}
             >
               {busy === m.id ? progText('安装') : '安装'}
             </Btn>
@@ -641,27 +620,49 @@ function PluginMarket({ st, toast, reload, go }) {
               small
               kind="primary"
               disabled={Boolean(busy || m.blocked)}
-              onClick={() => (m.builtin ? changeBuiltin(m) : install(m))}
+              onClick={() => install(m)}
             >
               {busy === m.id ? progText('更新') : '更新'}
             </Btn>
           ) : null}
-          {m.installed && !protectedAdapter ? (
+          {m.installed ? (
             <Btn
               small
               kind="ghost"
               disabled={Boolean(busy)}
-              onClick={() => (m.builtin ? changeBuiltin(m) : remove(m))}
+              onClick={() => remove(m)}
             >
               卸载
             </Btn>
           ) : null}
           {settings ? (
-            <span style={{ marginInlineStart: 'auto' }}>
-              <Btn small onClick={settings}>
-                配置
-              </Btn>
-            </span>
+            <Btn small onClick={settings}>
+              配置
+            </Btn>
+          ) : null}
+          {login ? (
+            <button
+              type="button"
+              className="ab-market-author"
+              title={'只看 ' + login + ' 的插件'}
+              aria-label={'筛选作者 ' + login}
+              onClick={() => selectAuthor(login)}
+            >
+              <span>{login}</span>
+              <span className="ab-market-avatar" aria-hidden>
+                {login[0].toUpperCase()}
+                <img
+                  key={login}
+                  src={'https://avatars.githubusercontent.com/' + login + '?s=64'}
+                  alt=""
+                  loading="lazy"
+                  referrerPolicy="no-referrer"
+                  onError={(event) => {
+                    event.currentTarget.hidden = true
+                  }}
+                />
+              </span>
+            </button>
           ) : null}
         </div>
       </div>
@@ -698,13 +699,39 @@ function PluginMarket({ st, toast, reload, go }) {
         }
       >
         <div className="ab-flex">
-          <input
-            className="ab-input"
-            placeholder="搜模块"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            data-empty={(q ?? '') === '' || undefined}
-          />
+          <div className="ab-market-search">
+            {author && (
+              <button
+                type="button"
+                className="ab-market-author-filter"
+                aria-label={'移除作者筛选 ' + author}
+                onClick={() => selectAuthor('')}
+              >
+                <span>author:{author}</span>
+                <span aria-hidden>×</span>
+              </button>
+            )}
+            <input
+              ref={search}
+              type="search"
+              aria-label="搜索插件"
+              placeholder={author ? '继续搜索插件' : '搜索插件或输入 author:用户名'}
+              value={q}
+              onChange={(e) => {
+                const value = e.target.value
+                const next = marketQuery(value)
+                if (next.author && /\s$/.test(value)) {
+                  setAuthor(next.author)
+                  setQ(next.keyword)
+                } else setQ(value)
+              }}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return
+                if (e.key === 'Backspace' && !q) setAuthor('')
+                if (e.key === 'Enter' && query.author) selectAuthor(query.author)
+              }}
+            />
+          </div>
           {chip('all', '全部')}
           {chip('installed', '已安装')}
           {chip('update', '可更新')}
@@ -737,11 +764,11 @@ function PluginMarket({ st, toast, reload, go }) {
         </div>
         {cats.length ? (
           <div className="ab-flex" style={{ marginTop: 10 }}>
-            {([''] as any[]).concat(cats as any[]).map((c) => (
+            {['', ...cats].map((c) => (
               <button
                 key={c || 'any'}
                 type="button"
-                className={cx('ab-chip', cat === c && 'on')}
+                className={cx('ab-chip', activeCategory === c && 'on')}
                 onClick={() => setCat(c)}
               >
                 {c ? CATEGORY_LABEL[c] || c : '全部分类'}
@@ -749,7 +776,7 @@ function PluginMarket({ st, toast, reload, go }) {
             ))}
           </div>
         ) : null}
-        {stats.failed && list.length ? (
+        {stats.failed && source.length ? (
           <div className="ab-small ab-muted" style={{ marginTop: 8 }}>
             这次没读到下载次数（GitHub 接口连不上或额度用完了），按热度排不了，可以改用「最新发布 /
             最近更新」。
@@ -766,8 +793,8 @@ function PluginMarket({ st, toast, reload, go }) {
           </div>
         ))}
       </Card>
-      {!data && cat !== 'builtin' ? <Empty icon="⏳" text="加载中…" /> : null}
-      {cat !== 'builtin' && data && data.ok === false ? (
+      {!data ? <Empty icon="⏳" text="加载中…" /> : null}
+      {data?.ok === false ? (
         <div className="ab-note warn">
           {'市场打不开：' + data.message}{' '}
           <Btn small disabled={loading} onClick={() => load(true)}>
@@ -776,7 +803,7 @@ function PluginMarket({ st, toast, reload, go }) {
         </div>
       ) : null}
       {data && data.ok !== false && !shown.length ? (
-        <Empty icon="🐟" text={list.length ? '没有符合条件的模块' : '市场里还没有模块'} />
+        <Empty icon="🐟" text={source.length ? '没有符合条件的模块' : '市场里还没有模块'} />
       ) : null}
       {shown.length ? <div className="ab-grid ab-market-grid">{shown.map(card)}</div> : null}
       <a href={DEVELOPMENT_GUIDE} target="_blank" rel="noreferrer">
