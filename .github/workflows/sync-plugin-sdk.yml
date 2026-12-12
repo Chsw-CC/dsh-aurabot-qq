@@ -1,7 +1,7 @@
 name: Sync plugin SDK
 on:
   push:
-    branches: [beta]
+    branches: [v2]
   workflow_dispatch:
 
 permissions:
@@ -13,12 +13,12 @@ concurrency:
 
 jobs:
   sync:
-    if: github.ref == 'refs/heads/beta'
+    if: github.ref == 'refs/heads/v2'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: beta
+          ref: v2
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:

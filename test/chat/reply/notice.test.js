@@ -115,7 +115,8 @@ test('推送失败会重试，成功后不再重试', async () => {
   assert.equal(r.pending(), 0)
 })
 
-test('重试到上限后放弃，不无限重跑', async () => {
+test('重试到上限后放弃，不无限重跑', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   let calls = 0
   const r = createNoticeRelay({
     getConfig: () => cfg(),
@@ -128,7 +129,13 @@ test('重试到上限后放弃，不无限重跑', async () => {
     retryMax: 2,
   })
   r.announce('approval', { id: 'a', sessionId: 's', title: 'A' })
-  await sleep(80)
+  for (const expected of [1, 2, 3]) {
+    t.mock.timers.tick(5)
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.equal(calls, expected)
+  }
+  t.mock.timers.tick(1000)
+  await new Promise((resolve) => setImmediate(resolve))
   assert.equal(calls, 3)
   assert.equal(r.pending(), 0)
 })

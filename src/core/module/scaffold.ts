@@ -69,7 +69,7 @@ function scaffold(
         },
       }),
       devDependencies: {
-        '@aurabot/plugin-api': 'github:aureth-labs/dsh-aurabot-qq-v2#plugin-api-latest',
+        '@aurabot/plugin-api': 'github:aureth-labs/dsh-aurabot-qq#plugin-api-latest',
         ...(project && { typescript: '^5.6.3', '@types/node': '^22.20.5', esbuild: '^0.28.2' }),
         ...(project?.panel && { '@types/react': '^19.3.3' }),
       },

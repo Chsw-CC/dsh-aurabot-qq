@@ -292,12 +292,12 @@ test('更新：版本比较、仓库名、更新命令、更新说明', async ()
   assert.equal(u.changelogSection(log, '0.2.0'), '- 旧的')
   assert.equal(u.changelogSection(log, '9.9.9'), '')
   const check = u.createUpdateChecker({
-    pkg: { name: 'test', version: '0.2.0' },
-    fetchImpl: async () => Response.json({ name: 'test', version: '0.3.0' }),
+    pkg: { name: 'test', version: '2.2.0' },
+    fetchImpl: async () => Response.json({ name: 'test', version: '2.3.0' }),
   })
   const r = await check()
   assert.equal(r.newer, true)
-  assert.equal(r.latest, '0.3.0')
+  assert.equal(r.latest, '2.3.0')
 })
 
 test('解析：合并转发记下 id，回复里的 <poke> 变成戳一戳', async () => {

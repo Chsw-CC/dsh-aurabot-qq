@@ -1,7 +1,7 @@
 name: Release AuraBot V2
 on:
   push:
-    branches: [beta, main]
+    branches: [v2]
     paths: [package.json, .github/workflows/release-framework.yml, .github/workflows/release-chat-model.yml]
   workflow_dispatch:
 
@@ -9,12 +9,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: framework-release
+  group: framework-v2-release
   cancel-in-progress: false
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/beta' || github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/v2'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -46,8 +46,7 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm run check
           pnpm run build
-          archive=$(npm pack --ignore-scripts --silent)
-          mv "$archive" "aurabot-$VERSION.tgz"
+          pnpm pack --out "aurabot-$VERSION.tgz"
           tar tzf "aurabot-$VERSION.tgz" > "$RUNNER_TEMP/files"
           for path in index.mjs lib/packages/app/index.js dist/client.js dist/sdk/index.mjs dist/sdk/aurabot.d.ts cordis.patch.yml; do
             grep -Fx "package/$path" "$RUNNER_TEMP/files"

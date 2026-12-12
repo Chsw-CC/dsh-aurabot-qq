@@ -69,9 +69,9 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/aureth-labs/dsh-aurabot-qq-v2.git"
+    "url": "https://github.com/aureth-labs/dsh-aurabot-qq.git"
   },
-  "homepage": "https://github.com/aureth-labs/dsh-aurabot-qq-v2",
+  "homepage": "https://github.com/aureth-labs/dsh-aurabot-qq/tree/v2",
   "engines": {
     "node": ">=22.18.0",
     "pnpm": "11.1.2"

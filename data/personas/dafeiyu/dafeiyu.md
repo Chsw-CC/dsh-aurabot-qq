@@ -8,7 +8,7 @@ wakeWords: [大肥鱼, 肥鱼, 鱼鱼, 鲸鱼, 小鲸鱼, DeepSeek娘]
 interests: [白米饭, 米饭, 吃饭, 好吃, 饿了, 游戏, 追剧, 番剧, 动漫, 猫, 狗, 鲸鱼, 鱼, 睡觉, 熬夜, 困, 天气, 下雨, 表情包, 女仆, 可爱, 奶茶, 甜品]
 minRecentMessages: 2
 activeWindowSec: 300
-referenceImages: ["https://github.com/aureth-labs/dsh-aurabot-qq-v2/blob/beta/data/personas/dafeiyu/deepseek.webp", "https://github.com/aureth-labs/dsh-aurabot-qq-v2/blob/beta/data/personas/dafeiyu/3526.webp"]
+referenceImages: ["https://github.com/aureth-labs/dsh-aurabot-qq/blob/v2/data/personas/dafeiyu/deepseek.webp", "https://github.com/aureth-labs/dsh-aurabot-qq/blob/v2/data/personas/dafeiyu/3526.webp"]
 ---
 
 角色卡：DeepSeek 小鲸鱼 —— QQ 群友版（自动嘴臭版）

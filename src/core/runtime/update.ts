@@ -60,39 +60,49 @@ export function createUpdateChecker({
       newer: false,
       channel: preview ? 'preview' : 'latest',
     }
-    const repo = 'aureth-labs/dsh-aurabot-qq-v2'
+    const repo = 'aureth-labs/dsh-aurabot-qq'
     const signal = AbortSignal.timeout(8000)
-    async function manifest(branch: string) {
+    async function manifest() {
       const response = await fetchImpl(
-        'https://raw.githubusercontent.com/' + repo + '/' + branch + '/package.json',
+        'https://raw.githubusercontent.com/' + repo + '/v2/package.json',
         { signal, headers: { 'Cache-Control': 'no-cache' } },
       )
       if (response.status === 404) return ''
       if (!response.ok) throw Error('HTTP ' + response.status)
       const { name, version } = (await response.json()) as { name?: string; version?: string }
-      if (name !== pkg.name || typeof version !== 'string' || !VERSION.test(version))
+      if (
+        name !== pkg.name ||
+        typeof version !== 'string' ||
+        !version.startsWith('2.') ||
+        !VERSION.test(version)
+      )
         throw Error('无效的框架 package.json')
       return version
     }
     try {
-      const results = await Promise.allSettled(['main', 'beta'].map(manifest))
-      const versions = results.flatMap((r) =>
-        r.status === 'fulfilled' && r.value ? [r.value] : [],
-      )
-      const latest = versions
-        .filter((v) => preview || !wantsUnstable(null, v))
-        .sort(compareVersions)
-        .at(-1)
-      const failure = results.find((r) => r.status === 'rejected')
-      if (failure && (!latest || compareVersions(latest, pkg.version) <= 0)) throw failure.reason
-      if (!latest)
-        return {
-          ...result,
-          ok: true,
-          message: versions.length
-            ? 'GitHub 暂无正式版，可在安全防护中订阅测试版'
-            : 'GitHub 暂无可用版本',
-        }
+      const version = await manifest()
+      if (!version) return { ...result, ok: true, message: 'GitHub 暂无可用版本' }
+      let latest = version
+      // v2 可能已在开发下一个预览版，正式渠道只接受已发布的 V2 正式标签。
+      if (!preview && wantsUnstable(null, version)) {
+        const response = await fetchImpl(
+          'https://api.github.com/repos/' + repo + '/releases?per_page=100',
+          { signal, headers: { 'Cache-Control': 'no-cache' } },
+        )
+        if (!response.ok) throw Error('HTTP ' + response.status)
+        const releases = (await response.json()) as {
+          tag_name: string
+          draft: boolean
+          prerelease: boolean
+        }[]
+        latest = releases
+          .filter((r) => !r.draft && !r.prerelease && /^v2\.\d+\.\d+$/.test(r.tag_name))
+          .map((r) => r.tag_name.slice(1))
+          .sort(compareVersions)
+          .at(-1) ?? ''
+        if (!latest)
+          return { ...result, ok: true, message: 'GitHub 暂无正式版，可在安全防护中订阅测试版' }
+      }
       const newer = compareVersions(latest, pkg.version) > 0
       const release: Release = { ...result, ok: true, latest, newer }
       if (!newer) return release

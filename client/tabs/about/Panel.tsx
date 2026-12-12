@@ -24,7 +24,7 @@ function About({ st, openLayoutTour }) {
       return () => clearTimeout(timer)
     }
   }, [copied])
-  const repo = 'https://github.com/aureth-labs/dsh-aurabot-qq-v2'
+  const repo = 'https://github.com/aureth-labs/dsh-aurabot-qq'
   const mods = 'https://github.com/shangxueink/dsh-aurabot-qq-market-dev-plugins'
 
   const fallbackCoders = [
@@ -197,10 +197,10 @@ function About({ st, openLayoutTour }) {
       </Card>
       <nav className="ab-flex v2-about-links" aria-label="项目链接">
         {[
-          ['GitHub', repo],
+          ['GitHub', repo + '/tree/v2'],
           ['更新日志', 'https://github.com/aureth-labs/dsh-aurabot-qq-docs/blob/main/CHANGELOG.md'],
           ['问题反馈', repo + '/issues'],
-          ['开源许可', repo + '/blob/beta/LICENSE'],
+          ['开源许可', repo + '/blob/v2/LICENSE'],
         ].map(([label, path]) => (
           <a key={label} href={path} target="_blank" rel="noreferrer">
             {label}

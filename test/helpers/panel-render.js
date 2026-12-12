@@ -98,14 +98,10 @@ export function loadPanel(names) {
     if (node == null || typeof node !== 'object' || depth > 32) return node
     if (Array.isArray(node)) return node.map((n) => expand(n, depth))
     if (typeof node.type === 'function') {
-      const kids = [].concat(node.children ?? []).filter((c) => c !== undefined)
-      const merged = Object.assign(
-        {},
-        node.props,
-        kids.length || !node.props.children
-          ? { children: kids.length ? kids : node.props.children }
-          : {},
-      )
+      // React 会把唯一的子节点原样传给组件，包括条件表达式得到的 false。
+      const kids = node.children ?? []
+      const merged = { ...node.props }
+      if (kids.length) merged.children = kids.length === 1 ? kids[0] : kids
       return expand(node.type(merged), depth + 1)
     }
     if (typeof node.type === 'string' && node.props?.ref && typeof node.props.ref === 'object') {
