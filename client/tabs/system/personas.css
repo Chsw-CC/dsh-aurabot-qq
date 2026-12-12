@@ -51,20 +51,50 @@
   padding: 3px 8px;
   min-height: 26px;
 }
-.ab-root .ab-market-author-filter span:first-child,
-.ab-root .ab-market-author span:first-child {
+.ab-root .ab-market-author-filter span:first-child {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .ab-root .ab-market-footer { margin-top: auto; padding-top: 10px; }
 .ab-root .ab-market-author {
+  position: relative;
   margin-inline-start: auto;
-  padding: 2px 0 2px 4px;
-  color: var(--sub);
+  padding: 4px;
+  border-radius: 50%;
   background: transparent;
 }
-.ab-root .ab-market-author:hover { color: var(--acc); text-decoration: underline; }
+.ab-root .ab-market-author-tip {
+  display: none;
+  position: absolute;
+  z-index: 1;
+  bottom: calc(100% + 5px);
+  right: 0;
+  width: max-content;
+  max-width: min(190px, 65vw);
+  box-sizing: border-box;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--surface);
+  box-shadow: var(--t-shadow-1);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  pointer-events: none;
+}
+.ab-root .ab-market-author-tip::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  right: 12px;
+  border: 6px solid transparent;
+  border-top-color: var(--ink);
+}
+.ab-root .ab-market-author:focus-visible .ab-market-author-tip { display: block; }
+@media (hover: hover) {
+  .ab-root .ab-market-author:hover .ab-market-author-tip { display: block; }
+}
 .ab-root .ab-market-author:focus-visible, .ab-root .ab-market-author-filter:focus-visible {
   outline: 2px solid var(--acc);
   outline-offset: 2px;

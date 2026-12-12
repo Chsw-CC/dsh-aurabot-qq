@@ -183,6 +183,9 @@ test('插件市场卡片显示版本和分类，作者标签支持精确匹配�
   assert.doesNotMatch(text(tree), /接口 v3|MIT/)
   assert.ok(byLabel('筛选作者 demo-org'))
   const author = byLabel('筛选作者 Alice')
+  assert.equal(author.props.title, undefined)
+  const tip = findAll(author, (n) => n.props?.className === 'ab-market-author-tip')[0]
+  assert.equal(text(tip), 'Alice')
   assert.equal(
     findAll(author, (n) => n.type === 'img')[0].props.src,
     'https://avatars.githubusercontent.com/Alice?s=64',

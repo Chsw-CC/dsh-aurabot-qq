@@ -644,11 +644,10 @@ function PluginMarket({ st, toast, reload, go }) {
             <button
               type="button"
               className="ab-market-author"
-              title={'只看 ' + login + ' 的插件'}
               aria-label={'筛选作者 ' + login}
               onClick={() => selectAuthor(login)}
             >
-              <span>{login}</span>
+              <span className="ab-market-author-tip" aria-hidden>{login}</span>
               <span className="ab-market-avatar" aria-hidden>
                 {login[0].toUpperCase()}
                 <img
