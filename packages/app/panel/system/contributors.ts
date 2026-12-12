@@ -11,7 +11,7 @@ export function registerContributors({ http, log }) {
         process.env.AURABOT_GITHUB_TOKEN || process.env.GITHUB_TOKEN || '',
       ).trim()
       const r = await fetch(
-        'https://api.github.com/repos/aureth-labs/dsh-aurabot-qq/contributors?per_page=100&anon=0',
+        'https://api.github.com/repos/aureth-labs/dsh-aurabot/contributors?per_page=100&anon=0',
         {
           headers: {
             accept: 'application/vnd.github+json',
@@ -28,7 +28,7 @@ export function registerContributors({ http, log }) {
       aboutContribValue = {
         list,
         source: 'github',
-        repo: 'aureth-labs/dsh-aurabot-qq',
+        repo: 'aureth-labs/dsh-aurabot',
         at: Date.now(),
       }
       aboutContribAt = Date.now()

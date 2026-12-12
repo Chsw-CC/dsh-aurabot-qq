@@ -7,8 +7,8 @@ import { dshHome } from '../../../../src/core/store/index.ts'
 
 const name = 'dsh-aurabot-qq'
 const version = '1.3.2'
-// 锁定核对过的 V1 提交。主仓默认分支将来会指向 V2。
-export const v1Spec = 'github:aureth-labs/dsh-aurabot-qq#18a2f68f895d1181b11141731941523460db6ef5'
+// 锁定核对过的 V1 提交。主仓默认分支已指向 V2。
+export const v1Spec = 'github:aureth-labs/dsh-aurabot#18a2f68f895d1181b11141731941523460db6ef5'
 
 export async function rollbackV1(ctx) {
   const manager = ctx?.get?.('pluginManager', false)

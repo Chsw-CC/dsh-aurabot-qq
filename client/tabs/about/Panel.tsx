@@ -24,7 +24,7 @@ function About({ st, openLayoutTour }) {
       return () => clearTimeout(timer)
     }
   }, [copied])
-  const repo = 'https://github.com/aureth-labs/dsh-aurabot-qq'
+  const repo = 'https://github.com/aureth-labs/dsh-aurabot'
   const mods = 'https://github.com/shangxueink/dsh-aurabot-qq-market-dev-plugins'
 
   const fallbackCoders = [
@@ -52,7 +52,7 @@ function About({ st, openLayoutTour }) {
   const coders = remote ? remote.list.map((x) => x.login) : fallbackCoders
 
   const wallSrc =
-    'https://contrib.rocks/image?repo=aureth-labs/dsh-aurabot-qq&v=' +
+    'https://contrib.rocks/image?repo=aureth-labs/dsh-aurabot&v=' +
     new Date().toISOString().slice(0, 10)
   const kv = (rows) => (
     <div className="ab-kv">

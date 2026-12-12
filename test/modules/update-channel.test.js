@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createUpdateChecker, compareVersions } from '../../src/core/runtime/update.ts'
 
 const pkg = { name: 'dsh-aurabot-qq', version: '2.0.0-beta.3' }
-const repo = 'aureth-labs/dsh-aurabot-qq'
+const repo = 'aureth-labs/dsh-aurabot'
 test('GitHub package.json 区分渠道、合并并发请求并校验发布包', async () => {
   let subscribed = false,
     stable = '1.7.0'

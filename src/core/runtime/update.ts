@@ -60,7 +60,7 @@ export function createUpdateChecker({
       newer: false,
       channel: preview ? 'preview' : 'latest',
     }
-    const repo = 'aureth-labs/dsh-aurabot-qq'
+    const repo = 'aureth-labs/dsh-aurabot'
     const signal = AbortSignal.timeout(8000)
     async function manifest() {
       const response = await fetchImpl(

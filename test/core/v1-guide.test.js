@@ -144,7 +144,7 @@ test('备份路径是链接时停止，导入和回退互斥，回退只能安�
     spec: 'untrusted',
   })
   assert.equal(result.restart, true)
-  assert.match(app.installs[0][0], /^github:aureth-labs\/dsh-aurabot-qq#[0-9a-f]{40}$/)
+  assert.match(app.installs[0][0], /^github:aureth-labs\/dsh-aurabot#[0-9a-f]{40}$/)
   assert.equal(app.installs[0][1].expected.version, '1.3.2')
   assert.equal(readPersona('test'), null)
   assert.equal(existsSync(join(root, 'personas/test.md')), true)

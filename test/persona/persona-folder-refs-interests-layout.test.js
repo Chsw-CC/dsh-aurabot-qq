@@ -86,7 +86,7 @@ test('#91: referenceImages Front Matter 解析、序列化与导入自动下载�
   process.env.AURABOT_DATA_DIR = root
   try {
     const url1 =
-      'https://github.com/aureth-labs/dsh-aurabot-qq/blob/v2/data/personas/dafeiyu/deepseek.webp'
+      'https://github.com/aureth-labs/dsh-aurabot/blob/v2/data/personas/dafeiyu/deepseek.webp'
     const url2 = 'https://example.com/char/portrait.png'
     const md = serializePersonaFrontMatter({
       id: 'refcard',
@@ -110,7 +110,7 @@ test('#91: referenceImages Front Matter 解析、序列化与导入自动下载�
 
     assert.equal(
       githubRawImageUrl(url1),
-      'https://raw.githubusercontent.com/aureth-labs/dsh-aurabot-qq/v2/data/personas/dafeiyu/deepseek.webp',
+      'https://raw.githubusercontent.com/aureth-labs/dsh-aurabot/v2/data/personas/dafeiyu/deepseek.webp',
     )
 
     savePersona('refcard', {

@@ -9,7 +9,7 @@ import { ROOT } from '../../../../src/core/support/util/root.ts'
 import type { GithubMirrorOptions } from '../../../../src/core/config/github-mirrors.ts'
 import { fetchMarketBytes } from '../../../../src/core/module/market/transport.ts'
 
-const origin = 'https://github.com/aureth-labs/dsh-aurabot-qq'
+const origin = 'https://github.com/aureth-labs/dsh-aurabot'
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
 
 async function modelAsset(name: string, sha: string, mirrors: GithubMirrorOptions) {
@@ -27,7 +27,7 @@ async function modelAsset(name: string, sha: string, mirrors: GithubMirrorOption
     fetch,
     [
       origin + '/releases/download/v' + version + '/debouncer-small-' + name,
-      'https://raw.githubusercontent.com/aureth-labs/dsh-aurabot-qq/v2/data/models/debouncer-small/' +
+      'https://raw.githubusercontent.com/aureth-labs/dsh-aurabot/v2/data/models/debouncer-small/' +
         name,
     ],
     mirrors,

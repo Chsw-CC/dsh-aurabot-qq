@@ -12,7 +12,7 @@ AuraBot is a cross-platform chatbot framework for DeepSeek Harness. Give your bo
 
 ## Development and contributions
 
-Use the [`v2` branch of the main repository](https://github.com/aureth-labs/dsh-aurabot-qq/tree/v2) for framework development and pull requests. If you cloned the old standalone repository, [switch your Git remote](https://aureth-labs.github.io/dsh-aurabot-qq-docs/dev/develop-framework#从原独立仓库切换).
+Use the [`v2` branch of the main repository](https://github.com/aureth-labs/dsh-aurabot/tree/v2) for framework development and pull requests. If you cloned the old standalone repository, [switch your Git remote](https://aureth-labs.github.io/dsh-aurabot-qq-docs/dev/develop-framework#从原独立仓库切换).
 
 - [Write your first plugin](https://aureth-labs.github.io/dsh-aurabot-qq-docs/dev/first-plugin) or browse the [API 3 reference](../packages/sdk/API.md).
 - [Set up your development environment](https://aureth-labs.github.io/dsh-aurabot-qq-docs/dev/develop-framework) to debug the framework and dashboard locally.

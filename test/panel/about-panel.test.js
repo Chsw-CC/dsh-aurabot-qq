@@ -35,7 +35,7 @@ test('面板源码契约：「关于」页移除核心开发者和贡献者文�
 
 test('面板源码契约：贡献者头像墙走 contrib.rocks 自动更新', () => {
   assert.ok(
-    src.includes('https://contrib.rocks/image?repo=aureth-labs/dsh-aurabot-qq'),
+    src.includes('https://contrib.rocks/image?repo=aureth-labs/dsh-aurabot&v='),
     '贡献者头像墙地址没了，新人提交就不会自动出现',
   )
   assert.ok(src.includes('referrerPolicy="no-referrer"'), '头像墙要带 no-referrer')
@@ -44,7 +44,7 @@ test('面板源码契约：贡献者头像墙走 contrib.rocks 自动更新', ()
 
 test('面板源码契约：仓库地址走 aureth-labs 组织，且带模块仓库入口', () => {
   assert.ok(
-    src.includes("const repo = 'https://github.com/aureth-labs/dsh-aurabot-qq'"),
+    src.includes("const repo = 'https://github.com/aureth-labs/dsh-aurabot'"),
     '主仓库地址要指向组织 aureth-labs',
   )
   assert.ok(
