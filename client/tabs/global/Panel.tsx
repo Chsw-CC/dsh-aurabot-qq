@@ -10,6 +10,7 @@ import { confirmAction } from '../../core/ui/dialog.ts'
 import { Btn, Card, Choices, MultiSelect, Row, Switch, cx, useField } from '../../core/ui/ui.ts'
 import styles from './panel.css'
 import { PocketLanPin } from './PocketLanPin.tsx'
+import { RollbackProgress, useRollbackProgress } from '../../shell/V1Rollback.tsx'
 const prefixField = schemaToField(
   Schema.array(Schema.object({ prefix: Schema.string().title('指令前缀（空白为无前缀）') }))
     .default([{ prefix: '' }, { prefix: '/' }])
@@ -163,7 +164,7 @@ function HistoryRollback({ toast }) {
   )
 }
 
-function ResetData({ toast }) {
+function ResetData({ toast, disabled }) {
   const [pending, setPending] = useState(false)
   const [restarting, setRestarting] = useState(false)
   const [confirming, setConfirming] = useState(false)
@@ -246,18 +247,92 @@ function ResetData({ toast }) {
           </Btn>
           <Btn
             kind="danger"
-            disabled={busy || text !== '重置全部数据'}
+            disabled={disabled || busy || text !== '重置全部数据'}
             onClick={() => submit(false)}
           >
             {busy ? '正在归档会话…' : '确认重置'}
           </Btn>
         </Row>
       ) : (
-        <Btn kind="danger" onClick={() => setConfirming(true)}>
+        <Btn kind="danger" disabled={disabled} onClick={() => setConfirming(true)}>
           重置全部数据
         </Btn>
       )}
     </Card>
+  )
+}
+
+function MaintenanceActions({ toast }) {
+  const [task, setTask] = useState(null)
+  const [confirming, setConfirming] = useState(false)
+  const [verified, setVerified] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const locked = submitting || task?.busy || task?.restart
+  useEffect(() => {
+    let live = true
+    get('/panel/v1/rollback').then(({ rollback }) => {
+      if (live && rollback) setTask(rollback)
+    })
+    return () => { live = false }
+  }, [])
+  useRollbackProgress(!!task?.busy, setTask)
+  const submit = async () => {
+    if (!confirming || !verified || locked) return
+    setSubmitting(true)
+    try {
+      const r = await post('/panel/v1/rollback', { confirm: true, verify: 'rollback' })
+      if (!r.ok || !r.rollback) {
+        setTask({ message: r.message || '未能启动回退，请检查插件状态。' })
+        return
+      }
+      setTask(r.rollback)
+      setConfirming(false)
+      setVerified(false)
+    } finally {
+      setSubmitting(false)
+    }
+  }
+  return (
+    <div className="ab-maintenance">
+      <ResetData toast={toast} disabled={!!locked} />
+      <Card
+        title="回退到 V1 版本"
+        desc="如果升级后无法正常使用，可重新安装 V1.3.2。保留两个版本各自的数据，V2 新增的记忆和设置不会同步到 V1。"
+      >
+        {task?.busy ? (
+          <RollbackProgress task={task} />
+        ) : task?.restart ? (
+          <p role="status">V1 已安装，请重启 DeepSeek Harness 以加载 V1。</p>
+        ) : (
+          <>
+            {task?.message && <p className="ab-note warn" role="alert">{task.message}</p>}
+            {confirming ? (
+              <div className="ab-grid">
+                <p className="ab-note warn">
+                  请先备份重要数据。回退会重载插件并打开 V1 概览。若原 V1 数据已清除，回退无法恢复这些数据。
+                </p>
+                <label className="ab-flex">
+                  <input type="checkbox" checked={verified} disabled={submitting}
+                    onChange={(e) => setVerified(e.target.checked)} />
+                  我已了解数据范围，确认安装 V1.3.2
+                </label>
+                <div className="ab-flex">
+                  <Btn kind="ghost" disabled={submitting} onClick={() => {
+                    setConfirming(false)
+                    setVerified(false)
+                  }}>取消</Btn>
+                  <Btn kind="danger" disabled={submitting || !verified} onClick={submit}>
+                    确认回退
+                  </Btn>
+                </div>
+              </div>
+            ) : (
+              <Btn onClick={() => setConfirming(true)}>回退到 V1 版本</Btn>
+            )}
+          </>
+        )}
+      </Card>
+    </div>
   )
 }
 
@@ -464,7 +539,7 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
       </Card>
       <WhitelistLevel draft={draft} setDraft={setDraft} />
       <HistoryRollback toast={toast} />
-      <ResetData toast={toast} />
+      <MaintenanceActions toast={toast} />
     </div>
   )
 }

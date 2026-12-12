@@ -22,6 +22,7 @@ export function registerV1Migration({
   http,
   ctx = undefined,
   prepareV1 = undefined,
+  dataBusy = () => false,
   use,
   connections,
   getConfig,
@@ -133,7 +134,40 @@ export function registerV1Migration({
 
   let running = false
   let rollback: { phase: string; busy: boolean; startedAt: number; restart?: boolean } | null = null
-  http.route('/panel/v1/rollback', () => ({ ok: true, rollback }))
+  const versionBusy = () => !!(rollback?.busy || rollback?.restart)
+  const owner = (req) =>
+    ctx?.get?.('connection')?.admit?.(req)?.peer?.principal?.kind === 'owner'
+  function startRollback() {
+    if (dataBusy()) throw Error('请先完成或取消数据重置或历史回滚。')
+    if (hub.busy()) throw Error('请等待机器人空闲后再回退。')
+    rollback = { phase: 'check', busy: true, startedAt: Date.now() }
+    const report = (patch) => { rollback = { ...rollback, ...patch } }
+    // 先返回进度，插件卸载时不依赖旧路由还能发出最终响应。
+    void rollbackV1(ctx, getConfig().github, report, prepareV1).then(
+      ({ restart }) => report({ phase: 'reload', busy: !restart, restart }),
+      () => {
+        const message = rollback.phase === 'download'
+          ? '无法通过 GitHub 镜像下载并校验 V1，请检查镜像设置后重试。'
+          : rollback.phase === 'check'
+            ? '无法确认 DSH 安装位置。源码启动时请关闭 V2 并启动原 V1。'
+            : '未能确认 V1 安装成功，请检查 DSH 插件管理。'
+        report({ busy: false, phase: 'failed', message })
+      },
+    )
+    return { ok: true, rollback }
+  }
+
+  // 全局设置可单独回退程序版本，不要求旧文件仍在，也不执行迁移或清理。
+  http.route('/panel/v1/rollback', async (req, res) => {
+    if (req.method === 'GET') return { ok: true, rollback }
+    if (req.method !== 'POST' || !/^application\/json(?:\s*;|$)/i.test(req.headers?.['content-type'] || ''))
+      return http.send(res, 405, { ok: false, message: '请使用 POST JSON' })
+    if (!owner(req)) throw Error('请使用 DSH 所有者会话回退版本。')
+    const body = await http.readBody(req)
+    if (body?.confirm !== true || body.verify !== 'rollback') throw Error('请确认回退到 V1 版本。')
+    if (running || versionBusy()) throw Error('正在迁移或回退，请等待本次操作结束。')
+    return startRollback()
+  })
   http.route('/panel/v1/import', async (req, res) => {
     if (
       req.method !== 'POST' ||
@@ -141,7 +175,7 @@ export function registerV1Migration({
     )
       return http.send(res, 405, { ok: false, message: '请使用 POST JSON' })
     const body = await http.readBody(req)
-    if (body?.confirm !== true || running || rollback?.busy || rollback?.restart)
+    if (body?.confirm !== true || running || versionBusy())
       throw Error('请确认迁移，或等待本次迁移结束')
     running = true
     try {
@@ -160,29 +194,14 @@ export function registerV1Migration({
         ownerQQ,
       } = await scan()
       if (body.revision !== revision) throw Error('V1 数据已变化，请重新检测')
-      if (ctx && ctx.get?.('connection')?.admit?.(req)?.peer?.principal?.kind !== 'owner')
+      if (ctx && !owner(req))
         throw Error('请使用 DSH 所有者会话处理旧数据')
       if (body.action === 'clear' || body.action === 'rollback') {
         if (!ctx) throw Error('缺少所有者身份')
-        if (!inventory.count || body.verify !== body.action || hub.busy())
+        if (!inventory.count || body.verify !== body.action)
           throw Error('请再次确认操作，并等待机器人空闲')
-        if (body.action === 'rollback') {
-          rollback = { phase: 'check', busy: true, startedAt: Date.now() }
-          const report = (patch) => { rollback = { ...rollback, ...patch } }
-          // 先返回进度，插件卸载时不依赖旧路由还能发出最终响应。
-          void rollbackV1(ctx, getConfig().github, report, prepareV1).then(
-            ({ restart }) => report({ phase: 'reload', busy: !restart, restart }),
-            () => {
-              const message = rollback.phase === 'download'
-                ? '无法通过 GitHub 镜像下载并校验 V1，请检查镜像设置后重试。'
-                : rollback.phase === 'check'
-                  ? '无法确认 DSH 安装位置。源码启动时请关闭 V2 并启动原 V1。'
-                  : '未能确认 V1 安装成功，请检查 DSH 插件管理。'
-              report({ busy: false, phase: 'failed', message })
-            },
-          )
-          return { ok: true, rollback }
-        }
+        if (body.action === 'rollback') return startRollback()
+        if (hub.busy()) throw Error('请再次确认操作，并等待机器人空闲')
         await clearV1(inventory)
         return { ok: true, cleared: inventory.count }
       }
@@ -338,4 +357,5 @@ export function registerV1Migration({
       running = false
     }
   })
+  return versionBusy
 }

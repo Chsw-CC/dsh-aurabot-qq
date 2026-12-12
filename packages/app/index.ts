@@ -1029,7 +1029,9 @@ function startAuraBot(ctx) {
       }
     }
   })
-  registerConfigRoutes({
+  let versionBusy = () => false
+  const dataBusy = registerConfigRoutes({
+    versionBusy: () => versionBusy(),
     listener: consoleListener(ctx, log),
     bootId,
     resetError,
@@ -1137,7 +1139,8 @@ function startAuraBot(ctx) {
       })
     })
   }
-  registerV1Migration({
+  versionBusy = registerV1Migration({
+    dataBusy,
     http,
     ctx,
     database: () => mods?.services.get('database'),

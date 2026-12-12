@@ -246,7 +246,7 @@ const navOrder = (g, t) => {
 
 const NAV_ALIAS = {
   appearance: '外观 主题 配色',
-  global: '主人 称呼 指令前缀 指令处理后继续执行中间件 全局设置',
+  global: '主人 称呼 指令前缀 指令处理后继续执行中间件 全局设置 重置全部数据 回退到 V1 版本 降级',
   archive: '收纳箱 归档 隐藏 插件 移出',
   overview: '首页 状态',
   manage: '管理功能 功能管理 聊天命令 指令管理 指令配置 别名 权限 冷却 禁用 AI 工具 调试',

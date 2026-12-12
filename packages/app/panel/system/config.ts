@@ -22,6 +22,7 @@ import { clearReasoningCache, clearVisionCache } from '../../../../src/core/llm/
 
 export function registerConfigRoutes({
   listener = undefined,
+  versionBusy = () => false,
   bootId,
   resetError = '',
   archiveSessions,
@@ -41,12 +42,14 @@ export function registerConfigRoutes({
 
   let archiving = false
   let restarting = false
+  const dataBusy = () => archiving || restarting || resetPending() || rollbackPending()
   route('/data/reset', async (req, res) => {
     if (req.method === 'GET')
       return { ok: true, bootId, pending: resetPending(), restarting, resetError }
     if (req.method !== 'POST') return { ok: false, message: '请使用 POST' }
     const body = await readBody(req)
     if (restarting) return { ok: true, bootId, pending: true, restarting }
+    if (versionBusy()) return { ok: false, message: '正在回退到 V1，暂时无法变更数据。' }
     if (archiving) return { ok: false, message: '正在归档 Harness 会话，请稍候' }
     if (body?.cancel === true) {
       cancelReset()
@@ -100,6 +103,7 @@ export function registerConfigRoutes({
     if (req.method !== 'POST') return { ok: false, message: '请使用 POST' }
     const body = await readBody(req)
     if (restarting) return { ok: true, bootId, pending: true, restarting }
+    if (versionBusy()) return { ok: false, message: '正在回退到 V1，暂时无法变更数据。' }
     if (archiving) return { ok: false, message: '正在归档 Harness 会话，请稍候' }
     if (body?.cancel === true) {
       cancelRollback()
@@ -452,4 +456,5 @@ export function registerConfigRoutes({
       message: '保存好了' + debugNote,
     }
   })
+  return dataBusy
 }
