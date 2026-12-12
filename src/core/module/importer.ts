@@ -31,7 +31,8 @@ export function createImporter(...roots: string[]) {
         const version = parent.searchParams.get('aurabot')
         const scope = versions.get(version)
         if (!scope) return next(specifier, context)
-        if (specifier === '@aurabot/plugin-api') {
+        // 已发布的插件和单文件脚本仍可能引用旧入口，统一返回宿主的同一个模块。
+        if (specifier === 'aurabot' || specifier === '@aurabot/plugin-api') {
           const file = import.meta.url.endsWith('.ts') ? './public-api.ts' : './public-api.js'
           return next(new URL(file, import.meta.url).href, context)
         }

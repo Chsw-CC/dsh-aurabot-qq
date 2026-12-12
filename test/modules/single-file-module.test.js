@@ -44,9 +44,9 @@ test('scanUser：认 modules/<id>.js 和 modules/<id>.mjs，忽略下划线与�
   }
 })
 
-test('单文件 .js 脚本可通过 createImporter + loadDefinition 以 ESM 加载并解析 @aurabot/plugin-api', async () => {
+test('单文件 .js 脚本可通过 createImporter + loadDefinition 以 ESM 加载并解析 aurabot', async () => {
   const code = [
-    "import { Schema } from '@aurabot/plugin-api'",
+    "import { Schema } from 'aurabot'",
     "export const name = '示例脚本'",
     "export const usage = '说明文本'",
     "export const config = Schema.object({ reply: Schema.string().default('hi') })",
@@ -77,11 +77,31 @@ test('单文件 .js 脚本可通过 createImporter + loadDefinition 以 ESM 加�
   }
 })
 
+test('新旧插件导入同一份宿主接口，避免 Schema 和 Bot 出现两份实现', async () => {
+  const { root, dir } = makeModulesDir({
+    'current.js': "export * as api from 'aurabot'",
+    'legacy.js': "export * as api from '@aurabot/plugin-api'",
+  })
+  const { createImporter } = await import('../../src/core/module/importer.ts')
+  const importer = createImporter(dir)
+  try {
+    const load = (name) => importer.load({ dir, file: join(dir, name), single: true })
+    const current = await load('current.js')
+    const legacy = await load('legacy.js')
+    const host = await import('../../src/core/module/public-api.ts')
+    assert.equal(current.mod.api, host)
+    assert.equal(legacy.mod.api, host)
+  } finally {
+    importer.dispose()
+    cleanupDir(root)
+  }
+})
+
 test('脚本市场：列出、校验下载、安装与卸载单文件 .js 脚本', async () => {
   const root = tempV2Dir(join(tmpdir(), 'aurabot-script-market-'))
   process.env.AURABOT_DATA_DIR = root
   const scriptBody =
-    "import { Schema } from '@aurabot/plugin-api'\nexport const name = 'Ping'\nexport const config = Schema.object({})\nexport function apply() {}\n"
+    "import { Schema } from 'aurabot'\nexport const name = 'Ping'\nexport const config = Schema.object({})\nexport function apply() {}\n"
   const bytes = Buffer.from(scriptBody, 'utf8')
   const sha256 = createHash('sha256').update(bytes).digest('hex')
   const commit = 'a'.repeat(40)

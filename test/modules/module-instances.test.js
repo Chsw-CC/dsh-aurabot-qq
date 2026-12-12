@@ -852,7 +852,7 @@ test('重载撤销旧实例的等待并重新注册声明式工具', async (t) =
   f.write(
     'weather',
     `
-    import { defineTool, Schema } from '@aurabot/plugin-api'
+    import { defineTool, Schema } from 'aurabot'
     export const inject = ['tools']
     export function apply(ctx) {
       ctx.tools.define(defineTool({

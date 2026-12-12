@@ -1,4 +1,4 @@
-import { Schema, type Ctx } from '@aurabot/plugin-api'
+import { Schema, type Ctx } from 'aurabot'
 
 export const name = {{DISPLAY_NAME}}
 export const usage = '设置问候语并保存，发送问候指令即可查看回复。'

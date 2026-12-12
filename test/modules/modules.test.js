@@ -42,7 +42,7 @@ function writeMod(id, code) {
   writeFileSync(join(modDir(id), 'index.mjs'), code)
 }
 const echoCode = (pong) => `
-import { Schema } from '@aurabot/plugin-api'
+import { Schema } from 'aurabot'
 export const name = '回声'
 export const Config = Schema.object({ greet: Schema.string().default('你好'), secret: Schema.string().role('secret') })
 export function apply(ctx, config) {
@@ -57,7 +57,7 @@ export function apply(ctx, config) {
 const senderCode = `
 import { writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
-import { h } from '@aurabot/plugin-api'
+import { h } from 'aurabot'
 export function apply(ctx) {
   const bot = () => ctx.bots.get('adapter-onebot', 'qq')
   const source = (name, bytes) => { const path = ctx.dataDir(name); writeFileSync(path, bytes); return pathToFileURL(path).href }
@@ -151,7 +151,7 @@ before(async () => {
   )
   writeMod('echo', echoCode('pong'))
   const flagCode = (field) =>
-    `import { Schema } from '@aurabot/plugin-api'; export const Config = Schema.object({ ${field} }); export function apply() {}`
+    `import { Schema } from 'aurabot'; export const Config = Schema.object({ ${field} }); export function apply() {}`
   writeMod('flagged', flagCode('enabled: Schema.boolean(), loggedIn: Schema.boolean()'))
   writeMod('switchy', flagCode('enabled: Schema.boolean()'))
   writeMod('plain', flagCode('city: Schema.string()'))
@@ -407,7 +407,7 @@ test('联动：别的 DSH 插件能 ctx.get(aurabot)；打开后 DSH 会话有�
 test('改她怎么想、怎么说：群聊决定、提示词、拆条、最终发送、模型、人格、规则、戳一戳都能改', async () => {
   writeMod(
     'hooks-demo',
-    `import { h } from '@aurabot/plugin-api'
+    `import { h } from 'aurabot'
   export function apply(api) {
     api.on('group/decide', (d, { msg }) => (msg.text.includes('强制回') ? { reply: true, mode: 'must', reason: '模块说要回' } : undefined))
     api.on('prompt', (content) => content.map(part => part.type === 'text' && part.text.includes('钩子测试') ? { ...part, text: part.text + ' [附加背景]' } : part))

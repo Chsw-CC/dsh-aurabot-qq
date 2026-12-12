@@ -1,4 +1,4 @@
-import { Schema } from '@aurabot/plugin-api'
+import { Schema } from 'aurabot'
 
 const CACHE_MS = 10 * 60 * 1000
 

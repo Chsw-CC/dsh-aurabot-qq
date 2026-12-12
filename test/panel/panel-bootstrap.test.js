@@ -56,7 +56,7 @@ before(async () => {
   )
   writeFileSync(
     join(voice, 'index.mjs'),
-    `import { Schema } from '@aurabot/plugin-api'
+    `import { Schema } from 'aurabot'
     export const config = Schema.object({
       audio: Schema.path({ filters: ['.wav'] }).required(),
       transcript: Schema.string().required().title('录音逐字稿'),

@@ -32,7 +32,7 @@ export function createDocs({ userDir, version }: CreateDocsOptions) {
     return (
       `帮我开发 AuraBot V2（接口 v${API_VERSION}）的单文件 JS 脚本插件（写入 ${join(userDir(), (id || '<id>') + '.js')}）或完整模块（${dir}）：\n` +
       `先完整读一遍「${join(userDir(), DOC)}」核对当前版本的接口，再参考 https://aureth-labs.github.io/dsh-aurabot-qq-docs/llms.txt 中的文件布局、开发与打包步骤。我的需求如下：\n` +
-      '优先写单文件 ESM JS 脚本（data/modules/<id>.js，无需 package.json），使用 @aurabot/plugin-api、具名导出 name/description/usage/config/apply(ctx, config) 和 ctx.command 注册指令；按当前平台、机器人与会话寻址，配置用 Schema 描述。\n' +
+      '优先写单文件 ESM JS 脚本（data/modules/<id>.js，无需 package.json），使用 aurabot、具名导出 name/description/usage/config/apply(ctx, config) 和 ctx.command 注册指令；按当前平台、机器人与会话寻址，配置用 Schema 描述。\n' +
       '【这里写你想让她多会什么、改成什么样】\n' +
       `只改 ${userDir()} 里的文件，不要动插件本身的代码；改完保存会自动重新加载，到面板「已安装」页看有没有报错，再告诉我怎么试。`
     )

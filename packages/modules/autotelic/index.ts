@@ -752,7 +752,7 @@ export function apply(ctx, config) {
         ctx.defineTool({
           name: 'autotelic_write_module',
           description:
-            '给自己写一个单文件 JS 脚本插件（落盘为 data/modules/<id>.js，无需 package.json）。只允许写单文件 ESM JS，可使用 @aurabot/plugin-api（Schema、h）与具名导出 name/description/usage/config/apply(ctx, config)；框架代码永远写不到。',
+            '给自己写一个单文件 JS 脚本插件（落盘为 data/modules/<id>.js，无需 package.json）。只允许写单文件 ESM JS，可使用 aurabot（Schema、h）与具名导出 name/description/usage/config/apply(ctx, config)；框架代码永远写不到。',
           properties: {
             id: {
               type: 'string',
@@ -762,7 +762,7 @@ export function apply(ctx, config) {
             code: {
               type: 'string',
               description:
-                '单文件 ESM JS 完整代码：可 import { Schema, h } from "@aurabot/plugin-api"，必须具名导出 apply(ctx, config)（推荐同时导出 name、description、usage、config）',
+                '单文件 ESM JS 完整代码：可 import { Schema, h } from "aurabot"，必须具名导出 apply(ctx, config)（推荐同时导出 name、description、usage、config）',
             },
           },
           required: ['id', 'code'],

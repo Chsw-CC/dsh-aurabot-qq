@@ -732,7 +732,7 @@ test('已启用的社区插件先校验必填项，补齐后自动启动并重�
   f.write(
     id,
     `
-    import { Schema } from '@aurabot/plugin-api'
+    import { Schema } from 'aurabot'
     export const name = 'required-config'
     export const config = Schema.object({
       account: Schema.string().required().title('账号'),
@@ -785,7 +785,7 @@ test('配置错误只阻止对应实例，其他实例仍可启动，补齐后�
   f.write(
     id,
     `
-    import { Schema } from '@aurabot/plugin-api'
+    import { Schema } from 'aurabot'
     export const name = 'required-instances'
     export const reusable = true
     export const config = Schema.object({ value: Schema.number().required() })
@@ -880,10 +880,12 @@ test('开发工程在已运行框架中新建 TypeScript 插件、刷新、停�
   assert.ok(result.ok, result.message)
   assert.equal(result.file, join(root, 'team/first/modules/sample/src/index.ts'))
   const manifest = JSON.parse(readFileSync(join(result.dir, 'package.json'), 'utf8'))
-  assert.equal(manifest.devDependencies['@aurabot/plugin-api'], undefined)
+  assert.equal(manifest.devDependencies.aurabot, undefined)
+  assert.match(readFileSync(result.file, 'utf8'), /import \{ Schema, type Ctx \} from 'aurabot'/)
+  assert.match(manifest.scripts.build, /--external:aurabot\b/)
   assert.equal(manifest.scripts.postinstall, undefined)
   const tsconfig = JSON.parse(readFileSync(join(result.dir, 'tsconfig.json'), 'utf8'))
-  const [declarations] = tsconfig.compilerOptions.paths['@aurabot/plugin-api']
+  const [declarations] = tsconfig.compilerOptions.paths.aurabot
   assert.equal(join(result.dir, declarations), join(project, 'packages/sdk/aurabot.d.ts'))
   assert.equal(add('sample').ok, false)
   assert.equal(add('sample', 'team/second').ok, false)

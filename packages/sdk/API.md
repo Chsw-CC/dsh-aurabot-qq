@@ -2,7 +2,7 @@
 
 插件是一个 ES 模块，具名导出 `name`、可选的 `config` 和 `apply(ctx, config)`。从 `ctx` 取服务，注册的资源随插件卸载自动回收。
 
-统一从 `@aurabot/plugin-api` 导入 `Schema`、`h`、`Bot` 和类型。这个名称由宿主解析，插件清单无需添加该依赖。主框架内用 `pnpm clone` 和 `pnpm new` 新建的插件直接引用 `packages/sdk/aurabot.d.ts`。独立测试和打包时，在插件仓库根目录安装依赖，由模板把同一个导入名链接到主框架源码的 `packages/sdk`。自定义框架目录时先设置 `AURABOT_FRAMEWORK_DIR`。发布时保留原导入，勿把框架打入 ZIP。
+统一从 `aurabot` 导入 `Schema`、`h`、`Bot` 和类型。这个名称由宿主解析，无需从 npm 安装同名包，也无需在插件清单中添加该依赖。主框架内用 `pnpm clone` 和 `pnpm new` 新建的插件直接引用 `packages/sdk/aurabot.d.ts`。独立测试和打包时，在插件仓库根目录安装依赖，由模板把同一个导入名链接到主框架源码的 `packages/sdk`。自定义框架目录时先设置 `AURABOT_FRAMEWORK_DIR`。发布时保留原导入，勿把框架打入 ZIP。
 
 所有 Bot 地位相同。插件不要假设某个平台是「主平台」，按 `session.platform`、`session.bot` 或 `ctx.bots` 取账号。
 
@@ -50,7 +50,7 @@ ctx.on('dispose', stop)
 
 ```ts
 import { openAsBlob } from 'node:fs'
-import type { Ctx } from '@aurabot/plugin-api'
+import type { Ctx } from 'aurabot'
 
 export const inject = ['bilibili']
 
@@ -82,7 +82,7 @@ async function submitEpisode(ctx: Ctx, uid: string, videoPath: string, tid: numb
 ## 最小例子
 
 ```ts
-import { Schema, type Ctx } from '@aurabot/plugin-api'
+import { Schema, type Ctx } from 'aurabot'
 
 export const name = '打招呼'
 export const usage = '设置问候语后，在聊天中发送 `/hello` 查看回复。'
@@ -105,11 +105,11 @@ export function apply(ctx: Ctx, config: { reply: string }) {
 
 ### 单文件 JS 脚本与 AI 自主开发规范
 
-单文件脚本直接放在 `data/modules/<id>.js`（也兼容 `.mjs`），无需 `package.json` 或编译步骤。宿主加载器会自动按 ESM 解析，并把 `@aurabot/plugin-api` 映射到宿主内置的 `Schema`、`h` 与类型实现：
+单文件脚本直接放在 `data/modules/<id>.js`（也兼容 `.mjs`），无需 `package.json` 或编译步骤。宿主加载器会自动按 ESM 解析，并把 `aurabot` 映射到宿主内置的 `Schema`、`h` 与类型实现：
 
 - 命名规则：`<id>` 必须匹配 `^[a-z][a-z0-9-]{1,39}$`（小写字母开头，仅含小写字母、数字和 `-`），单文件不超过 256 KB。
 - 导出约定：必须具名导出 `export function apply(ctx, config)`；推荐同时导出 `name`、`description`、`version`、`author`、`tags`、`usage`、`config`（`Schema.object({...})`）。
-- 类型提示：脚本顶部可添加 `/// <reference path="./aurabot.d.ts" />` 与 JSDoc `@param {import('@aurabot/plugin-api').Ctx} ctx`，无需写 TypeScript 也能在编辑器里获得完整补全。
+- 类型提示：脚本顶部可添加 `/// <reference path="./aurabot.d.ts" />` 与 JSDoc `@param {import('aurabot').Ctx} ctx`，无需写 TypeScript 也能在编辑器里获得完整补全。
 - AI 自主开发约束：模型为自己或主人扩展功能时，**只允许**编写单文件 ESM JS 脚本并写入 `data/modules/<id>.js`（禁止创建多文件目录或引用目录外的框架内部源码 `../`）。
 
 ## 导出
@@ -140,7 +140,7 @@ export function apply(ctx: Ctx, config: { reply: string }) {
 - 入口具名导出 `toolNames` 字符串数组可声明插件可能提供的工具，供面板和统计盘点。没有模型工具的插件可导出空数组。此信息不会开放工具。按工厂声明名称可使用 `ctx.tool(factory, names)`。
 
 ```ts
-import type { Ctx } from '@aurabot/plugin-api'
+import type { Ctx } from 'aurabot'
 
 export const name = '自动回复检查'
 export const toolNames = ['rule_check']
@@ -196,7 +196,7 @@ ctx.command('weather <city:text>')
 
 用 `Schema.intersect([...])` 将对象分组。用 `Schema.union([...])` 声明单选项或不同类型，用 `Schema.const(value)` 作为标记字段控制分支。旧输入可通过 `Schema.transform(String, value => [value])` 在校验时转换。`Schema.computed(Number)` 接受数值或条件表。调用 `resolveComputed(value, { platform: session.platform })` 按顺序计算条件分支。AuraBot 支持会话字段的等值条件，例如 `{ $switch: { branches: [{ case: { $eq: [{ $: 'platform' }, 'qq'] }, then: 2 }], default: 1 } }`。
 
-`Schema` 基于 `@deepseek-ai/schemastery` 实现。需要从 Schema 派生默认值、面板字段、JSON Schema 或执行校验时，统一使用 `@aurabot/plugin-api` 导出的辅助函数：`schemaDefaults(schema)`、`schemaToSettings(schema)`、`schemaToField(schema, key)`、`schemaToJSONSchema(schema)`、`validateSchema(schema, value)`、`resolveComputed(value, session)`。自定义面板里的 `ui` 宿主对象同样提供 `ui.Schema`、`ui.schemaToField`、`ui.schemaToSettings`、`ui.schemaDefaults` 与 `ui.SchemaField`。
+`Schema` 基于 `@deepseek-ai/schemastery` 实现。需要从 Schema 派生默认值、面板字段、JSON Schema 或执行校验时，统一使用 `aurabot` 导出的辅助函数：`schemaDefaults(schema)`、`schemaToSettings(schema)`、`schemaToField(schema, key)`、`schemaToJSONSchema(schema)`、`validateSchema(schema, value)`、`resolveComputed(value, session)`。自定义面板里的 `ui` 宿主对象同样提供 `ui.Schema`、`ui.schemaToField`、`ui.schemaToSettings`、`ui.schemaDefaults` 与 `ui.SchemaField`。
 
 ### 按机器人配置覆盖与运行作用域隔离
 
@@ -240,7 +240,7 @@ ctx.schema.set('example.models', async ({ baseUrl }) =>
 固定的 AI 工具可以在插件入口用 Schema 声明参数，缺省值和必填校验都在执行前生效。
 
 ```ts
-import { defineTool, Schema, type Context } from '@aurabot/plugin-api'
+import { defineTool, Schema, type Context } from 'aurabot'
 
 export const name = 'weather'
 export const inject = ['tools']
@@ -363,7 +363,7 @@ ctx.logger.info(page.url)
 依赖数据库的插件声明 `export const inject = ['database']`。SQLite 与社区 JSONL 驱动提供相同的 Minato 查询接口。在控制台启用第二个驱动并确认后，框架冻结原库写入、迁移并核对目标库，再切换服务。身份数据通过框架的身份目录校验与发布，迁移时应同时核对用户、频道和关联分组。
 
 ```ts
-import type { Context } from '@aurabot/plugin-api'
+import type { Context } from 'aurabot'
 
 declare module 'minato' {
   interface Tables {
@@ -438,7 +438,7 @@ for (const bot of ctx.bots.list()) {
 
 ## 消息元素
 
-`h.parse()` 将标记解析为具有 `type`、`attrs` 和可选 `children` 的有序树，保留格式正确的自定义元素。适配器从 `@aurabot/plugin-api` 导入 `MessageEncoder`，在 Bot 的 `createMessageEncoder(channelId, options)` 中为每次发送创建实例。编码器用 `visit(element)` 处理平台支持的元素，用 `await this.render(children)` 保留包装元素内的内容，用 `flush()` 调用平台接口并返回回执。已有适配器也可直接实现 `sendMessage`，接收同一份元素树。
+`h.parse()` 将标记解析为具有 `type`、`attrs` 和可选 `children` 的有序树，保留格式正确的自定义元素。适配器从 `aurabot` 导入 `MessageEncoder`，在 Bot 的 `createMessageEncoder(channelId, options)` 中为每次发送创建实例。编码器用 `visit(element)` 处理平台支持的元素，用 `await this.render(children)` 保留包装元素内的内容，用 `flush()` 调用平台接口并返回回执。已有适配器也可直接实现 `sendMessage`，接收同一份元素树。
 
 OneBot 的戳一戳是适配器扩展。使用 `h("onebot:poke", { id: userId })` 或 `<onebot:poke id="12345"/>`；OneBot 也接受 `<poke/>`。会话回复可省略目标，群内主动发送须指定目标。通过 `bot.supports("onebot:poke")` 查询能力。
 
@@ -458,7 +458,7 @@ OneBot 的戳一戳是适配器扩展。使用 `h("onebot:poke", { id: userId })
 下例的演示平台把徽章发成文字 `【已完成】`，私聊频道 ID 等于用户 ID。在 `connect` 中把实例 ID、登录账号 ID 和平台的文本发送函数传给 `BadgeBot`。编码器负责参数校验和回执。
 
 ```ts
-import { Bot, MessageEncoder, type Element, type ReplyElements } from '@aurabot/plugin-api'
+import { Bot, MessageEncoder, type Element, type ReplyElements } from 'aurabot'
 
 type PostText = (channelId: string, text: string) => Promise<{ id: string }>
 
@@ -495,7 +495,7 @@ export class BadgeBot extends Bot {
 }
 ```
 
-消息是 Satori 元素树。`h` 由宿主注入到全局，也可以从 `@aurabot/plugin-api` 导入。
+消息是 Satori 元素树。`h` 由宿主注入到全局，也可以从 `aurabot` 导入。
 
 ```ts
 await session.send([h.text('看这个：'), h.image('https://example.com/a.png')])
@@ -597,7 +597,7 @@ export async function apply(ctx, config) {
 
 ## 开发
 
-- 入口写 `.ts`，从 `@aurabot/plugin-api` 导入类型。框架也在本地模块目录提供 `aurabot.d.ts` 入口，用于 `ctx`、`session`、`h` 的补全。
+- 入口写 `.ts`，从 `aurabot` 导入类型。框架也在本地模块目录提供 `aurabot.d.ts` 入口，用于 `ctx`、`session`、`h` 的补全。
 - 保存即热重载（监听整个插件文件夹）。
 - 日志在 `<数据目录>/logs/`。
 

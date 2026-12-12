@@ -63,7 +63,7 @@ function scaffold(
         scripts: {
           check: 'tsc -p tsconfig.json --noEmit' + (project.panel ? ' && tsc -p client' : ''),
           build:
-            'esbuild src/index.ts --bundle --platform=node --target=node22 --format=esm --packages=external --external:@aurabot/plugin-api --outfile=lib/index.js' +
+            'esbuild src/index.ts --bundle --platform=node --target=node22 --format=esm --packages=external --external:aurabot --outfile=lib/index.js' +
             (project.panel ? ' && node build.mjs' : ''),
         },
       }),
@@ -106,7 +106,7 @@ function scaffold(
           allowImportingTsExtensions: true,
           skipLibCheck: true,
           strict: true,
-          paths: { '@aurabot/plugin-api': [sdk] },
+          paths: { aurabot: [sdk] },
         },
         include: ['src/**/*.ts'],
       }

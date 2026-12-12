@@ -1,11 +1,12 @@
-import { readdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const src = join(root, 'src')
-const report = join(root, 'data', 'src-comments.md')
+const reportDir = join(root, '.futures')
+const report = join(reportDir, 'src-comments.md')
 
 async function files(dir) {
   const result = []
@@ -95,7 +96,8 @@ for (const [title, rows] of [
     )
   }
 }
+await mkdir(reportDir, { recursive: true })
 await writeFile(report, lines.join('\n'), 'utf8')
 console.log(
-  `${sources.length} 个文件，${dense.length} 组多行注释，${singles.length} 组单行注释。报告见 data/src-comments.md`,
+  `${sources.length} 个文件，${dense.length} 组多行注释，${singles.length} 组单行注释。报告见 ${relative(root, report)}`,
 )
