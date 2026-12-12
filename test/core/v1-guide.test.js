@@ -56,6 +56,7 @@ function fixture(t) {
     },
   }
   registerV1Migration({
+    prepareV1: async () => 'checked-v1.tgz',
     http: { route: (path, fn) => (routes[path] = fn), readBody: async (r) => r.body },
     ctx: {
       get: (key) =>
@@ -86,7 +87,7 @@ function fixture(t) {
         ...body,
       },
     })
-  return { root, put, preview, run, app, config: () => cfg }
+  return { root, put, preview, run, app, config: () => cfg, progress: routes['/panel/v1/rollback'] }
 }
 
 test('备份包含未勾选的 V1 文件和自建内容，清除保留 v2、备份、未知文件，保护旧版本快照', async (t) => {
@@ -129,7 +130,7 @@ test('备份包含未勾选的 V1 文件和自建内容，清除保留 v2、备�
 })
 
 test('备份路径是链接时停止，导入和回退互斥，回退只能安装固定 V1', async (t) => {
-  const { root, put, preview, run, app } = fixture(t)
+  const { root, put, preview, run, app, progress } = fixture(t)
   put('personas/test.md', '测试')
   symlinkSync(join(root, 'v2'), join(root, 'v1-backups'), 'junction')
   const p = await preview()
@@ -143,8 +144,12 @@ test('备份路径是链接时停止，导入和回退互斥，回退只能安�
     include: ['card:test'],
     spec: 'untrusted',
   })
-  assert.equal(result.restart, true)
-  assert.match(app.installs[0][0], /^github:aureth-labs\/dsh-aurabot#[0-9a-f]{40}$/)
+  assert.equal(result.rollback.busy, true)
+  await new Promise((done) => setImmediate(done))
+  assert.equal(progress().rollback.restart, true)
+  assert.equal(progress().rollback.busy, false)
+  assert.equal(app.installs[0][0], 'checked-v1.tgz')
+  await assert.rejects(run(p, { action: 'rollback', verify: 'rollback' }), /等待/)
   assert.equal(app.installs[0][1].expected.version, '1.3.2')
   assert.equal(readPersona('test'), null)
   assert.equal(existsSync(join(root, 'personas/test.md')), true)

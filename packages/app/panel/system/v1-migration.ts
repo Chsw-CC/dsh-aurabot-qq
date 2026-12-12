@@ -21,6 +21,7 @@ import { personaDir } from '../../../../src/persona/personas.ts'
 export function registerV1Migration({
   http,
   ctx = undefined,
+  prepareV1 = undefined,
   use,
   connections,
   getConfig,
@@ -105,6 +106,7 @@ export function registerV1Migration({
       bytes: inventory.bytes,
       roots: inventory.names,
       v1Spec,
+      rollback,
       works: { imagegen: works.imagegen.length, 'video-out': works['video-out'].length },
       additions: Object.keys(additions),
       cards: cards.map(({ id, name, look }) => ({
@@ -130,6 +132,8 @@ export function registerV1Migration({
   })
 
   let running = false
+  let rollback: { phase: string; busy: boolean; startedAt: number; restart?: boolean } | null = null
+  http.route('/panel/v1/rollback', () => ({ ok: true, rollback }))
   http.route('/panel/v1/import', async (req, res) => {
     if (
       req.method !== 'POST' ||
@@ -137,7 +141,8 @@ export function registerV1Migration({
     )
       return http.send(res, 405, { ok: false, message: '请使用 POST JSON' })
     const body = await http.readBody(req)
-    if (body?.confirm !== true || running) throw Error('请确认迁移，或等待本次迁移结束')
+    if (body?.confirm !== true || running || rollback?.busy || rollback?.restart)
+      throw Error('请确认迁移，或等待本次迁移结束')
     running = true
     try {
       const {
@@ -162,13 +167,21 @@ export function registerV1Migration({
         if (!inventory.count || body.verify !== body.action || hub.busy())
           throw Error('请再次确认操作，并等待机器人空闲')
         if (body.action === 'rollback') {
-          try {
-            return await rollbackV1(ctx)
-          } catch {
-            throw Error(
-              '未能确认回退成功。旧数据未改动。请检查 DSH 插件版本，源码启动时请关闭 V2 并启动原 V1。',
-            )
-          }
+          rollback = { phase: 'check', busy: true, startedAt: Date.now() }
+          const report = (patch) => { rollback = { ...rollback, ...patch } }
+          // 先返回进度，插件卸载时不依赖旧路由还能发出最终响应。
+          void rollbackV1(ctx, getConfig().github, report, prepareV1).then(
+            ({ restart }) => report({ phase: 'reload', busy: !restart, restart }),
+            () => {
+              const message = rollback.phase === 'download'
+                ? '无法通过 GitHub 镜像下载并校验 V1，请检查镜像设置后重试。'
+                : rollback.phase === 'check'
+                  ? '无法确认 DSH 安装位置。源码启动时请关闭 V2 并启动原 V1。'
+                  : '未能确认 V1 安装成功，请检查 DSH 插件管理。'
+              report({ busy: false, phase: 'failed', message })
+            },
+          )
+          return { ok: true, rollback }
         }
         await clearV1(inventory)
         return { ok: true, cleared: inventory.count }

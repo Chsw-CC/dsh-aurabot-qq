@@ -7,6 +7,9 @@ export function registerAvatarRoutes({ http, ROOT, log }) {
   const { route, send, readBody } = http
 
   const AVATAR = () => dataDir('avatar.img')
+  // 回退切换磁盘上的插件目录时，仍在运行的 V2 需要继续提供默认头像。
+  const file = [join(ROOT, 'data', 'assets', 'dafeiyu.jpg'), join(ROOT, 'assets', 'dafeiyu.jpg')].find(p => existsSync(p))
+  const portrait = file && readFileSync(file)
   const avatarInfo = () => {
     try {
       return { custom: true, at: statSync(AVATAR()).mtimeMs }
@@ -15,13 +18,12 @@ export function registerAvatarRoutes({ http, ROOT, log }) {
     }
   }
   route('/avatar', async (req, res) => {
-    if (existsSync(AVATAR())) {
+    if (!http.query?.(req)?.default && existsSync(AVATAR())) {
       const buf = readFileSync(AVATAR())
       return send(res, 200, buf, mimeOf(buf))
     }
-    const p = join(ROOT, 'data', 'assets', 'dafeiyu.jpg')
-    if (!existsSync(p)) return send(res, 404, '')
-    send(res, 200, readFileSync(p), 'image/jpeg')
+    if (!portrait) return send(res, 404, '')
+    send(res, 200, portrait, 'image/jpeg')
   })
   route('/avatar/upload', async (req) => {
     const b = await readBody(req)
