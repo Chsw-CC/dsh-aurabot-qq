@@ -1,0 +1,628 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { cleanupDir } from '../helpers/cleanup.js'
+import { Script } from 'node:vm'
+import { setImmediate as flush } from 'node:timers/promises'
+import { clientBundleText, injectExports } from '../helpers/client-bundle.js'
+import { find, loadPanel, text } from '../helpers/panel-render.js'
+import { createBotProfiles } from '../../src/core/store/bot-profiles.ts'
+import { createIdentityDirectory } from '../../src/core/store/identity.ts'
+import { startDatabase } from '../../packages/modules/database/engine.ts'
+import { registerConnectionRoutes } from '../../packages/app/panel/platform/connect.ts'
+import { DEFAULTS } from '../../src/core/config/shape/defaults.ts'
+
+test('bot_profile 持久化表：仅在线且资料变化时写库，离线仍返回缓存名称与头像，仅删除机器人时移除', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'aurabot-bot-profiles-'))
+  t.after(() => cleanupDir(dir))
+  const dbPath = join(dir, 'database.sqlite')
+  const identityPath = join(dir, 'identity.sqlite')
+  const directory = createIdentityDirectory(
+    () => identityPath,
+    () => ({}),
+  )
+  const engine1 = await startDatabase({ path: dbPath }, identityPath, directory)
+  const profiles1 = createBotProfiles()
+  const detach1 = await profiles1.attach(engine1.service)
+
+  let upserts = 0
+  const originalUpsert = engine1.service.upsert.bind(engine1.service)
+  engine1.service.upsert = async (table, rows, ...rest) => {
+    if (table === 'bot_profile') upserts++
+    return originalUpsert(table, rows, ...rest)
+  }
+
+  await profiles1.sync([
+    {
+      instance: 'adapter-onebot',
+      platform: 'qq',
+      id: 'adapter-onebot',
+      selfId: '10001',
+      status: 'online',
+      nickname: '小肥鱼',
+      avatar: 'https://q.example/1.png',
+    },
+  ])
+  assert.equal(upserts, 1)
+  await profiles1.sync([
+    {
+      instance: 'adapter-onebot',
+      platform: 'qq',
+      id: 'adapter-onebot',
+      selfId: '10001',
+      status: 'online',
+      nickname: '小肥鱼',
+      avatar: 'https://q.example/1.png',
+    },
+  ])
+  assert.equal(upserts, 1, '相同名称与头像不应重复写库')
+  await profiles1.sync([
+    {
+      instance: 'adapter-onebot',
+      platform: 'qq',
+      id: 'adapter-onebot',
+      selfId: '10001',
+      status: 'offline',
+    },
+  ])
+  assert.equal(upserts, 1, '离线不应覆盖或清除缓存')
+  assert.equal(profiles1.get('adapter-onebot')?.name, '小肥鱼')
+
+  detach1()
+  await engine1.close()
+
+  const directory2 = createIdentityDirectory(
+    () => identityPath,
+    () => ({}),
+  )
+  const engine2 = await startDatabase({ path: dbPath }, identityPath, directory2)
+  const profiles2 = createBotProfiles()
+  const detach2 = await profiles2.attach(engine2.service)
+  t.after(async () => {
+    detach2()
+    await engine2.close()
+  })
+
+  let liveRows = []
+  let cfg = structuredClone(DEFAULTS)
+  cfg.modules['adapter-onebot'] = { enabled: false }
+  cfg.ext['adapter-onebot'] = { endpoint: 'ws://127.0.0.1:3001' }
+  const routes = new Map()
+  const configuredConnections = registerConnectionRoutes({
+    http: { route: (p, fn) => routes.set(p, fn), readBody: async (req) => req.body },
+    mods: {
+      failedAdapters: () => [],
+      navigationRevision: () => 1,
+      adapterCatalog: {
+        list: () => [
+          { id: 'adapter-onebot', platforms: ['qq'], fields: [{ key: 'endpoint', type: 'text' }] },
+        ],
+      },
+      sync: async () => {},
+    },
+    adapterRegistry: { connections: () => liveRows.map((row) => ({ ...row })) },
+    botProfiles: profiles2,
+    getConfig: () => cfg,
+    setConfig: (next) => {
+      cfg = next
+    },
+    onReloadError() {},
+  })
+
+  const offline = configuredConnections()
+  assert.equal(offline[0].status, 'offline')
+  assert.equal(offline[0].nickname, '小肥鱼')
+  assert.equal(offline[0].avatar, 'https://q.example/1.png')
+  assert.equal(offline[0].selfId, '10001')
+
+  liveRows = [
+    {
+      instance: 'adapter-onebot',
+      platform: 'qq',
+      id: 'adapter-onebot',
+      selfId: '10001',
+      status: 'online',
+      nickname: '大肥鱼',
+      avatar: 'https://q.example/2.png',
+    },
+  ]
+  configuredConnections()
+  await profiles2.flush()
+  assert.equal(profiles2.get('adapter-onebot')?.name, '大肥鱼')
+  const dbRows = await engine2.service.get('bot_profile', { instance: 'adapter-onebot' })
+  assert.equal(dbRows[0].name, '大肥鱼')
+  assert.equal(dbRows[0].avatar, 'https://q.example/2.png')
+
+  await routes.get('/panel/connect/remove')({
+    method: 'POST',
+    body: { instance: 'adapter-onebot' },
+  })
+  await profiles2.flush()
+  assert.equal(profiles2.get('adapter-onebot'), undefined)
+  assert.deepEqual(await engine2.service.get('bot_profile', { instance: 'adapter-onebot' }), [])
+})
+
+test('概览多机器人轮播支持左右拨动拖拽、滚轮与方向键切换', () => {
+  const { render, env } = loadPanel(['Overview'])
+  env.AbortController = class {
+    constructor() {
+      this.signal = { aborted: false, addEventListener() {}, removeEventListener() {} }
+    }
+    abort() {
+      this.signal.aborted = true
+    }
+  }
+  env.window.matchMedia = () => ({
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  })
+  env.document.visibilityState = 'visible'
+  const st = {
+    version: '2.0.0',
+    config: { enabled: true, debug: false, persona: { current: 'dafeiyu', bindings: [] } },
+    personas: [{ id: 'dafeiyu', name: '大肥鱼' }],
+    connections: [
+      {
+        instanceId: 'adapter-onebot',
+        platform: 'qq',
+        id: 'adapter-onebot',
+        selfId: '10001',
+        nickname: '鱼一号',
+        status: 'online',
+        stage: 'connected',
+        enabled: true,
+      },
+      {
+        instanceId: 'adapter-onebot@b',
+        platform: 'qq',
+        id: 'adapter-onebot@b',
+        selfId: '10002',
+        nickname: '鱼二号',
+        status: 'online',
+        stage: 'connected',
+        enabled: true,
+      },
+    ],
+    stats: {},
+    modules: [],
+  }
+  const draw = () =>
+    render('Overview', { st, go() {}, runState: { cls: 'ok', text: '在线' }, toggleRuntime() {} })
+      .tree
+  const firstTree = draw()
+  const lead = find(firstTree, (node) => node.props?.className === 'ab-stage-lead')
+  assert.equal(lead.props['data-swipeable'], true)
+  assert.match(text(firstTree), /鱼一号/)
+
+  lead.props.onPointerDown({
+    pointerId: 1,
+    pointerType: 'touch',
+    button: 0,
+    clientX: 200,
+    clientY: 50,
+    target: {},
+  })
+  lead.props.onPointerMove({
+    pointerId: 1,
+    clientX: 120,
+    clientY: 52,
+    currentTarget: { setPointerCapture() {} },
+  })
+  lead.props.onPointerUp({
+    pointerId: 1,
+    clientX: 110,
+    clientY: 52,
+    currentTarget: { releasePointerCapture() {} },
+  })
+  const secondTree = draw()
+  assert.match(text(secondTree), /鱼二号/)
+
+  const lead2 = find(secondTree, (node) => node.props?.className === 'ab-stage-lead')
+  lead2.props.onPointerDown({
+    pointerId: 2,
+    pointerType: 'mouse',
+    button: 0,
+    clientX: 100,
+    clientY: 50,
+    target: {},
+  })
+  lead2.props.onPointerMove({
+    pointerId: 2,
+    clientX: 170,
+    clientY: 51,
+    currentTarget: { setPointerCapture() {} },
+  })
+  lead2.props.onPointerUp({
+    pointerId: 2,
+    clientX: 180,
+    clientY: 51,
+    currentTarget: { releasePointerCapture() {} },
+  })
+  assert.match(text(draw()), /鱼一号/)
+})
+
+test('平台机器人页面展示机器人头像；侧边栏切页不自动收起且按钮位于左上角', async () => {
+  const { render, setReply, env } = loadPanel(['Bots', 'NavBar'])
+  env.window.matchMedia = () => ({
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  })
+  env.window.addEventListener = () => {}
+  env.window.removeEventListener = () => {}
+  env.ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+  }
+  setReply({
+    ok: true,
+    owners: [],
+    adapters: [],
+    connections: [
+      {
+        instance: 'adapter-onebot',
+        platform: 'qq',
+        id: 'adapter-onebot',
+        selfId: '10001',
+        nickname: '小肥鱼',
+        avatar: 'https://q.example/a.png',
+        status: 'offline',
+        enabled: true,
+      },
+    ],
+  })
+  const drawBots = () =>
+    render('Bots', {
+      st: { connections: [], config: {} },
+      toast() {},
+      go() {},
+      reloadAccounts: async () => {},
+    }).tree
+  drawBots()
+  await flush()
+  const botsTree = drawBots()
+  const avatar = find(
+    botsTree,
+    (node) =>
+      typeof node.props?.className === 'string' &&
+      node.props.className.includes('ab-bot-list-avatar'),
+  )
+  assert.ok(avatar, '平台机器人列表应渲染机器人头像')
+  const img = find(avatar, (node) => node.type === 'img')
+  assert.equal(img?.props?.src, 'https://q.example/a.png')
+
+  const { render: renderNav, env: navEnv } = loadPanel(['NavBar'])
+  navEnv.window.matchMedia = () => ({
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  })
+  navEnv.window.addEventListener = () => {}
+  navEnv.window.removeEventListener = () => {}
+  navEnv.ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+  }
+  const tabs = [
+    { id: 'overview', label: '概览' },
+    { id: 'global', label: '全局设置' },
+    { id: 'page:/sandbox', label: '沙盒', page: { path: '/sandbox', moduleId: 'adapter-sandbox' } },
+    { id: 'database', label: '数据库' },
+    { id: 'logs', label: '日志' },
+    { id: 'appearance', label: '外观' },
+    { id: 'about', label: '关于' },
+  ]
+  const drawNav = (cur) =>
+    renderNav('NavBar', { tabs, cur, go() {}, mark: () => null, mods: [] }).tree
+  const firstNav = drawNav(tabs[2])
+  const navEl = find(firstNav, (node) => node.type === 'nav')
+  assert.equal(navEl.props['data-collapsed'], undefined)
+  assert.equal(
+    find(firstNav, (node) => node.props?.className === 'v2-tuck'),
+    null,
+  )
+  assert.equal(
+    find(firstNav, (node) => node.props?.className === 'v2-pull'),
+    null,
+  )
+  const toggleBtn = find(firstNav, (node) => node.props?.className === 'v2-sidebar-toggle')
+  assert.ok(toggleBtn, '左上角应有侧边栏收起/展开按钮')
+  toggleBtn.props.onClick()
+  assert.equal(find(drawNav(tabs[2]), (node) => node.type === 'nav').props['data-collapsed'], true)
+})
+
+test('沙盒适配器在前端隐藏、市场页去掉模块市场大标题、保存提示置顶且停用提示在使用说明上方', async () => {
+  let slots = []
+  let cursor = 0
+  let runningEffects = false
+  const rootSlots = []
+  const slot = (initial) => {
+    const i = cursor++
+    if (!(i in slots)) slots[i] = initial()
+    return i
+  }
+  const effect = (fn, deps) => {
+    const i = slot(() => undefined)
+    if (runningEffects && (!deps || !slots[i] || deps.some((v, n) => !Object.is(v, slots[i][n])))) {
+      slots[i] = deps
+      fn()
+    }
+  }
+  const React = {
+    frame(root) {
+      slots = root ? rootSlots : []
+      cursor = 0
+      runningEffects = root
+    },
+    createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
+    createContext(value) {
+      const context = { value }
+      context.Provider = { context }
+      return context
+    },
+    useContext: (context) => context.value,
+    Fragment: 'fragment',
+    Component: class {
+      constructor(props) {
+        this.props = props
+      }
+    },
+    useState(initial) {
+      const values = slots
+      const i = slot(() => (typeof initial === 'function' ? initial() : initial))
+      return [
+        values[i],
+        (value) => {
+          values[i] = typeof value === 'function' ? value(values[i]) : value
+        },
+      ]
+    },
+    useEffect: effect,
+    useLayoutEffect: effect,
+    useId: () => 'field-' + slot(() => null),
+    useRef: (value) => slots[slot(() => ({ current: value }))],
+    useCallback: (fn) => fn,
+    useMemo: (fn) => fn(),
+  }
+  const boot = {
+    ok: true,
+    bootId: 'boot-1',
+    configRevision: 1,
+    version: '2.0.0',
+    controls: { enabled: true, debug: false, safeMode: false },
+    connections: [],
+    modulesReady: true,
+    navigationRevision: 1,
+    modules: [
+      {
+        id: 'adapter-sandbox',
+        name: '聊天沙盒',
+        kind: 'adapter',
+        builtin: true,
+        enabled: true,
+        locked: true,
+        running: 'builtin',
+      },
+      {
+        id: 'persona',
+        name: '人格',
+        builtin: true,
+        enabled: true,
+        locked: true,
+        running: 'builtin',
+        usage: '人格说明',
+      },
+      {
+        id: 'demo-ext',
+        name: '示例插件',
+        builtin: false,
+        enabled: false,
+        running: null,
+        hasUser: true,
+        usage: '示例使用说明',
+        settings: [{ key: 'msg', type: 'text', label: '文案' }],
+      },
+    ],
+    pages: [{ path: '/sandbox', name: '沙盒', moduleId: 'adapter-sandbox' }],
+  }
+  const configPayload = {
+    ok: true,
+    bootId: 'boot-1',
+    configRevision: 1,
+    defaults: DEFAULTS,
+    config: { ...structuredClone(DEFAULTS), setupDone: true, ext: { 'demo-ext': { msg: 'hi' } } },
+  }
+  const statePayload = {
+    ok: true,
+    config: configPayload.config,
+    connections: [],
+    personas: [{ id: 'dafeiyu', name: '大肥鱼', tags: [] }],
+    persona: { current: 'dafeiyu', dataOwner: 'dafeiyu' },
+    modules: boot.modules,
+    stats: {},
+    mood: { label: '开心' },
+  }
+  const store = new Map([['aurabot.tab', 'market']])
+  const env = {
+    TextEncoder,
+    TextDecoder,
+    URL,
+    URLSearchParams,
+    location: { search: '', href: 'http://localhost/' },
+    history: { state: null, replaceState() {}, pushState() {} },
+    sessionStorage: { getItem: () => null },
+    localStorage: {
+      getItem: (k) => store.get(k) ?? null,
+      setItem: (k, v) => store.set(k, String(v)),
+      removeItem: (k) => store.delete(k),
+    },
+    fetch: async (url) => {
+      const payload = url.includes('/panel/bootstrap')
+        ? boot
+        : url.includes('/panel/state')
+          ? statePayload
+          : url.includes('/panel/config')
+            ? configPayload
+            : { ok: true, list: [], items: [], entries: [], personas: [], connections: [] }
+      return { ok: true, status: 200, json: async () => payload }
+    },
+    window: {
+      location: new URL('http://localhost/'),
+      history: { state: null, replaceState() {}, pushState() {} },
+      addEventListener() {},
+      removeEventListener() {},
+      matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+      __ModuleLoader__: {
+        load(value) {
+          env.loader = value
+        },
+      },
+    },
+    document: {
+      getElementById: () => null,
+      head: { appendChild() {} },
+      visibilityState: 'visible',
+      addEventListener() {},
+      removeEventListener() {},
+      createElement: () => ({ style: {}, setAttribute() {}, appendChild() {} }),
+      body: { appendChild() {} },
+    },
+    AbortController: class {
+      constructor() {
+        this.signal = { aborted: false, addEventListener() {}, removeEventListener() {} }
+      }
+      abort() {
+        this.signal.aborted = true
+      }
+    },
+    ResizeObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+    setInterval: () => 0,
+    clearInterval: () => {},
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    requestAnimationFrame: () => 0,
+  }
+  new Script(injectExports(clientBundleText(), '{ panelTest: { AurabotPage } }'), {
+    filename: 'dist/client.js',
+  }).runInNewContext(env)
+  const { AurabotPage } = env.loader.factory(() => React).panelTest
+  const expand = (node, depth = 0) => {
+    if (node == null || typeof node !== 'object' || depth > 24) return node
+    if (Array.isArray(node)) return node.map((n) => expand(n, depth))
+    if (node.type?.context) {
+      const ctx = node.type.context
+      const prev = ctx.value
+      ctx.value = node.props.value
+      try {
+        return expand(node.children, depth + 1)
+      } finally {
+        ctx.value = prev
+      }
+    }
+    if (typeof node.type === 'function') {
+      const kids = [].concat(node.children ?? []).filter((c) => c !== undefined)
+      const merged = Object.assign(
+        {},
+        node.props,
+        kids.length || !node.props.children
+          ? { children: kids.length ? kids : node.props.children }
+          : {},
+      )
+      React.frame(false)
+      if (node.type.prototype?.render) return expand(new node.type(merged).render(), depth + 1)
+      return expand(node.type(merged), depth + 1)
+    }
+    return { type: node.type, props: node.props, children: expand(node.children, depth) }
+  }
+  const drawPage = () => {
+    React.frame(true)
+    return expand(AurabotPage())
+  }
+
+  drawPage()
+  await flush()
+  await flush()
+  const marketTree = drawPage()
+  const sandboxExtBtn = find(
+    marketTree,
+    (node) => node.props?.['data-tab'] === 'ext:adapter-sandbox',
+  )
+  assert.equal(sandboxExtBtn, null, '前端不应展示 adapter-sandbox 配置入口')
+  assert.ok(
+    find(marketTree, (node) => node.props?.['data-tab'] === 'page:/sandbox'),
+    '工作台沙盒入口应继续可用',
+  )
+
+  const viewHeading = find(marketTree, (node) => node.props?.className === 'ab-view-heading')
+  assert.equal(viewHeading, null, '市场页不应渲染「模块市场」大标题')
+  const content = text(marketTree)
+  assert.match(content, /插件市场/)
+  assert.match(content, /人格市场/)
+
+  const demoTab = find(marketTree, (node) => node.props?.['data-tab'] === 'ext:demo-ext')
+  assert.ok(demoTab, '应能切换到示例插件页')
+  demoTab.props.onClick()
+  await flush()
+  const extTree = drawPage()
+  const input = find(extTree, (node) => node.type === 'input' && node.props?.value === 'hi')
+  assert.ok(input, '应渲染示例插件输入框')
+  input.props.onChange({ currentTarget: { value: 'hello' }, target: { value: 'hello' } })
+  const dirtyTree = drawPage()
+  const mainNode = find(
+    dirtyTree,
+    (node) => node.type === 'main' && String(node.props?.className || '').includes('ab-content'),
+  )
+  const mainText = text(mainNode || dirtyTree)
+  const section = find(
+    dirtyTree,
+    (node) => node.type === 'section' && node.props?.['data-page'] === 'ext:demo-ext',
+  )
+  const sectionText = text(section)
+  const saveIdx = mainText.indexOf('有改动还没保存')
+  const headingIdx = mainText.indexOf('示例插件')
+  const disabledIdx = sectionText.indexOf('插件已停用。配置可以先保存，启用后生效。')
+  const usageIdx = sectionText.indexOf('使用说明')
+  assert.ok(
+    saveIdx >= 0 && headingIdx > saveIdx,
+    '未保存提示条应位于页面顶部页头位置，不遮挡下方提示',
+  )
+  assert.ok(disabledIdx >= 0, '停用插件页应展示停用提示')
+  assert.ok(usageIdx > disabledIdx, '插件已停用提示应位于使用说明上方')
+})
+
+test('概览最近动态高度自适应、关闭机器人总开关弹二级确认、脚本优先定位 Harness Node 运行时', async () => {
+  const { readFileSync } = await import('node:fs')
+  const overviewPanel = readFileSync(
+    new URL('../../client/tabs/overview/Panel.tsx', import.meta.url),
+    'utf8',
+  )
+  const overviewCss = readFileSync(
+    new URL('../../client/tabs/overview/panel.css', import.meta.url),
+    'utf8',
+  )
+  const shellPanel = readFileSync(new URL('../../client/shell/Panel.tsx', import.meta.url), 'utf8')
+  const apiTs = readFileSync(
+    new URL('../../src/core/module/kernel/api.ts', import.meta.url),
+    'utf8',
+  )
+  const pkgJson = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'))
+
+  assert.doesNotMatch(overviewPanel, /maxHeight:\s*240/, '概览最近动态不应再写死 maxHeight: 240')
+  assert.match(overviewPanel, /ab-ov-logs-card/, '最近动态卡片应带自适应高度类名')
+  assert.match(
+    overviewCss,
+    /\.ab-bento-logs\s*\{[\s\S]*flex-direction:column/,
+    '最近动态网格列应启用纵向伸缩',
+  )
+  assert.match(shellPanel, /确认关掉所有的适配器吗？/, '关闭机器人总开关前应弹出二级确认框')
+  assert.match(apiTs, /'@local'/, '内置插件目录软链迁移应兼容旧 @local 映射')
+  assert.match(pkgJson.scripts.build, /with-dsh-node\.mjs/, 'build 脚本应走 Harness Node 包装器')
+  assert.match(pkgJson.scripts.check, /with-dsh-node\.mjs/, 'check 脚本应走 Harness Node 包装器')
+  assert.match(pkgJson.scripts.test, /with-dsh-node\.mjs/, 'test 脚本应走 Harness Node 包装器')
+})

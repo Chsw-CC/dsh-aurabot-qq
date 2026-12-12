@@ -1,0 +1,37 @@
+node_modules/
+/plugins/
+*.log
+*.tmp-*
+# 编辑器 / 系统垃圾
+.DS_Store
+Thumbs.db
+*.tsbuildinfo
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+# 构建与测试产物
+coverage/
+.nyc_output/
+# 构建中间目录（pnpm run build 先编到这里再整体替换）
+.build/
+.dev-build.pid
+# 本地测试流水账：AGENTS.md 约定的工作区文件，含本机号码/路径等信息，不进仓库
+TESTLOG.md
+lib/*
+dist/*
+
+# 本地规划与验收记录放在 .futures/，不进仓库
+.future/
+.futures/
+.feature
+futures
+HANDOFF.md
+data/dev.out.log
+data/dev.err.log
+design
+
+/test/fixtures/schema-controls/
+/test/fixtures/memory-store/README.md
+
+V1-MIGRATION.md

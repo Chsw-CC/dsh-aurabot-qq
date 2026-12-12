@@ -1,0 +1,193 @@
+.ab-guide-intro {
+  min-width: 0;
+}
+
+.ab-guide-option-main {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.ab-guide-option-link {
+  flex: none;
+  margin-left: auto;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--acc, var(--ab-sea));
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.ab-guide-option-link:hover,
+.ab-guide-option-link:focus-visible {
+  text-decoration: underline;
+}
+
+.ab-qq-scan {
+  display: grid;
+  justify-items: center;
+  gap: .5rem;
+  padding: 1rem;
+  text-align: center;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ab-guide-step { position: relative; animation: ab-guide-arrive 160ms ease-out; }
+  .ab-guide-step::after {
+    content: ''; position: absolute; inset: -4px; pointer-events: none;
+    border-radius: 10px; box-shadow: 0 0 14px var(--acc);
+    animation: ab-guide-focus 185ms ease-out both;
+  }
+  @keyframes ab-guide-focus {
+    from { opacity: .34; transform: scale(1.05); }
+    to { opacity: 0; transform: scale(1); }
+  }
+  @keyframes ab-guide-arrive {
+    from { transform: scale(1.025); opacity: .65; }
+    to { transform: scale(1); opacity: 1; }
+  }
+}
+
+.ab-qq-scan img {
+  max-width: 100%;
+  height: auto;
+}
+
+.ab-bot-list-avatar {
+  position: relative;
+  overflow: visible;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: linear-gradient(150deg, color-mix(in srgb, var(--acc-fill, var(--ab-accent-wash)) 72%, #fff), var(--acc-fill, var(--ab-accent-wash)) 75%);
+  box-shadow: 0 0 0 1px var(--t-line, var(--ab-hair));
+}
+
+.ab-bot-list-avatar > b {
+  color: var(--acc-ink, var(--ab-deep));
+  font: 700 18px/1 var(--t-display, inherit);
+}
+
+.ab-bot-list-avatar > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  background: #fff;
+}
+
+.ab-bot-list-avatar > i {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 2.5px solid var(--surface, var(--ab-card));
+}
+
+/* 添加机器人向导第 4 步：固定高度的机器人状态与信息展示卡片 */
+.ab-connect-status-card {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  height: 76px;
+  min-height: 76px;
+  max-height: 76px;
+  padding: 12px 14px;
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 1px solid var(--t-line, var(--ab-hair));
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--panel, var(--ab-card-2)) 65%, var(--surface, var(--ab-card)));
+}
+.ab-connect-meta {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+.ab-connect-name-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.ab-connect-name-line b {
+  color: var(--ink, var(--ab-ink));
+  font-size: 14px;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ab-connect-id {
+  flex: none;
+  color: var(--sub, var(--ab-sub));
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.ab-connect-state-text {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--sub, var(--ab-sub));
+  font-size: 12.5px;
+}
+.ab-connect-state-text > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ab-conn-lamp[data-state="online"],
+.ab-conn-lamp-dot[data-state="online"] {
+  background: var(--ok, #22c55e);
+}
+.ab-conn-lamp[data-state="error"],
+.ab-conn-lamp-dot[data-state="error"] {
+  background: var(--err, #ef4444);
+}
+.ab-conn-lamp[data-state="connecting"],
+.ab-conn-lamp-dot[data-state="connecting"] {
+  background: var(--warn, #eab308);
+  animation: ab-lamp-blink 1.1s ease-in-out infinite;
+}
+.ab-conn-lamp-dot {
+  flex: none;
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+@keyframes ab-lamp-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+.ab-nrm-box { display: grid; gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2, rgba(128,128,128,.04)); }
+.ab-nrm-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.ab-nrm-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ab-nrm-checks li { display: grid; grid-template-columns: auto auto 1fr; align-items: baseline; gap: 8px; font-size: 13px; }
+.ab-nrm-progress, .ab-nrm-ready { display: grid; gap: 10px; }
+.ab-nrm-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.ab-nrm-bar { height: 6px; border-radius: 999px; overflow: hidden; background: rgba(128,128,128,.18); }
+.ab-nrm-bar i { display: block; height: 100%; background: var(--accent); transition: width .25s ease; }
+.ab-nrm-list { display: grid; gap: 8px; }
+.ab-nrm-proc { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 10px 12px; text-align: left; border: 1px solid var(--line); border-radius: 10px; background: var(--surface, transparent); color: inherit; cursor: pointer; transition: border-color .15s ease, background .15s ease; }
+.ab-nrm-proc:hover:not(:disabled) { border-color: var(--acc, var(--accent)); background: color-mix(in srgb, var(--acc-fill, rgba(128,128,128,.08)) 40%, transparent); }
+.ab-nrm-proc:disabled { opacity: .6; cursor: wait; }
+.ab-nrm-proc-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ab-nrm-proc-avatar { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 10px; overflow: hidden; background: color-mix(in srgb, var(--acc-fill, rgba(128,128,128,.16)) 80%, #fff); box-shadow: 0 0 0 1px var(--line); }
+.ab-nrm-proc-avatar > b { font-size: 15px; font-weight: 700; color: var(--acc-ink, inherit); }
+.ab-nrm-proc-avatar > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #fff; }
+.ab-nrm-proc-main { display: grid; gap: 2px; min-width: 0; }
+.ab-nrm-proc-main b { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ab-nrm-badge { flex: none; font-size: 11.5px; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--acc-fill, rgba(128,128,128,.16)) 85%, transparent); color: var(--acc-ink, inherit); }
+.ab-nrm-badge.is-warn { background: rgba(245,158,11,.18); color: var(--warn, #d97706); }

@@ -1,0 +1,89 @@
+.ab-tool-entry {
+  border-top: 1px solid var(--ab-line);
+  padding: 12px 0;
+  min-width: 0;
+}
+.ab-tool-entry > summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.ab-tool-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: start;
+  border-top: 1px solid var(--ab-line);
+}
+.ab-tool-line > .ab-tool-entry {
+  border-top: 0;
+}
+.ab-tool-line > .ab-btn {
+  margin-top: 10px;
+}
+.ab-tool-line .ab-tool-entry:not([open]) .ab-tool-description {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.ab-root .ab-tool-search {
+  width: 100%;
+  margin-bottom: 12px;
+}
+.ab-tool-debug {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ab-debug-fields,
+.ab-debug-context {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  display: grid;
+  min-width: 0;
+  gap: 16px;
+}
+.ab-debug-context {
+  grid-template-columns: repeat(auto-fit, minmax(min(175px, 100%), 1fr));
+}
+.ab-debug-context > div,
+.ab-debug-arg {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.ab-tool-debug .ab-input {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.ab-tool-debug textarea.ab-input,
+.ab-debug-result {
+  font:
+    0.9rem/1.6 ui-monospace,
+    monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+  resize: vertical;
+  height: auto;
+  min-height: 5rem;
+}
+.ab-debug-result {
+  margin: 10px 0 0;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--ab-line);
+  border-radius: 10px;
+  max-height: 60vh;
+  overflow: auto;
+  min-height: 0;
+}
+.ab-debug-actions {
+  margin-top: 16px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.ab-debug-actions small {
+  flex: 1 1 220px;
+}
