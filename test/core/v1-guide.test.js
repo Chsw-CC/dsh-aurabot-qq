@@ -57,6 +57,7 @@ function fixture(t) {
   }
   registerV1Migration({
     prepareV1: async () => 'checked-v1.tgz',
+    dataBusy: () => app.resetting,
     http: { route: (path, fn) => (routes[path] = fn), readBody: async (r) => r.body },
     ctx: {
       get: (key) =>
@@ -70,7 +71,7 @@ function fixture(t) {
     setConfig: (value) => (cfg = value),
     use: () => app.memory,
     connections: () => [{ platform: 'qq', id: 'adapter-onebot' }],
-    hub: { busy: () => false },
+    hub: { busy: () => app.busy },
     bridge: { refresh() {} },
   })
   const preview = () => routes['/panel/v1/preview']()
@@ -87,7 +88,11 @@ function fixture(t) {
         ...body,
       },
     })
-  return { root, put, preview, run, app, config: () => cfg, progress: routes['/panel/v1/rollback'] }
+  const progress = async () => (await routes['/panel/v1/rollback']({ method: 'GET' })).rollback
+  const rollback = (body) => routes['/panel/v1/rollback']({
+    method: 'POST', headers: { 'content-type': 'application/json' }, body,
+  })
+  return { root, put, preview, run, app, config: () => cfg, progress, rollback }
 }
 
 test('备份包含未勾选的 V1 文件和自建内容，清除保留 v2、备份、未知文件，保护旧版本快照', async (t) => {
@@ -146,8 +151,8 @@ test('备份路径是链接时停止，导入和回退互斥，回退只能安�
   })
   assert.equal(result.rollback.busy, true)
   await new Promise((done) => setImmediate(done))
-  assert.equal(progress().rollback.restart, true)
-  assert.equal(progress().rollback.busy, false)
+  assert.equal((await progress()).restart, true)
+  assert.equal((await progress()).busy, false)
   assert.equal(app.installs[0][0], 'checked-v1.tgz')
   await assert.rejects(run(p, { action: 'rollback', verify: 'rollback' }), /等待/)
   assert.equal(app.installs[0][1].expected.version, '1.3.2')
@@ -284,4 +289,30 @@ test('补全超限时保留完整原文，重复导入不会叠加', async (t) =
   assert.ok(readFileSync(dataDir('personas', 'lan', name), 'utf8').includes(value))
   assert.equal((await run(p, choice)).supplemented, 0)
   assert.equal(readPersona('lan').supplement, text)
+})
+
+test('全局设置可在没有 V1 旧文件时回退，限制所有者、明确确认和互斥执行', async (t) => {
+  const { preview, app, rollback, progress, put, root } = fixture(t)
+  put('v2/user.txt', 'V2 数据')
+  assert.equal((await preview()).detected, false)
+  const confirmation = { confirm: true, verify: 'rollback' }
+  app.owner = false
+  await assert.rejects(rollback(confirmation), /所有者/)
+  app.owner = true
+  await assert.rejects(rollback({ confirm: true }), /确认/)
+  app.busy = true
+  await assert.rejects(rollback(confirmation), /空闲/)
+  app.busy = false
+  app.resetting = true
+  await assert.rejects(rollback(confirmation), /重置/)
+  app.resetting = false
+  assert.equal(await progress(), null)
+  const response = await rollback(confirmation)
+  assert.equal(response.rollback.busy, true)
+  await assert.rejects(rollback(confirmation), /等待/)
+  await new Promise((done) => setImmediate(done))
+  assert.equal((await progress()).restart, true)
+  assert.equal(app.installs.length, 1)
+  assert.equal(app.installs[0][1].expected.version, '1.3.2')
+  assert.equal(readFileSync(join(root, 'v2/user.txt'), 'utf8'), 'V2 数据')
 })

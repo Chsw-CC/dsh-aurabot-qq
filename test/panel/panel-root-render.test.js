@@ -396,6 +396,15 @@ test('从管理功能或概览进入工具调试均选中管理功能，不在�
   }
 })
 
+test('全局设置底部并列展示数据重置和版本回退，关于页不提供回退入口', async () => {
+  const global = await readyPanel('global')
+  const actions = find(global, (node) => node.props?.className === 'ab-maintenance')
+  assert.ok(actions)
+  assert.match(text(actions), /重置全部数据[\s\S]*回退到 V1 版本/)
+  assert.match(text(actions), /V2 新增的记忆和设置不会同步到 V1/)
+  assert.doesNotMatch(text(await readyPanel('about')), /回退到 V1 版本/)
+})
+
 test('关键页面在外壳内渲染各自的正文', async () => {
   for (const [tab, expected] of Object.entries({
     appearance: '实时预览',
