@@ -2,7 +2,7 @@ name: Release AuraBot V2
 on:
   push:
     branches: [beta, main]
-    paths: [package.json]
+    paths: [package.json, .github/workflows/release-framework.yml, .github/workflows/release-chat-model.yml]
   workflow_dispatch:
 
 permissions:
@@ -18,6 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,6 +33,7 @@ jobs:
         run: |
           version=$(node -p "require('./package.json').version")
           [[ "$version" =~ ^2\.[0-9]+\.[0-9]+(-[0-9a-zA-Z.-]+)?$ ]]
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
           if gh release view "v$version" >/dev/null 2>&1; then exit 0; fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: pnpm/action-setup@v4
@@ -74,3 +76,16 @@ jobs:
           flags=()
           if [[ "$VERSION" == *-* ]]; then flags+=(--prerelease); fi
           gh release create "v$VERSION" "aurabot-$VERSION.tgz" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --generate-notes "${flags[@]}"
+
+  # 自动发版使用 GITHUB_TOKEN，不会再次触发 release.published。
+  # 已有版本也允许重试补齐缺失附件，安装包和已有附件保持不变。
+  attach-model:
+    needs: [build, publish]
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success' && needs.build.outputs.tag &&
+          (needs.publish.result == 'success' || needs.publish.result == 'skipped') }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release-chat-model.yml
+    with:
+      tag: ${{ needs.build.outputs.tag }}

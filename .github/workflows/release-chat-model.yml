@@ -1,5 +1,10 @@
 name: Attach chat model to release
 on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
   release:
     types: [published]
 permissions:
@@ -9,12 +14,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag || github.event.release.tag_name }}
+          persist-credentials: false
       - name: Upload model and license
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ inputs.tag || github.event.release.tag_name }}
         run: |
+          set -euo pipefail
+          existing=$(gh release view "$TAG" --json assets --jq '.assets[] | select(.state == "uploaded") | .name')
+          files=()
           for name in model.onnx vocab.txt LICENSE.txt README.md; do
-            cp "data/models/debouncer-small/$name" "$RUNNER_TEMP/debouncer-small-$name"
+            asset="debouncer-small-$name"
+            if grep -Fxq "$asset" <<< "$existing"; then continue; fi
+            cp "data/models/debouncer-small/$name" "$RUNNER_TEMP/$asset"
+            files+=("$RUNNER_TEMP/$asset")
           done
-          gh release upload "$TAG" "$RUNNER_TEMP"/debouncer-small-* --clobber
+          if (( ${#files[@]} )); then
+            gh release upload "$TAG" "${files[@]}"
+          fi
