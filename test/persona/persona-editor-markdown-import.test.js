@@ -13,7 +13,13 @@ import {
   parseImportedPersonaMarkdown,
   serializePersonaFrontMatter,
 } from '../../src/persona/frontmatter.ts'
-import { readPersona, savePersona } from '../../src/persona/personas.ts'
+import {
+  readPersona,
+  savePersona,
+  currentPersona,
+  currentPersonaText,
+  listPersonas,
+} from '../../src/persona/personas.ts'
 import { registerPersonaRoutes } from '../../packages/app/panel/agent/personas.ts'
 
 function withTempDataDir(t) {
@@ -405,6 +411,7 @@ test('人格编辑器：唤醒词与草稿恢复、导入完整/无头/冲突/�
   const importedMd = [
     '---',
     'name: 导入版大肥鱼',
+    'authority: example-creator',
     'description: 来自外部文件',
     'tags: [导入, 可爱]',
     'wakeWords: [海鱼, 小海鱼]',
@@ -447,6 +454,8 @@ test('人格编辑器：唤醒词与草稿恢复、导入完整/无头/冲突/�
   const saveCall = ui.calls.find((c) => c.path === '/persona/save')
   assert.equal(saveCall.body.id, 'dafeiyu-import')
   assert.equal(saveCall.body.createOnly, true)
+  assert.match(saveCall.body.sourceHeader, /authority: example-creator/)
+  assert.doesNotMatch(saveCall.body.body, /example-creator/)
   assert.equal(saveCall.body.name, '导入版大肥鱼')
   assert.equal(saveCall.body.description, '来自外部文件')
   assert.deepEqual(saveCall.body.tags, ['导入', '可爱'])
@@ -515,4 +524,65 @@ test('人格编辑器：唤醒词与草稿恢复、导入完整/无头/冲突/�
     (n) => n.type === 'input' && n.props.placeholder?.includes('大肥鱼'),
   )[0]
   assert.equal(restoredWake.props.value, '大肥鱼，肥鱼，小鱼干')
+})
+
+test('人格署名和上游信息仅保留在文件，导入和反复编辑不覆盖保留字段，也不进入提示词', (t) => {
+  withTempDataDir(t)
+  const credit = [
+    '# 原始来源',
+    'authority: "creator-hidden"',
+    'source-url: https://example.com/#/square/test',
+    '任意字段: [A, B]',
+    'upstream:',
+    '  name: 不能改名',
+    '  license: "保留  空格"',
+    '  referenceImages: ["https://example.com/ignored.jpg"]',
+    'extraNotes: |',
+    '  第一行',
+    '  第二行',
+    'custom.tags:',
+    '  - 一',
+    '  - 二',
+    'minRelevance: 0.75',
+  ].join('\r\n')
+  const raw =
+    '\uFEFF--- \r\nname: 小鱼\r\ntags:\r\n  - 可爱\r\n' +
+    credit +
+    '\r\nwakeWords: [小鱼]\r\n--- \r\n正文'
+  const imported = parseImportedPersonaMarkdown('credits.md', raw)
+  assert.equal(imported.ok, true)
+  assert.equal(imported.body, '正文')
+  assert.deepEqual(imported.tags, ['可爱'])
+  assert.deepEqual(imported.referenceImages, [])
+  assert.equal(imported.authority, undefined)
+  savePersona(imported.id, imported)
+  for (const name of ['新名字', '再次编辑']) {
+    savePersona(imported.id, {
+      name,
+      body: '新正文',
+      tags: ['新标签'],
+      sourceHeader: '---\nother: 覆盖\n---',
+    })
+    const file = readPersona(imported.id)
+    assert.ok(file.raw.includes(credit))
+    assert.equal(file.raw.split('authority:').length, 2)
+    assert.doesNotMatch(file.raw, /可爱|覆盖/)
+    assert.equal(file.name, name)
+    assert.deepEqual(file.tags, ['新标签'])
+    assert.deepEqual(file.wakeWords, ['小鱼'])
+    assert.equal(currentPersonaText(imported.id), '新正文')
+    assert.doesNotMatch(
+      JSON.stringify([currentPersona(imported.id), listPersonas()]),
+      /creator-hidden|example.com|不能改名/,
+    )
+  }
+})
+test('保留的文件头不能覆盖已编辑的字段或向正文追加内容', () => {
+  const text = serializePersonaFrontMatter({
+    name: '原名',
+    body: '原文',
+    sourceHeader: '---\nname: 替换\nwakeWords:\n  - 隐藏\ncustom: 保留\n---\n额外正文',
+  })
+  assert.match(text, /custom: 保留/)
+  assert.doesNotMatch(text, /替换|隐藏|额外正文/)
 })

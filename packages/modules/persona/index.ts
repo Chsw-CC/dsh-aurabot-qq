@@ -97,7 +97,7 @@ export const usage = '选择或编辑人格卡，设置机器人在对话中使�
 export const botScoped = false
 export function apply(ctx: PluginContext) {
   ctx.reminder?.add(
-    '【人设参考图】严禁调用文件读取、搜索或终端工具去查看你自己的人格设定文件或本地人设图；仅当你确实需要核对自己的外貌设定（例如对方发图询问画里是不是你或询问外貌细节）时，才按需调用 aura-tool-persona_view_reference_images 读取当前人格参考图，普通闲聊和表情包不要调用。',
+    '【人设参考图】严禁调用文件读取、搜索或终端工具去查看你自己的人格设定文件或本地人设图；仅当你确实需要核对自己的外貌设定（例如对方发图询问画里是不是你或询问外貌细节）时，才按需调用 aura-tool-persona_view_reference_images（未提供时先加载 persona） 读取当前人格参考图，普通闲聊和表情包不要调用。',
   )
   const teach = createPersonaTeaching(ctx)
   ctx.reminder?.add((where) => {
@@ -119,12 +119,14 @@ export function apply(ctx: PluginContext) {
         : { id: '', name: 'AuraBot', body: '' }
     },
   }
+  ctx.toolSummary?.('查看当前人格的外貌参考图。')
   ctx.tool(
     (where) => {
       if (!['private', 'group'].includes(where.target?.type || '')) return []
       return [
         defineTool({
           name: 'persona_supplement',
+          always: true,
           description:
             '读取当前人格补全，或从主人、权限 ≥ 4 发言者的本轮原话中记下、修订、删除长期约定。教学仅传原消息 ID，由工具定位来源和适用范围。',
           properties: {

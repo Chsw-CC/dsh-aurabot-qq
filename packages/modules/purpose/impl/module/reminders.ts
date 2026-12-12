@@ -1,3 +1,4 @@
+import { acceptReminders } from '../../../../../src/core/store/migrations/v1-reminders.ts'
 import { randomUUID } from 'node:crypto'
 import { isOn } from '../../../../../src/core/config/state/switch.ts'
 import { ownerId, personRoom } from '../../../../../src/core/config/owners.ts'
@@ -100,7 +101,12 @@ export function createReminders({
   clean,
 }: CreateRemindersOptions) {
   const appointments = openList<Appointment>(
-    () => purposeDir('appointments.json'),
+    () => {
+      const file = purposeDir('appointments.json')
+      if (channel && !channel.friend && channel.target.platform === 'qq')
+        acceptReminders(channel.target.botId, channel.target.id, file)
+      return file
+    },
     () => true,
   )
   const intentions = openList<Intention>(

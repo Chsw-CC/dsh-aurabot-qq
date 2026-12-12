@@ -101,7 +101,7 @@ function About({ st, openLayoutTour }) {
           ['存储位置', storage],
         ])}
       </Card>
-      <Card title="控制台导览">
+      <Card title="控制台导览" desc="重新查看导览时，可以再次检测并选择迁移本机的 V1 人格卡、记忆、聊天记录、内置服务配置和脚本。">
         <Btn onClick={openLayoutTour}>重新查看导览</Btn>
       </Card>
       <Card className="ab-about-lead" title="加入我们" desc="交流、报 bug、提代码都在这儿。">

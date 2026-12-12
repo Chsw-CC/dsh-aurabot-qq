@@ -115,6 +115,7 @@ export function apply(ctx: PluginContext) {
     return [{ type: 'text', text: note }, ...next]
   })
 
+  ctx.toolSummary?.('将 GIF 关键帧拼成静态网格图供查看。')
   ctx.tool(
     (where) => {
       if (!['private', 'group'].includes(where.target?.type || '')) return []

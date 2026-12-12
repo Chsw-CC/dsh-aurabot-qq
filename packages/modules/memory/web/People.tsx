@@ -1,7 +1,8 @@
 import React from '../../../../client/core/ui/react.ts'
 import { askDialog, confirmAction, askText } from '../../../../client/core/ui/dialog.ts'
 import { useState, useEffect } from '../../../../client/core/ui/react.ts'
-import { bustCache, get, getCached, post } from '../../../../client/core/api/api.ts'
+import { bustCache, get } from '../../../../client/core/api/api.ts'
+import { PersonBot, usePersonApi } from './person-api.ts'
 import { timeAgo } from '../../../../client/core/ui/format.ts'
 import {
   PERSON_FIELDS,
@@ -15,7 +16,35 @@ import {
 import { Btn, Card, Empty, Row, Seg, Select, cx } from '../../../../client/core/ui/ui.ts'
 import { InsightCard } from './MemoryCards.tsx'
 
+function BotPersonaMemory({ toast, children = null }) {
+  const [bots, setBots] = useState([])
+  const [key, setKey] = useState('')
+  useEffect(() => {
+    get('/memory/bots').then((r) => {
+      if (r.ok) setBots(r.bots)
+    })
+  }, [])
+  return (
+    <PersonBot.Provider value={bots.find((b) => b.key === key)}>
+      {bots.length > 0 && (
+        <Row label="查看机器人档案">
+          <Select
+            value={key}
+            onChange={setKey}
+            options={[
+              { value: '', label: '默认机器人' },
+              ...bots.map((b) => ({ value: b.key, label: b.platform + ' · ' + b.botId })),
+            ]}
+          />
+        </Row>
+      )}
+      <React.Fragment key={key}>{children || <PersonaMemory toast={toast} />}</React.Fragment>
+    </PersonBot.Provider>
+  )
+}
+
 function PersonaMemory({ toast }) {
+  const { post } = usePersonApi()
   const [page, setPage] = useState('wall')
   const openCardsDir = async () => {
     const r = await post('/persona/cards/open', {})
@@ -53,6 +82,7 @@ function PersonaMemory({ toast }) {
 }
 
 function MemoryPlatforms() {
+  const { get } = usePersonApi()
   const [list, setList] = useState(null)
   const [error, setError] = useState('')
   const load = async () => {
@@ -115,6 +145,7 @@ function MemoryPlatforms() {
 }
 
 function RelatedMemories({ m }) {
+  const { get } = usePersonApi()
   const [open, setOpen] = useState(false)
   const [list, setList] = useState(null)
   const [error, setError] = useState('')
@@ -194,6 +225,7 @@ function RelatedMemories({ m }) {
 }
 
 function PersonaWall({ toast }) {
+  const { getCached } = usePersonApi()
   const [list, setList] = useState(null)
   const [error, setError] = useState('')
   const [query, setQuery] = useState('')
@@ -355,6 +387,7 @@ function PersonaWall({ toast }) {
 }
 
 function PersonMemoryReset({ qq, toast, onDone = undefined }) {
+  const { post } = usePersonApi()
   const [busy, setBusy] = useState(false)
   const reset = async () => {
     if (
@@ -381,6 +414,7 @@ function PersonMemoryReset({ qq, toast, onDone = undefined }) {
 }
 
 function PersonaDetail({ qq, toast, back, onChanged }) {
+  const { post, getCached } = usePersonApi()
   const [data, setData] = useState(null)
   const [form, setForm] = useState(null)
   const [editing, setEditing] = useState(false)
@@ -966,6 +1000,7 @@ function PersonaDetail({ qq, toast, back, onChanged }) {
 }
 
 function PersonaFact({ m, tiers = [], toast, onChanged, onDeleted, onEdited, onRestored }) {
+  const { post } = usePersonApi()
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(m.text || '')
   const [tierValue, setTierValue] = useState(m.tier)
@@ -1098,6 +1133,7 @@ function PersonaFact({ m, tiers = [], toast, onChanged, onDeleted, onEdited, onR
 }
 
 function GistLine({ list, toast, onChanged, onDeleted, showFrom = false }) {
+  const { post } = usePersonApi()
   const remove = async (g) => {
     if (!(await confirmAction('删除这条' + gistLevel(g) + '？'))) return
     const r = await post(g.kind === 'seen' ? '/memory/delete' : '/memory/gists/delete', {
@@ -1150,6 +1186,7 @@ function GistLine({ list, toast, onChanged, onDeleted, showFrom = false }) {
 }
 
 function PersonaChats({ toast }) {
+  const { getCached } = usePersonApi()
   const [list, setList] = useState(null)
   const [error, setError] = useState('')
   const load = async () => {
@@ -1182,6 +1219,7 @@ function PersonaChats({ toast }) {
 }
 
 function PersonaChatCard({ chat, toast, onChanged }) {
+  const { post } = usePersonApi()
   const fields = [
     ['vibe', '气氛'],
     ['topics', '常聊什么'],
@@ -1287,6 +1325,7 @@ function PersonaChatCard({ chat, toast, onChanged }) {
 }
 
 function PersonaTimeline({ toast }) {
+  const { getCached } = usePersonApi()
   const [list, setList] = useState(null)
   const [error, setError] = useState('')
   const [chat, setChat] = useState('')
@@ -1422,6 +1461,7 @@ function PersonaTimeline({ toast }) {
 }
 
 function RecallLog() {
+  const { getCached } = usePersonApi()
   const [list, setList] = useState(null)
   const load = () => getCached('/memory/recalls?limit=10').then((r) => setList(r.list || []))
   useEffect(() => {
@@ -1489,6 +1529,7 @@ function RecallLog() {
 }
 
 function AssocPreview({ toast }) {
+  const { get } = usePersonApi()
   const [q, setQ] = useState('')
   const [busy, setBusy] = useState(false)
   const [data, setData] = useState(null)
@@ -1569,6 +1610,7 @@ function AssocPreview({ toast }) {
 }
 
 export {
+  BotPersonaMemory,
   PersonaMemory,
   MemoryPlatforms,
   RelatedMemories,

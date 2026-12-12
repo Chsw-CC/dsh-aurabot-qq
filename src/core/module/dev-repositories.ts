@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { lstatSync, readdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
@@ -43,14 +44,39 @@ export function repositories(root: string) {
   return repos
 }
 
-export function developmentPlugins(root: string) {
+type DevelopmentRepository = { modules: string; owner: string }
+
+export function linkedRepository(dir: string): DevelopmentRepository | undefined {
+  const modules = dir && repositoryModules(dir)
+  if (!modules) return
+  let owner = ''
+  if (lstatSync(join(dir, '.git'), { throwIfNoEntry: false })) {
+    try {
+      const url = execFileSync('git', ['config', '--get', 'remote.origin.url'], {
+        cwd: dir,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+        windowsHide: true,
+      }).trim()
+      const match = /^(?:https?:\/\/|ssh:\/\/git@|git@)github\.com[/:]([^/]+)\/[^/]+\/?$/i.exec(url)
+      if (match && validOwner(match[1])) owner = match[1].toLowerCase()
+    } catch {}
+  }
+  return { modules, owner }
+}
+
+export function developmentPlugins(root: string, linked?: DevelopmentRepository) {
   const plugins = scanUser(root).filter((source) => !source.single && source.manifest)
-  for (const { owner, modules } of repositories(root)) {
+  const repos: DevelopmentRepository[] = repositories(root)
+  if (linked && !repos.some((r) => r.modules === linked.modules)) repos.unshift(linked)
+  for (const repo of repos) {
+    const { modules } = repo
     for (const name of folders(modules)) {
       const dir = join(modules, name)
       const { manifest } = readManifest(dir)
       if (!manifest) continue
-      const id = owner + '/' + manifest.id.split('/').at(-1)
+      const owner = repo.owner || manifest.owner
+      const id = owner ? owner + '/' + manifest.id.split('/').at(-1) : manifest.id
       if (!ID_RE.test(id)) continue
       const src = join(dir, 'src/index.ts')
       const file =
@@ -58,7 +84,13 @@ export function developmentPlugins(root: string) {
           ? src
           : manifest.entry
       if (!file) continue
-      plugins.push({ id, dir, file, manifest: { ...manifest, id, owner, entry: file } })
+      plugins.push({
+        id,
+        dir,
+        file,
+        developmentRoot: modules,
+        manifest: { ...manifest, id, owner, entry: file },
+      })
     }
   }
   return plugins
@@ -72,12 +104,17 @@ export function panelEntry(dir: string) {
 
 export function buildDevelopmentPanel(entry: string, dir: string) {
   const { buildSync } = createRequire(import.meta.url)('esbuild') as typeof import('esbuild')
+  const react = [
+    join(dir, 'host-react.js'),
+    join(dir, '../../scripts/host-react.js'),
+    join(dir, '../../../scripts/host-react.js'),
+  ].find((file) => lstatSync(file, { throwIfNoEntry: false })?.isFile())
   const result = buildSync({
     absWorkingDir: dir,
     entryPoints: [entry],
     write: false,
     bundle: true,
-    alias: { react: './host-react.js' },
+    alias: { react: react || './host-react.js' },
     format: 'iife',
     globalName: 'AuraPanel',
     footer: { js: 'return AuraPanel.default;' },

@@ -30,6 +30,7 @@ import { registerOutboundPolicyRoutes } from './panel/agent/outbound-policy.ts'
 import { registerConfigRoutes } from './panel/system/config.ts'
 import { registerPermissionRoutes } from './panel/system/permissions.ts'
 import { registerPersonaRoutes } from './panel/agent/personas.ts'
+import { registerV1Migration } from './panel/system/v1-migration.ts'
 import { registerModuleRoutes } from './panel/system/modules.ts'
 import { registerContributors } from './panel/system/contributors.ts'
 import { registerBridgeRoutes } from './panel/platform/open-api.ts'
@@ -502,7 +503,7 @@ function startAuraBot(ctx) {
   void migrateSessionTitles(ctx, getConfig, log).catch((error) =>
     log.warn('迁移会话标题失败：' + error.message),
   )
-  const contextUsage = createContextUsage(() => mods.registeredNames())
+  const contextUsage = createContextUsage(() => mods.registeredNames(), id => mods.toolCounts(id))
   ctx.on(
     'llm/stream',
     sessionStreamProxy(
@@ -594,7 +595,7 @@ function startAuraBot(ctx) {
     isOwner: (session) =>
       session.authority >= 4 &&
       directory.authority({ platform: session.platform, botId: session.bot.id }, session) >= 4,
-    tools: (where) => mods.buildTools(where, true),
+    tools: (where, options) => mods.chatTools(where, true, options),
     generate: (prompt, turn) => generate({ ...prompt, module: 'chat', turn, observeChat: contextUsage.observe }),
   })
   mods = createModules({
@@ -1155,6 +1156,18 @@ function startAuraBot(ctx) {
       })
     })
   }
+  registerV1Migration({
+    http,
+    ctx,
+    database: () => mods?.services.get('database'),
+    local,
+    use,
+    connections: configuredConnections,
+    getConfig,
+    setConfig,
+    hub,
+    bridge,
+  })
   registerPersonaRoutes({
     http,
     ctx,

@@ -12,6 +12,7 @@ export interface PersonaFrontMatter {
 }
 
 export interface SerializePersonaInput {
+  sourceHeader?: string
   id?: string
   name?: string
   description?: string
@@ -38,6 +39,7 @@ export type ImportPersonaResult =
       activeWindowSec?: number
       body: string
       hasFrontMatter: boolean
+      sourceHeader?: string
     }
   | {
       ok: false
@@ -158,6 +160,33 @@ export function normalizeActiveWindowSec(raw: unknown): number | undefined {
   return Math.max(30, Math.min(86400, Math.round(num)))
 }
 
+const headerPattern = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/
+const listFields = new Set(['tags', 'wakeWords', 'interests', 'referenceImages'])
+const managedFields = new Set([
+  'name',
+  'description',
+  'minRecentMessages',
+  'activeWindowSec',
+  ...listFields,
+])
+
+export function personaHeader(raw: string) {
+  return headerPattern.exec(raw.replace(/^\uFEFF/, ''))
+}
+
+// 只在写回 Markdown 时复制未管理的原文，不把自定义键解析成人格属性。
+function preservedLines(sourceHeader: string): string[] {
+  const header = personaHeader(sourceHeader)
+  if (!header) return []
+  let inList = false
+  return header[1].split(/\r?\n/).filter((line) => {
+    if (inList && /^\s*-\s*(.+)$/.test(line)) return false
+    const field = /^(\w+):\s*(.*)$/.exec(line)
+    inList = !!field && listFields.has(field[1]) && !field[2].trim()
+    return !field || !managedFields.has(field[1])
+  })
+}
+
 export function parsePersonaFrontMatter(id: string, raw: string): PersonaFrontMatter {
   let text = String(raw || '').replace(/^\uFEFF/, '')
   const meta: Omit<PersonaFrontMatter, 'body'> = {
@@ -169,7 +198,7 @@ export function parsePersonaFrontMatter(id: string, raw: string): PersonaFrontMa
     interests: [],
     referenceImages: [],
   }
-  const match = text.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)
+  const match = personaHeader(text)
   if (match) {
     let listField: 'tags' | 'wakeWords' | 'interests' | 'referenceImages' | null = null
     const collected: Record<'tags' | 'wakeWords' | 'interests' | 'referenceImages', string[]> = {
@@ -229,6 +258,7 @@ export function parsePersonaFrontMatter(id: string, raw: string): PersonaFrontMa
 }
 
 export function serializePersonaFrontMatter({
+  sourceHeader = '',
   id = '',
   name,
   description,
@@ -266,7 +296,9 @@ export function serializePersonaFrontMatter({
       `referenceImages: [${cleanReferenceImages.map((url) => JSON.stringify(url)).join(', ')}]`,
     )
   }
-  return `---\n${lines.join('\n')}\n---\n\n${String(body || '').trim()}\n`
+  const eol = sourceHeader.includes('\r\n') ? '\r\n' : '\n'
+  lines.push(...preservedLines(sourceHeader))
+  return ['---', ...lines, '---', '', String(body || '').trim(), ''].join(eol)
 }
 
 function deriveImportId(baseName: string): string {
@@ -282,29 +314,33 @@ function deriveImportId(baseName: string): string {
 
 function validateFrontMatterBlock(block: string): string | null {
   let inList = false
+  let custom = false
   const lines = block.split(/\r?\n/)
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index]
     const trimmed = line.trim()
     if (!trimmed || trimmed.startsWith('#')) continue
+    if (custom && /^\s/.test(line)) continue
     if (/^\s*-\s+/.test(line)) {
       if (!inList) {
         return `导入失败：front matter 格式错误（第 ${index + 1} 行列表项缺少所属字段）`
       }
       continue
     }
-    const kv = line.match(/^([A-Za-z_][A-Za-z0-9_-]*):\s*(.*)$/)
+    const kv = line.match(/^([^\s:#][^:\r\n]*):\s*(.*)$/)
     if (!kv) {
       return `导入失败：front matter 格式错误（第 ${index + 1} 行无法解析）`
     }
     const rawValue = kv[2].trim()
+    custom = !managedFields.has(kv[1])
+    inList = rawValue === ''
+    if (custom) continue
     if (
       (rawValue.startsWith('[') && !rawValue.endsWith(']')) ||
       (!rawValue.startsWith('[') && rawValue.endsWith(']'))
     ) {
       return `导入失败：front matter 格式错误（第 ${index + 1} 行方括号未闭合）`
     }
-    inList = rawValue === ''
   }
   return null
 }
@@ -324,15 +360,14 @@ export function parseImportedPersonaMarkdown(
     .trim()
 
   const startsWithFence = /^---[ \t]*(?:\r?\n|$)/.test(text)
-  let hasFrontMatter = false
+  const match = personaHeader(text)
+  const hasFrontMatter = !!match
   if (startsWithFence) {
-    const match = text.match(/^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/)
     if (!match) {
       return { ok: false, error: '导入失败：front matter 格式错误（缺少结束分隔线 ---）' }
     }
     const validationError = validateFrontMatterBlock(match[1])
     if (validationError) return { ok: false, error: validationError }
-    hasFrontMatter = true
   }
 
   const parsed = parsePersonaFrontMatter('', text)
@@ -362,5 +397,6 @@ export function parseImportedPersonaMarkdown(
       : {}),
     body: parsed.body,
     hasFrontMatter,
+    ...(match && preservedLines(match[0]).length ? { sourceHeader: match[0] } : {}),
   }
 }

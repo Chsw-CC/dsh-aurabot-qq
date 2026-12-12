@@ -68,7 +68,6 @@ export interface CommandInfo {
   authority: number
   module: string
   instance?: string
-  bypassInboundAccess?: boolean
   silentUnpermitted?: boolean
 }
 
@@ -92,7 +91,7 @@ export interface CommandOptions {
   usage?: string
 
   filter?: SessionFilter
-  bypassInboundAccess?: boolean
+  builtinOwnerCommand?: boolean
   silentUnpermitted?: boolean
 }
 

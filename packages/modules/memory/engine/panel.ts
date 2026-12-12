@@ -273,8 +273,16 @@ export function createPanelViews(deps: PanelViewDeps) {
       profile.tags = patch.tags.map((tag) => tag.trim())
       profile.tagsBy = 'owner'
     }
-    for (const key of fields)
-      if (Object.hasOwn(patch, key)) profile[key] = String(patch[key] ?? '').trim()
+    const manual = new Set(profile.ownerFields || [])
+    for (const key of fields) {
+      if (!Object.hasOwn(patch, key)) continue
+      const value = String(patch[key] ?? '').trim()
+      if (value !== profile[key] && value) manual.add(key)
+      if (!value) manual.delete(key)
+      profile[key] = value
+    }
+    if (manual.size) profile.ownerFields = [...manual]
+    else delete profile.ownerFields
     if (Object.hasOwn(patch, 'birthday')) {
       profile.birthday = monthDay(profile.birthday)
       if (profile.birthday !== s.profiles[id]?.birthday) {

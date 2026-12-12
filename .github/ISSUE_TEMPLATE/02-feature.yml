@@ -1,0 +1,56 @@
+name: 功能建议
+description: 提出希望 AuraBot 新增的功能，或建议改进现有体验。
+title: "[Feature] "
+body:
+  - type: dropdown
+    id: framework-version
+    attributes:
+      label: 希望改进的 AuraBot 版本
+      description: 请选择这项建议主要针对的框架版本。
+      multiple: false
+      options:
+        - V1
+        - V2
+    validations:
+      required: true
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: 需求简述
+      description: 用一两句话说明希望新增或改进的功能。
+      placeholder: 例如，希望机器人能在群里汇总一天的订阅消息。
+    validations:
+      required: true
+
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 使用场景和遇到的问题
+      description: 谁会在什么情况下使用这个功能？目前的做法有什么不方便？
+      placeholder: 例如，群里订阅了多个博主，逐条推送容易打断聊天，群友也经常错过重要更新。
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望的使用效果
+      description: 你希望怎样使用这个功能？可以给出一段示例对话或具体的操作流程。
+      placeholder: |
+        例如，我在群里说「以后每天晚上八点汇总今天的动态」。
+        机器人确认后，只在这个群按时发送一条汇总。当天没有更新就不发送。
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 现有做法或替代方案
+      description: 如果已经尝试过其他设置、插件或临时办法，可以说说效果和局限。
+
+  - type: textarea
+    id: references
+    attributes:
+      label: 参考资料或补充说明
+      description: 可附相关项目链接、截图或草图。请先遮盖密钥、账号和聊天隐私。

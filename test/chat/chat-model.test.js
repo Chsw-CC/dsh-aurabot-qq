@@ -358,6 +358,7 @@ test('管理员思考档位工具读取当前 DSH 模型档位并用于下一轮
     const result = Promise.withResolvers()
     effortProbe = async (callTool) => {
       try {
+        await callTool('aura-tool-load_tools', { plugins: ['owner-commands'] })
         result.resolve(
           (
             await callTool('aura-tool-set_chat_effort', {

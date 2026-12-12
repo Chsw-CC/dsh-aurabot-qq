@@ -105,6 +105,7 @@ export function apply(ctx) {
       : { ok: false, message: '当前会话未开放点歌、尚未上线或不支持语音' }
   }
 
+  ctx.toolSummary?.('使用已配置的音色翻唱歌曲。')
   ctx.tool(
     ({ target, chat, actors, delegated }) => {
       if (

@@ -5,12 +5,19 @@ import { resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { stampOfTarget } from './loader.ts'
 
-type Source = { dir: string; file: string; single?: boolean }
+type Source = { dir: string; file: string; single?: boolean; developmentRoot?: string }
 
 export function createImporter(...roots: string[]) {
   const prefixes = roots.map((root) => pathToFileURL(resolve(root) + sep).href)
   const inRoots = (url?: string) => prefixes.some((prefix) => url?.startsWith(prefix))
-  const versions = new Map<string, string>()
+  const versions = new Map<string, { directory: string; root?: string; shared: Set<string> }>()
+  const dependencies = new Map<string, Set<string>>()
+  function stamp(source: Source) {
+    const own = stampOfTarget(source)
+    const shared = dependencies.get(source.dir)
+    if (!shared?.size) return own
+    return own + ':' + [...shared].map((file) => stampOfTarget({ file, single: true })).join(':')
+  }
   const host = randomUUID()
   let hooks: ReturnType<typeof registerHooks> | undefined
   let closed = false
@@ -22,8 +29,8 @@ export function createImporter(...roots: string[]) {
         if (!inRoots(context.parentURL)) return next(specifier, context)
         const parent = new URL(context.parentURL)
         const version = parent.searchParams.get('aurabot')
-        const directory = versions.get(version)
-        if (!directory) return next(specifier, context)
+        const scope = versions.get(version)
+        if (!scope) return next(specifier, context)
         if (specifier === '@aurabot/plugin-api') {
           const file = import.meta.url.endsWith('.ts') ? './public-api.ts' : './public-api.js'
           return next(new URL(file, import.meta.url).href, context)
@@ -34,8 +41,12 @@ export function createImporter(...roots: string[]) {
           if (!existsSync(fileURLToPath(js)) && existsSync(fileURLToPath(ts))) specifier = ts.href
         }
         const result = next(specifier, context)
-        if (!result.url.startsWith(directory) || result.url.includes('/node_modules/'))
-          return result
+        if (result.url.includes('/node_modules/')) return result
+        if (!result.url.startsWith(scope.directory)) {
+          if (!scope.root || !result.url.startsWith(scope.root) || !/\.[jt]s$/.test(result.url))
+            return result
+          scope.shared.add(fileURLToPath(result.url))
+        }
         const url = new URL(result.url)
         url.searchParams.set('aurabot', version)
         return { ...result, url: url.href }
@@ -61,22 +72,30 @@ export function createImporter(...roots: string[]) {
 
   async function importSource(source: Source) {
     enableResolution()
-    const stamp = stampOfTarget(source)
+    const initial = stamp(source)
     const directory = pathToFileURL(resolve(source.dir) + sep).href
-    const version = host + ':' + directory + ':' + stamp
-    versions.set(version, directory)
+    const version = host + ':' + directory + ':' + initial
+    if (!versions.has(version)) {
+      const root =
+        source.developmentRoot && pathToFileURL(resolve(source.developmentRoot) + sep).href
+      versions.set(version, { directory, root, shared: new Set() })
+    }
+    if (source.developmentRoot) dependencies.set(source.dir, versions.get(version)!.shared)
     const url = pathToFileURL(source.file)
     url.searchParams.set('aurabot', version)
-    return { mod: await import(url.href), stamp }
+    const mod = await import(url.href)
+    return { mod, stamp: source.developmentRoot ? stamp(source) : initial }
   }
 
   function cleanup() {
     if (!closed || pending) return
     hooks?.deregister()
     versions.clear()
+    dependencies.clear()
   }
 
   return {
+    stamp,
     async load(source: Source) {
       if (closed) throw new Error('插件加载器已关闭')
       pending++

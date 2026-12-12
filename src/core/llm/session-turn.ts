@@ -28,7 +28,7 @@ interface Where {
 }
 interface Options {
   isOwner: (session: SessionLike) => boolean
-  tools: (where: Where) => TurnTool[]
+  tools: (where: Where, options: { turn: symbol; current: () => boolean }) => TurnTool[]
   generate: (prompt: SessionPrompt, tools: ToolTurn) => Promise<string>
 }
 export interface Dialogue {
@@ -63,6 +63,7 @@ export function createDialogue(options: Options): Dialogue {
   return {
     async respond(session, prompt, active, extras = () => [], beforeTool) {
       const { sessionId } = prompt
+      const turn = Symbol()
       const owner = () => active() && options.isOwner(session)
       return withSessionOwner(sessionId, owner, (live) =>
         options.generate(prompt, {
@@ -94,7 +95,7 @@ export function createDialogue(options: Options): Dialogue {
                 userId: session.userId,
                 channelId: session.channelId,
               },
-            })
+            }, { turn, current: () => live() && active() })
             return [...primary, ...registered.filter((t) => !names.has(t.name))]
           },
         }),

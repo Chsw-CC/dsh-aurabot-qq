@@ -47,7 +47,28 @@ function readDatabase(db) {
   return state
 }
 
-export async function readLegacyMemory(dir: string): Promise<MemoryState | undefined> {
+// 引导读取档案与事实，避免反序列化关联索引、短期记忆和每日梗概。
+function readOnboardingRows(db): MemoryState {
+  const state: MemoryState = { items: [], gists: [] }
+  for (const row of db
+    .prepare("SELECT key, json FROM kv WHERE key IN ('profiles','chats','insights','insightNames','relations','styles')")
+    .iterate())
+    state[row.key] = JSON.parse(row.json)
+  for (const row of db
+    .prepare('SELECT json FROM items ORDER BY rowid')
+    .iterate())
+    state.items.push(JSON.parse(row.json))
+  for (const row of db
+    .prepare("SELECT json FROM gists WHERE json_extract(json,'$.level') = 2")
+    .iterate())
+    state.gists.push(JSON.parse(row.json))
+  return state
+}
+
+export async function readLegacyMemory(
+  dir: string,
+  onboarding = false,
+): Promise<MemoryState | undefined> {
   const json = join(dir, 'memories.json'),
     file = join(dir, 'memory.sqlite')
   let value: unknown
@@ -56,7 +77,7 @@ export async function readLegacyMemory(dir: string): Promise<MemoryState | undef
       if (existsSync(file)) throw Error('旧记忆标记为 JSON 回退，但找不到 memories.json')
       return
     }
-    value = JSON.parse(readFileSync(json, 'utf8'))
+    value = JSON.parse(readFileSync(json, 'utf8').replace(/^\uFEFF/, ''))
   } else {
     const { DatabaseSync } = await import('node:sqlite')
     const db = new DatabaseSync(file, { readOnly: true })
@@ -64,7 +85,7 @@ export async function readLegacyMemory(dir: string): Promise<MemoryState | undef
       db.exec('BEGIN')
       if (Number(db.prepare('PRAGMA user_version').get()?.user_version) > 1)
         throw Error('旧记忆数据库版本过高')
-      value = readDatabase(db)
+      value = onboarding ? readOnboardingRows(db) : readDatabase(db)
     } finally {
       db.close()
     }

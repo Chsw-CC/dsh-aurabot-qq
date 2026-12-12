@@ -245,11 +245,12 @@ export function apply(ctx: PluginContext) {
   )
   ;(ctx.reminder?.add ?? ctx.prompt)((where) =>
     isOwnerWhere(where)
-      ? '【模块心愿单（仅主人可用，支持群聊与私聊）】仅当主人要求你编写一个单文件 JS 插件脚本（data/modules/<id>.js，ESM 格式并具名导出 export function apply(ctx) {}）时，先调用 aura-tool-wish_propose 提交草案并向主人说明功能与目标文件名；只有主人的要求才可编写脚本，且未经主人在后续回复中明确同意（或在控制台「模块心愿单」页面批准），绝对不要直接写入 data/modules/ 或调用 aura-tool-wish_approve。'
+      ? '【模块心愿单（仅主人可用，支持群聊与私聊）】仅当主人要求你编写一个单文件 JS 插件脚本（data/modules/<id>.js，ESM 格式并具名导出 export function apply(ctx) {}）时，若尚未提供工具先加载 module-wish，再调用 aura-tool-wish_propose 提交草案并向主人说明功能与目标文件名；只有主人的要求才可编写脚本，且未经主人在后续回复中明确同意（或在控制台「模块心愿单」页面批准），绝对不要直接写入 data/modules/ 或调用 aura-tool-wish_approve。'
       : '',
   )
 
   const toolNames = ['wish_propose', 'wish_list', 'wish_update', 'wish_approve', 'wish_reject']
+  ctx.toolSummary?.('提交、查询和审核新功能脚本草案，需主人明确批准。')
 
   ctx.tool((where) => {
     const permitted = () =>

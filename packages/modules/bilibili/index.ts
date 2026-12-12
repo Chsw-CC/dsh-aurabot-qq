@@ -6,8 +6,10 @@ import { createBilibiliService } from './service.ts'
 
 export const name = '哔哩哔哩账号'
 export const kind = 'service'
-export const description = '管理 B 站账号，为适配器和插件提供私信、评论、动态发布和视频投稿。'
-export const usage = '扫码添加账号后，社区插件可通过 ctx.bilibili.account(uid) 调用账号 API。'
+export const description =
+  '管理 B 站账号，为适配器和插件提供私信、评论、关注动态监听、动态发布和视频投稿。'
+export const usage =
+  '扫码添加账号后，可在「哔哩哔哩动态订阅」中订阅关注的博主。每个账号共用一次轮询，无需开启私信适配器。'
 export function panel(_react, _h, ui) {
   return ui.BilibiliAccounts
 }

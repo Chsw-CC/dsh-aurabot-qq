@@ -98,7 +98,13 @@ export function createTurnQueue({
     wantVoice,
     mode = 'must',
     extra: {
-      source?: { userId: string; text: string; authority: number; verifiedBotQuote?: string }
+      source?: {
+        userId: string
+        text: string
+        authority: number
+        replyId?: string
+        verifiedBotQuote?: string
+      }
       messageId?: string
       userText?: string
       forwardCaption?: string

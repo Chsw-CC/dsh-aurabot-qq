@@ -73,7 +73,8 @@
   },
   "homepage": "https://github.com/aureth-labs/dsh-aurabot-qq-v2",
   "engines": {
-    "node": ">=22.18.0"
+    "node": ">=22.18.0",
+    "pnpm": "11.1.2"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
@@ -101,5 +102,12 @@
     "undici": "^6.29.1",
     "ws": "^8.23.1"
   },
-  "packageManager": "pnpm@11.1.2"
+  "packageManager": "pnpm@11.1.2",
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "11.1.2",
+      "onFail": "error"
+    }
+  }
 }

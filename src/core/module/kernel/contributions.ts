@@ -1,4 +1,5 @@
 import { roomKey } from '../../bot/room.ts'
+import { createChatTools, loaderName } from './chat-tools.ts'
 import { RegistrationConflict } from '../conflict.ts'
 import { defineTool, toolResultSchema, withAuraToolPrefix } from '../../../tools/index.ts'
 import type { ModuleRecord } from '../loader.ts'
@@ -144,6 +145,7 @@ export function createContributions(
   }
 
   function claim(rec: ModuleRecord, builder: unknown, name: string) {
+    if (name === loaderName) throw new RegistrationConflict('AI 工具', name, 'aurabot', rec.key)
     let entries = claims.get(rec)
     if (!entries) claims.set(rec, (entries = new Map()))
     for (const other of live.values()) {
@@ -167,6 +169,8 @@ export function createContributions(
   function registeredNames() {
     const names = new Set<string>()
     for (const rec of live.values()) {
+      if (rec.tools.length && Array.isArray(rec.def.toolNames))
+        for (const name of rec.def.toolNames) names.add(withAuraToolPrefix(name))
       for (const builder of rec.tools) {
         const declared = builder.declaredNames
         let active: Iterable<string> | undefined = registeredToolNames(rec, builder)
@@ -230,7 +234,7 @@ export function createContributions(
       }
     }
   }
-  function buildTools(where, sessionNative = false, allow?: (rec: ModuleRecord) => boolean) {
+  function collect(where, sessionNative = false, allow?: (rec: ModuleRecord) => boolean) {
     const out = []
     const owners = new Map<string, ModuleRecord>()
     records: for (const rec of live.values()) {
@@ -287,7 +291,10 @@ export function createContributions(
         }
       }
     }
-    return out.filter((entry) => live.get(entry.rec.key) === entry.rec).map((entry) => entry.tool)
+    return out.filter((entry) => live.get(entry.rec.key) === entry.rec)
+  }
+  function buildTools(where, sessionNative = false, allow?: (rec: ModuleRecord) => boolean) {
+    return collect(where, sessionNative, allow).map(entry => entry.tool)
   }
   function contextFor(args) {
     const parts = []
@@ -332,6 +339,7 @@ export function createContributions(
       })),
     )
   return {
+    ...createChatTools(getConfig, collect, note),
     toolCatalog,
     registeredNames,
     registeredToolNames,

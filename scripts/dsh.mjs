@@ -20,9 +20,13 @@ const mode = process.argv[2] === 'start' ? 'start' : 'dev'
 const dev = mode === 'dev'
 const network = launcherNetwork(process.env)
 
+const repository =
+  dev &&
+  process.argv.find((arg) => arg.startsWith('--plugin-repo='))?.slice('--plugin-repo='.length)
 const env = {
   ...process.env,
   AURABOT_DEV: dev ? '1' : '0',
+  AURABOT_DEV_REPOSITORY: repository || '',
   AURABOT_DEV_PLUGINS: dev ? join(import.meta.dirname, '..', 'plugins') : '',
 }
 
@@ -187,6 +191,12 @@ process.on('SIGTERM', () => {
 let releaseLauncher
 try {
   const { reserveLauncher } = await import('../src/core/runtime/instance.ts')
+  if (repository) {
+    const { repositoryModules } = await import('../src/core/module/dev-repositories.ts')
+    const modules = repositoryModules(repository)
+    if (!modules) throw Error('插件仓库下未找到 data/modules 或 modules 目录：' + repository)
+    console.log('[dev] 主框架 ' + process.cwd() + '\n[dev] 社区插件源码 ' + modules)
+  }
   releaseLauncher = reserveLauncher()
   const runtime = await resolveHarnessRuntime({
     configure: process.argv.includes('--configure'),

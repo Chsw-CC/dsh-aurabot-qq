@@ -201,6 +201,8 @@ export function createModuleCatalog({
   }
   function toolNames(rec: ModuleRecord) {
     const names = new Set<string>()
+    if (rec.tools.length && Array.isArray(rec.def.toolNames))
+      for (const name of rec.def.toolNames) names.add(withAuraToolPrefix(name))
     const probePlatform =
       (Array.isArray(rec.def.platforms) && rec.def.platforms.find((p) => p !== '*')) || 'sandbox'
     for (const b of rec.tools) {

@@ -132,6 +132,7 @@ export function apply(ctx: PluginContext) {
   )
   const tools = createBrowserTools(ctx, service)
   if (typeof ctx.tool === 'function') {
+    ctx.toolSummary?.('打开、操作、截图或关闭网页。')
     ctx.tool(
       (where) => {
         if (!['private', 'group'].includes(where.target?.type || '')) return []

@@ -106,6 +106,7 @@ export function createExtraction(deps: Record<string, any>) {
       }
       state.profiles = state.profiles || {}
       const old = state.profiles[qq] || {}
+      for (const key of old.ownerFields || []) delete updates[key]
       const rawLike = person.like
       const like =
         typeof rawLike === 'string' ? { text: rawLike, speaker: person.speaker } : rawLike

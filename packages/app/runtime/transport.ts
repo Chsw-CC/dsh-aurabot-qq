@@ -135,6 +135,25 @@ export function createTransport({
     return accountOwners(getConfig(), bot.platform, bot.id).some((owner) => (owner.role ?? 5) === 5)
   }
 
+  function isCommandOwner(bot: BotLike, message: InboundMessage) {
+    const cfg = getConfig()
+    const scope = { platform: bot.platform, botId: bot.id }
+    const bound = accountOwners(cfg, bot.platform, bot.id).some(
+      (owner) => owner.userId === message.userId && (owner.role ?? 5) === 5,
+    )
+    if (!bound && adapterRegistry.instanceOf(bot.platform, bot.id) !== sandboxAdapterId) return false
+    if (directory.authority(scope, message) === 5) return true
+    // A group block also zeroes normal session authority. Allow the owner to undo it
+    // from inside the group, while still respecting global and room-specific user bans.
+    const gate = cfg.inboundAccess ?? defaultInboundAccess
+    return (
+      message.type !== 'private' &&
+      listMembership(gate, bot, message) === 'blacklisted' &&
+      listMembership({ ...gate, blockedGroups: [] }, bot, message) !== 'blacklisted' &&
+      directory.level({ ...scope, kind: 'user', id: message.userId }) === 5
+    )
+  }
+
   async function dispatchInbound(bot: BotLike, message: InboundMessage, fromAdapter = false) {
     let slot: ReturnType<typeof reserve> | undefined
     try {
@@ -158,35 +177,18 @@ export function createTransport({
       const scope = { platform: bot.platform, botId: bot.id }
       const membership = listMembership(gate ?? defaultInboundAccess, bot, message)
       if (membership !== 'whitelisted') {
-        const ownerLevel = directory.authority(scope, message)
-        if (ownerLevel >= 5 && message.type !== 'private') {
+        if (isCommandOwner(bot, message)) {
           const cfg = getConfig()
           pipeline.config = {
             commandPrefixes: commandPrefixesOf(cfg),
             middlewareAfterCommand: !!cfg.middlewareAfterCommand,
           }
-          const probe = inboundSession(bot, message, pipeline, undefined, ownerLevel)
-          const matched = pipeline.resolveSession(probe)
-          if (matched?.bypassInboundAccess) {
-            const authority = await directory.observe(scope, message)
-            if (authority >= 5) {
-              const session = inboundSession(
-                bot,
-                message,
-                pipeline,
-                undefined,
-                authority,
-                (userId, level) =>
-                  directory.authorize(
-                    scope,
-                    { type: message.type, channelId: message.channelId, userId: message.userId },
-                    userId,
-                    level,
-                  ),
-              )
-              return await pipeline.dispatchCommandOnly(session)
-            }
-          }
+          const session = inboundSession(bot, message, pipeline, undefined, 5)
+          const result = await pipeline.dispatchOwnerCommand(session, async () => {
+            await directory.observe(scope, message)
+            return allowed(bot) && isCommandOwner(bot, message)
+          })
+          if (result) return result
         }
         if (membership === 'blacklisted') await directory.observe(scope, message)
         else if (

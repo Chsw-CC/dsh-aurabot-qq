@@ -69,6 +69,7 @@ export interface BotScope<C extends Record<string, any> = Record<string, any>> {
 }
 
 export declare function defineTool<T>(spec: {
+  always?: boolean
   outputSchema?: Record<string, unknown>
   name: string
   description: string
@@ -79,6 +80,8 @@ export declare function defineTool<T>(spec: {
 export interface Ctx extends AuraContext {}
 
 interface AuraContext {
+  /** 仅描述当前可加载的工具，tools 为去掉 aura-tool- 前缀的名称。 */
+  toolSummary(summary: string | ((where: ToolContext & { readonly tools: readonly string[] }) => string)): () => void
   tools: { define(tool: ToolSpec): () => void }
   readonly scope: Omit<import('./platform.js').RuntimeServices['scope'], 'run' | 'isActive'> & {
     readonly isActive: boolean
@@ -271,6 +274,10 @@ interface AuraContext {
       timestamp: number
       event: { type: string; timestamp: number; login: Login }
     }) => unknown,
+  ): () => void
+  on(
+    event: 'bilibili/feed-update',
+    fn: (update: import('./bilibili.js').BilibiliFeedUpdate) => unknown,
   ): () => void
   on(event: 'message' | 'message-created', fn: (session: Session) => unknown): () => void
   on(event: 'before-parse', fn: (draft: MessageDraft) => unknown): () => void

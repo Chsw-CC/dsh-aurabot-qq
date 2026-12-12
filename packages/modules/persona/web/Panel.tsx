@@ -822,7 +822,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
     setSaving(true)
     const r = await post('/persona/save', {
       id,
-      ...(edit.isNew ? { createOnly: true } : {}),
+      ...(edit.isNew ? { createOnly: true, sourceHeader: edit.sourceHeader } : {}),
       name: edit.name,
       description: edit.description,
       tags: edit.tags.split(/[,，\s]+/).filter(Boolean),
@@ -850,6 +850,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
           id: savedId,
           isNew: false,
           importedFrom: undefined,
+          sourceHeader: undefined,
           wakeWords: (r.persona?.wakeWords || []).join('，'),
           interests: (r.persona?.interests || []).join('\n'),
           referenceImages: Array.isArray(r.persona?.referenceImages)
@@ -929,6 +930,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
       supplement: '',
       isNew: true,
       importedFrom: file.name || 'Markdown',
+      sourceHeader: parsed.sourceHeader,
     })
     setLook({})
     setRestore(null)

@@ -575,6 +575,7 @@ export function createIncomingMessages({
             .filter((el) => el.type === 'text')
             .map((el) => String(el.attrs?.content ?? ''))
             .join(''),
+          ...(msg.replyId && !quoteDeleted && { replyId: msg.replyId }),
           ...(groupEntry?.verifiedBotQuote && { verifiedBotQuote: groupEntry.verifiedBotQuote }),
         },
         forwardCaption: msg.forwardCaption,

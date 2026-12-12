@@ -35,7 +35,7 @@ export function createChatHub({
     asr: () => modules()?.services?.get?.('asr') ?? null,
     services: (name) => modules()?.services?.get?.(name) ?? null,
     askModel: generate,
-    buildTools: (where) => modules().buildTools(where),
+    buildTools: (where, options) => modules().chatTools(where, false, options),
     capabilitiesOf: (id) =>
       typeof modules().capabilitiesOf === 'function' ? modules().capabilitiesOf(id) : [],
     contextProviders: [(args) => modules().contextFor(args)],

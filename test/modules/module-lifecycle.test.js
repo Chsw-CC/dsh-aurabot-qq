@@ -920,3 +920,76 @@ test('开发工程在已运行框架中新建 TypeScript 插件、刷新、停�
     ['existing'],
   )
 })
+
+test('平级开发仓库仅加载指定源码，跨插件 TS 依赖可重载，已安装插件和数据库选择优先', async (t) => {
+  const project = tempV2Dir(join(tmpdir(), 'aurabot-dev-siblings-'))
+  const repo = join(project, '社区 插件')
+  const vars = {
+    AURABOT_DEV: '1',
+    AURABOT_DEV_PLUGINS: join(project, 'framework', 'plugins'),
+    AURABOT_DEV_REPOSITORY: repo,
+  }
+  for (const [key, value] of Object.entries(vars)) {
+    const prev = process.env[key]
+    t.after(() => {
+      if (prev === undefined) delete process.env[key]
+      else process.env[key] = prev
+    })
+    process.env[key] = value
+  }
+  const plugin = (slug, src, base = repo, kind = 'plugin') => {
+    const dir = join(base, 'data', 'modules', slug)
+    mkdirSync(join(dir, 'src'), { recursive: true })
+    writeFileSync(
+      join(dir, 'package.json'),
+      JSON.stringify({
+        name: '@team/' + slug,
+        main: 'lib/index.js',
+        type: 'module',
+        aurabot: { api: 3, kind },
+      }),
+    )
+    writeFileSync(join(dir, 'src/index.ts'), src)
+    return join(dir, 'src')
+  }
+  const shared = plugin('shared', 'export function apply(){}')
+  const command = join(shared, 'command.ts')
+  const update = (name) =>
+    writeFileSync(
+      command,
+      "export class Shared {constructor(readonly name:string='" + name + "') {}}",
+    )
+  update('first')
+  plugin(
+    'subscriber',
+    "import {Shared} from '../../shared/src/command.js'; export function apply(ctx){ctx.command(new Shared().name,()=>{})}",
+  )
+  plugin('duplicate', "throw Error('不能覆盖已安装的插件')")
+  plugin(
+    'database-test',
+    "export function apply(ctx){ctx.command('driver',()=>{})}",
+    repo,
+    'service',
+  )
+  plugin('ignored', "throw Error('不允许扫描相邻仓库')", join(project, 'other'))
+  const pipeline = new Pipeline()
+  const f = fixture(t, { core: { pipeline } })
+  f.write('team/duplicate', "export function apply(ctx){ctx.command('installed',()=>{})}")
+  await f.modules.boot()
+  const commands = () =>
+    pipeline
+      .list()
+      .map((c) => c.name)
+      .sort()
+  assert.ok(!f.modules.status().some((s) => s.id === 'team/ignored'))
+  assert.deepEqual(commands(), ['first', 'installed'], f.warnings.join('\n'))
+  update('second')
+  for (let i = 0; i < 100 && !commands().includes('second'); i++) await sleep(50)
+  assert.deepEqual(commands(), ['installed', 'second'], f.warnings.join('\n'))
+  f.setConfig({
+    ...f.config(),
+    modules: { ...f.config().modules, 'team/database-test': { enabled: true } },
+  })
+  await f.modules.sync()
+  assert.deepEqual(commands(), ['driver', 'installed', 'second'])
+})

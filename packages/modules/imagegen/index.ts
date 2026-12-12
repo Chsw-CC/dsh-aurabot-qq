@@ -74,7 +74,7 @@ export function apply(ctx, config) {
       !privateCapabilityAllowed(ctx.root.config, chat, 'image')
     )
       return ''
-    return '当前私聊对象已经获得主人的画图授权。对方请求画图时可以直接使用 aura-tool-draw_image；之前说过的权限限制已更新，以当前授权为准。'
+    return '当前私聊对象已经获得主人的画图授权。对方请求画图时可加载 imagegen 后使用 aura-tool-draw_image；之前说过的权限限制已更新，以当前授权为准。'
   })
   const accountAction = (fn) => async (req) => {
     if (
@@ -204,6 +204,7 @@ export function apply(ctx, config) {
       },
     ]
   })
+  ctx.toolSummary?.('根据描述生成图片或用已有图片改图，并发送到当前会话。')
   ctx.tool(
     ({ chat, sessionId, target }) => {
       const permitted = () =>

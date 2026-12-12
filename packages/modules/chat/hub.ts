@@ -392,8 +392,18 @@ export function createHub({
     outbound,
     cleaningFor,
     assertActive,
-    buildTools:
-      typeof buildTools === 'function' ? (where) => buildTools(turnContext(where)) : buildTools,
+    buildTools: typeof buildTools === 'function'
+      ? (where) => {
+          const key = sessionKey(where.sessionId)
+          const turn = turnState.get(key)?.toolRound
+          return buildTools(turnContext(where), turn ? {
+            turn,
+            current: () => !isDisposed() && turnState.get(key)?.toolRound === turn &&
+              !turnState.get(key)?.turnToken?.superseded,
+            refresh: () => refreshChatTools(key),
+          } : undefined)
+        }
+      : buildTools,
     hooks: turnHooks,
     botSelfId: () => botOf()?.selfId,
     replyDifferencesFor(chatId) {
@@ -618,6 +628,10 @@ export function createHub({
     const rec = mounted.get(key)
     if (rec) mount(rec.agent, rec.chat, rec.level)
   }
+  function refreshChatTools(key: string) {
+    refreshTools(key)
+    if (mounted.get(key)?.chat.kind === 'group') applyGroupGate(key, turnSendersAllOwner(key))
+  }
   const { pushToSession, clearSeed } = createTurnSubmission({
     prepareImages: (content) => currentMedia()?.imageNotes.prepare(content, stickers?.library?.()),
     getConfig,
@@ -729,10 +743,7 @@ export function createHub({
     onActivity,
   })
   const { onSessionEvent } = createTurnEvents({
-    refreshQueuedTools(key: string) {
-      refreshTools(key)
-      if (mounted.get(key)?.chat.kind === 'group') applyGroupGate(key, turnSendersAllOwner(key))
-    },
+    refreshQueuedTools: refreshChatTools,
     isDisposed,
     selfId: () => activity.selfId,
     sessionToChat,

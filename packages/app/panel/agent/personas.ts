@@ -22,7 +22,11 @@ import {
   personaDataDir,
   personaDir,
 } from '../../../../src/persona/personas.ts'
-import { isValidPersonaId, normalizeReferenceImages } from '../../../../src/persona/frontmatter.ts'
+import {
+  isValidPersonaId,
+  normalizeReferenceImages,
+  personaHeader,
+} from '../../../../src/persona/frontmatter.ts'
 import { bindingKey, type PersonaTarget } from '../../../../src/persona/bindings.ts'
 import { dataDir } from '../../../../src/core/store/index.ts'
 import { linkSync, mkdirSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -147,7 +151,7 @@ export function registerPersonaRoutes({
     if (!parsed.name && card.name) {
       const name = card.name.replace(/[\r\n]+/g, ' ')
       const text = raw.replace(/^\uFEFF/, '')
-      const header = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text)
+      const header = personaHeader(text)
       installed = header
         ? '---\n' + header[1] + '\nname: ' + name + '\n---\n' + text.slice(header[0].length)
         : '---\nname: ' + name + '\n---\n\n' + text

@@ -305,6 +305,16 @@ export function createApi(deps: ApiDeps) {
       core: scopedCore,
       dsh: ctx,
 
+      toolSummary: (entry: string | ((where: any) => string)) => {
+        if (typeof entry !== 'function' && !(typeof entry === 'string' && entry.trim()))
+          throw Error('工具概览需要一句话或返回一句话的函数')
+        const summary = typeof entry === 'function'
+          ? (where) => withActiveBot(where, () => entry(where)) : entry
+        rec.toolSummary = summary
+        return () => {
+          if (rec.toolSummary === summary) delete rec.toolSummary
+        }
+      },
       tool: (builder, names?: readonly string[] | (() => readonly string[])) => {
         if (
           names !== undefined &&

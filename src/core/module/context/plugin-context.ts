@@ -72,6 +72,7 @@ export type {
 } from '../../../types/plugin/ctx.ts'
 
 interface KernelApi {
+  source?: string
   signal?: AbortSignal
   legacySend?: boolean
   assertActive?: () => void
@@ -96,6 +97,7 @@ interface KernelApi {
   has: (id: string) => boolean
   defineTool: (spec: any) => any
   tool: (builder: any, names?: readonly string[]) => () => void
+  toolSummary: (entry: string | ((where: any) => string)) => () => void
   on: (
     event: string,
     fn: (...args: any[]) => unknown,
@@ -567,6 +569,8 @@ export function createPluginContext(
         filter: composeSessionFilter(filter),
         module: api.id,
         instance: api.instanceId,
+        // Only the bundled plugin gets this privilege, including its optional commands.
+        builtinOwnerCommand: api.source === 'builtin' && api.id === 'owner-commands',
       },
     )
     api.onDispose(off)
@@ -592,7 +596,6 @@ export function createPluginContext(
       usage: '',
       aliases: Object.keys(command._aliases).filter((alias) => alias !== name),
       authority: config.authority ?? 1,
-      ...(config.bypassInboundAccess ? { bypassInboundAccess: true } : {}),
       ...(config.silentUnpermitted ? { silentUnpermitted: true } : {}),
     }
     const registrations = new Map<string, () => void>()
@@ -766,6 +769,7 @@ export function createPluginContext(
     services?.get<typeof import('../tool-definition.ts').toolService>('tools')?.forPlugin(api.tool),
   )
   value('tool', (builder: unknown, names?: readonly string[]) => api.tool(builder, names))
+  value('toolSummary', (entry) => api.toolSummary(entry))
 
   const registerRoute = (
     method: HttpMethod,
@@ -817,6 +821,7 @@ export function createPluginContext(
       on: (...args) => track(api.on(...args)),
       route: (...args) => track(api.route(...args)),
       tool: (...args) => track(api.tool(...args)),
+      toolSummary: (entry) => track(api.toolSummary(entry)),
       context: (fn) => track(api.context(fn)),
       rule: (fn) => track(api.rule(fn)),
     }

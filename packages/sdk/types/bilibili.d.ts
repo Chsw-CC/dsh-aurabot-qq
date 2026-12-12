@@ -17,8 +17,20 @@ export type BilibiliVideoSubmission = {
   description?: string
 } & ({ copyright: 1 } | { copyright: 2; source: string })
 
+export interface BilibiliFeedUpdate {
+  accountUid: string
+  dynamicId: string
+  authorUid: string
+  authorName: string
+  publishedAt: number
+  type: string
+  text: string
+  images: string[]
+}
+
 export interface BilibiliAccount {
   dynamics: {
+    watch(): () => void
     remove(dynamicId: string): Promise<void>
     publish(input: BilibiliDynamic): Promise<{ dynamicId: string }>
   }

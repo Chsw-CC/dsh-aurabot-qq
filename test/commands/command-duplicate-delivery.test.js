@@ -102,3 +102,26 @@ test('不同 message_id 的命令照常执行', { timeout: 15000 }, async () => 
   await sleep(200)
   assert.equal(helpSends().length, before + 1)
 })
+
+test('未放行群收到重复的主人指令，内置插件只回复一次', { timeout: 15000 }, async () => {
+  const event = {
+    ...helpEvent(7003),
+    message_type: 'group',
+    sub_type: 'normal',
+    group_id: 30000003,
+    message: [
+      { type: 'at', data: { qq: BOT } },
+      { type: 'text', data: { text: ' /help' } },
+    ],
+  }
+  const replies = () =>
+    mock.calls.filter(
+      (c) => c.action === 'send_group_msg' && Number(c.params.group_id) === event.group_id,
+    )
+  mock.push(event)
+  mock.push(event)
+  assert.equal(await until(() => replies().length > 0), true)
+  await sleep(400)
+  assert.equal(replies().length, 1)
+  assert.match(JSON.stringify(replies()[0].params.message), /将此群添加至白名单/)
+})

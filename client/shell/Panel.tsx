@@ -14,6 +14,7 @@ import { watchServiceHealth } from './service-health.ts'
 import { askDialog, confirmAction } from '../core/ui/dialog.ts'
 import { useState, useEffect, useRef, useCallback, useMemo, Fragment } from '../core/ui/react.ts'
 import { WelcomeAppearance } from './WelcomeAppearance.tsx'
+import { WelcomeMigration } from './WelcomeMigration.tsx'
 import { LayoutTour, tourSection } from './LayoutTour.tsx'
 import { RuntimeStatus } from './runtime-status.ts'
 import { LivingEyes } from '../core/ui/brand-mark.ts'
@@ -1806,7 +1807,8 @@ function AurabotPage() {
       return true
     return (TAB_KEYS[id] || []).some((k) => !settingsEqual(normDraft[k], normBase[k]))
   }
-  const pickTheme = guide === 'appearance' || (guide === 'auto' && !cfg.setupGuideDismissed)
+  const showAppearance = guide === 'appearance' || (guide === 'auto' && !cfg.setupGuideDismissed)
+  const checkMigration = showAppearance || guide === 'tour' || guide === 'migration'
   const showTour = guide === 'tour'
   const accountCards = curTab.id === 'overview' && (
     <AccountCards
@@ -1898,14 +1900,21 @@ function AurabotPage() {
       data-reduced-motion={appearance.reducedMotion ? '' : undefined}
     >
       {boot?.themes && <style>{Object.entries(boot.themes).map(paletteCss).join('\n')}</style>}
-      {pickTheme && (
+      {checkMigration && (
+        <WelcomeMigration
+          visible={guide === 'migration'}
+          next={() => closeGuide(false)}
+          refresh={reloadAccounts}
+        />
+      )}
+      {showAppearance && (
         <WelcomeAppearance
           appearance={appearance}
           changeAppearance={changeAppearance}
           systemDark={systemDark}
           extraThemes={boot?.themes || {}}
           next={() => setGuide('tour')}
-          close={() => closeGuide(false)}
+          close={() => setGuide('migration')}
         />
       )}
       {showTour && (
@@ -1917,9 +1926,9 @@ function AurabotPage() {
             if (tourSection(next) === 'content' && !(await go('global'))) return
             setTourStep(next)
           }}
-          close={() => closeGuide(false)}
+          close={() => setGuide('migration')}
           connect={async () => {
-            if (await go('bots')) await closeGuide(false)
+            if (await go('bots')) setGuide('migration')
           }}
         />
       )}

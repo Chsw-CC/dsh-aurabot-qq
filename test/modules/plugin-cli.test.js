@@ -6,7 +6,11 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { tempV2Dir } from '../helpers/v2-data.js'
-import { developmentPlugins } from '../../src/core/module/dev-repositories.ts'
+import {
+  buildDevelopmentPanel,
+  developmentPlugins,
+  linkedRepository,
+} from '../../src/core/module/dev-repositories.ts'
 
 test('clone 独立仓库，new 按仓库选择和 GitHub 作用域生成发布清单', () => {
   const cwd = tempV2Dir(join(tmpdir(), 'aurabot-cli-'))
@@ -82,4 +86,43 @@ test('clone 独立仓库，new 按仓库选择和 GitHub 作用域生成发布�
   assert.equal(existsSync(join(root, 'alice/demo/modules/weather/client')), false)
   assert.match(run('new', ['1', 'weather', '', 'n'], [], false), /重复|已存在/)
   assert.match(run('new', ['1', '../other', '', 'n'], [], false), /插件名限/)
+})
+
+test('平级仓库按 GitHub origin 统一作用域，嵌套仓库不重复扫描', () => {
+  const project = tempV2Dir(join(tmpdir(), 'aurabot-origin-'))
+  const root = join(project, 'plugins')
+  const repo = join(root, 'team', 'example')
+  const dir = join(repo, 'modules', 'hello')
+  mkdirSync(dir, { recursive: true })
+  const git = (...args) => execFileSync('git', args, { cwd: repo, stdio: 'pipe' })
+  git('init', '-q')
+  git('remote', 'add', 'origin', 'git@github.com:Team/example.git')
+  writeFileSync(
+    join(dir, 'package.json'),
+    JSON.stringify({ name: '@aurabot-plugin/hello', type: 'module', aurabot: { api: 3 } }),
+  )
+  writeFileSync(join(dir, 'index.ts'), 'export function apply() {}')
+  const link = linkedRepository(repo)
+  assert.equal(link.owner, 'team')
+  for (const path of [root, join(project, 'empty')])
+    assert.deepEqual(
+      developmentPlugins(path, link).map((p) => p.id),
+      ['team/hello'],
+    )
+})
+
+test('平级社区仓库的开发面板使用共享 React 入口，无需构建 dist', () => {
+  const repo = tempV2Dir(join(tmpdir(), 'aurabot-panel-'))
+  const dir = join(repo, 'data/modules/demo')
+  const entry = join(dir, 'client/client.ts')
+  mkdirSync(join(repo, 'scripts'))
+  mkdirSync(join(dir, 'client'), { recursive: true })
+  writeFileSync(join(repo, 'scripts/host-react.js'), 'export default React')
+  writeFileSync(
+    entry,
+    "import React from 'react'; export default function Panel(){return React.version}",
+  )
+  const Panel = new Function('React', buildDevelopmentPanel(entry, dir))({ version: 'host' })
+  assert.equal(Panel(), 'host')
+  assert.equal(existsSync(join(dir, 'dist')), false)
 })

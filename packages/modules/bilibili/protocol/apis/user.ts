@@ -171,7 +171,7 @@ export class UserAPI {
         },
       })
       if (res.code === 0 && res.data) {
-        return res.data.attribute === 2
+        return [1, 2, 6].includes(Number(res.data.attribute))
       } else {
         loggerError(`检查关注状态失败: ${res.message} (Code: ${res.code})`)
         throw new BilibiliError(res.message, res.code)

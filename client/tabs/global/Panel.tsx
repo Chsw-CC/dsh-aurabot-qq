@@ -473,7 +473,7 @@ function WhitelistLevel({ draft, setDraft }) {
   return (
     <Card
       title="名单管理"
-      desc="只有 5 级主人可以在已放行的私聊和群聊中管理当前机器人的白名单和黑名单。授权管理员与放行私聊分别生效。"
+      desc="此开关控制 5 级主人通过自然语言管理当前机器人的名单。内置「主人命令」单独生效，主人可在未放行的群里直接发送名单指令。"
     >
       <Row label="允许主人通过聊天管理名单">
         <Switch

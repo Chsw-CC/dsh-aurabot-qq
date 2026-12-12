@@ -4,6 +4,10 @@
 
 所有 Bot 地位相同。插件不要假设某个平台是「主平台」，按 `session.platform`、`session.bot` 或 `ctx.bots` 取账号。
 
+## 本地开发
+
+首次在 V2 主框架根目录执行 `pnpm install --frozen-lockfile`。开发框架在该目录运行 `pnpm dev`。开发平级社区插件时在社区仓库或新版模板仓库根目录运行同一命令，额外加载当前仓库 `data/modules/` 或 `modules/` 下的源码。自定义主框架路径用 `AURABOT_FRAMEWORK_DIR`。通过 `pnpm clone` 放在主框架 `plugins/` 下的仓库也可以直接从主框架启动。详见[本地联调](https://aureth-labs.github.io/dsh-aurabot-qq-docs/dev/module-quickstart)。
+
 ## 插件清单与生命周期
 
 在 `package.json` 中声明 `"aurabot": { "api": 3 }`。宿主加载入口并调用 `apply(ctx, config)`，每个实例使用自己的配置和作用域。
@@ -22,6 +26,21 @@ await account.comments.reply({ bvid, rootRpid, parentRpid, text })
 ```
 
 `receipt.rpid` 是新评论的字符串 ID。回复一级评论时，`rootRpid` 和 `parentRpid` 都填该评论 ID；回复楼中楼时，分别填写一级评论和直接父评论 ID。平台未确认写入结果时，请先核对站内记录。私信支持 `account.messages.sendText(to, text)`、`sendImage(to, blob)` 和 `recall(to, messageId)`。其他平台查询可使用 `account.internal('getVideoInfo', { bvid })`。聊天通知轮询和引用回复继续由适配器管理。
+
+### 监听关注动态
+
+由账号服务按 UID 共享轮询。首次读取建立基线，随后每 60 秒读取一次，遇到错误延迟重试。订阅方应在模块卸载或最后一个订阅取消时释放监听。
+
+```ts
+ctx.on('bilibili/feed-update', (item) => {
+  if (item.accountUid !== uid) return
+  ctx.logger.debug(item.authorUid, item.dynamicId, item.type)
+})
+const stop = ctx.bilibili!.account(uid).dynamics.watch()
+ctx.on('dispose', stop)
+```
+
+事件类型为 `BilibiliFeedUpdate`，账号、作者、动态 ID 均为字符串，`publishedAt` 为毫秒时间戳。插件按 `type` 筛选，读取 `authorName`、`text` 和 `images` 组成推送。使用 `chat/quote-source` 和当前回合 `sourceMessage(messageId)?.replyId` 关联群内的推送回执，匹配时同时校验平台、机器人实例、登录账号和群。
 
 ### 指定发布账号
 
@@ -107,6 +126,49 @@ export function apply(ctx: Ctx, config: { reply: string }) {
 `Schema` 字段用 `title()` 设标签、`description()` 设提示、`role('secret')` 遮盖凭据。字符串使用 `Schema.string().role('textarea', { rows: [2, 4] })` 后按内容从两行增至四行。对象数组使用 `Schema.array(Schema.object({ prefix: Schema.string() })).role('table')` 后可在表格里编辑、增删整行。
 
 ## 指令与工具
+
+### 聊天工具按需加载
+
+调用 `ctx.tool` 注册业务工具。聊天引擎先执行工厂，依据当前账号、平台、群或私聊、服务状态、发言人权限生成候选工具，再决定本次请求中提供哪些定义。不要在工厂、概览或读取权限的函数里请求网络、写数据库、发送消息，或把参数说明再次拼进提示词。这些函数在同一轮内可能执行多次。
+
+- 需要模型主动想到的能力（计划、记忆、表情、基础搜索）可以不声明概览，默认常驻。
+- 对有明确使用意图的能力（订阅管理、媒体转换），在插件入口具名导出 `toolSummary` 字符串，或在 `apply` 中调用一次 `ctx.toolSummary('查询远行商人商品，管理本群订阅。')`。后者优先。同一插件的所有工具共用一个概览。
+- 有权限差异就用动态概览。参数 `tools` 只含当前可加载的工具名，已去掉 `aura-tool-` 前缀。文案要说明结果是查询、直接发送、返回文件还是创建定时任务。不可用的能力不能写入概览。
+- 单个工具可设 `always: true` 保持常驻。框架根据插件声明和当前会话权限自动加载工具，无需用户配置。
+- 入口具名导出 `toolNames` 字符串数组可声明插件可能提供的工具，供面板和统计盘点。没有模型工具的插件可导出空数组。此信息不会开放工具。按工厂声明名称可使用 `ctx.tool(factory, names)`。
+
+```ts
+import type { Ctx } from '@aurabot/plugin-api'
+
+export const name = '自动回复检查'
+export const toolNames = ['rule_check']
+export const toolSummary = ({ tools }: { tools: readonly string[] }) =>
+  tools.includes('rule_check') ? '只读检查文字是否命中问候规则，不发送消息。' : ''
+
+export function apply(ctx: Ctx) {
+  ctx.tool(({ target, session }) => {
+    const permitted = () => target?.type === 'private' && (session?.authority ?? 0) >= 4
+    if (!permitted()) return []
+    return {
+      name: 'rule_check',
+      description: '检查输入是否为指定问候语，只读，不发送消息。',
+      properties: { text: { type: 'string', description: '待检查的文字' } },
+      required: ['text'],
+      execute({ text }) {
+        if (!permitted()) return { ok: false, message: '需要管理员私聊。' }
+        if (typeof text !== 'string') return { ok: false, message: '需要文字。' }
+        return { ok: true, message: text.trim() === '你好' ? '命中' : '未命中' }
+      },
+    }
+  }, toolNames)
+}
+```
+
+主模型通过唯一的 `aura-tool-load_tools` 入口批量请求 `{"plugins":["作者/插件名","插件名@实例名"]}`。必须使用概览中显示的精确 ID。加载只返回简短回执，下一步模型请求自动携带真实工具定义。不要在插件中自己注册同名入口，不要把 schema 放进聊天记录，也不必为加载而调用其他模型。
+
+执行工具前始终重新验证调用条件。订阅操作应校验本轮来源消息，读取当前账号与目标群权限，有外部副作用时在异步等待后再次检查。定时轮询由插件自身运行，指令的 `argv.callTool` 直接按名称调用，均不依赖模型是否加载。跨轮最多保留最近三个插件，连续三轮未使用或闲置五分钟后在下一轮收回。切换发言人、账号、权限或者插件重载后必须按新环境重新判断。
+
+### 指令和工具的区别
 
 指令按签名解析位置参数，并将它们传给 `.action((argv, ...args) => ...)`。处理函数也可以读取 `argv.args`、原始参数文本 `argv.rawArgs` 和选项 `argv.options`。
 

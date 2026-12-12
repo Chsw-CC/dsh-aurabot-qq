@@ -28,7 +28,7 @@ import { h } from '../../message/element/element.ts'
 ;(globalThis as { h?: typeof h }).h ??= h
 ;(globalThis as { Schema?: typeof Schema }).Schema ??= Schema
 import { readManifest, entryOf as entryOfManifest } from '../manifest.ts'
-import { join, relative, resolve, isAbsolute } from 'node:path'
+import { join, relative, resolve, isAbsolute, sep } from 'node:path'
 import { dataDir } from '../../store/index.ts'
 import type { SettingsField } from '../../config/shape/schema.ts'
 import { PERSONA_MEMORY_MODULE } from '../privileged.ts'
@@ -43,7 +43,12 @@ type StopOptions = Partial<Record<'quiet', any>>
 type RemoveModuleOptions = Partial<Record<'purge', any>>
 
 export * from '../loader.ts'
-import { buildDevelopmentPanel, developmentPlugins, panelEntry } from '../dev-repositories.ts'
+import {
+  buildDevelopmentPanel,
+  developmentPlugins,
+  linkedRepository,
+  panelEntry,
+} from '../dev-repositories.ts'
 import { createImporter } from '../importer.ts'
 import { createPlugin } from '../scaffold.ts'
 export * from '../governance.ts'
@@ -52,7 +57,6 @@ import {
   BUILTIN_DIR,
   API_VERSION,
   instanceKey,
-  stampOfTarget,
   SNAP,
   scanUser as scanDirectory,
   userDir,
@@ -100,12 +104,14 @@ export function createModules({
   const log = logger.child('modules')
   const devDir = process.env.AURABOT_DEV === '1' && process.env.AURABOT_DEV_PLUGINS
   const roots = devDir ? [userDir(), devDir] : [userDir()]
+  const linked = devDir ? linkedRepository(process.env.AURABOT_DEV_REPOSITORY || '') : undefined
+  if (linked && !linked.modules.startsWith(devDir + sep)) roots.push(linked.modules)
   const importer = createImporter(...roots)
   function scanUser() {
     const users = scanDirectory()
     if (!devDir) return users
     const reserved = new Set([...builtinDefs.keys(), ...users.map((source) => source.id)])
-    for (const source of developmentPlugins(devDir)) {
+    for (const source of developmentPlugins(devDir, linked)) {
       if (reserved.has(source.id)) continue
       reserved.add(source.id)
       users.push({ ...source, localDevelopment: true })
@@ -196,8 +202,12 @@ export function createModules({
     getConfig().enabled === false && externalAdapter(def)
   const modCfg = (id: string) => {
     const builtin = builtinDefs.get(id)
+    const local = installed.get(id)
+    const databaseDriver = local?.manifest?.kind === 'service' && /\/database-/.test(id)
     return {
-      enabled: builtin ? !externalAdapter(builtin) : installed.get(id)?.localDevelopment === true,
+      enabled: builtin
+        ? !externalAdapter(builtin)
+        : local?.localDevelopment === true && !databaseDriver,
       ...getConfig().modules?.[id],
       ...(builtin?.kind === 'adapter' && { removed: false }),
       ...(coreModules.has(id) && { enabled: true, removed: false }),
@@ -323,6 +333,8 @@ export function createModules({
     registeredToolNames,
     validateTools,
     buildTools,
+    chatTools,
+    toolCounts,
     contextFor,
     addTurnReminder,
     clearTurnReminders,
@@ -757,7 +769,7 @@ export function createModules({
       })
       bumpNavigation()
       log.warn(`模块「${key}」加载失败：`, error.message)
-      userSeen.set(u.id, { ...u, stamp: stampOfTarget(u) })
+      userSeen.set(u.id, { ...u, stamp: importer.stamp(u) })
       return null
     }
     inspected.set(u.id, { def: prepareDef(def), file: u.file, stamp })
@@ -901,7 +913,7 @@ export function createModules({
         if (hasModule(id)) stopModule(id)
         userSeen.delete(id)
         const cached = inspected.get(id)
-        if (cached && (!u || u.file !== cached.file || stampOfTarget(u) !== cached.stamp))
+        if (cached && (!u || u.file !== cached.file || importer.stamp(u) !== cached.stamp))
           inspected.delete(id)
         for (const key of errors.keys())
           if ((key === id || key.startsWith(id + '@')) && !errors.get(key)?.conflictWith)
@@ -929,7 +941,7 @@ export function createModules({
       }
       if (modCfg(id).baseDisabled || modCfg(id).baseEnabled === false) {
         let def = want === 'builtin' ? builtinDefs.get(id) : definitions.get(id)
-        if (want === 'user' && u && (!def || userSeen.get(id)?.stamp !== stampOfTarget(u))) {
+        if (want === 'user' && u && (!def || userSeen.get(id)?.stamp !== importer.stamp(u))) {
           try {
             const imported = await loadDefinition(importer, u)
             def = prepareDef(imported.def)
@@ -971,7 +983,7 @@ export function createModules({
       }
 
       const seen = userSeen.get(id)
-      const changed = !seen || seen.file !== u.file || seen.stamp !== stampOfTarget(u)
+      const changed = !seen || seen.file !== u.file || seen.stamp !== importer.stamp(u)
       if (rec && rec.source === 'user' && !changed) {
         await syncInstances(id, users)
         continue
@@ -1518,6 +1530,8 @@ export function createModules({
     },
     switchDatabase,
     toolCatalog: () => toolCatalog(core.bots?.list() || []),
+    chatTools,
+    toolCounts,
     registeredNames,
     builtinInventory,
     setBuiltinInstalled,

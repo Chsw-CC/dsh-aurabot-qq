@@ -68,6 +68,7 @@ export interface MountedRec {
   chatId: string
   offs: Array<() => void>
   toolsKey: string
+  toolRound?: symbol
 }
 
 export type ContentBlock = {

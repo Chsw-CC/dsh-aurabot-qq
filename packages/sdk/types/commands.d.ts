@@ -47,6 +47,7 @@ export interface ToolSourceMessage {
   readonly userId: string
   readonly text: string
   readonly authority: number
+  readonly replyId?: string
   readonly verifiedBotQuote?: string
 }
 
@@ -70,6 +71,8 @@ export interface ToolContext {
 }
 
 export interface ToolSpec {
+  /** 在默认加载策略下，即使插件声明了概览也常驻。仍受会话权限限制。 */
+  always?: boolean
   outputSchema?: Record<string, unknown>
   name: string
   description: string

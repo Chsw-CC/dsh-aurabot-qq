@@ -24,6 +24,7 @@ interface RenderedValue {
 }
 
 export interface DefineToolOptions {
+  always?: boolean
   outputSchema?: Record<string, unknown>
   name: string
   description: string
@@ -61,6 +62,7 @@ export function toolResultSchema(fields: Record<string, JsonSchemaProp> = {}) {
 }
 
 export interface ToolDefinition {
+  always?: boolean
   name: string
   description: string
   slow?: string
@@ -85,6 +87,7 @@ export function defineTool({
   execute,
   render,
   slow,
+  always,
   outputSchema,
 }: DefineToolOptions): ToolDefinition {
   const parameters = {
@@ -96,6 +99,7 @@ export function defineTool({
   const prefixedName = withAuraToolPrefix(name)
   return {
     name: prefixedName,
+    ...(always ? { always: true } : {}),
     description,
 
     ...(slow ? { slow } : {}),

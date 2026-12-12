@@ -96,6 +96,31 @@ export async function openMessageLog(db: Database, scope: string, legacyDir: str
           await db.create('chat_journal', { scope, day, at: Number(payload.t) || 0, payload }),
         )
       }),
+    // 旧流水按天追加。用出现次数去重，保留同一毫秒内发送的多条相同消息。
+    importDay(day: string, rows: Payload[]) {
+      return transact(async () => {
+        const key = (p: Payload) => JSON.stringify([p.chatId, p.t, p.mid, p.uid, p.who, p.text])
+        const seen = new Map<string, number>()
+        for (const { payload } of days.get(day)?.values() ?? []) {
+          const id = key(payload)
+          seen.set(id, (seen.get(id) || 0) + 1)
+        }
+        const added: Array<{ id: number; day: string; at: number; payload: Payload }> = []
+        await db.withTransaction(async (tx) => {
+          for (const payload of rows) {
+            const id = key(payload)
+            const count = seen.get(id) || 0
+            if (count) {
+              seen.set(id, count - 1)
+              continue
+            }
+            added.push(await tx.create('chat_journal', { scope, day, at: payload.t, payload }))
+          }
+        })
+        added.forEach(publish)
+        return added.length
+      })
+    },
     async read(day: string): Promise<Payload[]> {
       await tail
       const rows = await db.get(

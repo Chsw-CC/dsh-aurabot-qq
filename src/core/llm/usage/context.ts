@@ -1,4 +1,5 @@
 import { AURA_TOOL_PREFIX } from '../../../tools/index.ts'
+import type { ToolCounts } from '../../module/kernel/chat-tools.ts'
 
 interface RequestTool {
   name: string
@@ -7,13 +8,14 @@ interface RequestTool {
 }
 
 export interface ChatRequest {
+  sessionId?: string
   tools?: readonly RequestTool[]
   messages?: readonly unknown[]
   system?: string
 }
 
 // Estimate text only. Never count attachment bytes or provider replay metadata.
-function estimate(text: string) {
+export function estimateText(text: string) {
   let units = text.length
   for (let i = 0; i < text.length; i++) {
     if (text.charCodeAt(i) > 127) units++
@@ -21,20 +23,24 @@ function estimate(text: string) {
   return Math.ceil(units / 4)
 }
 
+export function estimateDefinition({ name, description, parameters }: RequestTool) {
+  return estimateText(JSON.stringify({ name, description, parameters }))
+}
+
 function contentTokens(content: unknown): number {
-  if (typeof content === 'string') return estimate(content)
+  if (typeof content === 'string') return estimateText(content)
   if (!Array.isArray(content)) return 0
   let tokens = 0
   for (const block of content) {
-    if (typeof block === 'string') tokens += estimate(block)
-    else if (typeof block?.text === 'string') tokens += estimate(block.text)
+    if (typeof block === 'string') tokens += estimateText(block)
+    else if (typeof block?.text === 'string') tokens += estimateText(block.text)
     else if (block?.type === 'tool-call')
-      tokens += estimate(JSON.stringify({ name: block.name, arguments: block.arguments }))
+      tokens += estimateText(JSON.stringify({ name: block.name, arguments: block.arguments }))
   }
   return tokens
 }
 
-function measure(request: ChatRequest, registered: Set<string>) {
+function measure(request: ChatRequest, registered: Set<string>, counts?: ToolCounts) {
   let systemTokens = contentTokens(request.system)
   let messageTokens = 0
   let otherToolTokens = 0
@@ -46,7 +52,7 @@ function measure(request: ChatRequest, registered: Set<string>) {
     else messageTokens += contentTokens(message.content)
   }
   for (const { name, description, parameters } of request.tools || []) {
-    const size = estimate(JSON.stringify({ name, description, parameters }))
+    const size = estimateDefinition({ name, description, parameters })
     if (name.startsWith(AURA_TOOL_PREFIX)) {
       visible.add(name)
       registered.add(name)
@@ -58,6 +64,7 @@ function measure(request: ChatRequest, registered: Set<string>) {
     at: Date.now(),
     registered: registered.size,
     available: visible.size,
+    ...(counts && visible.size ? counts : {}),
     toolTokens,
     systemTokens,
     messageTokens,
@@ -66,13 +73,16 @@ function measure(request: ChatRequest, registered: Set<string>) {
   }
 }
 
-export function createContextUsage(registeredNames: () => Iterable<string>) {
+export function createContextUsage(
+  registeredNames: () => Iterable<string>,
+  toolCounts?: (sessionId: string) => ToolCounts | undefined,
+) {
   let latest: ReturnType<typeof measure> | undefined
   return {
     observe(request: ChatRequest) {
       if (!Array.isArray(request.messages)) return
       try {
-        latest = measure(request, new Set(registeredNames()))
+        latest = measure(request, new Set(registeredNames()), toolCounts?.(request.sessionId || ''))
       } catch {
         // An unfamiliar host request must never interrupt generation.
       }

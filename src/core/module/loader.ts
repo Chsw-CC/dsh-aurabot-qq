@@ -48,6 +48,7 @@ export interface ModuleRecord {
   exports: Record<string, any> | null
   offs: Array<() => void>
   tools: any[]
+  toolSummary?: string | ((where: any) => string)
 
   contexts: any[]
 
@@ -266,6 +267,10 @@ export function namedModuleDef(mod) {
         )
       : undefined,
     usage: typeof mod.usage === 'string' ? mod.usage : undefined,
+    toolSummary: typeof mod.toolSummary === 'function' || typeof mod.toolSummary === 'string'
+      ? mod.toolSummary : undefined,
+    toolNames: Array.isArray(mod.toolNames)
+      ? mod.toolNames.filter((n) => typeof n === 'string' && n.trim()) : undefined,
     version: mod.version,
     kind: mod.kind,
     sidebarIcon: mod.sidebarIcon,

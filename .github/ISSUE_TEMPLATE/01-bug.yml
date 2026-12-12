@@ -1,0 +1,72 @@
+name: Bug 反馈
+description: 报告 AuraBot 的报错、异常行为或与预期不符的表现。
+title: "[Bug] "
+body:
+  - type: dropdown
+    id: framework-version
+    attributes:
+      label: 当前使用的 AuraBot 版本
+      description: 请选择出现问题的框架版本。
+      multiple: false
+      options:
+        - V1
+        - V2
+    validations:
+      required: true
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: 问题简述
+      description: 你在做什么，遇到了什么问题？每次都会发生吗？
+      placeholder: 例如，在群聊中引用机器人发来的图片并追问时，机器人偶尔会重复回复。
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 请按顺序写出操作步骤。如果偶尔发生，请描述最近一次发生前的操作。
+      placeholder: |
+        1. 在哪个页面或会话中操作？
+        2. 修改了什么设置，或发送了什么消息？
+        3. 在哪一步出现了问题？
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期结果
+      placeholder: 你希望 AuraBot 如何响应？
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果
+      description: 请描述实际表现。如有报错，请贴出脱敏后的错误原文。
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: 运行环境
+      description: 请尽量提供具体版本号和接入方式，便于我们在相同环境下复现。
+      placeholder: |
+        AuraBot 版本号或 Git 提交号：
+        DeepSeek Harness 版本：
+        操作系统：
+        聊天平台及适配器：
+        相关插件及版本：
+
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 日志、截图或其他线索
+      description: |
+        可粘贴问题发生前后的日志，或拖入截图。请先遮盖 API Key、访问令牌、Cookie、登录二维码、个人账号和聊天隐私。
+        请勿上传完整配置文件或数据库。

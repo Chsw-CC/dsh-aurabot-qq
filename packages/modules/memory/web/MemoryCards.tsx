@@ -1,9 +1,10 @@
 import React from '../../../../client/core/ui/react.ts'
 import { useState, useEffect } from '../../../../client/core/ui/react.ts'
-import { post } from '../../../../client/core/api/api.ts'
+import { usePersonApi } from './person-api.ts'
 import { Btn } from '../../../../client/core/ui/ui.ts'
 
 function StyleEditor({ k, label, list, toast, onSaved }) {
+  const { post } = usePersonApi()
   const [text, setText] = useState(list.join('\n'))
   useEffect(() => setText(list.join('\n')), [list.join('\n')])
   const changed = text !== list.join('\n')
@@ -40,6 +41,7 @@ function StyleEditor({ k, label, list, toast, onSaved }) {
 }
 
 function InsightCard({ p, toast, onSaved, style }) {
+  const { post } = usePersonApi()
   const saved = p.list.map((x) => x.text).join('\n')
   const [text, setText] = useState(saved)
   useEffect(() => setText(saved), [saved])

@@ -2,7 +2,7 @@ import styles from './panel.css'
 import React from '../../../../client/core/ui/react.ts'
 import { confirmAction } from '../../../../client/core/ui/dialog.ts'
 import { useState, useEffect, useRef, Fragment } from '../../../../client/core/ui/react.ts'
-import { API, get, post } from '../../../../client/core/api/api.ts'
+import { usePersonApi } from './person-api.ts'
 import { setPath, timeAgo } from '../../../../client/core/ui/format.ts'
 import {
   MEMORY_PAGE_SIZE,
@@ -13,7 +13,7 @@ import {
 } from '../../../../client/core/memory.ts'
 import { ModOff, modOn } from '../../../../client/core/nav.ts'
 import { Btn, Card, Empty, Fold, Row, Select, cx, useField } from '../../../../client/core/ui/ui.ts'
-import { AssocPreview, PersonaMemory, RecallLog } from './People.tsx'
+import { AssocPreview, BotPersonaMemory, RecallLog } from './People.tsx'
 
 function MemoryTab({ memoryView, setMemoryView, st, draft, setDraft, toast }) {
   const view = ['entries', 'sharing'].includes(memoryView) ? memoryView : 'person'
@@ -71,16 +71,19 @@ function MemoryTab({ memoryView, setMemoryView, st, draft, setDraft, toast }) {
             </Row>
           )}
         </Card>
-      ) : view === 'person' ? (
-        <PersonaMemory toast={toast} />
       ) : (
-        <MemoryPage st={st} draft={draft} setDraft={setDraft} toast={toast} />
+        <BotPersonaMemory toast={toast}>
+          {view === 'entries' && (
+            <MemoryPage st={st} draft={draft} setDraft={setDraft} toast={toast} />
+          )}
+        </BotPersonaMemory>
       )}
     </div>
   )
 }
 
 function MemoryPage({ st, draft, setDraft, toast }) {
+  const { get, post } = usePersonApi()
   const f = useField(draft, setDraft)
   const [mem, setMem] = useState(null)
   const [stats, setStats] = useState(null)
@@ -931,6 +934,7 @@ function MemoryPage({ st, draft, setDraft, toast }) {
 }
 
 function MemoryImport({ toast, onDone }) {
+  const { post } = usePersonApi()
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [cands, setCands] = useState(null)
@@ -1040,6 +1044,7 @@ function MemoryImport({ toast, onDone }) {
 const INHERIT_OPS = { keep: '原样', rewrite: '改写', drop: '丢掉', missing: '模型没处理' }
 
 function MemoryInherit({ st, toast, onDone }) {
+  const { post } = usePersonApi()
   const current = st.persona?.current || st.config?.persona?.current
   const others = (st.personas || []).filter((p) => p.id !== current)
   const [from, setFrom] = useState(others[0]?.id || '')
@@ -1251,6 +1256,7 @@ function MemoryRow({
   onRestored = undefined,
   toast,
 }) {
+  const { post } = usePersonApi()
   const [edit, setEdit] = useState(false)
   const [text, setText] = useState(m.text)
 

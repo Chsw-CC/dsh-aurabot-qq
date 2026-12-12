@@ -991,6 +991,7 @@ export function normalize(raw: RawConfig | null | undefined): AurabotConfig {
   c.botOverrides = normalizeBotOverrides(c.botOverrides)
   c.commands = normalizeCommandOverrides(c.commands)
   c.pluginFilters = normalizePluginFilters(c.pluginFilters)
+  delete (c as RawConfig).toolLoading
   c.safeMode = bool(c.safeMode, false)
   c.bridge.dshTools = bool(c.bridge.dshTools, false)
   c.bridge.http = bool(c.bridge.http, false)

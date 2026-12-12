@@ -195,7 +195,7 @@ export function InboundAccessPage({ st, draft, setDraft, blacklist }) {
           inherited
             ? '所有平台已启用此限制。'
             : blacklist
-              ? '黑名单优先。此开关控制面板规则，主人通过聊天设置的封禁即时生效，移除对应规则即可解除。'
+              ? '黑名单优先。主人通过聊天设置的封禁即时生效。群或频道被封禁时，5 级主人仍可使用内置「主人命令」。用户封禁仍然生效。'
               : '沙盒的所有会话均在白名单内。其他机器人需先私聊验证码绑定主人，再按名单接收消息。'
         }
         right={
@@ -211,7 +211,7 @@ export function InboundAccessPage({ st, draft, setDraft, blacklist }) {
       >
         {!blacklist && (
           <p className="ab-desc">
-            绑定主人后，直接跟机器人私聊说你要把哪个群加到白名单里，机器人就会帮你加好。这里不需要手动编辑，除非你要精确添加或者是添加多个群。
+            不知道群号或 OpenID 时，5 级主人可在目标群里 @机器人 发送「将此群添加至白名单」。请先启用内置「主人命令」，并按全局设置添加指令前缀。只有当前机器人会放行这个群。
           </p>
         )}
         {blacklist && (

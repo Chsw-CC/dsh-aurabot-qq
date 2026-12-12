@@ -8,9 +8,9 @@ import { BUILTIN, runBuiltin, type ChatRef } from './actions.ts'
 
 export const name = '主人命令'
 export const usage =
-  '启用后，管理员可以在聊天中调整接话频率、思考档位、会话和记忆。需要查看当前设置时，可开启查询指令。'
+  '5 级主人可在任意群或频道使用本插件已启用的指令。无需知道群号，直接 @机器人 发送「将此群添加至白名单」即可。查询指令需单独开启。'
 export const description =
-  '管理员可在聊天中调整接话频率、思考档位、会话和记忆。可另外开启查询指令。'
+  '5 级主人可在白名单外使用本插件的指令。管理员可在已放行的会话中调整接话频率、思考档位、会话和记忆。'
 export const reloadOnConfig = true
 export const Config = Schema.object(
   Object.fromEntries(
@@ -115,7 +115,6 @@ export function apply(ctx) {
     ctx
       .command(item.name, item.description, {
         authority: 5,
-        bypassInboundAccess: true,
         silentUnpermitted: true,
       })
       .action(async ({ session }) => {
@@ -204,6 +203,7 @@ export function apply(ctx) {
         if (reply) await session.send(reply)
       })
   }
+  ctx.toolSummary?.('按管理者要求切换聊天活跃度或思考档位、管理主动联系名单、重置会话或记忆。')
   ctx.tool(
     ({ session, sessionId, actors, target, chat }) => {
       const permitted = () => session?.authority >= 4 && ctx.turnFromOwner(sessionId)

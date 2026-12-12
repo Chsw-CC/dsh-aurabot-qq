@@ -1,7 +1,9 @@
 import { isChatId } from '../../../../src/core/bot/id.ts'
+import type { Impressions } from '../../../../src/core/store/migrations/v1-impressions.ts'
 import { ownerId, isOwnerRoom } from '../../../../src/core/config/owners.ts'
 import {
   userOf,
+  roomKey,
   roomOf,
   roomId,
   isPrivateRoom,
@@ -759,8 +761,10 @@ export function createMemoryStore({
     const hasAffinity =
       typeof p.affinity === 'number' ||
       (Array.isArray(p.affinityEvents) && p.affinityEvents.length > 0)
-    if (Array.isArray(p.tags) || p.tagsBy || p.noMemory || hasAffinity) {
+    const manual = (p.ownerFields || []).filter((key) => typeof p[key] === 'string' && p[key])
+    if (manual.length || Array.isArray(p.tags) || p.tagsBy || p.noMemory || hasAffinity) {
       s.profiles[id] = {
+        ...(manual.length ? { ownerFields: manual, ...Object.fromEntries(manual.map((key) => [key, p[key]])) } : {}),
         tags: p.tags || [],
         ...(p.tagsBy ? { tagsBy: p.tagsBy } : {}),
         ...(p.noMemory ? { noMemory: true } : {}),
@@ -865,11 +869,11 @@ export function createMemoryStore({
       log,
       directory,
     })
-  function syncCard(qq: string) {
+  function syncCard(qq: string, snapshot?: MemoryState) {
     const id = String(qq || '').trim()
     if (!id || !cardsDir) return null
     try {
-      const s = load()
+      const s = snapshot ?? load()
       const p = (s.profiles || {})[id] || {}
       const aff = normalizeAffinity(p)
       const names = [p.name, p.alias].filter(Boolean)
@@ -1017,6 +1021,7 @@ export function createMemoryStore({
     const version = forgetVersion
     const cfg = getConfig()
     const state = load()
+    if (state.profiles?.[String(qq)]?.ownerFields?.includes('text')) return false
     const dirty = Boolean((state.dirtyProfiles || {})[String(qq)])
     const mine = state.items
       .filter(
@@ -1053,6 +1058,7 @@ export function createMemoryStore({
       .trim()
       .replace(/^[「"]|[」"]$/g, '')
     if (!text) throw new Error('模型没有写出可用的印象，等会儿再试')
+    if (load().profiles?.[String(qq)]?.ownerFields?.includes('text')) return false
     setProfile(qq, text, name)
     return true
   }
@@ -1444,6 +1450,43 @@ export function createMemoryStore({
 
   return {
     ownerFacts: () => load().items.filter((row) => row.source === 'owner-binding'),
+    importImpressions({ people, groups, items }: Impressions, botId: string) {
+      const state = load()
+      state.profiles ||= {}
+      state.chats ||= {}
+      const imported: string[] = []
+      let chats = 0
+      for (const [id, profile] of Object.entries(people)) {
+        if (state.profiles[id] || !remembers(id, state)) continue
+        state.profiles[id] = { at: Date.now(), ...profile }
+        imported.push(id)
+      }
+      for (const [id, group] of Object.entries(groups)) {
+        const key = roomKey({ type: 'group', id, platform: 'qq', botId })
+        if (state.chats[key]) continue
+        state.chats[key] = { updatedAt: Date.now(), ...group }
+        chats++
+      }
+      const known = new Set(state.items.map((item) => item.id))
+      let entries = 0
+      for (const source of items) {
+        if (known.has(source.id)) continue
+        const item = { ...source }
+        if (source.chatId) {
+          const [kind, id] = source.chatId.split(':')
+          item.chatId = roomKey({ type: kind === 'group' ? 'group' : 'private', id, platform: 'qq', botId })
+        }
+        if (!rememberedItem(item, state) || !remembers(item.speaker, state)) continue
+        state.items.push(item)
+        known.add(item.id)
+        entries++
+      }
+      if (imported.length || chats || entries) {
+        state.rev = (state.rev || 0) + 1
+        save(state)
+      }
+      return { imported, chats, entries }
+    },
     inheritPlan,
     inheritBatch,
     inheritCommit,
@@ -1547,6 +1590,10 @@ export function createMemoryStore({
     setAffinity,
     personMeta,
     syncCard,
+    syncImportedCards(ids: string[]) {
+      const state = load()
+      return ids.filter(id => syncCard(id, state)).length
+    },
     syncAllPersonCards,
     cardsDir,
     profiles: () => {

@@ -24,6 +24,7 @@ import {
   normalizePersonaList,
   normalizeReferenceImages,
   parsePersonaFrontMatter,
+  personaHeader,
   serializePersonaFrontMatter,
 } from './frontmatter.ts'
 import { DEFAULT_GROUP_POLICY } from '../chat/policy/rules/group.ts'
@@ -102,6 +103,7 @@ export const personaDir = () => {
 
 const previousBundledDigests: Record<string, string[]> = {
   'dafeiyu.md': [
+    '28034db45580d232a2416b0222af5f6cfb170add8d5b67c7909f7a339c7b4145',
     'e5c1c718d37aae1dd6d88422e46b1cb71a7f787cb6f97267f93e0eb185ad3bd0',
     'c67698d74b83cab43953f3d8128511eb294b1cc6c4337d0ec6a6cc046af22ed1',
     'a88bc300600f38056296dc7c23650c2914ab692afc96100b4ee02dda6b8416ea',
@@ -291,7 +293,9 @@ export function savePersona(
     activeWindowSec,
     body,
     supplement,
+    sourceHeader,
   }: {
+    sourceHeader?: string
     name?: string
     description?: string
     tags?: string[] | string
@@ -330,6 +334,11 @@ export function savePersona(
       ? existing?.activeWindowSec
       : normalizeActiveWindowSec(activeWindowSec)
   const content = serializePersonaFrontMatter({
+    sourceHeader: existing
+      ? personaHeader(existing.raw)?.[0]
+      : typeof sourceHeader === 'string'
+        ? sourceHeader
+        : undefined,
     id: sid,
     name: name || sid,
     description: intro,
@@ -354,7 +363,7 @@ export function deletePersona(id) {
   if (existsSync(folder)) rmSync(folder, { recursive: true, force: true })
 }
 
-export function currentPersona(currentId) {
+function selectedPersonaFile(currentId) {
   try {
     const selected = readPersona(currentId)
     if (selected) return selected
@@ -363,6 +372,13 @@ export function currentPersona(currentId) {
   } catch (error) {
     return null
   }
+}
+
+export function currentPersona(currentId) {
+  const file = selectedPersonaFile(currentId)
+  if (!file) return null
+  const { raw: _raw, ...card } = file
+  return card
 }
 
 export function personaWakeWords(cfg, personaId?: string): string[] {
@@ -397,7 +413,7 @@ export function sessionGroupPolicy(cfg, target?: Target | null, senderId = ''): 
 }
 
 export function selfName(cfg) {
-  const p = currentPersona(personaNow(cfg))
+  const p = selectedPersonaFile(personaNow(cfg))
 
   return (p && parsePersona('', p.raw).name.trim()) || '大肥鱼'
 }

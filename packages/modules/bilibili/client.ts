@@ -129,6 +129,23 @@ export async function openAccount(
     name: info.uname,
     deadline,
     comments,
+    feed(baseline: string, offset: string) {
+      const params = new URLSearchParams({
+        type: 'all',
+        platform: 'web',
+        timezone_offset: '-480',
+        web_location: '333.1365',
+        features:
+          'itemOpusStyle,listOnlyfans,opusBigCover,onlyfansVote,decorationCard,onlyfansAssetsV2,forwardListHidden,ugcDelete',
+      })
+      if (baseline && baseline !== '0') params.set('update_baseline', baseline)
+      if (offset) params.set('offset', offset)
+      return request(
+        api + '/x/polymer/web-dynamic/v1/feed/all?' + params,
+        undefined,
+        'https://t.bilibili.com',
+      )
+    },
     ...publishing({
       csrf,
       signal,

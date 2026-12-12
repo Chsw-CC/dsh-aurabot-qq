@@ -77,6 +77,7 @@ export class Pipeline {
   private readonly cooldowns = new Map<string, number>()
   private seq = 0
   private readonly executing = new AsyncLocalStorage<boolean>()
+  private readonly ownerOnly = new WeakSet<PipelineSession>()
   config: PipelineConfig = { ...DEFAULT_CONFIG }
 
   constructor(options: PipelineOptions = {}) {
@@ -202,7 +203,6 @@ export class Pipeline {
       authority: main.authority ?? 1,
       module: main.module ?? '',
       ...(main.instance ? { instance: main.instance } : {}),
-      ...(main.bypassInboundAccess ? { bypassInboundAccess: true } : {}),
       ...(main.silentUnpermitted ? { silentUnpermitted: true } : {}),
     }
   }
@@ -268,6 +268,7 @@ export class Pipeline {
     }
     const entry = {
       ...options,
+      builtinOwnerCommand: options.module === 'owner-commands' && options.builtinOwnerCommand === true,
       ...(cleanPrimary ? { primary: cleanPrimary } : {}),
       ...(cleanAliases ? { aliases: cleanAliases } : {}),
       handler,
@@ -344,7 +345,7 @@ export class Pipeline {
         () => entry.handler(session, parsed.args, parsed.trigger),
         (error) => this.report('command', error),
       )
-      if (waiting || !this.config.middlewareAfterCommand)
+      if (waiting || this.ownerOnly.has(session) || !this.config.middlewareAfterCommand)
         return {
           handled: true,
           by: 'command',
@@ -357,11 +358,19 @@ export class Pipeline {
     }
   }
 
-  async dispatchCommandOnly(session: PipelineSession): Promise<PipelineResult> {
+  async dispatchOwnerCommand(
+    session: PipelineSession,
+    revalidate: () => Promise<boolean>,
+  ): Promise<PipelineResult | null> {
+    if (session.authority !== 5) return null
+    // Restrict both command matching and /help before any unrelated plugin filter runs.
+    this.ownerOnly.add(session)
     const parsed = this.findCommand(session)
-    if (!parsed) return NOT_CONSUMED
-    const handled = await this.runMatchedCommand(session, parsed)
-    return handled ?? NOT_CONSUMED
+    if (!parsed) return null
+    const entry = this.commands.get(parsed.command)
+    if (!entry?.builtinOwnerCommand) return null
+    if (!(await revalidate()) || this.commands.get(parsed.command) !== entry) return NOT_CONSUMED
+    return (await this.runMatchedCommand(session, parsed)) ?? NOT_CONSUMED
   }
 
   async dispatch(session: PipelineSession): Promise<PipelineResult> {
@@ -557,8 +566,9 @@ export class Pipeline {
   }
 
   private matches(command: string, session: PipelineSession, filtered = true): boolean {
-    if (!command || !this.commands.has(command)) return false
-    const filter = this.commands.get(command)?.filter
+    const entry = this.commands.get(command)
+    if (!entry || (this.ownerOnly.has(session) && !entry.builtinOwnerCommand)) return false
+    const filter = entry.filter
     if (!filter || !filtered) return true
     try {
       return Boolean(filter(session))

@@ -1,4 +1,5 @@
 import { rmSync } from 'node:fs'
+import { createFeedMonitor } from './feed.ts'
 import { openAccount } from './client.ts'
 import { accountFile, listAccounts, readSession } from './session.ts'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
@@ -7,7 +8,10 @@ import type { BilibiliService } from '../../sdk/types/bilibili.js'
 export type BilibiliProvider = Omit<ReturnType<typeof createBilibiliService>, 'forget'>
 
 export function createBilibiliService(
-  ctx: Pick<PluginContext, 'signal' | 'emit' | 'dataDir' | 'logger'>,
+  ctx: Pick<
+    PluginContext,
+    'signal' | 'emit' | 'parallel' | 'setTimeout' | 'root' | 'dataDir' | 'logger'
+  >,
   directory?: string,
 ) {
   function credentials(uid: string) {
@@ -81,11 +85,16 @@ export function createBilibiliService(
     return pending
   }
 
+  const monitor = createFeedMonitor(ctx, async (uid, baseline, offset) => {
+    const { api } = await client(uid)
+    return api.feed(baseline, offset)
+  })
   const service: BilibiliService = {
     accounts: () => listAccounts(directory),
     account(uid) {
       return {
         dynamics: {
+          watch: () => monitor.watch(uid),
           async remove(dynamicId) {
             return (await client(uid)).api.dynamics.remove(dynamicId)
           },
@@ -139,6 +148,7 @@ export function createBilibiliService(
     accountStops.get(uid)?.abort()
     accountStops.delete(uid)
     sessions.delete(uid)
+    monitor.reset(uid)
   }
   return { ...service, connect, forget }
 }

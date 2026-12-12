@@ -51,6 +51,7 @@ export function createSessionBindings({
     /^aura-tool-lookup_meme$/,
     /^aura-tool-(workspace_attachment|workspace_environment|read_forward)$/,
     /^aura-tool-persona_supplement$/,
+    /^aura-tool-load_tools$/,
     /^aura-tool-gif_to_grid$/,
     /^unlag_refresh$/,
     /^mcp_probe$/,
@@ -206,7 +207,9 @@ export function createSessionBindings({
     })
     const prev = mounted.get(sid)
 
-    if (prev && prev.agent === agent && prev.chatId === chat.chatId && prev.toolsKey === toolsKey)
+    const toolRound = turnState.get(sid)?.toolRound
+    if (prev && prev.agent === agent && prev.chatId === chat.chatId && prev.toolsKey === toolsKey &&
+        prev.toolRound === toolRound)
       return
     if (prev) unmount(prev)
     const offs = []
@@ -353,7 +356,7 @@ export function createSessionBindings({
       groupGates.set(sid, { agent, off: null })
       applyGroupGate(sid, false)
     }
-    const rec = { agent, chat, level, chatId: chat.chatId, offs, toolsKey }
+    const rec = { agent, chat, level, chatId: chat.chatId, offs, toolsKey, toolRound }
     mounted.set(sid, rec)
     mounts.add(rec)
   }

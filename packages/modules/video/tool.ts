@@ -84,6 +84,7 @@ export function registerVideoTool(
     return last && Date.now() - last.at < 1800000 ? '刚刚生成的视频画面：' + last.text : ''
   })
 
+  ctx.toolSummary?.('根据描述生成视频并发送到当前会话。')
   ctx.tool(
     ({ target, chat, sessionId, images, actors: turnActors, delegated }) => {
       if (!target || chat.kind === 'system' || !service.ready()) return []

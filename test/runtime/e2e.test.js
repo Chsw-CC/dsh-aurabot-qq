@@ -85,7 +85,7 @@ function fakePng(w, h, salt = 0) {
   return b
 }
 
-async function answer({ preset, text, images, callTool }) {
+async function answer({ preset, text, images, callTool, toolNames }) {
   text = text
     .split('\n')
     .filter((line) => !line.startsWith('【当前本机时间】') && !line.startsWith('（你现在'))
@@ -121,6 +121,8 @@ async function answer({ preset, text, images, callTool }) {
   if (text.includes('这是一条提示信息')) return '老大，pwsh 那个会话卡住了，等你点批准'
   if (text.includes('at+表情测试')) return '<at id="10000001"/> 看这个<sticker name="开心"/>'
   if (text.includes('本轮静音测试')) {
+    if (!toolNames.includes('aura-tool-set_chat_activity'))
+      await callTool('aura-tool-load_tools', { plugins: ['owner-commands'] })
     const r = await callTool('aura-tool-set_chat_activity', { mode: 'silent' })
     return r?.message || '没有静音工具'
   }
@@ -188,6 +190,8 @@ async function answer({ preset, text, images, callTool }) {
   }
   if (text.includes('第一句') && text.includes('第二句')) return '两句我都看到啦'
   if (text.includes('画一只')) {
+    if (!toolNames.includes('aura-tool-draw_image'))
+      await callTool('aura-tool-load_tools', { plugins: ['imagegen'] })
     const r = await callTool('aura-tool-draw_image', { prompt: '一只蓝色小鲸鱼' })
     return r && r.ok ? '画好啦' : '画不了'
   }
@@ -1807,7 +1811,7 @@ test('面板试运行生图可保存并登记画作，只截获图片、不实�
   }
 })
 
-test('生图工具常驻：旧订阅接口停用后提示选择支持的接口', async () => {
+test('生图工具按需加载：旧订阅接口停用后提示选择支持的接口', async () => {
   const turn = [...fake.turns]
     .reverse()
     .find((t) => (t.toolCalls || []).some((c) => c.name === 'aura-tool-draw_image'))
@@ -1816,7 +1820,9 @@ test('生图工具常驻：旧订阅接口停用后提示选择支持的接口',
   const prevProvider = (await fake.call('/state')).json().config.imageGen.provider || 'openai'
   try {
     await fake.call('/save', { imageGen: { enabled: true, provider: 'codex' } })
-    assert.ok(agent.tools.has('aura-tool-draw_image'), '已开启的生图工具应可说明配置问题')
+    assert.ok(agent.tools.has('aura-tool-draw_image') ||
+      agent.tools.get('aura-tool-load_tools')?.description.includes('imagegen：'),
+      '已开启的生图工具应可发现并说明配置问题')
     const before = fake.turns.length
     mock.push(priv(OWNER, text('画一只鲸鱼，测试保存表情。')))
     await until(
@@ -1845,8 +1851,9 @@ test('面板保存设置后，已挂载会话的工具清单立即刷新（不�
   try {
     await fake.call('/save', { imageGen: { enabled: false } })
     assert.ok(!agent.tools.has('aura-tool-draw_image'), '关掉生图后，已挂会话里的工具应该立刻消失')
+    assert.ok(!agent.tools.get('aura-tool-load_tools')?.description.includes('imagegen：'))
     await fake.call('/save', { imageGen: { enabled: true } })
-    assert.ok(agent.tools.has('aura-tool-draw_image'), '再打开后应该立刻回来，不用等新消息')
+    assert.match(agent.tools.get('aura-tool-load_tools').description, /imagegen：/)
   } finally {
     await fake.call('/save', { imageGen: { enabled: true } })
   }

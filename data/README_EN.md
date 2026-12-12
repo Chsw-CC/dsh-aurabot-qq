@@ -26,9 +26,8 @@ platform ⇄ adapter ⇄ pipeline ⇄ plugins
 ## Quick start
 
 ```bash
-pnpm install
-pnpm run build
-pnpm run dev      # launch the DSH Web profile, load backend TypeScript and watch the panel
+pnpm install --frozen-lockfile
+pnpm dev      # launch the DSH Web profile, load backend TypeScript and watch the panel
 ```
 
 Enable the plugin in DSH and open the panel. There is **no setup wizard**: the panel opens on the
@@ -43,7 +42,9 @@ delivery path.
 
 ## Writing a plugin
 
-Create `modules/hello/index.ts` inside the AuraBot data directory. Sending `/hello` runs the local command with the current instance's greeting.
+Keep the community repository or a current plugin template next to `dsh-aurabot-qq-v2`. After installing the framework dependencies once, run `pnpm dev` at the plugin repository root. Set `AURABOT_FRAMEWORK_DIR` to the framework root if it lives elsewhere. This starts the same Harness Web profile and also watches this repository. Stop the previous instance with Ctrl+C before switching launchers.
+
+Edit the package's `src/index.ts` under `data/modules/` or `modules/`. The framework loads the source directly and builds custom panels on demand. Only run trusted repositories. Safe mode, disabled plugins and installed packages with the same ID take precedence. For a new nested repository, run `pnpm clone owner/repository`, `pnpm new hello` and `pnpm dev` in the framework root instead. Sending `/hello` runs the local command with the current instance's greeting.
 
 ```ts
 import { Schema, type Ctx } from '@aurabot/plugin-api'

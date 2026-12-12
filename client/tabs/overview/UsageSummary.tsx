@@ -31,14 +31,23 @@ function ChatContextUsage({ sample }) {
         <>
           <dl>
             <div><dt>已注册工具</dt><dd>{number(sample.registered)}</dd></div>
-            <div><dt>本次可用工具</dt><dd>{number(sample.available)}</dd></div>
+            <div><dt>本次提供工具</dt><dd>{number(sample.available)}</dd></div>
             <div><dt>工具占输入</dt><dd>{sample.toolShare == null ? '—' : (sample.toolShare * 100).toFixed(1) + '%'}</dd></div>
             <div><dt>工具定义</dt><dd>{number(sample.toolTokens)}</dd></div>
             <div><dt>系统提示词</dt><dd>{number(sample.systemTokens)}</dd></div>
             <div><dt>聊天记录</dt><dd>{number(sample.messageTokens)}</dd></div>
+            {sample.eligible != null && <>
+              <div><dt>符合条件</dt><dd>{number(sample.eligible)}</dd></div>
+              <div><dt>常驻工具</dt><dd>{number(sample.resident)}</dd></div>
+              <div><dt>按需工具</dt><dd>{number(sample.deferred)}</dd></div>
+              <div><dt>按需已加载</dt><dd>{number(sample.loaded)}</dd></div>
+              <div><dt>概览 Token</dt><dd>{number(sample.summaryTokens)}</dd></div>
+              <div><dt>{sample.savedTokens < 0 ? '多用' : '节省'} Token</dt><dd>{number(Math.abs(sample.savedTokens))}</dd></div>
+            </>}
           </dl>
           <small className="ab-muted">
             工具仅统计 AuraBot 已声明或已识别的工具。输入约 {number(sample.inputTokens)} Token，含本轮消息及其他工具定义，按文本估算。
+            {sample.eligible != null && '本次提供包含加载入口。节省量按同一请求全量提供工具估算，已扣除入口与概览，不含后续请求。'}
           </small>
         </>
       ) : <small className="ab-muted">启动后的首次聊天请求会在这里显示。</small>}

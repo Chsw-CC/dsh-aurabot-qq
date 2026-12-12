@@ -360,7 +360,10 @@ export function createTurnSubmission({
       }
     }
     if (queuedNextTurn) st.pendingTurnToken = turnToken
-    else if (!steer) st.turnToken = turnToken
+    else if (!steer) {
+      st.turnToken = turnToken
+      st.toolRound = Symbol()
+    }
     turnState.set(key, st)
     refreshTools?.(key)
     if (chat.kind === 'group') applyGroupGate(key, turnSendersAllOwner(sessionId, st))
