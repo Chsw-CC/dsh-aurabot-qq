@@ -1,0 +1,213 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createFakeDsh } from '../../helpers/fake-dsh.js'
+import { createHub } from '../../helpers/hub.js'
+import { normalize } from '../../../src/core/config/index.ts'
+import { cleanupDir } from '../../helpers/cleanup.js'
+
+const OWNER = '10000001'
+const CHAT = `private:${OWNER}#qq/adapter-onebot`
+const settle = async () => {
+  for (let i = 0; i < 30; i++) await new Promise(setImmediate)
+}
+
+function setup(t, { brain, review } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'aurabot-nudge-session-'))
+  const old = process.env.AURABOT_DATA_DIR
+  process.env.AURABOT_DATA_DIR = dir
+  process.env.AURABOT_WORKSPACE = join(dir, 'workspace')
+  const sent = []
+  const cfg = normalize({
+    enabled: true,
+    owners: [{ platform: 'qq', userId: String(OWNER) }],
+    ownerName: '主人',
+    workspaceDir: dir,
+    voice: { enabled: false },
+    stickers: { enabled: false },
+  })
+  const fake = createFakeDsh({ brain })
+  const hub = createHub({
+    dsh: fake.ctx,
+    getConfig: () => cfg,
+    log: Object.fromEntries(['info', 'warn', 'debug', 'error'].map((k) => [k, () => {}])),
+    onebot: {
+      async call() {
+        return { message_id: 1 }
+      },
+    },
+
+    buildTools: () => [{ name: 'local-probe', execute: async () => ({ ok: true }) }],
+    hooks: {
+      send: async (segments) => {
+        sent.push(segments)
+        return segments
+      },
+    },
+  })
+
+  fake.ctx.on('session/event', (session, event) => hub.onSessionEvent(session, event))
+  t.after(() => {
+    hub.dispose()
+    fake.dispose()
+    if (old === undefined) delete process.env.AURABOT_DATA_DIR
+    else process.env.AURABOT_DATA_DIR = old
+
+    try {
+      cleanupDir(dir)
+    } catch {}
+  })
+  return { hub, fake, sent, cfg }
+}
+
+test('runTurnInChat：在目标私聊里生成一轮，回复由 turn/end 自己落地', async (t) => {
+  const s = setup(t, {
+    brain: async ({ text }) =>
+      String(text).includes('追一句') ? '<message>在呢在呢</message>' : '',
+  })
+  const r = await s.hub.runTurnInChat(
+    CHAT,
+    '【系统提醒】她刚才问你几点下班，20 分钟没回了，轻轻追一句。',
+    { noTools: true, userText: '【系统提醒，不是主人说的话】（她主动找你）' },
+  )
+  assert.equal(r.ok, true, '这一轮正常结束')
+  assert.match(r.sent, /在呢在呢/, '真发出去的正文要如实报给调用方')
+  const turn = s.fake.turns.at(-1)
+  assert.match(turn.userText, /追一句/, '提示词进了这个私聊会话')
+
+  assert.ok(s.sent.length >= 1, '回复由 turn/end 正常落地')
+  assert.match(JSON.stringify(s.sent), /在呢在呢/)
+})
+
+test('runTurnInChat：noTools 收走全局工具，轮次结束后还回来', async (t) => {
+  const s = setup(t, { brain: async () => '在呢' })
+  await s.hub.runTurnInChat(CHAT, '【系统提醒】追一句', { noTools: true })
+  const agent = [...s.fake.agents.values()].pop()
+  assert.equal(agent.guestLocked, 0, '轮次结束后全局工具必须还回来（不能把主人下一轮也锁住）')
+})
+
+test('runTurnInChat：主人正在说话（busy）时让位，并且绝不收工具', async (t) => {
+  let release
+  const gate = new Promise((r) => {
+    release = r
+  })
+  const s = setup(t, {
+    brain: async () => {
+      await gate
+      return '她的回答'
+    },
+  })
+
+  const busyPromise = s.hub.pushToSession(
+    { kind: 'private', chatId: CHAT, userId: OWNER, groupId: '', nickname: '主人' },
+    [{ type: 'text', text: '在吗' }],
+    OWNER,
+    { queryText: '在吗' },
+  )
+
+  const deadline = Date.now() + 1000
+  while (!s.hub.busy() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 5))
+  assert.equal(s.hub.busy(), true, '主人那一轮应当已经被占住')
+  const agent = [...s.fake.agents.values()].pop()
+  const lockedBefore = agent.guestLocked
+  const r = await s.hub.runTurnInChat(CHAT, '【系统提醒】追一句', { noTools: true })
+  assert.equal(r.ok, false)
+  assert.equal(r.reason, 'busy', '主人那一轮还没结束，追问必须让位')
+  assert.equal(agent.guestLocked, lockedBefore, '让位时不能动主人的工具（这是不能带进线上的事故）')
+  release()
+  await busyPromise
+  await settle()
+})
+
+test('runTurnInChat：不支持的目标（群聊/非法 chatId）直接拒绝', async (t) => {
+  const s = setup(t, { brain: async () => 'x' })
+  assert.equal(
+    (await s.hub.runTurnInChat('group:123#qq/adapter-onebot', 'x')).reason,
+    'unsupported-chat',
+  )
+  assert.equal((await s.hub.runTurnInChat('nonsense', 'x')).reason, 'unsupported-chat')
+  assert.equal((await s.hub.runTurnInChat('', 'x')).reason, 'unsupported-chat')
+})
+
+test('runTurnInChat：她选择沉默时 ok:true 但 sent 为空', async (t) => {
+  const s = setup(t, { brain: async () => '[沉默]' })
+  const r = await s.hub.runTurnInChat(CHAT, '【系统提醒】追一句', { noTools: true })
+  assert.equal(r.ok, true, '这一轮是正常结束的')
+  assert.equal(r.sent, '', '没发出去就不能算发过')
+})
+
+test('runTurnInChat：suppressDelivery 时不往 QQ 发，把原文交回调用方（内部备忘不外泄）', async (t) => {
+  const memo = '今天的大米布丁我做好了，你要不要尝尝？\n\n【目的】说说布丁\n【状态】完成'
+  const s = setup(t, { brain: async () => memo })
+  const r = await s.hub.runTurnInChat(CHAT, '【主动找主人】做布丁去了', {
+    noTools: true,
+    suppressDelivery: true,
+  })
+  assert.equal(r.ok, true)
+  assert.match(r.raw, /大米布丁/, '原文要原样交回调用方（含内部备忘）')
+  assert.match(r.raw, /【目的】/, 'suppress 模式必须把备忘一起还回来，让调用方自己清洗')
+  assert.equal(s.sent.length, 0, 'suppressDelivery 时一条都不许往 QQ 发（否则备忘直接泄到聊天里）')
+
+  assert.equal(s.hub.busy(), false, 'suppress 之后轮次必须放开')
+})
+
+test('suppressDelivery 的那一轮不能被当成「她在私聊里说过话」（不落 saidElsewhere）', async (t) => {
+  const s = setup(t, { brain: async () => '正文\n\n【目的】x\n【状态】完成' })
+  await s.hub.runTurnInChat(CHAT, '【主动找主人】x', { noTools: true, suppressDelivery: true })
+  assert.deepEqual(s.hub.saidElsewhereOf(CHAT), [], '还没真发出去的话不能算说过')
+})
+
+test('runTurnInChat：suppressDelivery 状态用完即清，不残留给下一轮', async (t) => {
+  const s = setup(t, {
+    brain: async ({ text }) =>
+      String(text).includes('主动找主人')
+        ? '她主动说的话\n\n【目的】x'
+        : '<message>主人的正常回复</message>',
+  })
+  const r1 = await s.hub.runTurnInChat(CHAT, '【主动找主人】一', {
+    noTools: true,
+    suppressDelivery: true,
+  })
+  assert.equal(r1.ok, true)
+  const r2 = await s.hub.runTurnInChat(CHAT, '【主动找主人】二', {
+    noTools: true,
+    suppressDelivery: true,
+  })
+  assert.equal(r2.ok, true)
+  assert.equal(s.sent.length, 0, '两轮 suppress 都不许往 QQ 发')
+
+  const chat = { kind: 'private', chatId: CHAT, userId: OWNER, groupId: '', nickname: '主人' }
+  await s.hub.pushToSession(chat, [{ type: 'text', text: '你在干嘛' }], OWNER, {
+    queryText: '你在干嘛',
+  })
+  for (let i = 0; i < 25; i++) await new Promise(setImmediate)
+  assert.ok(
+    s.sent.length >= 1,
+    '主人的正常消息必须照旧投递（suppressDelivery 不能泄漏到别人的轮次）',
+  )
+  assert.match(JSON.stringify(s.sent), /主人的正常回复/)
+})
+
+test('卸载过程中立即归还工具，迟到的模型回复不能投递', { timeout: 3000 }, async (t) => {
+  const started = Promise.withResolvers()
+  const model = Promise.withResolvers()
+  const { hub, fake, sent } = setup(t, {
+    brain: async () => {
+      started.resolve()
+      return model.promise
+    },
+  })
+  t.after(() => model.resolve('[沉默]'))
+  const turn = hub.runTurnInChat(CHAT, '等一下', { noTools: true })
+  await started.promise
+  const agent = [...fake.agents.values()].at(-1)
+  assert.equal(agent.guestLocked, 1)
+  hub.dispose()
+  assert.deepEqual(await turn, { ok: false, reason: 'disposed' })
+  assert.equal(agent.guestLocked, 0)
+  model.resolve('迟到的回复')
+  await settle()
+  assert.equal(sent.length, 0)
+})

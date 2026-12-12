@@ -1,0 +1,200 @@
+import type { Database } from 'minato'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { importLegacyTables } from './migrations/sqlite.ts'
+
+type Payload = Record<string, any>
+declare module 'minato' {
+  interface Tables {
+    chat_journal: { id: number; scope: string; day: string; at: number; payload: Payload }
+    chat_journal_day_import: { scope: string; day: string }
+  }
+}
+
+export type MessageLog = Awaited<ReturnType<typeof openMessageLog>>
+
+export async function openMessageLog(db: Database, scope: string, legacyDir: string) {
+  db.extend(
+    'chat_journal',
+    { id: 'unsigned', scope: 'string', day: 'string', at: 'double', payload: 'json' },
+    { primary: 'id', autoInc: true, indexes: [['scope', 'day', 'at']] },
+  )
+  db.extend(
+    'chat_journal_day_import',
+    { scope: 'string', day: 'string' },
+    { primary: ['scope', 'day'] },
+  )
+  await db.prepared()
+
+  await importLegacyTables(
+    db,
+    join(legacyDir, 'messages.db'),
+    'chat-journal:' + scope,
+    {
+      messages: (row, tx) =>
+        tx.create('chat_journal', {
+          scope,
+          day: row.day,
+          at: row.t,
+          payload: JSON.parse(row.payload),
+        }),
+      imported_days: (row, tx) => tx.create('chat_journal_day_import', { scope, day: row.day }),
+    },
+    { messages: 'id' },
+  )
+  const legacyDays = existsSync(legacyDir)
+    ? readdirSync(legacyDir).filter((name) => /^\d{4}-\d{2}-\d{2}\.jsonl$/.test(name))
+    : []
+  for (const name of legacyDays) {
+    const day = name.slice(0, 10)
+    const key = { scope, day }
+    await db.withTransaction(async (tx) => {
+      if ((await tx.get('chat_journal_day_import', key)).length) return
+      if (!(await tx.get('chat_journal', key, { limit: 1, fields: ['id'] })).length) {
+        for (const [index, line] of readFileSync(join(legacyDir, name), 'utf8')
+          .split('\n')
+          .entries()) {
+          if (!line.trim()) continue
+          let payload: Payload
+          try {
+            payload = JSON.parse(line)
+            if (!payload || typeof payload !== 'object' || Array.isArray(payload))
+              throw Error('Expected a message')
+          } catch (cause) {
+            throw Error(`聊天记录 ${day} 第 ${index + 1} 行损坏，已保留源文件`, { cause })
+          }
+          await tx.create('chat_journal', { ...key, at: Number(payload.t) || 0, payload })
+        }
+      }
+      await tx.create('chat_journal_day_import', key)
+    })
+  }
+
+  const days = new Map<string, Map<number, { at: number; payload: Payload }>>()
+  function publish(row: { id: number; day: string; at: number; payload: Payload }) {
+    let rows = days.get(row.day)
+    if (!rows) days.set(row.day, (rows = new Map()))
+    rows.set(row.id, { at: row.at, payload: row.payload })
+  }
+  for (const row of await db.get('chat_journal', { scope })) publish(row)
+  let tail: Promise<unknown> = Promise.resolve()
+  const transact = <T>(work: () => Promise<T>) => {
+    const result = tail.then(work)
+    tail = result.catch(() => {})
+    return result
+  }
+  return {
+    snapshotDays: () => [...days.keys()].sort(),
+    snapshot(day: string) {
+      return [...(days.get(day) ?? [])]
+        .sort(([a, x], [b, y]) => x.at - y.at || a - b)
+        .map(([, row]) => structuredClone(row.payload))
+    },
+    append: (day: string, payload: Payload) =>
+      transact(async () => {
+        publish(
+          await db.create('chat_journal', { scope, day, at: Number(payload.t) || 0, payload }),
+        )
+      }),
+    // 旧流水按天追加。用出现次数去重，保留同一毫秒内发送的多条相同消息。
+    importDay(day: string, rows: Payload[]) {
+      return transact(async () => {
+        const key = (p: Payload) => JSON.stringify([p.chatId, p.t, p.mid, p.uid, p.who, p.text])
+        const seen = new Map<string, number>()
+        for (const { payload } of days.get(day)?.values() ?? []) {
+          const id = key(payload)
+          seen.set(id, (seen.get(id) || 0) + 1)
+        }
+        const added: Array<{ id: number; day: string; at: number; payload: Payload }> = []
+        await db.withTransaction(async (tx) => {
+          for (const payload of rows) {
+            const id = key(payload)
+            const count = seen.get(id) || 0
+            if (count) {
+              seen.set(id, count - 1)
+              continue
+            }
+            added.push(await tx.create('chat_journal', { scope, day, at: payload.t, payload }))
+          }
+        })
+        added.forEach(publish)
+        return added.length
+      })
+    },
+    async read(day: string): Promise<Payload[]> {
+      await tail
+      const rows = await db.get(
+        'chat_journal',
+        { scope, day },
+        { sort: { at: 'asc', id: 'asc' }, fields: ['payload'] },
+      )
+      return rows.map((row) => row.payload)
+    },
+    async days() {
+      const rows = await db
+        .select('chat_journal', { scope })
+        .groupBy('day')
+        .orderBy('day')
+        .execute()
+      return rows.map((row) => row.day)
+    },
+    async mutate(day: string, fn: (row: Payload) => Payload | null | void) {
+      return transact(async () => {
+        const changes: Array<{ id: number; day: string; at: number; payload: Payload }> = []
+        await db.withTransaction(async (tx) => {
+          for (const row of await tx.get('chat_journal', { scope, day })) {
+            const next = fn(row.payload)
+            if (!next || next === row.payload) continue
+            const patch = { at: Number(next.t) || 0, payload: next }
+            await tx.set('chat_journal', { scope, id: row.id }, patch)
+            changes.push({ ...row, ...patch })
+          }
+        })
+        changes.forEach(publish)
+        return changes.length
+      })
+    },
+    clear() {
+      return transact(async () => {
+        await db.remove('chat_journal', { scope })
+        days.clear()
+      })
+    },
+    remove(day: string) {
+      return transact(async () => {
+        await db.withTransaction(async (tx) => {
+          await tx.upsert('chat_journal_day_import', [{ scope, day }])
+          await tx.remove('chat_journal', { scope, day })
+        })
+        days.delete(day)
+      })
+    },
+  }
+}
+
+const ledgers = new WeakMap<Database, Map<string, Promise<MessageLog>>>()
+export function messageLogOf(db: Database, scope: string, directory: string) {
+  let scopes = ledgers.get(db)
+  if (!scopes) ledgers.set(db, (scopes = new Map()))
+  let pending = scopes.get(scope)
+  if (!pending) {
+    pending = openMessageLog(db, scope, directory)
+      .then((store) => {
+        let views = snapshots.get(db)
+        if (!views) snapshots.set(db, (views = new Map()))
+        views.set(scope, store)
+        return store
+      })
+      .catch((error) => {
+        scopes.delete(scope)
+        throw error
+      })
+    scopes.set(scope, pending)
+  }
+  return pending
+}
+
+const snapshots = new WeakMap<Database, Map<string, MessageLog>>()
+export function journalSnapshot(db: Database | null, scope: string) {
+  return db && snapshots.get(db)?.get(scope)
+}

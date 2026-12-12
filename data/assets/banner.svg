@@ -1,0 +1,526 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="320" viewBox="0 0 1040 320" role="img" aria-label="Aurabot · 大肥鱼">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#12141c"/>
+      <stop offset="0.55" stop-color="#1b2140"/>
+      <stop offset="1" stop-color="#233a6b"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.72" cy="0.35" r="0.75">
+      <stop offset="0" stop-color="#6ea8ff" stop-opacity="0.38"/>
+      <stop offset="1" stop-color="#6ea8ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sea" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#8fd3ff"/>
+      <stop offset="0.5" stop-color="#7ea9ff"/>
+      <stop offset="1" stop-color="#c39cff"/>
+    </linearGradient>
+  </defs>
+  <rect width="1040" height="320" rx="18" fill="url(#bg)"/>
+  <rect width="1040" height="320" rx="18" fill="url(#glow)"/>
+  <g transform="translate(-173 0)" opacity="0.16" fill="#ffffff">
+    <circle cx="1050" cy="70" r="3"/><circle cx="1110" cy="140" r="2"/><circle cx="980" cy="220" r="2.5"/>
+    <circle cx="1130" cy="250" r="2"/><circle cx="900" cy="60" r="2"/><circle cx="760" cy="250" r="2"/>
+  </g>
+  <defs>
+    <linearGradient id="portrait-edges">
+      <stop offset="0" stop-color="white" stop-opacity="0"/>
+      <stop offset="0.10" stop-color="white"/>
+      <stop offset="0.90" stop-color="white"/>
+      <stop offset="1" stop-color="white" stop-opacity="0"/>
+    </linearGradient>
+    <mask id="portrait-mask" maskUnits="userSpaceOnUse" x="622" y="20" width="274.8" height="300">
+      <rect x="622" y="20" width="274.8" height="300" fill="url(#portrait-edges)"/>
+    </mask>
+  </defs>
+  <g mask="url(#portrait-mask)">
+    <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" x="622" y="20" width="274.8" height="300" viewBox="0 0 687 750" stroke-linecap="round" stroke-linejoin="round" role="img" aria-labelledby="name">
+      <title id="name">蓝发女仆 · 透明底</title>
+      <defs>
+        <linearGradient id="back" gradientUnits="userSpaceOnUse" x1="0" y1="436" x2="0" y2="767">
+          <stop offset="0%" stop-color="#3f4770"/>
+          <stop offset="36%" stop-color="#586595"/>
+          <stop offset="69%" stop-color="#596a9c"/>
+          <stop offset="100%" stop-color="#658bbb"/>
+        </linearGradient>
+        <linearGradient id="backLight" gradientUnits="userSpaceOnUse" x1="0" y1="580" x2="0" y2="753">
+          <stop offset="0%" stop-color="#617aad"/>
+          <stop offset="100%" stop-color="#7ba7cf"/>
+        </linearGradient>
+        <linearGradient id="ringlet" gradientUnits="userSpaceOnUse" x1="0" y1="532" x2="0" y2="682">
+          <stop offset="0%" stop-color="#465986"/>
+          <stop offset="14%" stop-color="#5978a5"/>
+          <stop offset="35%" stop-color="#709ac6"/>
+          <stop offset="74%" stop-color="#77a5cb"/>
+          <stop offset="100%" stop-color="#759fca"/>
+        </linearGradient>
+        <linearGradient id="lock" gradientUnits="userSpaceOnUse" x1="0" y1="134" x2="0" y2="540">
+          <stop offset="0%" stop-color="#566494"/>
+          <stop offset="38%" stop-color="#596998"/>
+          <stop offset="71%" stop-color="#59699a"/>
+          <stop offset="83%" stop-color="#6178a9"/>
+          <stop offset="100%" stop-color="#7193ba"/>
+        </linearGradient>
+        <linearGradient id="fringe" gradientUnits="userSpaceOnUse" x1="0" y1="130" x2="0" y2="459">
+          <stop offset="0%" stop-color="#566493"/>
+          <stop offset="43%" stop-color="#576796"/>
+          <stop offset="61%" stop-color="#5c6a9a"/>
+          <stop offset="73%" stop-color="#6a7aa8"/>
+          <stop offset="87%" stop-color="#7d8db1"/>
+          <stop offset="100%" stop-color="#9299b9"/>
+        </linearGradient>
+        <linearGradient id="outerInk" gradientUnits="userSpaceOnUse" x1="0" y1="125" x2="0" y2="535">
+          <stop offset="0%" stop-color="#161527"/>
+          <stop offset="43%" stop-color="#191c35"/>
+          <stop offset="82%" stop-color="#151832"/>
+          <stop offset="100%" stop-color="#222849"/>
+        </linearGradient>
+        <linearGradient id="edge" gradientUnits="userSpaceOnUse" x1="0" y1="180" x2="0" y2="535">
+          <stop offset="0%" stop-color="#273459"/>
+          <stop offset="50%" stop-color="#304174"/>
+          <stop offset="77%" stop-color="#242c4e"/>
+          <stop offset="100%" stop-color="#151a33"/>
+        </linearGradient>
+        <linearGradient id="sheen" gradientUnits="userSpaceOnUse" x1="88" y1="259" x2="84" y2="460">
+          <stop offset="0%" stop-color="#7996c4"/>
+          <stop offset="57%" stop-color="#788cbb"/>
+          <stop offset="100%" stop-color="#576995"/>
+        </linearGradient>
+        <linearGradient id="lace" gradientUnits="userSpaceOnUse" x1="0" y1="53" x2="0" y2="295">
+          <stop offset="0%" stop-color="#faf7f6"/>
+          <stop offset="65%" stop-color="#fcf8f6"/>
+          <stop offset="100%" stop-color="#f9f5f4"/>
+        </linearGradient>
+        <linearGradient id="pleat" gradientUnits="userSpaceOnUse" x1="0" y1="90" x2="0" y2="272">
+          <stop offset="0%" stop-color="#cec9ce"/>
+          <stop offset="50%" stop-color="#e5dfe1"/>
+          <stop offset="100%" stop-color="#d4cfd3"/>
+        </linearGradient>
+        <linearGradient id="sideRibbon" gradientUnits="userSpaceOnUse" x1="0" y1="303" x2="0" y2="469">
+          <stop offset="0%" stop-color="#46527b"/>
+          <stop offset="35%" stop-color="#343757"/>
+          <stop offset="65%" stop-color="#44496d"/>
+          <stop offset="100%" stop-color="#484b6f"/>
+        </linearGradient>
+        <linearGradient id="blueBow" gradientUnits="userSpaceOnUse" x1="0" y1="301" x2="0" y2="372">
+          <stop offset="0%" stop-color="#7aabd3"/>
+          <stop offset="56%" stop-color="#77a6ce"/>
+          <stop offset="100%" stop-color="#517ba7"/>
+        </linearGradient>
+        <linearGradient id="suit" gradientUnits="userSpaceOnUse" x1="0" y1="565" x2="0" y2="757">
+          <stop offset="0%" stop-color="#2d2d43"/>
+          <stop offset="29%" stop-color="#434564"/>
+          <stop offset="56%" stop-color="#393a5a"/>
+          <stop offset="77%" stop-color="#282841"/>
+          <stop offset="100%" stop-color="#40405f"/>
+        </linearGradient>
+        <linearGradient id="cuff" gradientUnits="userSpaceOnUse" x1="0" y1="624" x2="0" y2="714">
+          <stop offset="0%" stop-color="#26253c"/>
+          <stop offset="46%" stop-color="#434361"/>
+          <stop offset="100%" stop-color="#32334e"/>
+        </linearGradient>
+        <linearGradient id="apron" gradientUnits="userSpaceOnUse" x1="0" y1="678" x2="0" y2="753">
+          <stop offset="0%" stop-color="#dcd6dd"/>
+          <stop offset="37%" stop-color="#f8f4f2"/>
+          <stop offset="100%" stop-color="#fbf7f5"/>
+        </linearGradient>
+        <linearGradient id="ruching" gradientUnits="userSpaceOnUse" x1="0" y1="568" x2="0" y2="673">
+          <stop offset="0%" stop-color="#cbc3d0"/>
+          <stop offset="22%" stop-color="#d7cfda"/>
+          <stop offset="27%" stop-color="#fbf7f7"/>
+          <stop offset="82%" stop-color="#faf6f6"/>
+          <stop offset="92%" stop-color="#e9e5e8"/>
+          <stop offset="100%" stop-color="#d4cfd9"/>
+        </linearGradient>
+        <linearGradient id="choker" gradientUnits="userSpaceOnUse" x1="0" y1="574" x2="0" y2="641">
+          <stop offset="0%" stop-color="#353652"/>
+          <stop offset="40%" stop-color="#3f4262"/>
+          <stop offset="59%" stop-color="#292941"/>
+          <stop offset="100%" stop-color="#454762"/>
+        </linearGradient>
+        <linearGradient id="gem" gradientUnits="userSpaceOnUse" x1="315" y1="583" x2="315" y2="604">
+          <stop offset="0%" stop-color="#e1e3f0"/>
+          <stop offset="43%" stop-color="#8cbae7"/>
+          <stop offset="68%" stop-color="#5b91c6"/>
+          <stop offset="100%" stop-color="#46699c"/>
+        </linearGradient>
+        <radialGradient id="skin" gradientUnits="userSpaceOnUse" cx="314" cy="456" r="200">
+          <stop offset="0%" stop-color="#fcece2"/>
+          <stop offset="67%" stop-color="#ffece2"/>
+          <stop offset="90%" stop-color="#fce7df"/>
+          <stop offset="100%" stop-color="#f8d2c9"/>
+        </radialGradient>
+        <linearGradient id="hand" gradientUnits="userSpaceOnUse" x1="0" y1="636" x2="2" y2="698">
+          <stop offset="0%" stop-color="#ffede3"/>
+          <stop offset="77%" stop-color="#ffece2"/>
+          <stop offset="90%" stop-color="#fddfd5"/>
+          <stop offset="100%" stop-color="#eab3a6"/>
+        </linearGradient>
+        <radialGradient id="rouge" >
+          <stop offset="0%" stop-color="#ffc6bd"/>
+          <stop offset="48%" stop-color="#fdc9c1"/>
+          <stop offset="75%" stop-color="#ffc7c0" stop-opacity="0.82"/>
+          <stop offset="89%" stop-color="#ffc8bf" stop-opacity="0.4"/>
+          <stop offset="100%" stop-color="#ffd0c9" stop-opacity="0"/>
+        </radialGradient>
+        <linearGradient id="eyes" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#404369"/>
+          <stop offset="39%" stop-color="#41486f"/>
+          <stop offset="65%" stop-color="#343e67"/>
+          <stop offset="100%" stop-color="#688cb5"/>
+        </linearGradient>
+        <linearGradient id="eyeliner" gradientUnits="userSpaceOnUse" x1="0" y1="400" x2="0" y2="486">
+          <stop offset="0%" stop-color="#201b2c"/>
+          <stop offset="30%" stop-color="#211d2d"/>
+          <stop offset="57%" stop-color="#301f25"/>
+          <stop offset="82%" stop-color="#542d2c"/>
+          <stop offset="100%" stop-color="#754240"/>
+        </linearGradient>
+        <linearGradient id="lashL" gradientUnits="userSpaceOnUse" x1="168" y1="434" x2="248" y2="419">
+          <stop offset="0%" stop-color="#221d2c"/>
+          <stop offset="60%" stop-color="#201d2c"/>
+          <stop offset="85%" stop-color="#402632"/>
+          <stop offset="100%" stop-color="#803d43"/>
+        </linearGradient>
+        <linearGradient id="lashR" gradientUnits="userSpaceOnUse" x1="364" y1="415" x2="457" y2="404">
+          <stop offset="0%" stop-color="#9e4a50"/>
+          <stop offset="18%" stop-color="#42262e"/>
+          <stop offset="45%" stop-color="#201c29"/>
+          <stop offset="100%" stop-color="#221b29"/>
+        </linearGradient>
+        <linearGradient id="lip" gradientUnits="userSpaceOnUse" x1="0" y1="515" x2="0" y2="560">
+          <stop offset="0%" stop-color="#924a4c"/>
+          <stop offset="62%" stop-color="#ae7063"/>
+          <stop offset="100%" stop-color="#e9b8a7"/>
+        </linearGradient>
+        <linearGradient id="tongue" gradientUnits="userSpaceOnUse" x1="0" y1="514" x2="0" y2="558">
+          <stop offset="0%" stop-color="#ef9f96"/>
+          <stop offset="24%" stop-color="#fdb4aa"/>
+          <stop offset="100%" stop-color="#ffbaae"/>
+        </linearGradient>
+        <clipPath id="cheek-contour"><path d="M145 454C132 411 140 275 207 241L435 247Q514 363 480 486C481 510 478 526 457 542C429 562 373 577 318 582C246 583 190 566 169 552Q160 544 156 521Q154 492 145 454Z"/></clipPath>
+        <clipPath id="iris-clip">
+          <ellipse rx="34" ry="40"/>
+        </clipPath>
+        <linearGradient id="white" gradientUnits="userSpaceOnUse" x1="0" y1="414" x2="0" y2="483">
+          <stop offset="0%" stop-color="#e7dfdf"/>
+          <stop offset="31%" stop-color="#fffefe"/>
+          <stop offset="65%" stop-color="#ffffff"/>
+          <stop offset="100%" stop-color="#fffefd"/>
+        </linearGradient>
+        <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#7894c5"/>
+          <stop offset="1" stop-color="#92c3e4"/>
+        </linearGradient>
+        <g id="iris">
+          <ellipse rx="34" ry="40" fill="url(#eyes)"/>
+          <g clip-path="url(#iris-clip)">
+            <ellipse cy="23" rx="30" ry="26" fill="url(#sky)"/>
+            <ellipse cx="2" cy="30" rx="15" ry="12" fill="#acd8f2"/>
+            <ellipse cy="1" rx="8.7" ry="12" fill="#303761"/>
+          </g>
+          <ellipse rx="34" ry="40" stroke="#22243d" stroke-width="2.5" fill="none"/>
+          <ellipse cx="-14" cy="-23" rx="10.5" ry="11" fill="#fffdfb"/>
+          <circle cx="4" cy="-28" r="3.2" fill="#fff"/>
+        </g>
+        <clipPath id="hairline"><path clip-rule="evenodd" d="M287 135Q302 133 320 133C342 125 365 130 398 142C482 176 531 244 558 327C578 392 580 482 543 511Q555 489 551 458Q539 511 501 533L512 516C493 532 469 539 447 540Q467 530 475 508C461 519 444 524 432 520C456 511 477 474 478 440L469 413C438 396 397 349 370 294C371 355 356 416 333 435Q342 406 340 370Q335 397 322 422Q331 438 343 446Q326 446 311 435L306 441L316 453Q307 453 296 448Q285 456 272 457L281 445Q253 422 239 399Q246 427 258 445C231 428 210 370 209 310Q171 374 163 438Q155 428 154 404Q146 429 143 451C144 472 156 505 176 512Q164 513 151 505Q163 529 181 533Q152 540 119 520L135 536Q92 522 72 469Q70 502 81 519Q59 506 52 460C13 432 14 350 90 252C136 176 224 121 287 135Z M52 438Q50 383 69 329C48 363 25 412 52 438Z"/></clipPath>
+        <linearGradient id="neck-shadow" gradientUnits="userSpaceOnUse" x1="0" y1="601" x2="0" y2="624">
+          <stop offset="0%" stop-color="#c97874"/>
+          <stop offset="100%" stop-color="#fbe0d6" stop-opacity="0"/>
+        </linearGradient>
+      </defs>
+      <g id="long-hair" inkscape:groupmode="layer" inkscape:label="后发 · 长发与散开的发梢">
+        <title>后发 · 长发与散开的发梢</title>
+        <path fill="url(#back)" stroke="#111322" stroke-width="3.8" fill-rule="evenodd" d="M56 420C58 490 51 529 26 557Q13 571 -7 585L-7 624C-2 603 21 602 43 587Q31 627 10 650Q0 648 -7 631L-7 764H696V626L692 559C674 534 655 517 649 477L618 295Q604 250 583 224L175 212Z M644 544C658 559 677 564 681 575C687 592 678 606 666 609C655 593 648 568 644 544Z"/>
+        <path fill="#404a77" d="M54 442L549 366L635 437L647 477Q649 495 659 513L619 501Q600 493 591 484Q595 520 587 544Q584 526 580 510L565 544L541 527L466 602L437 553L207 630L161 587L108 547L83 565Q78 520 58 517L41 541Q59 502 54 442Z"/>
+        <path fill="#31385d" d="M99 439L571 393L540 492L467 534L439 572L384 565L243 623L209 594L167 550L123 548Z"/>
+        <path fill="#566797" d="M40 588Q65 571 77 535Q72 569 42 589M8 656Q32 651 60 620Q44 646 10 660Z"/>
+        <path fill="#414c79" d="M28 649Q49 637 74 598Q54 638 8 662L27 650M565 455C567 532 527 574 530 602Q546 590 552 567Q548 590 555 607C554 541 581 524 572 456Z"/>
+        <path fill="#445784" d="M0 719L34 693L12 733L9 754H-3Z M92 750Q102 727 124 705L144 701Q133 723 130 751ZM608 637Q630 664 640 701Q605 671 599 630Z"/>
+        <path fill="url(#backLight)" d="M-5 707C6 696 28 690 47 683Q10 708 -5 724Z M45 690C67 678 84 661 98 632Q93 657 71 674Q58 686 45 690Z M-4 751L9 718Q11 741 17 756ZM16 754Q20 710 52 687L81 665Q61 699 64 732Q75 707 87 698Q77 719 76 742L105 711Q94 732 96 755Z M542 744L565 758Q560 726 546 686Q576 710 590 739Q586 716 573 693Q591 704 606 727Q603 689 587 662C605 681 623 686 641 702Q634 677 615 650Q636 669 658 718C671 677 660 647 653 633Q674 648 693 677L696 754H536Z"/>
+        <path fill="#85aad2" d="M641 657Q659 673 656 691Q653 677 641 657M83 656L72 673L56 684Q74 666 83 656Z"/>
+        <path fill="#28365e" d="M49 492Q42 537 22 558Q42 542 61 512L64 498Q57 500 49 492M32 595C57 581 70 565 77 533Q68 565 33 590Z M1 646Q9 652 17 646C30 643 53 627 69 599C53 630 28 650 7 655L13 652Z"/>
+        <path fill="#344673" d="M-3 723C29 681 89 687 104 614C94 687 34 680 0 728Z M68 755C74 721 108 704 118 683C113 705 79 717 71 755Z M105 734L106 758L102 757ZM603 500L588 510C589 585 588 609 618 664C603 645 595 614 590 582Q595 652 641 705C632 680 610 653 604 636Q620 653 637 659Q601 641 596 612Q586 577 591 484Z"/>
+        <path fill="#303e69" d="M615 491C614 547 635 584 667 611Q649 595 641 579Q663 607 669 611Q635 586 623 544Q616 524 617 501Q626 535 654 555C627 528 624 518 619 497Z M549 585C555 682 641 681 664 758L668 758C648 685 562 683 549 585ZM544 684C573 706 589 739 590 758L593 758Q588 723 544 684"/>
+        <path fill="#3d507d" stroke="#1d2546" stroke-width="2" d="M522 586Q554 591 556 520C567 538 569 592 544 610L506 640L468 606Z"/>
+        <path fill="#536596" stroke="#232c4e" stroke-width="1.8" d="M498 597C541 607 579 571 567 455C578 490 597 584 534 607Q516 615 493 613Z"/>
+        <path fill="#485888" d="M570 467C579 528 561 566 550 575Q570 551 564 532Q558 568 531 590C558 584 574 535 575 515Z"/>
+        <path fill="#3e4c78" d="M104 553L96 616Q116 624 134 618L148 586Z"/>
+        <path fill="#58699a" stroke="#222c4b" stroke-width="1.8" d="M91 468C98 534 70 612 138 611L142 603C88 595 112 526 118 484Z"/>
+      </g>
+      <g id="bonnet" inkscape:groupmode="layer" inkscape:label="女仆发带 · 荷叶边与垂带">
+        <title>女仆发带 · 荷叶边与垂带</title>
+        <g id="ribbon-tails" inkscape:label="两侧系带">
+          <title>两侧系带</title>
+          <path fill="url(#sideRibbon)" stroke="#131424" stroke-width="3.4" d="M29 402Q10 423 -6 447L-6 501L69 472L71 365L51 383L49 362L43 380L42 390Z"/>
+          <path fill="#363859" d="M11 475Q19 458 30 425L44 461L27 482Z"/>
+          <path fill="#a7adc9" stroke="#191927" stroke-width="3.2" d="M-5 482Q6 481 17 467Q36 467 51 455L64 486C56 503 29 510 27 500Q13 510 -5 510Z"/>
+          <path fill="#848da9" d="M34 465L50 458L58 489Q50 486 50 480L47 484L45 469L40 477L40 465Z"/>
+          <path fill="url(#sideRibbon)" stroke="#181929" stroke-width="3.8" d="M574 319C610 326 662 383 692 417L692 464L558 427L541 348Z"/>
+          <path fill="#363854" d="M560 332L577 339L620 349L636 365Q621 360 602 365L594 382L588 378Q587 396 605 419C594 416 572 402 564 391Z"/>
+          <path fill="#535a83" d="M627 352L681 408L658 399L661 397L647 389L649 388L636 377Z"/>
+          <path fill="#aab3ca" stroke="#161826" stroke-width="3.2" d="M567 395Q588 419 604 422Q620 434 642 432Q668 448 693 447L693 475Q679 477 665 471C668 480 647 482 627 468C627 477 605 471 594 458Q580 464 566 438Z"/>
+          <path fill="#919bb9" d="M569 400Q593 421 604 424Q619 436 642 434Q668 448 690 449L693 457L644 443L648 446L626 435L596 425L592 441L586 435L583 450Q571 445 569 400Z"/>
+        </g>
+        <g id="gathered-lace" inkscape:label="顶部褶边">
+          <title>顶部褶边</title>
+          <path fill="url(#lace)" stroke="#17151a" stroke-width="4" d="M59 313C38 311 50 246 63 254L68 244C51 243 66 204 81 202C83 183 105 157 114 170Q116 165 122 162C105 149 174 91 179 116L192 108C181 90 260 54 263 78Q284 67 315 72L315 64C317 49 370 46 392 65C398 69 394 72 393 78Q408 77 425 86C426 55 511 101 496 121L491 123Q497 131 505 134C509 107 580 169 558 187L553 190Q555 198 560 202C579 185 600 241 593 262Q592 268 584 267L584 281Q600 279 590 317L541 312L374 191L204 206L79 322Z"/>
+          <path fill="url(#pleat)" d="M49 281Q54 284 67 280L89 260L61 254L69 244L100 248L94 237L109 239L115 230Q95 222 93 211L102 216Q105 201 114 205L131 222L145 207Q127 186 113 172L123 164Q130 179 147 181L130 171L168 181L161 166L160 150Q166 144 176 160L185 154L188 138L179 118L193 109Q202 134 219 135L237 125L237 110Q245 111 248 126L262 122L263 94L276 123L304 119Q313 96 313 74Q316 99 328 119L341 118L345 102L347 119L370 122Q387 92 392 78L388 125L402 131Q420 101 426 85L421 136L435 141L440 130L441 145L460 155Q481 140 490 121Q493 132 505 136L483 174L494 185L507 174L502 198Q531 213 554 188L561 204L536 209Q517 215 511 212L519 229L538 216Q538 225 526 229L530 240L555 238Q558 245 541 255L544 262Q560 269 582 267L582 281L553 286L556 308L548 316L375 211L206 210L61 311Q51 307 49 281Z"/>
+          <path fill="#b3adb4" d="M115 173Q128 184 133 199ZM185 134L193 151L188 153ZM307 118Q312 96 312 78Q316 99 307 118M319 99L326 117L323 117ZM389 88L375 123L371 123ZM408 128L424 94L421 112L420 106L410 131ZM422 114L421 137L418 135ZM473 148L484 134L470 155ZM517 206Q532 206 539 197Q535 204 519 210Z M540 247Q550 248 554 243L545 251Z"/>
+          <path fill="#ccc8cc" d="M65 253L69 245L87 256Z M98 216L108 219L106 224Z M165 166L164 150L173 166ZM238 127L238 113L244 125ZM380 114L386 99L385 123ZM455 162L472 146L466 164Z"/>
+          <path fill="none" stroke="#231f27" stroke-width="2.9" d="M62 255Q69 257 68 244M111 167L116 172M178 117L192 108M314 62L315 73M393 77L391 81M491 122Q495 131 505 135M557 186Q551 187 553 192L559 203L565 201M584 267Q582 275 584 281"/>
+          <path fill="#aca6b0" stroke="#201d25" stroke-width="2" d="M491 123Q495 121 506 129L504 134Q497 131 491 123Z M553 191L557 187Q562 188 566 200L560 203Z"/>
+        </g>
+        <path fill="#f9f7f8" stroke="#191825" stroke-width="3" d="M139 196C221 114 302 107 375 121C459 136 537 205 561 304L557 342L490 261L335 162L207 180Z"/>
+        <path fill="#dfdce1" d="M198 158C247 119 351 105 422 137Q328 109 253 135ZM522 221Q551 265 559 302L553 310Q543 260 522 221Z"/>
+        <g id="cowlick" inkscape:label="翘发">
+          <title>翘发</title>
+          <path fill="#566393" stroke="#161721" stroke-width="4.5" d="M111 86C119 43 200 -8 252 13C285 25 297 62 277 98C276 54 240 33 203 36C165 38 126 57 111 86Z"/>
+          <path fill="#465177" d="M116 74C132 38 207 -6 252 16Q200 2 153 42Q127 60 116 74M261 24Q297 50 279 90L275 68L282 75Q285 43 261 24Z"/>
+          <path fill="#6976a3" d="M141 50Q154 36 180 25Q155 40 147 50Z"/>
+        </g>
+      </g>
+      <g id="dress" inkscape:groupmode="layer" inkscape:label="裙装">
+        <title>裙装</title>
+        <g id="skirt" inkscape:label="裙摆和围裙">
+          <title>裙摆和围裙</title>
+          <path fill="#c1bccc" stroke="#161522" stroke-width="3.6" d="M458 675Q524 697 551 712Q549 727 540 746L527 749L451 701Z"/>
+          <path fill="url(#suit)" stroke="#141523" stroke-width="3.3" d="M115 759L137 738Q140 723 154 708L196 596Q210 586 228 578L425 578L483 678Q506 699 519 725L548 754Z"/>
+          <path fill="#282940" d="M132 744Q146 727 166 722Q150 723 143 728L162 704L211 680L209 731L203 747L193 745L184 754L190 733L173 750L157 754Q177 731 193 720L170 726L182 719Q148 729 132 744M421 695L465 694L500 707Q512 714 516 724L501 717L512 727Q496 722 476 722L463 716L475 726L458 721L492 753Q469 744 444 724L447 755L431 749Z"/>
+          <path fill="#4b4968" d="M124 751Q142 740 156 736L136 752ZM483 728Q506 724 540 748L530 752L509 742L513 748Z"/>
+          <path fill="#fbf7f6" stroke="#201d2a" stroke-width="2.6" d="M191 756Q190 748 198 747L198 735L195 736Q195 715 210 716Q210 701 225 690L250 696L395 690L411 689Q414 696 429 701L433 718Q445 714 444 737L441 737L444 747Q451 749 449 756Z"/>
+          <path fill="#d3cdd3" d="M210 716Q213 699 226 691L242 698L229 717Q223 704 212 714L225 718L221 727Q219 719 210 716M198 736Q206 733 221 736L219 750L199 747L205 745L206 738L200 741Z M404 701L412 691L429 702L431 713L417 706L425 716L434 718Q419 719 421 733L428 732L422 737L435 745L421 743L422 752H406Z"/>
+          <path fill="url(#apron)" stroke="#a39ca8" stroke-width="1.4" d="M215 756Q219 723 236 699Q242 692 253 694Q328 709 394 693C407 694 421 724 423 756Z"/>
+          <path fill="#d7d4d8" d="M224 715Q236 686 248 695Q234 697 244 733Q236 725 234 705ZM246 695L268 699L266 708Q277 725 301 737Q275 730 246 695M273 704L306 714Q288 712 273 704M326 715L366 701Q352 712 326 715M327 739Q357 725 366 704L361 700L391 696Q369 723 327 739M387 695Q403 692 411 713L404 706L394 737Q399 701 387 695Z"/>
+          <path fill="none" stroke="#b2aeb8" stroke-width="1.2" d="M251 701Q267 721 293 734M384 701Q378 710 354 725M211 716L224 720M417 717L432 718"/>
+        </g>
+        <path fill="url(#suit)" stroke="#1b1b2c" stroke-width="2.6" d="M141 653Q165 628 208 594L219 642L173 683Z M410 604L437 583Q475 605 491 647L477 679L418 662Z"/>
+        <g id="bodice" inkscape:label="肩褶与胸前排扣">
+          <title>肩褶与胸前排扣</title>
+          <path fill="url(#ruching)" stroke="#241e2b" stroke-width="2.7" d="M210 557Q199 608 209 608Q212 613 207 614Q205 633 215 633L214 642L246 669L276 565Z M366 562L398 561L424 552Q445 559 438 599Q436 603 433 602L432 606Q438 616 429 627Q428 631 424 630L427 646L392 671Z"/>
+          <path fill="#d7cfd7" d="M206 584L208 568L270 576L265 608L236 593L231 627L236 615L230 616L229 638L219 633L229 631L231 614L218 607L232 607L234 599Q225 588 206 584M376 571L397 571L404 575Q417 563 434 563L438 577Q418 578 404 591L405 602L419 600L407 606L426 606L406 612L405 625L417 630L401 629L403 607L400 591L387 599Z"/>
+          <path fill="none" stroke="#b4abb9" stroke-width="1.1" d="M243 579Q230 590 232 638M400 574Q407 598 403 635"/>
+          <path fill="url(#suit)" stroke="#252337" stroke-width="2.5" d="M256 590Q233 629 233 653L235 695Q323 711 400 695L403 650Q402 636 384 590L359 604L269 606Z"/>
+          <path fill="#ffebdd" stroke="#392f3b" stroke-width="1.7" d="M272 578L366 576L381 633L251 638Z"/>
+          <path fill="url(#neck-shadow)" d="M283 585Q313 645 335 591Z"/>
+          <path fill="#fdf8f5" stroke="#453641" stroke-width="1.4" d="M255 629Q265 626 272 629Q280 624 287 629L300 629Q305 623 312 627Q319 623 325 628Q337 624 343 626Q351 621 358 624Q365 619 372 622L378 621Q392 655 378 671Q318 678 256 672Q241 661 255 629Z"/>
+          <path fill="#e0dbe0" d="M249 658L269 658Q284 663 303 664L326 664Q354 658 383 656L378 671Q315 678 256 672Z"/>
+          <path fill="#d4ced8" d="M259 661L266 661L267 673L258 671ZM291 665L304 666L302 673L293 673ZM338 665L381 659L376 670L339 674Z"/>
+          <path fill="none" stroke="#b5aeb8" stroke-width="1.2" d="M253 637Q260 633 266 636Q272 631 279 635M352 631Q357 626 363 630Q368 626 381 629M363 631L365 637M266 637L266 642M289 641L292 673M337 641L335 648L334 674M302 631L302 674M323 629L323 673M363 660L361 672M267 663L267 671"/>
+          <path fill="none" stroke="#201f30" stroke-width="2.3" d="M248 649Q247 670 258 672Q310 678 375 672Q382 671 384 655"/>
+          <ellipse cx="313" cy="635" rx="4.7" ry="4.4" fill="#39343e"/>
+          <ellipse cx="313" cy="636" rx="3.3" ry="2.8" fill="#26232e"/>
+          <ellipse cx="313" cy="650" rx="4.7" ry="4.4" fill="#39343e"/>
+          <ellipse cx="313" cy="651" rx="3.3" ry="2.8" fill="#26232e"/>
+          <ellipse cx="313" cy="666" rx="4.7" ry="4.4" fill="#39343e"/>
+          <ellipse cx="313" cy="667" rx="3.3" ry="2.8" fill="#26232e"/>
+          <path fill="#40405f" stroke="#26243b" stroke-width="2.1" d="M235 668Q249 668 260 672Q316 678 371 672L400 668L403 694Q326 712 235 695Z"/>
+          <path fill="none" stroke="#302e48" stroke-width="1.7" d="M275 674L275 700M357 675L357 701M246 671L245 696M391 671L392 695"/>
+          <ellipse cx="285.5" cy="682" rx="4.8" ry="5" fill="#c6a991" stroke="#675260" stroke-width="0.8"/>
+          <ellipse cx="284.7" cy="681.2" rx="3.1" ry="3" fill="#e7c5ac" opacity="0.4"/>
+          <ellipse cx="285.5" cy="695" rx="4.8" ry="5" fill="#c6a991" stroke="#675260" stroke-width="0.8"/>
+          <ellipse cx="284.7" cy="694.2" rx="3.1" ry="3" fill="#e7c5ac" opacity="0.4"/>
+          <ellipse cx="342.5" cy="682" rx="4.8" ry="5" fill="#c6a991" stroke="#675260" stroke-width="0.8"/>
+          <ellipse cx="341.7" cy="681.2" rx="3.1" ry="3" fill="#e7c5ac" opacity="0.4"/>
+          <ellipse cx="342.5" cy="695" rx="4.8" ry="5" fill="#c6a991" stroke="#675260" stroke-width="0.8"/>
+          <ellipse cx="341.7" cy="694.2" rx="3.1" ry="3" fill="#e7c5ac" opacity="0.4"/>
+        </g>
+      </g>
+      <g id="arms" inkscape:groupmode="layer" inkscape:label="袖子与双手">
+        <title>袖子与双手</title>
+        <g id="left-cuff" inkscape:label="左侧袖口">
+          <title>左侧袖口</title>
+          <path fill="url(#cuff)" stroke="#181625" stroke-width="3.1" d="M189 638C166 638 142 662 145 687C147 709 171 723 193 714Q210 709 221 688L206 642Z"/>
+          <path fill="#2c293f" d="M153 664Q161 649 182 643Q151 669 166 694Q176 708 197 706Q180 716 159 704C143 691 146 676 153 664Z"/>
+          <path fill="#433a50" stroke="#b59b91" stroke-width="1.5" d="M196 640C163 640 153 679 170 700Q183 717 203 707L222 688Z"/>
+          <path fill="#2d273c" d="M198 641Q166 655 173 684Q177 706 206 704L224 686Z"/>
+          <path fill="#f6ebdd" stroke="#51404c" stroke-width="1.5" d="M202 640C162 640 166 705 202 703Q218 702 228 681Z"/>
+          <path fill="none" stroke="#967f80" stroke-width="1" d="M181 647Q163 660 167 681Q170 703 192 707"/>
+          <ellipse cx="167" cy="688" rx="1.3" ry="1.9" fill="#d4c4ad"/>
+          <ellipse cx="171" cy="695" rx="1.3" ry="1.9" fill="#d4c4ad"/>
+          <ellipse cx="178" cy="702" rx="1.3" ry="1.9" fill="#d4c4ad"/>
+          <ellipse cx="163.8" cy="679" rx="1.3" ry="1.9" fill="#d4c4ad"/>
+        </g>
+        <g id="right-cuff" transform="translate(633 -4) scale(-1 1)" inkscape:label="右侧袖口">
+          <title>右侧袖口</title>
+          <path fill="url(#cuff)" stroke="#181625" stroke-width="3.1" d="M189 638C152 635 134 658 138 687C141 711 169 723 193 714Q210 709 221 688L206 642Z"/>
+          <path fill="#2c293f" d="M147 667Q155 649 182 643Q151 669 166 694Q176 708 197 706Q180 716 154 704C139 691 140 677 147 667Z"/>
+          <path fill="#433a50" stroke="#b59b91" stroke-width="1.5" d="M196 640C163 640 153 679 170 700Q183 717 203 707L222 688Z"/>
+          <path fill="#2d273c" d="M198 641Q166 655 173 684Q177 706 206 704L224 686Z"/>
+          <path fill="#f6ebdd" stroke="#51404c" stroke-width="1.5" d="M202 640C162 640 166 705 202 703Q218 702 228 681Z"/>
+          <path fill="none" stroke="#967f80" stroke-width="1" d="M181 647Q163 660 167 681Q170 703 192 707"/>
+          <ellipse cx="167" cy="688" rx="1.3" ry="1.9" fill="#d4c4ad"/>
+          <ellipse cx="171" cy="695" rx="1.3" ry="1.9" fill="#d4c4ad"/>
+          <ellipse cx="178" cy="702" rx="1.3" ry="1.9" fill="#d4c4ad"/>
+          <ellipse cx="163.8" cy="679" rx="1.3" ry="1.9" fill="#d4c4ad"/>
+        </g>
+        <g id="hands" inkscape:label="手">
+          <title>手</title>
+          <path fill="url(#hand)" stroke="#34202b" stroke-width="2.5" d="M192 643C212 634 234 648 233 668C232 684 216 699 200 697C182 695 174 680 179 661Q182 648 192 643Z"/>
+          <path fill="#e6ac9f" d="M182 683Q198 700 222 688Q203 706 182 683Z"/>
+          <path fill="url(#hand)" stroke="#34202b" stroke-width="2.5" d="M421 636C405 638 396 650 398 669C401 685 416 696 434 693Q454 689 453 662C452 644 440 632 421 636Z"/>
+          <path fill="#e4afa2" d="M405 680Q427 697 449 679Q444 690 434 692Q416 696 405 680Z"/>
+        </g>
+      </g>
+      <g id="curls" inkscape:groupmode="layer" inkscape:label="垂在肩前的卷发">
+        <title>垂在肩前的卷发</title>
+        <g id="left-curl" inkscape:label="左侧卷发">
+          <title>左侧卷发</title>
+          <path fill="url(#ringlet)" stroke="#172340" stroke-width="2.5" d="M98 476C110 513 145 523 160 524Q164 556 170 574C185 592 193 613 165 629C164 644 138 650 141 666L132 664Q133 659 136 653Q115 660 124 677Q129 684 139 682C127 693 103 684 96 671Q88 655 105 635Q91 628 93 613C99 631 132 628 136 610C141 590 119 585 104 562Q102 585 121 602Q91 595 91 566Q94 527 87 500Z"/>
+          <path fill="#445483" d="M95 515L143 529L159 534Q160 544 164 557L158 550L169 572Q148 562 137 554L145 568L117 549L124 563L107 554L104 542L101 564L97 551L92 570Q96 538 95 515Z"/>
+          <path fill="#526594" d="M94 525Q98 538 99 544L100 539L108 551L112 539L144 562L119 551Q133 569 137 584L121 569L106 562C105 579 111 592 118 598Q93 590 92 566Z"/>
+          <path fill="#7ca1cb" d="M113 565Q125 568 132 590L114 574Q106 567 106 562Z"/>
+          <path fill="#526a98" d="M157 562Q181 588 166 629Q185 604 157 562M138 611C136 626 110 632 97 622Q118 632 134 620L143 611L144 623L149 616Q147 599 127 569Q137 590 138 611M133 660L150 643L140 661L140 666L133 664Z"/>
+          <path fill="#4a5c8c" d="M118 655Q108 671 121 684Q116 670 124 664L131 654L137 650Q126 653 120 660Z M97 647Q94 668 108 680L99 665L106 674Q101 666 103 659L99 663Z"/>
+          <path fill="#83acd3" opacity="0.72" d="M117 553Q147 577 147 611Q156 599 139 571L144 573Z M107 637Q124 635 131 626Q118 631 107 630Z"/>
+          <path fill="#304369" d="M115 544Q134 564 139 583Q134 572 133 577Q130 567 115 544M130 587Q151 605 149 632Q147 608 139 603Q141 611 132 619Q142 604 130 587M161 580Q175 607 163 632L165 614L168 607ZM128 668Q134 665 145 667L150 659Q153 649 165 632Q145 647 143 665Z"/>
+          <path fill="none" stroke="#1d2b50" stroke-width="1.8" d="M132 664Q138 669 146 666M106 680Q98 672 99 661"/>
+        </g>
+        <g id="right-curl" inkscape:label="右侧卷发">
+          <title>右侧卷发</title>
+          <path fill="url(#ringlet)" stroke="#172342" stroke-width="2.6" d="M479 510Q466 563 458 580C439 604 445 627 467 633C465 653 489 657 483 672Q492 674 496 666L501 670L499 662C522 664 519 692 501 693C536 705 557 667 530 643Q544 637 543 622C535 637 502 636 502 614C501 593 519 590 537 570Q560 545 564 488L550 450Z"/>
+          <path fill="#455380" d="M468 555L478 517L559 469Q551 514 531 537Q524 537 517 544L507 551L511 543L488 557L492 550L464 575Z"/>
+          <path fill="#596a99" d="M558 483Q561 511 539 551Q529 571 517 586Q538 553 539 529L522 554L527 541L507 568L512 554L479 570L494 554L476 564Z"/>
+          <path fill="#75a0cc" d="M480 580Q517 557 532 532C526 556 509 579 500 595Q488 615 489 636C479 617 482 597 504 572L485 584L490 576Z"/>
+          <path fill="#546e99" opacity="0.52" d="M467 590Q455 612 462 629L469 636Q470 623 477 603L468 620Q463 615 467 590M505 593Q482 609 485 639L477 625Q479 654 490 657Q491 663 486 670L495 665L492 654Q476 621 505 593M504 627Q520 641 541 630L531 643Q550 666 532 685Q537 674 534 665Q535 677 520 691Q530 674 508 661Q487 650 487 632L498 643L493 622Z"/>
+          <path fill="#2f4063" d="M484 613Q475 635 487 649Q480 624 498 599Q491 606 484 613M512 584Q533 563 540 540Q534 565 512 584M531 685Q538 677 534 667Q534 674 531 685M489 651Q492 660 502 665Q510 666 514 671Q513 664 501 660Z"/>
+        </g>
+      </g>
+      <g id="face" inkscape:groupmode="layer" inkscape:label="脸颊与表情">
+        <title>脸颊与表情</title>
+        <path fill="url(#skin)" d="M145 454C132 411 140 275 207 241L435 247Q514 363 480 486C481 510 478 526 457 542C429 562 373 577 318 582C246 583 190 566 169 552Q160 544 156 521Q154 492 145 454Z"/>
+        <g id="complexion" clip-path="url(#cheek-contour)" inkscape:label="发影与腮红">
+          <title>发影与腮红</title>
+          <path fill="#edb2a1" opacity="0.42" d="M137 432L153 381L162 439L179 362L212 297L245 369L319 418L356 350L369 279L403 346Q384 336 379 343Q370 373 359 390L338 439Q328 437 322 424L311 441L292 453L272 459L253 434L263 450L246 433L228 405Q217 385 212 351Q205 341 179 391Q166 417 164 447L156 425L146 473Z"/>
+          <path fill="#efae9a" d="M183 365L212 304L210 346Q199 342 183 365ZM321 420L344 362L343 386Q332 403 324 426ZM369 296L392 336Q377 326 370 333Z"/>
+          <path fill="#eac4bd" opacity="0.28" d="M199 352Q209 338 214 371Q221 399 233 414L255 431L271 459L287 455L312 456L311 445L343 447L337 438Q369 378 375 310L393 341L445 394L475 444L514 427L421 252L201 261Z"/>
+          <ellipse cx="190" cy="532" rx="54" ry="43" fill="url(#rouge)" transform="rotate(9 191 532)"/>
+          <ellipse cx="436" cy="516" rx="60" ry="46" fill="url(#rouge)" transform="rotate(-16 436 516)"/>
+          <path fill="#f5b7b0" opacity="0.54" d="M149 480Q169 512 180 514Q171 517 161 512Q163 527 184 535L164 540ZM428 521Q452 531 469 514L445 541L475 532L480 474Z"/>
+        </g>
+        <path fill="none" stroke="#181421" stroke-width="4.3" d="M145 454C132 411 140 275 207 241L435 247Q514 363 480 486C481 510 478 526 457 542C429 562 373 577 318 582C246 583 190 566 169 552Q160 544 156 521Q154 492 145 454Z"/>
+        <path fill="#342136" d="M145 451Q148 475 158 487Q158 495 161 508L157 507Q155 502 153 500Z"/>
+        <g id="smile" inkscape:label="鼻尖与微笑">
+          <title>鼻尖与微笑</title>
+          <ellipse cx="296.4" cy="493.8" rx="0.87" ry="1.32" fill="#b68779" opacity="0.5"/>
+          <path fill="url(#tongue)" d="M287.3 519.8C303 513 301 513.6 318 514Q330 515 334.6 513C346 525 341 554 324 557.5Q304 562 294 547Q287 537 287.3 519.8Z"/>
+          <path fill="#aa5953" d="M287 519Q297 516 304 514Q289 523 292 542Q286 531 287 519Z"/>
+          <path fill="#d97e72" d="M292 540Q291 523 303 517Q292 525 294 545Z"/>
+          <path fill="url(#lip)" d="M286.3 518.9C294 517.2 299 513.2 306 512.9C318 512.3 328 514.4 334.9 511.8C347 525 343.5 555 320 559C340 553.5 344.5 529 334 514.3C326 515.7 318 514 307 515C299 515.5 296 519 288.4 520.6C288.5 538.5 294 551.4 309.6 558.1C289 555 284.6 530 286.3 518.9Z"/>
+        </g>
+      </g>
+      <g id="eye-pair" inkscape:groupmode="layer" inkscape:label="眼睛">
+        <title>眼睛</title>
+        <g id="left-eye" inkscape:label="左侧眼睛">
+          <title>左侧眼睛</title>
+          <path fill="#fff7f0" d="M151 467C161 437 190 393 250 431Q270 482 249 503C235 516 167 512 151 467Z"/>
+          <path fill="url(#white)" d="M154 465C164 439 197 398 249 434C260 452 261 486 248 499Q238 510 207 506C181 504 166 485 154 465Z"/>
+          <path fill="#e5e0e5" d="M200 421L237 422L251 437Q230 428 210 432Z"/>
+          <path fill="#ac8a7e" opacity="0.73" d="M209 404Q225 399 242 414Q226 405 209 404Z"/>
+          <use id="left-iris" xlink:href="#iris" transform="translate(220 464) rotate(-6) scale(.94 .98)"/>
+          <path fill="url(#eyeliner)" d="M146 463C155 464 154 446 167 435Q176 426 189 419L206 424C182 429 160 454 172 487Q162 480 154 470Q152 469 148 469Z"/>
+          <path fill="url(#lashL)" d="M154 439Q160 437 164 434Q169 427 177 422Q166 411 182 418L193 414Q189 402 201 413C222 410 239 419 252 436C220 416 181 428 168 458Q161 456 157 450Q159 443 163 439Z"/>
+        </g>
+        <g id="right-eye" inkscape:label="右侧眼睛">
+          <title>右侧眼睛</title>
+          <path fill="#fff7f0" d="M362 431C378 395 445 392 473 442C469 476 441 497 411 497Q357 499 362 431Z"/>
+          <path fill="#fffefe" d="M365 430C387 398 451 394 469 443Q451 493 414 494C368 497 364 468 365 430Z"/>
+          <path fill="#e1dcdf" d="M363 431C377 421 405 415 418 417L431 407Q391 392 363 431Z"/>
+          <path fill="#ac8779" opacity="0.7" d="M359 408Q369 391 396 388Q372 394 359 408Z"/>
+          <use id="right-iris" xlink:href="#iris" transform="translate(406 450) rotate(-4)"/>
+          <path fill="url(#eyeliner)" d="M439 411C452 412 466 423 473 437L479 441Q474 448 469 450Q464 461 455 469C465 444 442 411 416 409Z"/>
+          <path fill="url(#lashR)" d="M361 433Q363 425 369 417L360 423C378 402 400 390 430 399Q442 390 436 402Q463 414 472 437Q466 444 458 440C434 398 386 406 361 433Z"/>
+        </g>
+      </g>
+      <g id="neck-ribbon" inkscape:groupmode="layer" inkscape:label="领结与胸针">
+        <title>领结与胸针</title>
+        <path fill="#f8f3f6" stroke="#655663" stroke-width="1.5" d="M257 580Q268 578 289 585L290 604Q278 629 257 594Z M344 584L388 573L385 589Q369 612 351 608Z"/>
+        <path fill="#d2c8d5" d="M258 581L278 583L279 604L267 601L269 606L257 593Z M347 583L380 576L389 579Q381 595 354 603Z"/>
+        <path fill="url(#choker)" stroke="#211c30" stroke-width="2.7" d="M302 585L315 599L296 641L272 630Q277 618 286 614L269 596Z M316 600L331 588Q350 611 358 630L334 641Z"/>
+        <path fill="#282945" d="M279 620L307 615L313 598L285 606Z M321 607Q335 619 352 619L336 601Z"/>
+        <path fill="url(#choker)" stroke="#211d31" stroke-width="3" d="M272 576C280 571 303 582 314 585C330 579 349 569 363 575C366 585 364 605 358 615C351 618 329 611 314 602C301 611 282 619 273 616C269 610 268 585 272 576Z"/>
+        <path fill="#292a47" d="M270 583L304 594Q292 596 286 601L306 598L279 614Q302 609 315 600Q333 608 355 613L324 594Q335 594 347 584L320 590L311 586L304 590Z"/>
+        <path fill="#4b4d6d" d="M274 601Q285 608 297 600L275 614Z M329 598L360 598L359 607Q345 599 329 598ZM282 625Q289 623 293 632Z"/>
+        <path fill="#be9d87" stroke="#41282d" stroke-width="2" d="M314.7 579.2L328.5 593.3L316.2 609.6L302 594Z"/>
+        <path fill="url(#gem)" d="M315 583L325 593L316 605L305 594Z"/>
+        <path fill="#9dc4e6" d="M305 594L315 583L315 593Z"/>
+        <path fill="#477cb0" d="M315 593L316 605L305 594Z"/>
+        <path fill="#f6ffff" opacity="0.95" d="M311.5 589L315 584L315.8 593L309 593Z"/>
+      </g>
+      <g id="forelocks" inkscape:groupmode="layer" inkscape:label="前发 · 刘海和鬓发">
+        <title>前发 · 刘海和鬓发</title>
+        <path fill="url(#lock)" stroke="url(#outerInk)" stroke-width="3.2" fill-rule="evenodd" d="M287 135Q302 133 320 133C342 125 365 130 398 142C482 176 531 244 558 327C578 392 580 482 543 511Q555 489 551 458Q539 511 501 533L512 516C493 532 469 539 447 540Q467 530 475 508C461 519 444 524 432 520C456 511 477 474 478 440L469 413C438 396 397 349 370 294C371 355 356 416 333 435Q342 406 340 370Q335 397 322 422Q331 438 343 446Q326 446 311 435L306 441L316 453Q307 453 296 448Q285 456 272 457L281 445Q253 422 239 399Q246 427 258 445C231 428 210 370 209 310Q171 374 163 438Q155 428 154 404Q146 429 143 451C144 472 156 505 176 512Q164 513 151 505Q163 529 181 533Q152 540 119 520L135 536Q92 522 72 469Q70 502 81 519Q59 506 52 460C13 432 14 350 90 252C136 176 224 121 287 135Z M52 438Q50 383 69 329C48 363 25 412 52 438Z"/>
+        <g id="strands" clip-path="url(#hairline)" inkscape:label="发束与分缝">
+          <title>发束与分缝</title>
+          <path fill="url(#fringe)" d="M144 448Q104 315 198 202C275 93 374 120 432 226Q499 332 475 454L322 492L165 462Q150 453 144 448Z"/>
+          <path fill="#50608f" d="M103 242Q177 140 263 135Q211 144 166 181Q183 173 194 170Q147 193 103 242M326 132Q374 119 439 163Q369 132 326 132"/>
+          <path fill="url(#sheen)" d="M27 430Q-8 308 152 186Q205 140 251 136Q162 162 118 248L125 224L100 259L115 250L85 286L97 266Q37 349 27 430Z"/>
+          <path fill="#7289b8" d="M73 316Q94 270 121 234L92 261ZM149 199Q172 166 225 146Q179 168 149 199Z"/>
+          <path fill="#485983" d="M40 411Q33 387 64 341L82 311Q76 315 72 333L45 454L34 425L36 399Z"/>
+          <path fill="#444f7c" d="M161 246Q128 339 138 384Q141 404 145 422Q151 411 153 379Q155 401 164 422Q165 404 177 390L157 457L145 468C121 388 124 326 161 246Z"/>
+          <path fill="#4f618f" d="M141 387Q145 412 150 406L147 422Z "/>
+          <path fill="#506696" d="M552 379Q563 436 547 475L550 466L543 509Q558 492 560 447Q558 461 554 469Q559 439 552 379M482 402Q492 427 481 465L476 470Z"/>
+          <path fill="#475887" d="M436 352L467 407Q475 394 472 315Q489 361 479 443L467 420Z M366 270L372 304L367 352L364 326Z"/>
+          <path fill="#515f8c" opacity="0.7" d="M99 503Q110 517 133 524Q119 519 107 502Q126 525 150 530L133 532L136 539L106 528Z M513 508L526 493Q511 516 484 532L496 529L516 515L499 535Q519 524 525 509L509 520Z"/>
+          <path fill="#4e5e89" d="M119 471Q142 496 158 501L178 513L150 505L166 527Q154 518 144 504Q128 495 119 471M432 519L450 514Q465 511 485 488L472 511L465 514L435 526Z"/>
+          <path fill="#677da7" d="M151 501Q163 505 166 504L178 512L164 511Z M462 507Q453 517 437 520Q456 520 468 513Z"/>
+          <path fill="#465683" d="M169 230Q218 153 255 146Q272 142 291 154C251 153 207 184 169 230Z M311 152Q341 129 371 155Q409 181 440 238C405 178 352 152 311 152Z"/>
+          <path fill="#364673" d="M194 195Q252 123 290 154L272 152L280 155Q236 158 196 198L221 169ZM311 152C338 132 363 144 397 177Q382 165 355 154Q376 166 388 176Q342 148 311 152"/>
+          <path fill="url(#edge)" d="M129 384C123 307 184 179 250 148Q264 140 289 154Q263 144 252 150C185 184 129 303 129 384M311 152Q338 124 382 162C442 209 495 332 479 433C491 326 444 216 380 163Q339 131 311 152Z"/>
+          <path fill="#1f2d52" d="M134 325Q123 391 144 462Q130 396 134 325M151 272Q177 207 230 164Q178 205 151 272M373 156Q444 204 470 306Q445 207 373 156M443 355Q463 412 472 415Q456 397 443 355Z"/>
+          <path fill="#2f3c65" d="M209 309Q214 265 229 221Q206 275 204 318Z M369 300Q369 266 355 215Q371 261 373 306Z M239 406L233 373Q239 393 256 420L246 413L249 427ZM334 431Q342 395 343 316Q344 369 334 391L322 425L310 398Q315 428 343 446Z"/>
+          <path fill="#6678a0" d="M263 363Q275 396 312 433L301 452L288 435L288 447L273 459L303 460L308 447L317 456L340 447Q287 419 263 363Z"/>
+          <path fill="#788bb1" d="M284 443L289 438L296 445L277 455Z M304 442L296 427L310 435L304 439Z"/>
+          <path fill="#7284ae" d="M342 374Q346 391 333 435L325 430L335 415Z"/>
+        </g>
+        <g id="hair-ink" inkscape:label="发丝勾线">
+          <title>发丝勾线</title>
+          <path fill="#151526" d="M53 460C16 437 7 355 89 251C144 158 235 121 294 139C225 122 139 174 92 253C20 348 14 421 53 460Z"/>
+          <path fill="none" stroke="#171832" stroke-width="3.3" d="M320 133C342 125 365 130 398 142C482 176 531 244 558 327"/>
+          <path fill="#212647" d="M193 151Q239 124 287 135L295 140Q260 125 193 151M307 140L316 133L332 131Z"/>
+          <path fill="#1b1d34" stroke="#18203b" stroke-width="0.9" fill-rule="evenodd" d="M70 324Q47 390 54 443C49 418 49 383 70 324Z M69 329C48 363 25 412 52 438C22 411 47 356 69 329Z"/>
+          <path fill="#141729" d="M33 429Q28 398 46 350Q30 397 33 429M67 421C70 486 85 511 136 536Q88 521 75 478Q71 504 82 520Q68 504 71 468Q66 446 67 421M554 386C561 456 542 504 506 529C548 492 557 437 554 386M549 468Q553 489 543 511Q556 500 552 455Z"/>
+          <path fill="#293660" d="M244 200Q257 178 280 167Q259 181 244 200M198 194Q213 173 241 156Q214 173 198 194M155 357Q151 401 164 438Q148 423 155 357M211 289Q206 321 214 357Q210 337 211 289Z"/>
+          <path fill="#333e63" d="M254 334Q265 390 290 414Q268 388 254 334M265 353Q282 420 338 445Q285 417 265 353M312 399Q316 421 335 437Q318 417 312 399M270 423Q291 448 316 453Q287 439 270 423M240 397Q247 425 259 446Q247 433 240 397M235 374L244 400L239 395Z"/>
+          <path fill="#314974" d="M119 470Q136 500 176 512Q139 501 119 470M518 413Q511 474 471 513Q509 470 518 413M115 532Q101 525 92 503Q103 522 115 532ZM504 518L524 498L511 515L493 530Z"/>
+        </g>
+        <g id="glints" inkscape:label="刘海高光">
+          <title>刘海高光</title>
+          <path fill="#7695c1" d="M255 275C254 255 258 231 272 232C285 231 287 238 297 245C302 249 307 239 312 242C315 246 315 269 313 272C311 275 304 267 299 271C293 276 287 287 273 287C267 287 259 282 256 280Q254 279 255 275Z"/>
+          <path fill="#7893c2" d="M229 268Q230 252 236 244Q240 242 239 253Q248 241 252 241Q253 245 250 252Q247 279 242 275Q238 273 237 261Q235 261 234 270Q231 276 229 268M321 266C321 259 318 238 324 241C330 242 337 270 329 274Q322 278 321 266ZM341 245C347 244 350 267 346 267C342 267 338 246 341 245Z"/>
+          <path fill="#758cbb" d="M178 262Q180 251 186 245Q194 242 188 255Q183 267 178 262M392 247Q395 244 400 256Q401 268 392 247M405 241Q410 224 421 247Q432 268 422 262Q404 256 405 241Z"/>
+        </g>
+        <g id="brows" inkscape:label="眉线">
+          <title>眉线</title>
+          <path fill="#303253" opacity="0.88" d="M158 374Q183 343 219 345Q228 345 232 351C218 344 183 350 158 374Z M356 338C373 324 425 332 446 357Q411 331 374 335Z"/>
+          <path fill="#3d426a" d="M189 353Q199 345 212 346L211 349Q197 350 189 353M368 336L368 332Q379 330 392 332L394 335Q381 333 368 336Z"/>
+        </g>
+      </g>
+      <g id="blue-bow" inkscape:groupmode="layer" inkscape:label="蓝色发结">
+        <title>蓝色发结</title>
+        <path fill="url(#blueBow)" stroke="#131829" stroke-width="4" d="M599 323C603 312 616 294 632 290C641 287 644 289 647 299C652 316 655 347 651 354Q639 361 609 340L599 337Z"/>
+        <path fill="#5681ac" d="M612 332Q631 341 650 349L649 353Q637 357 613 341Z"/>
+        <path fill="#4777a4" d="M612 330Q624 314 630 321Q634 328 619 330L613 330Z"/>
+        <path fill="#6f9bc4" stroke="#22395e" stroke-width="2.1" d="M593 320Q606 304 613 324Q619 347 601 342Z"/>
+        <path fill="#4e749f" d="M601 333Q609 336 613 332Q614 344 602 342Z"/>
+        <path fill="#6485aa" stroke="#14213b" stroke-width="2.5" d="M603 342Q602 361 591 380Q585 382 582 368Z"/>
+        <path fill="url(#blueBow)" stroke="#17223b" stroke-width="2.8" d="M597 314Q604 322 604 342Q591 375 575 372C568 368 553 316 555 306C557 298 581 303 597 314Z"/>
+        <path fill="#527ca7" d="M571 361L603 340Q598 352 589 363Q575 380 571 361Z"/>
+        <path fill="#426e9e" d="M603 331Q588 322 584 329Q580 341 596 335L603 333Z"/>
+        <path fill="none" stroke="#202b45" stroke-width="2" d="M572 368Q578 378 593 361"/>
+      </g>
+    </svg>
+  </g>
+  <text x="64" y="132" fill="#ffffff" font-family="'Segoe UI','PingFang SC','Microsoft YaHei',system-ui,sans-serif" font-size="64" font-weight="800" letter-spacing="1">Aurabot</text>
+  <text x="66" y="178" fill="url(#sea)" font-family="'Segoe UI','PingFang SC','Microsoft YaHei',system-ui,sans-serif" font-size="26" font-weight="600" letter-spacing="4">大肥鱼 · 住在 QQ 里的 AI 伙伴</text>
+  <text x="66" y="220" fill="#9fb0d0" font-family="'Segoe UI','PingFang SC','Microsoft YaHei',system-ui,sans-serif" font-size="17" letter-spacing="2">DeepSeek Harness Plugin</text>
+  <g transform="translate(66,258)">
+    <rect x="0" y="0" width="94" height="28" rx="14" fill="#ffffff14" stroke="#ffffff2e"/>
+    <text x="47" y="19" text-anchor="middle" fill="#cfd9ef" font-family="'Segoe UI','PingFang SC',sans-serif" font-size="13">人格 · 记忆</text>
+    <rect x="106" y="0" width="94" height="28" rx="14" fill="#ffffff14" stroke="#ffffff2e"/>
+    <text x="153" y="19" text-anchor="middle" fill="#cfd9ef" font-family="'Segoe UI','PingFang SC',sans-serif" font-size="13">语音 · 表情</text>
+    <rect x="212" y="0" width="110" height="28" rx="14" fill="#ffffff14" stroke="#ffffff2e"/>
+    <text x="267" y="19" text-anchor="middle" fill="#cfd9ef" font-family="'Segoe UI','PingFang SC',sans-serif" font-size="13">模块化扩展</text>
+    <rect x="334" y="0" width="94" height="28" rx="14" fill="#ffffff14" stroke="#ffffff2e"/>
+    <text x="381" y="19" text-anchor="middle" fill="#cfd9ef" font-family="'Segoe UI','PingFang SC',sans-serif" font-size="13">安全默认</text>
+  </g>
+</svg>

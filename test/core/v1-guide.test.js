@@ -1,0 +1,282 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  mkdtempSync,
+  mkdirSync,
+  writeFileSync,
+  existsSync,
+  readFileSync,
+  symlinkSync,
+} from 'node:fs'
+import { join, dirname } from 'node:path'
+import { tmpdir } from 'node:os'
+import { execFileSync } from 'node:child_process'
+import { registerV1Migration } from '../../packages/app/panel/system/v1-migration.ts'
+import { prepareStorage } from '../../src/core/store/layout.ts'
+import { dataDir } from '../../src/core/store/index.ts'
+import { normalize } from '../../src/core/config/index.ts'
+import { readPersona } from '../../src/persona/personas.ts'
+import { readLook, lookImage } from '../../src/persona/persona-look.ts'
+import { createReminders } from '../../packages/modules/purpose/impl/module/reminders.ts'
+import { installMemory } from '../helpers/memory-plugin.js'
+import { cleanupDir } from '../helpers/cleanup.js'
+import { listVoices } from '../../packages/modules/song/studio/vocal/voice.ts'
+
+function fixture(t) {
+  const root = mkdtempSync(join(tmpdir(), 'aura-v1-guide-'))
+  const env = { ...process.env }
+  process.env.AURABOT_DATA_DIR = root
+  process.env.AURABOT_DEV = '0'
+  t.after(() => {
+    for (const key of ['AURABOT_DATA_DIR', 'AURABOT_DEV']) {
+      if (env[key] === undefined) delete process.env[key]
+      else process.env[key] = env[key]
+    }
+    cleanupDir(root)
+  })
+  const put = (name, value) => {
+    const file = join(root, name)
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(
+      file,
+      typeof value === 'string' || Buffer.isBuffer(value) ? value : JSON.stringify(value),
+    )
+  }
+  prepareStorage()
+  const routes = {}
+  let cfg = normalize({ memory: { profileOnlyAcquainted: false } })
+  const app = { owner: true, installs: [], memory: null }
+  const manager = {
+    listBundles: () => [
+      { name: 'dsh-aurabot-qq', installed: true, version: '2.0.0', availability: 'profile' },
+    ],
+    installBundle: (...args) => {
+      app.installs.push(args)
+      return { application: 'restart-required' }
+    },
+  }
+  registerV1Migration({
+    http: { route: (path, fn) => (routes[path] = fn), readBody: async (r) => r.body },
+    ctx: {
+      get: (key) =>
+        key === 'connection'
+          ? { admit: () => ({ peer: { principal: { kind: app.owner ? 'owner' : 'guest' } } }) }
+          : key === 'pluginManager'
+            ? manager
+            : undefined,
+    },
+    getConfig: () => cfg,
+    setConfig: (value) => (cfg = value),
+    use: () => app.memory,
+    connections: () => [{ platform: 'qq', id: 'adapter-onebot' }],
+    hub: { busy: () => false },
+    bridge: { refresh() {} },
+  })
+  const preview = () => routes['/panel/v1/preview']()
+  const run = (view, body) =>
+    routes['/panel/v1/import']({
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: {
+        action: 'import',
+        persona: '',
+        botId: 'adapter-onebot',
+        confirm: true,
+        revision: view.revision,
+        ...body,
+      },
+    })
+  return { root, put, preview, run, app, config: () => cfg }
+}
+
+test('备份包含未勾选的 V1 文件和自建内容，清除保留 v2、备份、未知文件，保护旧版本快照', async (t) => {
+  const { root, put, preview, run, app } = fixture(t)
+  assert.equal((await preview()).detected, false)
+  put('config.json', { persona: { current: 'lan' } })
+  put('personas/lan.md', '---\nname: 岚\n---\n正文')
+  put('personas/other.md', '未勾选')
+  put('custom-v1/mine.json', '原文件')
+  put('stickers/sticker.png', '不导入')
+  put('local/.env', '不导入')
+  put('v2/user.txt', 'V2')
+  put('.v2-runtime.sqlite', '保留')
+  const p = await preview()
+  assert.equal(p.detected, true)
+  await assert.rejects(run(p, { include: [] }), /没有可导入/)
+  await assert.rejects(run(p, { action: 'clear' }), /确认/)
+  app.owner = false
+  await assert.rejects(run(p, { action: 'clear', verify: 'clear' }), /所有者/)
+  app.owner = true
+  const result = await run(p, { include: ['card:lan'], backup: true })
+  assert.equal(readPersona('lan').body, '正文')
+  assert.equal(readPersona('other'), null)
+  const names = execFileSync('tar', ['-tf', result.backup], { encoding: 'utf8' })
+  assert.match(names, /v1\/personas\/other.md/)
+  assert.match(names, /v1\/custom-v1\/mine.json/)
+  assert.match(names, /v1\/local\/.env/)
+  assert.doesNotMatch(names, /v2|v1-backups/)
+  assert.equal(readFileSync(join(dirname(result.backup), 'v1/personas/other.md'), 'utf8'), '未勾选')
+  put('stickers/added.png', '已变化')
+  await assert.rejects(run(p, { action: 'clear', verify: 'clear' }), /变化/)
+  await run(await preview(), { action: 'clear', verify: 'clear' })
+  assert.equal(existsSync(join(root, 'personas')), false)
+  assert.equal(existsSync(join(root, 'config.json')), false)
+  assert.equal(readFileSync(join(root, 'v2/user.txt'), 'utf8'), 'V2')
+  assert.equal(existsSync(join(root, '.v2-runtime.sqlite')), true)
+  assert.equal(existsSync(join(root, 'custom-v1/mine.json')), true)
+  assert.equal(existsSync(result.backup), true)
+  assert.equal((await preview()).detected, false)
+})
+
+test('备份路径是链接时停止，导入和回退互斥，回退只能安装固定 V1', async (t) => {
+  const { root, put, preview, run, app } = fixture(t)
+  put('personas/test.md', '测试')
+  symlinkSync(join(root, 'v2'), join(root, 'v1-backups'), 'junction')
+  const p = await preview()
+  await assert.rejects(run(p, { include: ['card:test'], backup: true }), /备份目录/)
+  assert.equal(readPersona('test'), null)
+  await assert.rejects(run(p, { action: 'rollback' }), /确认/)
+  assert.equal(app.installs.length, 0)
+  const result = await run(p, {
+    action: 'rollback',
+    verify: 'rollback',
+    include: ['card:test'],
+    spec: 'untrusted',
+  })
+  assert.equal(result.restart, true)
+  assert.match(app.installs[0][0], /^github:aureth-labs\/dsh-aurabot-qq#[0-9a-f]{40}$/)
+  assert.equal(app.installs[0][1].expected.version, '1.3.2')
+  assert.equal(readPersona('test'), null)
+  assert.equal(existsSync(join(root, 'personas/test.md')), true)
+})
+
+test('人格形象、补全、作品、未来预约和外部音色按选项转换，省略私人密钥和缓存', async (t) => {
+  const { root, put, preview, run, config } = fixture(t)
+  put('config.json', {
+    ownerQQ: '101',
+    persona: { current: 'lan' },
+    song: { root: join(root, 'studio'), voice: 'alice' },
+    ext: { 'video-understand': { asrApiKey: 'NO', visualApiKey: 'NO', nativeApiKey: 'NO' } },
+  })
+  const image = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 42])
+  put('personas/lan.md', '测试形象')
+  put('personas/lan.look.json', { appearance: '短发' })
+  put('personas/lan.look.img', image)
+  put('modules-data/autotelic/skills/skills/a.md', '---\nscore: 0.6\n---\n读书')
+  put('modules-data/autotelic/constraints.txt', '别熬夜')
+  put('modules-data/autotelic/dreams/a.md', 'NO')
+  put('imagegen/a.png', image)
+  put('video-out/a.mp4', '视频')
+  put('songs/cache/song.mp3', 'NO')
+  put('studio/models/alice.pth', '模型')
+  put('studio/models/alice.index', '索引')
+  put('memories.json', { items: [], insights: { self: [{ text: '新经验' }] } })
+  const at = Date.now() + 86400000
+  put('purpose/reminders.json', [
+    { id: 'a', at, note: '散步' },
+    { id: 'b', at: 1, note: 'NO' },
+    { id: 'c', at, note: 'NO', attempts: 1 },
+  ])
+  const p = await preview()
+  assert.equal(p.memories[0].reminders, 1)
+  assert.doesNotMatch(JSON.stringify(p), /NO|散步|短发|新经验/)
+  const selection = {
+    persona: 'lan',
+    include: ['card:lan', 'extra:lan', 'reminders', 'service:翻唱环境', 'imagegen', 'video-out'],
+  }
+  const result = await run(p, selection)
+  assert.equal(result.queued, 1)
+  assert.equal(result.paintings, 1)
+  assert.equal(result.movies, 1)
+  assert.equal(readLook('lan').appearance, '短发')
+  assert.deepEqual(lookImage('lan'), image)
+  const extra = readPersona('lan').supplement
+  for (const s of ['读书', '别熬夜', '新经验']) assert.ok(extra.includes(s))
+  assert.doesNotMatch(extra, /NO|score/)
+  assert.equal(readFileSync(dataDir('video-out', 'a.mp4'), 'utf8'), '视频')
+  assert.equal(existsSync(dataDir('songs', 'cache', 'song.mp3')), false)
+  assert.equal(config().song.voice, 'alice')
+  const models = join(config().song.root, 'models')
+  assert.deepEqual(listVoices(models), [
+    { id: 'alice', pth: join(models, 'alice.pth'), index: join(models, 'alice.index') },
+  ])
+  const again = await run(p, selection)
+  assert.equal(again.supplemented + again.cards + again.queued + again.paintings + again.movies, 0)
+  const engine = (id, friend = false) =>
+    createReminders({
+      channel: { target: { platform: 'qq', botId: 'adapter-onebot', id }, friend },
+      purposeDir: (f) => dataDir('purpose', 'rooms', id, f),
+    })
+  assert.deepEqual(engine('102').reminderList(), [])
+  assert.deepEqual(engine('101', true).reminderList(), [])
+  const [entry] = engine('101').reminderList()
+  assert.equal(entry.note, '散步')
+  assert.equal(entry.nextAt, at)
+  assert.equal(entry.expiresAt, at + 900000)
+  assert.equal(entry.owner, '101')
+  assert.equal(entry.careReviewed, false)
+})
+
+test('只选人物档案时合入说话偏好与关系，保护手写内容，排除遗忘对象、群和普通记忆', async (t) => {
+  const { put, preview, run, config, app } = fixture(t)
+  put('memories.json', {
+    items: [{ id: '1', text: 'NO', about: '123' }],
+    profiles: {
+      123: {
+        text: '手写',
+        tagsBy: 'owner',
+        tags: ['重要'],
+        ownerFields: ['text', 'style'],
+        style: '慢',
+      },
+      999: { noMemory: true, text: 'NO' },
+    },
+    chats: { 'group:222': { impression: 'NO' } },
+    styles: { 'qq:123': ['简洁'], 'qq:999': ['NO'] },
+    relations: [
+      { subj: '小明', subjQq: '123', pred: '的同事是', obj: '小李' },
+      { subj: '小明', subjQq: '123', pred: '的同事是', obj: 'NO', objQq: '999' },
+    ],
+  })
+  app.memory = await installMemory(t, { cfg: config(), log: { info() {}, warn() {}, debug() {} } })
+  const p = await preview()
+  const res = await run(p, { persona: p.current, include: ['people'] })
+  assert.equal(res.people, 1)
+  assert.equal(res.entries + res.groups, 0)
+  const store = app.memory.forBot({ platform: 'qq', botId: 'adapter-onebot' })
+  const state = store.inheritState()
+  assert.deepEqual(state.profiles[123].ownerFields, ['text', 'style'])
+  assert.equal(state.profiles[123].tagsBy, 'owner')
+  assert.match(state.profiles[123].text, /手写\n交流偏好：简洁\n人物关系：小明的同事是小李/)
+  assert.doesNotMatch(JSON.stringify(state), /NO|noMemory/)
+  assert.equal(await store.buildProfile('123'), false)
+})
+
+test('损坏的记忆库阻止导入，但可以单独备份原件', async (t) => {
+  const { put, preview, run } = fixture(t)
+  put('memories.json', '{bad json')
+  put('personas/one.md', '一')
+  const view = await preview()
+  assert.equal(view.unreadable, true)
+  await assert.rejects(run(view, { include: ['card:one'] }), /没有可导入/)
+  const { backup } = await run(view, { action: 'backup' })
+  assert.equal(readFileSync(join(dirname(backup), 'v1', 'memories.json'), 'utf8'), '{bad json')
+  assert.equal(readPersona('one'), null)
+})
+
+test('补全超限时保留完整原文，重复导入不会叠加', async (t) => {
+  const { put, preview, run } = fixture(t)
+  put('personas/lan.md', '旧卡')
+  put('config.json', { persona: { current: 'lan' } })
+  const value = '约束'.repeat(6500)
+  put('modules-data/autotelic/constraints.txt', value)
+  const p = await preview()
+  const choice = { include: ['card:lan', 'extra:lan'] }
+  assert.equal((await run(p, choice)).overflow, 1)
+  const text = readPersona('lan').supplement
+  assert.ok(text.length <= 12000)
+  const name = text.match(/supplement-v1-[a-f0-9]+\.txt/)[0]
+  assert.ok(readFileSync(dataDir('personas', 'lan', name), 'utf8').includes(value))
+  assert.equal((await run(p, choice)).supplemented, 0)
+  assert.equal(readPersona('lan').supplement, text)
+})

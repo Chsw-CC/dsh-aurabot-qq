@@ -1,0 +1,14 @@
+# Count AuraBot source using GitHub Linguist's default language detection.
+* -linguist-detectable
+/src/** !linguist-detectable
+/client/** !linguist-detectable
+/packages/** !linguist-detectable
+/index.mjs !linguist-detectable
+/dev.mjs !linguist-detectable
+/scripts/dsh.mjs !linguist-detectable
+/scripts/console-network.mjs !linguist-detectable
+
+# Exclude test suites even if they live inside a source directory.
+**/test/** -linguist-detectable
+**/tests/** -linguist-detectable
+**/__tests__/** -linguist-detectable
