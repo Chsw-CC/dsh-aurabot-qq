@@ -1,3 +1,10 @@
+import type Schemastery from '@deepseek-ai/schemastery'
+
+type SchemaNode = Schemastery<any, unknown, any>
+export type DynamicSchemaProvider =
+  | SchemaNode
+  | ((draft: Record<string, unknown>) => SchemaNode | Promise<SchemaNode>)
+
 export interface RuntimeCommandConfig {
   authority?: number
   permissions?: string[]
@@ -38,8 +45,8 @@ export interface RuntimeServices {
     provide(name: string, value?: unknown): () => void
   }
   permissions: { test(names: string[], session: unknown): Promise<boolean> }
-  schema: ReturnType<
-    import('../../core/module/context/dynamic-schema.ts').DynamicSchemas['forPlugin']
-  >
+  schema: typeof Schemastery & {
+    set(name: string, provider: DynamicSchemaProvider): void
+  }
 }
 export type { PluginHttp } from './http.ts'

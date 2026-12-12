@@ -1,6 +1,8 @@
 # AuraBot 插件 API 3
 
-插件是一个 ES 模块：具名导出 `name`、可选的 `config`，以及 `apply(ctx, config)`。能力全部从 `ctx` 取，注册的东西随插件卸载自动回收。开发依赖 `@aurabot/plugin-api` 提供 `Schema`、`h`、`Bot` 和类型；运行时由宿主注入同一套实现。这份文件随插件同步到数据目录 `data/modules/`，不要手改。
+插件是一个 ES 模块，具名导出 `name`、可选的 `config` 和 `apply(ctx, config)`。从 `ctx` 取服务，注册的资源随插件卸载自动回收。
+
+统一从 `@aurabot/plugin-api` 导入 `Schema`、`h`、`Bot` 和类型。这个名称由宿主解析，插件清单无需添加该依赖。主框架内用 `pnpm clone` 和 `pnpm new` 新建的插件直接引用 `packages/sdk/aurabot.d.ts`。独立测试和打包时，在插件仓库根目录安装依赖，由模板把同一个导入名链接到主框架源码的 `packages/sdk`。自定义框架目录时先设置 `AURABOT_FRAMEWORK_DIR`。发布时保留原导入，勿把框架打入 ZIP。
 
 所有 Bot 地位相同。插件不要假设某个平台是「主平台」，按 `session.platform`、`session.bot` 或 `ctx.bots` 取账号。
 

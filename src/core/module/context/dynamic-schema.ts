@@ -1,6 +1,5 @@
-import { isSchema, Schema, schemaToField, type SchemaNode } from '../../config/shape/schema.ts'
-
-type Provider = SchemaNode | ((draft: Record<string, unknown>) => SchemaNode | Promise<SchemaNode>)
+import { isSchema, Schema, schemaToField } from '../../config/shape/schema.ts'
+import type { DynamicSchemaProvider as Provider, RuntimeServices } from '../../../types/plugin/runtime-api.ts'
 
 export class DynamicSchemas {
   private entries = new Map<string, { owner: object; provider: Provider }>()
@@ -8,9 +7,7 @@ export class DynamicSchemas {
   forPlugin(
     owner: object,
     onDispose: (cleanup: () => void) => void,
-  ): typeof Schema & {
-    set(name: string, provider: Provider): void
-  } {
+  ): RuntimeServices['schema'] {
     const wrapper = Object.assign(
       function schemaFacade(...args: unknown[]) {
         return (Schema as unknown as (...input: unknown[]) => unknown)(...args)
@@ -32,7 +29,7 @@ export class DynamicSchemas {
         },
       },
     )
-    return wrapper as unknown as typeof Schema & { set(name: string, provider: Provider): void }
+    return wrapper as unknown as RuntimeServices['schema']
   }
 
   async options(name: string, draft: Record<string, unknown>) {

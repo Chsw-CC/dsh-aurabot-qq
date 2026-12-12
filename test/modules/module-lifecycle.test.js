@@ -4,7 +4,7 @@ import { Pipeline } from '../../src/core/pipeline/index.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createBotsAccessor, BotRegistry } from '../../src/core/bot/instance/registry.ts'
@@ -879,6 +879,12 @@ test('开发工程在已运行框架中新建 TypeScript 插件、刷新、停�
   const result = add('sample')
   assert.ok(result.ok, result.message)
   assert.equal(result.file, join(root, 'team/first/modules/sample/src/index.ts'))
+  const manifest = JSON.parse(readFileSync(join(result.dir, 'package.json'), 'utf8'))
+  assert.equal(manifest.devDependencies['@aurabot/plugin-api'], undefined)
+  assert.equal(manifest.scripts.postinstall, undefined)
+  const tsconfig = JSON.parse(readFileSync(join(result.dir, 'tsconfig.json'), 'utf8'))
+  const [declarations] = tsconfig.compilerOptions.paths['@aurabot/plugin-api']
+  assert.equal(join(result.dir, declarations), join(project, 'packages/sdk/aurabot.d.ts'))
   assert.equal(add('sample').ok, false)
   assert.equal(add('sample', 'team/second').ok, false)
   mkdirSync(join(result.dir, 'lib'))

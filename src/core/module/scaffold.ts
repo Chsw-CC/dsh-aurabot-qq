@@ -61,18 +61,20 @@ function scaffold(
       ...(project && {
         private: true,
         scripts: {
-          postinstall: 'aurabot-build-sdk',
           check: 'tsc -p tsconfig.json --noEmit' + (project.panel ? ' && tsc -p client' : ''),
           build:
             'esbuild src/index.ts --bundle --platform=node --target=node22 --format=esm --packages=external --external:@aurabot/plugin-api --outfile=lib/index.js' +
             (project.panel ? ' && node build.mjs' : ''),
         },
       }),
-      devDependencies: {
-        '@aurabot/plugin-api': 'github:aureth-labs/dsh-aurabot-qq#plugin-api-latest',
-        ...(project && { typescript: '^5.6.3', '@types/node': '^22.20.5', esbuild: '^0.28.2' }),
-        ...(project?.panel && { '@types/react': '^19.3.3' }),
-      },
+      ...(project && {
+        devDependencies: {
+          typescript: '^5.6.3',
+          '@types/node': '^22.20.5',
+          esbuild: '^0.28.2',
+          ...(project.panel && { '@types/react': '^19.3.3' }),
+        },
+      }),
       aurabot: {
         api: 3,
         ...(project && { category: 'tool', minPluginVersion: '2.0.0-beta.26' }),
