@@ -27,3 +27,8 @@ HANDOFF.md
 data\dev.out.log
 data\dev.err.log
 design
+
+/test/fixtures/schema-controls/
+/test/fixtures/memory-store/README.md
+/.feature/voice-persona-market.md
+/features/v1-to-v2/

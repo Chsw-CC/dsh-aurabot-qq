@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import type { Browser, Page } from 'puppeteer-core'
 import {
   bool,
@@ -36,6 +37,7 @@ export interface BrowserLauncher {
 }
 
 interface SessionEntry {
+  visible: boolean
   browser: Browser
   page: Page
 }
@@ -124,7 +126,7 @@ async function captureSnapshot(
             el.getAttribute('aria-label') ||
             el.placeholder ||
             (el.textContent || '').replace(/\s+/g, ' ') ||
-            el.value ||
+            (el.type === 'password' ? '' : el.value) ||
             el.getAttribute('title') ||
             ''
           )
@@ -219,39 +221,45 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
     } catch {}
   }
 
-  async function ensurePage(key: string): Promise<Page> {
+  async function ensurePage(key: string, visible = false): Promise<Page> {
     const existing = sessions.get(key)
-    if (existing && existing.browser.connected && !existing.page.isClosed()) {
+    if (
+      existing &&
+      (!visible || existing.visible) &&
+      existing.browser.connected &&
+      !existing.page.isClosed()
+    ) {
       service.touch?.(existing.page)
       return existing.page
     }
     if (existing) await closeSession(key)
     const browser = await service.launch({
-      headless: true,
-      args: [
-        '--no-sandbox',
-        '--disable-setuid-sandbox',
-        '--disable-blink-features=AutomationControlled',
-        '--lang=zh-CN',
-      ],
+      headless: !visible,
+      ...(key.startsWith('profile:')
+        ? { userDataDir: ctx.dataDir('profiles', createHash('sha256').update(key).digest('hex')) }
+        : {}),
+      args: ['--lang=zh-CN'],
     })
     const page = (await browser.pages())[0] || (await browser.newPage())
     await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1 })
     await page.setUserAgent(DEFAULT_UA)
     await page.setExtraHTTPHeaders({ 'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8' })
     page.once('close', () => {
-      if (sessions.get(key)?.page === page) sessions.delete(key)
+      if (sessions.get(key)?.page === page) {
+        sessions.delete(key)
+        void browser.close().catch(() => {})
+      }
     })
     browser.once('disconnected', () => {
       if (sessions.get(key)?.browser === browser) sessions.delete(key)
     })
-    sessions.set(key, { browser, page })
+    sessions.set(key, { browser, page, visible })
     service.touch?.(page)
     return page
   }
 
-  async function openAndSnapshot(key: string, url: string, waitMs = 900) {
-    const page = await ensurePage(key)
+  async function openAndSnapshot(key: string, url: string, waitMs = 900, visible = false) {
+    const page = await ensurePage(key, visible)
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 25_000 })
     if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, Math.min(waitMs, 5000)))
     service.touch?.(page)
@@ -362,24 +370,32 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
     }
   }
 
-  function buildForSession(sessionKey: string): ToolDefinition[] {
-    const key = sessionKey || 'default'
+  function buildForSession(sessionKey: string, profile = ''): ToolDefinition[] {
+    const key = profile ? 'profile:' + profile : 'session:' + (sessionKey || 'default')
     const baseTools: ToolDefinition[] = [
       defineTool({
         name: 'browser_open',
         description: '打开网址，返回标题、正文摘要及可交互元素 ref 列表。',
         properties: {
           url: str('http/https 网址'),
+          ...(profile
+            ? {
+                visible: bool(
+                  '需要主人自行登录或人机验证时开启可见窗口，等待主人完成后再调用 browser_wait 查看页面。不要索取密码或验证码。',
+                ),
+              }
+            : {}),
           waitMs: int('额外等待渲染毫秒数（默认 900，最大 5000）'),
         },
         required: ['url'],
         slow: '正在打开网页看一下…',
-        execute: async ({ url, waitMs }) => {
+        execute: async ({ url, waitMs, visible }) => {
           const href = validateHttpUrl(String(url || ''))
           const { snapshot } = await openAndSnapshot(
             key,
             href,
-            Math.max(0, Number(waitMs ?? 900) || 0),
+            Math.min(5000, Math.max(0, Number(waitMs ?? 900) || 0)),
+            Boolean(profile && visible === true),
           )
           return {
             ok: true,
@@ -640,6 +656,27 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
 
   return {
     buildForSession,
+    operations(scope: string) {
+      if (!scope?.trim()) throw new Error('需要唯一的插件和账号标识')
+      const tag = 'plugin:' + scope
+      const list = buildForSession('', tag)
+      const run = (op: string, args: Record<string, any> = {}) =>
+        list.find((item) => item.name === 'aura-tool-browser_' + op)!.execute(args)
+      return {
+        open: (url: string, visible = false) => run('open', { url, visible }),
+        click: (ref: number) => run('click', { ref }),
+        type: (ref: number, text: string, submit = false) => run('type', { ref, text, submit }),
+        scroll: (direction: string, amount = 640) => run('scroll', { direction, amount }),
+        screenshot: () => run('screenshot'),
+        snapshot: async () => {
+          const entry = sessions.get('profile:' + tag)
+          if (!entry || entry.page.isClosed()) throw new Error('请先打开页面')
+          service.touch?.(entry.page)
+          return captureSnapshot(entry.page)
+        },
+        close: () => closeSession('profile:' + tag),
+      }
+    },
     declaredNames() {
       return ctx.root.config.browser?.enableSearchTools !== false
         ? [...BROWSER_BASE_TOOL_NAMES, ...BROWSER_SEARCH_TOOL_NAMES]

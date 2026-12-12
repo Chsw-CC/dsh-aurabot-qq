@@ -6,9 +6,11 @@ import { type PushToSessionOptions } from './options.ts'
 import { packEvidence } from '../recall.ts'
 import { cleanContent } from '../../../../src/core/support/util/text.ts'
 import { memoryPromptRanges, withPromptCapture } from '../../../../src/security/leak-guard.ts'
+import { classifyImages } from '../media/image-notes.ts'
 import { randomUUID } from 'node:crypto'
 
 export function createTurnSubmission({
+  prepareImages,
   getConfig,
   log,
   dsh,
@@ -168,6 +170,11 @@ export function createTurnSubmission({
         log.warn('对话记忆检索失败：', error.message)
       }
     }
+    const imageReview =
+      turnToken && !opts.suppressDelivery && content.some((block) => block.type === 'image')
+        ? prepareImages?.(content)
+        : null
+    if (imageReview) content = imageReview.blocks
     if (hooks?.prompt) {
       try {
         if (!opts.steer) hooks.clearTurnReminders?.(chat.chatId)
@@ -241,6 +248,10 @@ export function createTurnSubmission({
       if (!hasRawGif && note.includes('你看到的可能只是其中一帧')) return false
       return true
     })
+    const classify =
+      imageReview?.count &&
+      admitted.filter((block) => block.type === 'image').length === imageReview.count
+    if (classify) turnNotes.push(classifyImages)
     for (const block of admitted.filter((c) => c.type === 'text')) {
       for (const r of memoryPromptRanges(block.text, { toEndOfText: true }))
         sources.memory.push(block.text.slice(r.start, r.end))
@@ -315,6 +326,10 @@ export function createTurnSubmission({
     st.speakers =
       opts.speakers ||
       (senderId ? [String(senderId), ...(opts.extraSenders || []).map(String)] : [])
+    if (!steer || imageReview)
+      st[queuedNextTurn ? 'pendingImageReview' : 'imageReview'] = classify
+        ? imageReview.complete
+        : undefined
     const refsSlot = queuedNextTurn ? 'pendingQuoteIds' : 'quoteIds'
     st[refsSlot] = steer ? [...(st[refsSlot] || []), ...(opts.quoteIds || [])] : opts.quoteIds || []
     if (opts.wantVoice) st.wantVoice = true

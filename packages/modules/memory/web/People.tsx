@@ -589,6 +589,7 @@ function PersonaDetail({ qq, toast, back, onChanged }) {
   const affinityPct = Math.max(0, Math.min(100, ((affinityScore + 100) / 200) * 100))
   const affinityEvents = [...(p.affinityEvents || [])].reverse()
   const traits = [
+    ['birthday', '生日'],
     ['style', '说话方式'],
     ['persona', '性格'],
     ['handle', '怎么相处'],

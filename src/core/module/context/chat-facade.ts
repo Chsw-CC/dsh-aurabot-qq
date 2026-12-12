@@ -10,6 +10,7 @@ const HUB_METHODS = [
   'modelFor',
   'markSlowNotice',
   'recentFiles',
+  'inspectRecentImage',
   'recentMedia',
   'recentImages',
   'referenceImage',

@@ -268,7 +268,7 @@ test('只有未展开的转发也能在停顿后提交一次', async (t) => {
   await tick(1)
   await tick(30000)
   assert.deepEqual(inputs, [])
-  assert.deepEqual(sent, [['sandbox:a', '[合并转发]']])
+  assert.deepEqual(sent, [['sandbox:a', '[合并转发]（ID record）']])
 })
 
 for (const [setting, limit] of [
@@ -288,7 +288,7 @@ for (const [setting, limit] of [
       assert.equal(sent.length, 0)
     }
     await tick(1)
-    assert.deepEqual(sent, [['sandbox:a', Array(count).fill('[合并转发]').join('\n')]])
+    assert.deepEqual(sent, [['sandbox:a', Array.from({ length: count }, (_, i) => '[合并转发]（ID ' + i + '）').join('\n')]])
   })
 }
 

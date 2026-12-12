@@ -7,7 +7,7 @@ import { createBrowserTools } from './tools.ts'
 export const kind = 'service'
 export const name = '浏览器'
 export const usage =
-  '在这里配置宿主使用的浏览器，并直接为模型提供真实 Chromium 交互操作工具（打开网页、截图、点击、输入、滚动等）以及可选的必应/谷歌/萌娘百科搜索工具。支持 Chrome、Edge 等 Chromium 内核浏览器。Firefox 使用不同内核，当前不支持。'
+  '在这里配置宿主使用的浏览器，并直接为模型提供真实 Chromium 交互操作工具（打开网页、截图、点击、输入、滚动等）以及可选的必应/谷歌/萌娘百科搜索工具。支持 Chrome、Edge 等 Chromium 内核浏览器。Firefox 使用不同内核，当前不支持。主人私聊可请求打开可见窗口自行登录、完成验证，登录资料按账号和主人独立保存在插件数据目录。'
 export const description = '提供本机真实浏览器交互工具、搜索引擎快捷工具和闲置页面回收。'
 
 const observeInteraction = readFileSync(
@@ -136,7 +136,12 @@ export function apply(ctx: PluginContext) {
       (where) => {
         if (!['private', 'group'].includes(where.target?.type || '')) return []
         if (!status().found) return []
-        return tools.buildForSession(where.sessionId || where.chat?.chatId || 'default')
+        const target = where.target
+        const profile =
+          target?.type === 'private' && where.session?.authority >= 5
+            ? JSON.stringify([target.platform, target.botId, where.selfId, target.id])
+            : ''
+        return tools.buildForSession(where.sessionId || where.chat?.chatId || 'default', profile)
       },
       () => tools.declaredNames(),
     )
@@ -149,6 +154,7 @@ export function apply(ctx: PluginContext) {
   })
   ctx.provide('puppeteer', service)
   ctx.provide('browser', { status })
+  ctx.provide('browser-ops', { forSession: tools.operations })
   return {
     status,
     tools,

@@ -198,6 +198,12 @@ export function apply(ctx: Context) {
 }
 ```
 
+子指令支持两种声明。注册 `ctx.command('消息.文本')` 后可用「消息.文本」或「消息 文本」。注册 `ctx.command('消息/图片')` 还可单独用「图片」。父级有动作时按父级动作处理，仅有子级时输入「消息」会列出当前会话可用的子指令。名称开头的斜杠仍是字面字符。
+
+监听 message 时可用 `ctx.requestTurn(session)` 向正常聊天流程请求本轮接话。中间件应继续调用 next()。请传入原始会话对象，在消息进入聊天引擎前同步调用。仅群或频道有效，按账号和会话共享 30 秒限频，返回 true 表示请求已登记。命令消费、会话授权、静默和发言预算仍然生效。
+
+启用浏览器服务后，插件可用 `ctx.get('browser-ops')?.forSession(scope)` 获取 open、snapshot、click、type、scroll、screenshot 和 close。scope 应使用插件 ID、平台、机器人实例和账号组合，以便独立保存登录资料。可见窗口中的人机验证由用户完成。完成后调用 close()。
+
 指令前缀来自全局配置 `prefix`（默认 `[null, '/']`，不带前缀和带 `/` 都认）。`ctx.commands(session?)` 列出已注册指令；传入会话时只列它有权用的。`session.authority` 是当前等级，5 级用户可以用 `session.authorize(userId, level)` 在当前 Bot 内授权。
 
 ## 管线

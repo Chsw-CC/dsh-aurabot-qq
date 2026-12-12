@@ -628,3 +628,46 @@ test('永久档的事实不进记忆压缩', async () => {
   const free = items.map((m) => ({ ...m, tier: 2 }))
   assert.equal(compressionClusters(free, { afterDays: 14, minItems: 3 }).length, 1)
 })
+
+test('批量提炼生日仅接收本人明确自述，群印象需要多人交流', async (t) => {
+  const result = JSON.stringify({ facts: [], chat: { topics: '动漫' } })
+  const s = setup(t, ({ system }) => (isExtract(system) ? result : reflect))
+  const room = 'group:777#qq/adapter-onebot'
+  s.logs.set(dayKey(), [
+    row(room, A, '我的生日是2月29号'),
+    row(room, B, '我的生日是2月30号'),
+    row(room, C, '我朋友的生日是3月3日'),
+    row('group:888#qq/adapter-onebot', A, '大家好'),
+  ])
+  const mem = s.make()
+  assert.equal((await mem.consolidate({ includeToday: true })).ok, true)
+  const data = s.state()
+  assert.equal(data.profiles[A].birthday, '02-29')
+  assert.equal(data.profiles[B]?.birthday, undefined)
+  assert.equal(data.profiles[C]?.birthday, undefined)
+  assert.equal(data.chats[room]?.topics, '动漫')
+  assert.equal(data.chats['group:888#qq/adapter-onebot']?.topics, undefined)
+  s.speakers([A])
+  assert.match(mem.contextFor(groupChat('777'), 'session'), /生日：02-29/)
+  assert.doesNotMatch(mem.contextFor(groupChat('888'), 'session'), /生日：02-29/)
+  assert.equal(mem.savePersonaPerson(A, { birthday: '13-01' }).ok, false)
+  assert.equal(mem.savePersonaPerson(A, { birthday: '5月1日' }).ok, true)
+  assert.equal(s.state().profiles[A].birthday, '05-01')
+})
+
+test('生日支持中文月日和当日自述，排除引语、否定和无效日期', async () => {
+  const { disclosedBirthday } = await import('../../../packages/modules/memory/engine/birthday.ts')
+  const at = new Date(2024, 1, 29, 15).getTime()
+  assert.equal(disclosedBirthday('我生日在十一月二十四号', at), '11-24')
+  assert.equal(disclosedBirthday('我的生日是2003年十月五日', at), '10-05')
+  assert.equal(disclosedBirthday('今天是我生日！', at), '02-29')
+  for (const text of [
+    '我生日是3月32日',
+    '“我生日是六月六日”',
+    '我生日不是今天',
+    '我生日是农历八月初一',
+    '我的生日是几月几号？',
+    '我的生日是十一月十六日，不要记',
+  ])
+    assert.equal(disclosedBirthday(text, at), '')
+})

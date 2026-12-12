@@ -1,3 +1,4 @@
+import { requestTurn } from '../../pipeline/turn-request.ts'
 import { PERSONA_MEMORY_MODULE } from '../privileged.ts'
 import { hostPage } from './page.ts'
 import {
@@ -268,7 +269,7 @@ export function createPluginContext(
         has: (_t, key) =>
           Boolean(
             ((services?.get(id) as any) ?? (api.use?.(id) as any)) &&
-            key in ((services?.get(id) as any) ?? (api.use?.(id) as any)),
+              key in ((services?.get(id) as any) ?? (api.use?.(id) as any)),
           ),
       },
     )
@@ -514,6 +515,13 @@ export function createPluginContext(
   })
 
   const pipeline = extras.pipeline
+  value(
+    'requestTurn',
+    (session) =>
+      !api.signal.aborted &&
+      (!extras.sessionFilter || extras.sessionFilter(session)) &&
+      requestTurn(session),
+  )
   value('middleware', (fn: Middleware, options?: boolean | MiddlewareOptions) => {
     if (!pipeline) return () => {}
     const off = pipeline.use(
@@ -542,6 +550,11 @@ export function createPluginContext(
     if (!pipeline) return () => {}
     if (api.settings().registerCommands === false) return () => {}
     const parsed = parseSignature(signature)
+    if (!meta.primary && !parsed.name.startsWith('/') && parsed.name.includes('/')) {
+      const short = parsed.name.slice(parsed.name.lastIndexOf('/') + 1)
+      parsed.name = parsed.name.replaceAll('/', '.')
+      meta = { ...meta, aliases: [short] }
+    }
     const off = pipeline.command(
       parsed.name,
       (...args) =>
@@ -559,6 +572,7 @@ export function createPluginContext(
     api.onDispose(off)
     return off
   }
+  const commandTool = extras.commandTool
   const commandBuilder = (
     signature: string,
     filter: SessionFilter,
@@ -570,10 +584,13 @@ export function createPluginContext(
     const cleanSignature = normalizeCommandSignature(signature)
     const command = selected.command(cleanSignature, description, config)
     const name = command.name
+    const head = parseSignature(cleanSignature).name
+    if (!head.startsWith('/') && head.includes('/'))
+      command.alias(head.slice(head.lastIndexOf('/') + 1))
     const meta = {
       description,
       usage: '',
-      aliases: [] as string[],
+      aliases: Object.keys(command._aliases).filter((alias) => alias !== name),
       authority: config.authority ?? 1,
       ...(config.bypassInboundAccess ? { bypassInboundAccess: true } : {}),
       ...(config.silentUnpermitted ? { silentUnpermitted: true } : {}),
@@ -599,8 +616,17 @@ export function createPluginContext(
         )
           return '权限不足，无法使用该选项。'
       }
-      const argv = { ...parsed, command, rawArgs: raw }
-      return command.execute(argv)
+      let live = true
+      const callTool = async (key: string, args = {}) => {
+        if (!live || api.signal?.aborted || !commandTool)
+          return { ok: false, message: '当前指令无法调用工具' }
+        return commandTool(session, key, args)
+      }
+      try {
+        return await command.execute({ ...parsed, command, rawArgs: raw, callTool } as any)
+      } finally {
+        live = false
+      }
     }
     let active = false
     const register = () => {
@@ -660,7 +686,7 @@ export function createPluginContext(
       ) {
         const desc = typeof descriptionOrConfig === 'string' ? descriptionOrConfig : ''
         const child = commandBuilder(
-          name + (def.startsWith('.') ? '' : '/') + def,
+          name + (/^[./]/.test(def) ? '' : '/') + def,
           filter,
           desc,
           typeof descriptionOrConfig === 'object' ? descriptionOrConfig : options,

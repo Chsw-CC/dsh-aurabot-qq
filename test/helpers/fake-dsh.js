@@ -238,7 +238,14 @@ export function createFakeDsh({ brain }) {
           ? 'true'
           : system?.includes('整理长期记忆')
             ? '[]'
-            : '可爱的小鲸鱼 #开心 #卖萌'
+            : system?.includes('整理表情包')
+              ? JSON.stringify({
+                  description: '可爱的小鲸鱼',
+                  category: '开心',
+                  subject: '鲸鱼',
+                  tags: ['开心', '卖萌'],
+                })
+              : '可爱的小鲸鱼 #开心 #卖萌'
         yield { type: 'text-delta', text }
         yield { type: 'finish', reason: { kind: 'stop' } }
       },

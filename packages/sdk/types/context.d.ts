@@ -174,6 +174,7 @@ interface AuraContext {
     config?: any,
   ): T
 
+  requestTurn(session:Session):boolean
   middleware(fn: Middleware, options?: boolean | MiddlewareOptions): () => void
 
   command(signature: string, config: import('./platform.js').RuntimeCommandConfig): CommandBuilder

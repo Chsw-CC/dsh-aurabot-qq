@@ -4,7 +4,8 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
-import { createHub } from '../helpers/hub.js'
+import { requestTurn } from '../../src/core/pipeline/turn-request.ts'
+import { createHub, qqBot, sessionOf } from '../helpers/hub.js'
 import { cleanupDir } from '../helpers/cleanup.js'
 import { createTurnQueue } from '../../packages/modules/chat/turn/queue.ts'
 import { normalize } from '../../src/core/config/index.ts'
@@ -101,6 +102,24 @@ test('群聊入口到平台回执：说出口的索图创造预期，独立话�
   await say(6, USER, [words('再说一句')])
   await tick(15000)
   assert.equal(fake.turns.length, 2)
+  await tick(125000)
+  const bot = qqBot({}, BOT)
+  const question = sessionOf(bot, {
+    post_type: 'message',
+    message_type: 'group',
+    self_id: Number(BOT),
+    group_id: Number(GROUP),
+    user_id: Number(USER),
+    message_id: 7,
+    sender: { user_id: Number(USER), nickname: USER },
+    message: [words('谁 @ 我了？')],
+  })
+  assert.equal(requestTurn(question), true)
+  await hub.onMessage(question)
+  await tick(8000)
+  assert.equal(fake.turns.length, 3, logs.join('\n'))
+  assert.deepEqual(snapshots[2].ids, ['7'])
+  assert.equal(sent.length, 3)
 })
 
 test('并行话题在提交前复核小时预算，拒绝一段后仍会处理排在后面的管理员呼叫', async (t) => {

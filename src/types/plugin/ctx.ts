@@ -50,6 +50,7 @@ export interface CommandActionContext {
 
   command: CommandBuilder
 
+  callTool?: (name: string, args?: Record<string, unknown>) => Promise<any>
   rawArgs: string
   args: any[]
   next(): unknown
@@ -222,6 +223,10 @@ export interface ChatFacade {
   markSlowNotice(sessionId: string): void
   recentFiles(room: string): Array<{ id?: string; name: string; [key: string]: unknown }>
   recentMedia(room: string): any
+  inspectRecentImage(
+    room: string,
+    userId: string,
+  ): Promise<{ raw: Buffer; messageId: string; description: string; hash: string } | undefined>
   recentImages(room: string): any
   referenceImage(chat: unknown, ref: string): Promise<Buffer | null>
   stickerElement(room: string, index: number): Element | null
@@ -335,6 +340,7 @@ export interface PluginContextExtras {
 
   nativePreview?: (read: any) => () => void
 
+  commandTool?: (session: SessionLike, name: string, args: Record<string, unknown>) => Promise<any>
   sessionFilter?: (session: any) => boolean
 
   services?: {
@@ -498,6 +504,7 @@ export interface PluginContext extends ScopeFactory {
     config?: any,
   ): T
 
+  requestTurn(session: PipelineSession): boolean
   middleware: (fn: Middleware, options?: boolean | MiddlewareOptions) => () => void
 
   command: {
@@ -547,7 +554,9 @@ export interface PluginContext extends ScopeFactory {
 
   has: (id: string) => boolean
 
-  accessOf(session: Pick<SessionLike, 'authority' | 'bot' | 'type' | 'channelId' | 'userId'>): 'owner' | 'blacklisted' | 'whitelisted' | 'ordinary'
+  accessOf(
+    session: Pick<SessionLike, 'authority' | 'bot' | 'type' | 'channelId' | 'userId'>,
+  ): 'owner' | 'blacklisted' | 'whitelisted' | 'ordinary'
 
   reminder: ReminderFacade
 

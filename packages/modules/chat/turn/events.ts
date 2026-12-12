@@ -1,3 +1,4 @@
+import { stripImageNotes } from '../media/image-notes.ts'
 import { recordSessionUsage } from '../../../../src/core/llm/usage/usage.ts'
 import { withChatSettings } from '../context/settings.ts'
 import { isSharedRoom } from '../../../../src/core/bot/room.ts'
@@ -145,7 +146,9 @@ export function createTurnEvents({
       )
       const internal = st.system || st.suppressDelivery || chatId.startsWith('system:')
       const requireMarker = !internal && markerApplies(getConfig(), chatId)
-      const body = textOf(d.message)
+      const fullBody = textOf(d.message)
+      if (st.imageReview && !internal && !hasToolCall) st.imageNoteRaw = fullBody
+      const body = internal ? fullBody : stripImageNotes(fullBody)
       if (st.turnToken) {
         const flag = parseInterruptibleTag(`${th || ''}\n${body || ''}`)
         if (flag !== null) st.turnToken.interruptible = flag
@@ -154,7 +157,7 @@ export function createTurnEvents({
         ? hasToolCall
           ? ''
           : body
-        : assistantReplyText(d.message, requireMarker)
+        : stripImageNotes(assistantReplyText(d.message, requireMarker))
       if (!internal && !hasToolCall && body) st.rawReplyText = body
       if (requireMarker && body && !hasToolCall)
         st.missingReplyMarker = !extractMarkedReply(body).found
@@ -255,6 +258,20 @@ export function createTurnEvents({
       stopTyping(key)
       const d = event.data || {}
       const completed = d.reason && d.reason.kind === 'completed'
+      if (
+        completed &&
+        !turnToken?.superseded &&
+        st.lastTurn === d.turn &&
+        st.imageReview &&
+        st.imageNoteRaw
+      ) {
+        try {
+          st.imageReview(st.imageNoteRaw)
+        } catch (error) {
+          log.debug?.('图片描述缓存写入失败', error.message)
+        }
+      }
+      st.imageNoteRaw = ''
       let text = !turnToken?.superseded && st.lastTurn === d.turn ? st.text : ''
       st.mergedText = ''
       const preface = st.toolPreface?.turn === d.turn ? st.toolPreface : null
@@ -349,6 +366,8 @@ export function createTurnEvents({
       const sys = st.system
       const wantVoice = Boolean(st.wantVoice)
       const quoteIds = st.quoteIds || []
+      st.imageReview = st.pendingImageReview
+      st.pendingImageReview = undefined
       st.quoteIds = st.pendingQuoteIds || []
       st.pendingQuoteIds = []
       st.messageId = st.pendingMessageId || ''

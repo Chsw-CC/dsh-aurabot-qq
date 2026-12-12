@@ -1,6 +1,7 @@
 import { dataDir } from '../../../../src/core/store/index.ts'
 import { createRecentMedia } from './recent.ts'
 import type { Element } from '../../../../src/types/core/element.ts'
+import { createImageNotes } from './image-notes.ts'
 import { createStickerStash } from '../format/sticker.ts'
 
 interface Log {
@@ -29,6 +30,7 @@ function openMedia(selfId: string, log: Log, base: string[]) {
   return {
     selfId,
     images,
+    imageNotes: createImageNotes(path('image-notes.json')),
     stickers,
     files,
     quotes,

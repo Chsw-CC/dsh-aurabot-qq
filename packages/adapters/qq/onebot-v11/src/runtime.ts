@@ -8,6 +8,7 @@ import { qqVoiceData } from '../../voice.ts'
 import { createOneBotConnection } from './connection.ts'
 import { createFaces } from './face/index.ts'
 import { stickerSource } from './stickers.ts'
+import { createForwardExpansion } from './message/project.ts'
 import { voiceSource } from './voice.ts'
 import { chatNotice, oneBotNotice } from './notices.ts'
 import { inboundOf, isMessageEvent } from './inbound.ts'
@@ -255,6 +256,15 @@ export function applyOneBotAdapter(
         })
       ctx.provide(stickerService('qq', botId), stickerSource(conn))
       ctx.provide(faceService('qq', botId), createFaces({ bot: () => conn.bot, log: ctx.logger }))
+      ctx.provide('forward-source/' + JSON.stringify(['qq', botId]), {
+        async read(id: string, messageId: string) {
+          const [forward] = await createForwardExpansion(conn.bot, true)(
+            [{ type: 'forward', attrs: { id }, children: [] }],
+            messageId,
+          )
+          return forward?.children?.[0]?.children?.find((el) => el.type === 'text')?.attrs.content
+        },
+      })
       ctx.provide('voice-source/' + JSON.stringify(['qq', botId]), {
         open: voiceSource(conn.bot),
       })

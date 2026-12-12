@@ -86,3 +86,42 @@ test('浏览器工具实测：调用真实 Chromium 执行必应搜索与截图�
   const closed = await byName('aura-tool-browser_close').execute({})
   assert.equal(closed.ok, true)
 })
+
+test('browser-ops 复用打开、快照、键入、点击、滚动与截图，资料目录独立', async (t) => {
+  const executablePath = findBrowser()
+  if (!executablePath) return t.skip('需要本地 Chromium')
+  const { createServer } = await import('node:http')
+  const { launch } = await import('puppeteer-core')
+  const { join } = await import('node:path')
+  const { tmpdir } = await import('node:os')
+  const { tempV2Dir } = await import('../helpers/v2-data.js')
+  const root = tempV2Dir(join(tmpdir(), 'browser-test-'))
+  const server = createServer((_, res) =>
+    res
+      .writeHead(200, { 'Content-Type': 'text/html' })
+      .end(
+        '<input placeholder="user"><input type="password" value="private-test"><button onclick="localStorage.name=document.querySelector(\'input\').value;document.title=localStorage.name">OK</button><div style="height:2000px"></div><script>document.title=localStorage.name||"empty"</script>',
+      ),
+  )
+  await new Promise((r) => server.listen(0, '127.0.0.1', r))
+  const mgr = createBrowserTools(
+    { root: { config: {} }, dataDir: (...parts) => join(root, ...parts) },
+    { launch: (options) => launch({ ...options, executablePath }) },
+  )
+  t.after(async () => {
+    await mgr.disposeAll()
+    server.close()
+  })
+  const ops = mgr.operations('one')
+  const url = 'http://127.0.0.1:' + server.address().port
+  assert.equal((await ops.open(url)).title, 'empty')
+  assert.doesNotMatch(JSON.stringify(await ops.snapshot()), /private-test/)
+  assert.ok((await ops.type(1, 'hello')).ok)
+  assert.equal((await ops.click(3)).title, 'hello')
+  assert.ok((await ops.scroll('down')).ok)
+  assert.ok((await ops.snapshot()).scrollY > 0)
+  assert.ok((await ops.screenshot()).bytes > 100)
+  await ops.close()
+  assert.equal((await ops.open(url)).title, 'hello')
+  assert.equal((await mgr.operations('two').open(url)).title, 'empty')
+})

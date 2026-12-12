@@ -14,6 +14,7 @@ export interface CommandInfo {
 export interface CommandActionContext {
   session: Session
   command: CommandBuilder
+  callTool?: (name: string, args?: Record<string, unknown>) => Promise<any>
   rawArgs: string
   args: any[]
   next(): unknown

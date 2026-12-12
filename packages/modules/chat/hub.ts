@@ -619,6 +619,7 @@ export function createHub({
     if (rec) mount(rec.agent, rec.chat, rec.level)
   }
   const { pushToSession, clearSeed } = createTurnSubmission({
+    prepareImages: (content) => currentMedia()?.imageNotes.prepare(content, stickers?.library?.()),
     getConfig,
     log,
     dsh,
@@ -837,6 +838,21 @@ export function createHub({
     debugSay: background.debugSay,
     modelFor: targetModel,
 
+    async inspectRecentImage(chatId: string, userId: string) {
+      const account = currentMedia()
+      const row = recentMediaOf(chatId, userId).at(-1)
+      if (
+        !account ||
+        !row ||
+        !row.messageId ||
+        !row.imageIndex ||
+        !/^-?[1-9]\d*$/.test(row.messageId)
+      )
+        return
+      const raw = await referenceImage({ chatId }, 'msg:' + row.messageId + ':' + row.imageIndex)
+      if (currentMedia() !== account) return
+      return { ...account.imageNotes.inspect(raw), raw, messageId: row.messageId }
+    },
     recentMedia: recentMediaOf,
     recentImages: (id: string) => recentMediaOf(id),
     stickerElement: (id: string, index: number) => currentMedia()?.stickers.of(id, index),

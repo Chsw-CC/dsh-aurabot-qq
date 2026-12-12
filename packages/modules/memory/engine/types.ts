@@ -82,6 +82,7 @@ export interface PersonaNotesOptions {
 }
 
 export interface SavePersonaPersonOptions {
+  birthday?: string
   about?: string
   aboutName?: string
   tier?: string

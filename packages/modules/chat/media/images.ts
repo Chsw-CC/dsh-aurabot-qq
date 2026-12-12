@@ -18,7 +18,9 @@ export interface CreateImageReaderOptions {
   bot: () => MediaResolver | undefined
   getConfig: () => Record<string, any>
   log: { debug(message: string, error?: unknown): void }
-  currentMedia: () => object | undefined
+  currentMedia: () =>
+    | { imageNotes?: ReturnType<typeof import('./image-notes.ts').createImageNotes> }
+    | undefined
   recentMediaOf: (chatId: string, userId?: string) => Array<Record<string, any>>
 }
 
@@ -60,6 +62,12 @@ export function createImageReader({
         const buf = await fitForModel(raw)
         const mime = mimeOf(buf)
         if (!mime.startsWith('image/')) continue
+        account.imageNotes?.remember(
+          raw,
+          buf,
+          el.attrs?.sticker === true || el.attrs?.sticker === 'true',
+          el.attrs?.alt,
+        )
         const source =
           msg.chatId &&
           recentMediaOf(msg.chatId).find(

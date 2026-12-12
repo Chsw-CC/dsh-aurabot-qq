@@ -198,6 +198,7 @@ export function parseInbound(
         case 'file': {
           const name = String(attrs.name || attrs.title || attrs.file || '')
           texts.push(`[文件 ${name}]`)
+          if (inForward) break
           out.files.push({
             name,
             size: Number(attrs.size ?? attrs.file_size) || 0,
@@ -229,7 +230,10 @@ export function parseInbound(
               ),
               true,
             )
-          else texts.push('[合并转发]')
+          else {
+            const id = String(attrs.id ?? attrs.res_id ?? attrs.forward_id ?? '')
+            texts.push(id ? '[合并转发]（ID ' + id + '）' : '[合并转发]')
+          }
           break
         default:
           if (el.children?.length) walk(el.children, inForward)

@@ -74,6 +74,7 @@ import type { BotScopeMatcher } from '../context/bot-scope.ts'
 import { isObj, type RawConfig } from '../../config/state/shared.ts'
 import { createDocs } from './docs.ts'
 import { createModuleEvents } from './events.ts'
+import { runCommandTool } from './command-tool.ts'
 import { createContributions } from './contributions.ts'
 import { createModuleCatalog } from './catalog.ts'
 import { loadDefinition } from './definition.ts'
@@ -540,6 +541,15 @@ export function createModules({
         Schema,
         h,
         pipeline: core.pipeline,
+        commandTool: (session, name, args) =>
+          runCommandTool(
+            session,
+            name,
+            args,
+            getConfig,
+            buildTools,
+            services.get('session-authority'),
+          ),
         llm: core.llm,
         tts: core.tts,
         sessionFilter:

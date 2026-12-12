@@ -122,8 +122,11 @@ export function createTurnQueue({
         !activeToken.superseded &&
         (chat.kind === 'private' ||
           (sceneId
-            ? (extra.groupEntry.wake ?? extra.groupEntry.scene.kind === 'direct') &&
-              activeToken.sceneScope === sceneScope
+            ? activeToken.sceneScope === sceneScope &&
+              ((extra.groupEntry.wake ?? extra.groupEntry.scene.kind === 'direct') ||
+                (sameScene(activeToken) &&
+                  extra.groupEntry.scene.kind === 'continue' &&
+                  activeToken.replySenders?.has(String(senderId))))
             : activeToken.replySenders?.has(String(senderId)) || mode === 'must'))
       if (canInterrupt) {
         if (sceneScope && sameScene(activeToken)) {

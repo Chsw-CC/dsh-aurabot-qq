@@ -854,6 +854,22 @@ test('看图：主人发来表情包，她能看到图；表情被收藏并起�
   const lib = (await fake.call('/stickers' + stickerQuery)).json()
   assert.equal(lib.items.length, 1)
   assert.deepEqual(lib.items[0].tags, ['开心', '卖萌'])
+  const before = fake.turns.length
+  mock.push(
+    priv(OWNER, [
+      {
+        type: 'mface',
+        data: { emoji_id: 'x2', summary: '[笑脸]', file: 'base64://' + png.toString('base64') },
+      },
+      ...text('这张表情又来了'),
+    ]),
+  )
+  const repeat = await until(() =>
+    fake.turns.slice(before).find((turn) => turn.userText.includes('这张表情又来了')),
+  )
+  assert.equal(repeat.images, 0)
+  assert.match(repeat.userText, /已识别的表情包.*可爱的小鲸鱼/)
+  assert.equal(mock.sent('add_custom_face').length, 1)
 })
 
 test('普通照片不收进表情库', async () => {

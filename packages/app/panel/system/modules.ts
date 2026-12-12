@@ -423,7 +423,7 @@ export function registerModuleRoutes({
     )
     return { ok: true, steps, sent: sentLines(sent) }
   })
-  function simulatedTools(input) {
+  async function simulatedTools(input) {
     const { owner, userId, chat } = simChat(input)
     const target = targetOfRoom(chat.chatId)
     const sessionId = 'sim-' + randomUUID()
@@ -442,19 +442,21 @@ export function registerModuleRoutes({
     }
     const fromOwner = () => session.authority >= 4
     const level = fromOwner() && chat.kind === 'private' ? 'full' : 'social'
-    const tools = mods.buildTools({
-      chat,
-      target,
-      level,
-      sessionId,
-      session,
-      actors: () => [userId],
-    })
+    const tools = await withSessionOwner(sessionId, fromOwner, async () =>
+      mods.buildTools({
+        chat,
+        target,
+        level,
+        sessionId,
+        session,
+        actors: () => [userId],
+      }),
+    )
     return { level, tools, sessionId, fromOwner }
   }
 
   route('/modules/tools', async (req) => {
-    const { level, tools } = simulatedTools(query(req))
+    const { level, tools } = await simulatedTools(query(req))
     return {
       ok: true,
       level,
@@ -467,7 +469,7 @@ export function registerModuleRoutes({
   })
   route('/modules/tool', async (req) => {
     const b = await readBody(req)
-    const { tools, sessionId, fromOwner } = simulatedTools(b)
+    const { tools, sessionId, fromOwner } = await simulatedTools(b)
     const tool = resolveTurnTool<ToolDefinition>(tools, b.name)
     if (!tool) return { ok: false, message: `这个场合没有 ${b.name} 这个工具` }
     const { result, sent } = await hub.capture(

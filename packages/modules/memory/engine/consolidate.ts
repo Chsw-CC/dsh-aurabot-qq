@@ -57,6 +57,7 @@ export function createConsolidation(deps: Record<string, any>, shared: Consolida
   const shortTermFresh = (state, now?) => deps.shortTermFresh(state, now)
   const updateShortTerms = (...args) => deps.updateShortTerms(...args)
   const { extractLines } = createExtraction({
+    syncCard: deps.syncCard,
     shared,
     isSelf,
     load,

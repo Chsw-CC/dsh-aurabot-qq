@@ -6,6 +6,7 @@ export interface PersonCardData {
   id: string
   name?: string
   alias?: string
+  birthday?: string
   tags?: string[]
   text?: string
   style?: string
@@ -64,6 +65,7 @@ export function renderPersonCardMarkdown(data: PersonCardData): string {
   const id = String(data.id || '').trim()
   const name = String(data.name || '').trim()
   const alias = String(data.alias || '').trim()
+  const birthday = String(data.birthday || '')
   const displayName = alias || name || id
   const tags = Array.isArray(data.tags)
     ? data.tags.map((t) => String(t).trim()).filter(Boolean)
@@ -78,6 +80,7 @@ export function renderPersonCardMarkdown(data: PersonCardData): string {
     '---',
     `id: ${yamlStr(id)}`,
     `name: ${yamlStr(name)}`,
+    'birthday: ' + yamlStr(birthday),
     `alias: ${yamlStr(alias)}`,
     `tags: [${tags.map(yamlStr).join(', ')}]`,
     `affinity: ${score}`,
@@ -96,6 +99,7 @@ export function renderPersonCardMarkdown(data: PersonCardData): string {
   sections.push('', '## 整体印象', '', String(data.text || '').trim() || '（暂无整体印象）')
 
   const traits: string[] = []
+  if (birthday) traits.push('- 生日：' + birthday)
   if (alias) traits.push(`- 称呼：${alias}`)
   if (data.style) traits.push(`- 说话方式：${String(data.style).trim()}`)
   if (data.persona) traits.push(`- 性格：${String(data.persona).trim()}`)

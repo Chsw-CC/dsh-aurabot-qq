@@ -1,3 +1,4 @@
+import { consumeTurnRequest } from '../../../../src/core/pipeline/turn-request.ts'
 import { canCollectSticker } from '../../../../src/chat/policy/rules/sticker.ts'
 import { chatSettingsScope } from '../context/settings.ts'
 import { chatSettingsKey } from '../../../../src/chat/policy/room-settings.ts'
@@ -186,11 +187,19 @@ export function createIncomingMessages({
         mid: msg.messageId,
       })
 
-    if (msg.files.length) {
+    const attachments: Record<string, unknown>[] = msg.files.map((f) => ({ ...f }))
+    for (const el of session.elements || []) {
+      if (el.type === 'voice') attachments.push({ kind: 'voice', name: '语音', element: el })
+      if (el.type === 'forward' && !el.children?.length) {
+        const id = String(el.attrs.id ?? el.attrs.res_id ?? el.attrs.forward_id ?? '')
+        if (id) attachments.push({ kind: 'forward', name: '合并转发', id })
+      }
+    }
+    if (attachments.length) {
       const list = (account.files.get(msg.chatId) || []).concat(
-        msg.files.map((f) => ({ ...f, userId: msg.userId, at: now })),
+        attachments.map((f) => ({ ...f, messageId: msg.messageId, userId: msg.userId, at: now })),
       )
-      account.files.set(msg.chatId, list.slice(-8))
+      account.files.set(msg.chatId, list.slice(-16))
     }
 
     if (msg.stickers.length || msg.images.length) {
@@ -332,6 +341,7 @@ export function createIncomingMessages({
         await logIncoming()
         return
       }
+      const pluginCall = consumeTurnRequest(session) && pace !== 'quiet' && !msg.atOthers
       const pol = {
         ...pol0,
         wakeWords: triggers.name === false ? [] : pol0.wakeWords,
@@ -363,7 +373,7 @@ export function createIncomingMessages({
         at: now,
         replyId: quoteDeleted ? '' : msg.replyId,
         atIds: msg.atTargets.map((target) => target.id),
-        called: Boolean(enabledCall || poke),
+        called: Boolean(enabledCall || poke || pluginCall),
         activeSceneId:
           turnGuard.busyTurns.get(msg.chatId)?.sceneScope === scope
             ? turnGuard.busyTurns.get(msg.chatId).sceneId
@@ -433,7 +443,7 @@ export function createIncomingMessages({
           ((msg.mentioned && triggers.mention !== false) ||
             (quotedBot && triggers.quote !== false)),
       )
-      groupEntry.wake = Boolean(enabledCall || poke)
+      groupEntry.wake = Boolean(enabledCall || poke || pluginCall)
       groupEntry.budgetPolicy = pol
       groupEntry.scene = { ...scene, reason: decision.reason }
       mode = decision.mode

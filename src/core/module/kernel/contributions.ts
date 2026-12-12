@@ -230,10 +230,11 @@ export function createContributions(
       }
     }
   }
-  function buildTools(where, sessionNative = false) {
+  function buildTools(where, sessionNative = false, allow?: (rec: ModuleRecord) => boolean) {
     const out = []
     const owners = new Map<string, ModuleRecord>()
     records: for (const rec of live.values()) {
+      if (allow && !allow(rec)) continue
       const platform = where.target?.platform
       const platforms = Array.isArray(rec.def.platforms)
         ? rec.def.platforms

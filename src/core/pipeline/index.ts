@@ -171,7 +171,8 @@ export class Pipeline {
   }
 
   private infoOf(name: string): CommandInfo {
-    const entry = this.commands.get(name)!
+    const entry = this.commands.get(name)
+    if (!entry) return { name, aliases: [], description: '子指令目录', module: '', authority: 1 }
     const primary = entry.primary || name
     const main = this.commands.get(primary) ?? entry
     const override = this.overrideOf(primary)
@@ -298,15 +299,14 @@ export class Pipeline {
       if (prefix === null) continue
       if (prefix && matchesPrefix(text, prefix)) {
         const rest = text.slice(prefix.length).trimStart()
-        const { command, args } = splitWord(rest)
-        return { prefix, command, args }
+        const path = this.findPath(rest, { content: text }, false)
+        return { prefix, ...(path ? { command: path.trigger, args: path.args } : splitWord(rest)) }
       }
     }
 
-    const { command, args } = splitWord(text.trimStart())
-    const resolved = this.resolveActiveCommand(command, { content: text }, false)
+    const resolved = this.findPath(text, { content: text }, false)
     if (this.config.commandPrefixes.includes(null) && resolved)
-      return { prefix: null, command: resolved.trigger, args }
+      return { prefix: null, command: resolved.trigger, args: resolved.args }
     return { prefix: null, command: '', args: '' }
   }
 
@@ -319,7 +319,16 @@ export class Pipeline {
       prefixed: boolean
     },
   ): Promise<PipelineResult | null> {
-    const entry = this.commands.get(parsed.command)!
+    const entry = this.commands.get(parsed.command)
+    if (!entry) {
+      const value = this.childHelp(parsed.command, session)
+      if (!value) return null
+      if ('send' in session && typeof session.send === 'function') {
+        await session.send(value)
+        return { handled: true, by: 'command' }
+      }
+      return { handled: true, by: 'command', value }
+    }
     const info = this.infoOf(parsed.command)
     if (!this.allowed(session, info)) {
       if (parsed.prefixed || info.silentUnpermitted || Array.isArray(info.override?.authorities)) {
@@ -462,17 +471,61 @@ export class Pipeline {
     }
 
     if (this.config.commandPrefixes.includes(null)) {
-      const { command, args } = splitWord(text.trimStart())
-      const resolved = this.resolveActiveCommand(command, session, filtered)
-      if (resolved)
-        return {
-          command: resolved.primary,
-          trigger: resolved.trigger,
-          args,
-          prefixed: false,
-        }
+      const resolved = this.findPath(text, session, filtered)
+      if (resolved) return { ...resolved, prefixed: false }
     }
     return null
+  }
+
+  private childHelp(parent: string, session: PipelineSession) {
+    const children = new Map<string, string>()
+    const prefix = parent.toLowerCase() + '.'
+    for (const primary of this.primaryNames()) {
+      if (
+        !primary.toLowerCase().startsWith(prefix) ||
+        !this.triggerNamesOf(primary).includes(primary) ||
+        !this.matches(primary, session)
+      )
+        continue
+      const info = this.infoOf(primary)
+      if (!this.allowed(session, info)) continue
+      const tail = primary.slice(prefix.length)
+      const name = tail.split('.')[0]
+      if (!children.has(name) || name === tail)
+        children.set(name, name === tail ? info.description : '')
+    }
+    if (!children.size) return ''
+    return [
+      '当前子指令有：',
+      ...Array.from(children, ([name, description]) =>
+        description ? name + '：' + description : name,
+      ),
+    ].join('\n')
+  }
+
+  private findPath(rest: string, session: PipelineSession, filtered: boolean) {
+    let { command, args } = splitWord(rest)
+    if (!command) return null
+    let match: { command: string; trigger: string; args: string } | null = null
+    const names = this.primaryNames()
+    while (command) {
+      const resolved = this.resolveActiveCommand(command, session, filtered)
+      const key = command.toLowerCase()
+      const hasChildren = names.some((name) => name.toLowerCase().startsWith(key + '.'))
+      if (resolved) match = { command: resolved.primary, trigger: resolved.trigger, args }
+      else if (
+        hasChildren &&
+        !args &&
+        !names.some((name) => name.toLowerCase() === key) &&
+        this.childHelp(command, session)
+      )
+        return { command, trigger: command, args: '' }
+      if (!args || !hasChildren) break
+      const next = splitWord(args)
+      command += '.' + next.command
+      args = next.args
+    }
+    return match
   }
 
   private lookup(
@@ -480,9 +533,9 @@ export class Pipeline {
     session: PipelineSession,
     filtered: boolean,
   ): { command: string; trigger: string; args: string } | null {
-    const { command, args } = splitWord(rest)
-    const resolved = this.resolveActiveCommand(command, session, filtered)
-    if (resolved) return { command: resolved.primary, trigger: resolved.trigger, args }
+    const path = this.findPath(rest, session, filtered)
+    if (path) return path
+    const { command } = splitWord(rest)
     const gluedCandidates: Array<{ primary: string; trigger: string }> = []
     for (const primary of this.primaryNames()) {
       if (!this.matches(primary, session, filtered)) continue

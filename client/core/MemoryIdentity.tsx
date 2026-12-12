@@ -48,6 +48,7 @@ const SOURCE = {
 
 const PERSON_FIELDS = [
   ['alias', '称呼'],
+  ['birthday', '生日（月-日）'],
   ['style', '说话方式'],
   ['persona', '性格'],
   ['handle', '怎么相处'],

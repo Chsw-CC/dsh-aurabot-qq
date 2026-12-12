@@ -52,7 +52,7 @@ function decodeText(buf) {
   }
 }
 
-async function fileUrl(bot, chat, file) {
+export async function fileUrl(bot, chat, file) {
   if (file.url) return file.url
   if (!file.id || typeof bot?.getFileUrl !== 'function') return ''
   const group = chat.kind === 'group'

@@ -57,7 +57,7 @@ test('群里主人和别人同处这一轮：拒绝，一条都不发', async ()
   owner = false
   const r = await before.tool.execute({ file: '/tmp/a.zip' })
   assert.equal(r.ok, false)
-  assert.match(r.message, /只有主人开口时才能发文件/)
+  assert.match(r.message, /当前请求无权发送该文件/)
   assert.deepEqual(before.sent, [])
   assert.deepEqual(before.images, [])
 })

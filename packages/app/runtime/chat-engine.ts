@@ -117,6 +117,7 @@ export function createChatHub({
 
 const BY_ROOM = new Set([
   'cleanOutbound',
+  'inspectRecentImage',
   'recentMedia',
   'recentImages',
   'stickerElement',

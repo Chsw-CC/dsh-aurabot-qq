@@ -1,3 +1,4 @@
+import { acceptsInbound } from '../../../src/chat/inbound/filter/global-access.ts'
 import { removeSeededOwnerFacts } from './owner-facts.ts'
 import { ownerRoom, primaryOwner, isOwnerRoom } from '../../../src/core/config/owners.ts'
 import { Schema } from '../../../src/core/config/shape/schema.ts'
@@ -222,6 +223,52 @@ export async function apply(ctx, config) {
     return entry
   }
   const storeFor = (bot?: BotRef): MemoryStore => storeEntryFor(bot).store
+  ctx.provide('group-interests', {
+    own(session) {
+      const { target, userId, selfId } = session
+      if (
+        !target ||
+        !selfId ||
+        !userId ||
+        ctx.bots.get(target.botId, target.platform)?.selfId !== selfId ||
+        !memoryConfigFor(target).enabled
+      )
+        return
+      const profile = storeFor(target)
+        .profiles()
+        .find((row) => row.qq === userId)
+      return {
+        alias: profile?.alias || '',
+        birthday:
+          profile && (!profile.birthdayRoom || profile.birthdayRoom === roomKey(target))
+            ? profile.birthday || ''
+            : '',
+      }
+    },
+    list({ platform, botId, selfId }: { platform: string; botId: string; selfId: string }) {
+      if (!selfId || ctx.bots?.get(botId, platform)?.selfId !== selfId) return []
+      const cfg = memoryConfigFor({ platform, botId })
+      if (!cfg.enabled || cfg.chatImpression === false) return []
+      return storeFor({ platform, botId })
+        .chats()
+        .flatMap((row) => {
+          const room = roomOf(row.chatId)
+          if (
+            !room ||
+            room.kind === 'private' ||
+            room.platform !== platform ||
+            room.botId !== botId ||
+            !acceptsInbound(
+              ctx.root.config.inboundAccess,
+              { platform, id: botId },
+              { type: room.kind, channelId: room.id, userId: '' },
+            )
+          )
+            return []
+          return [{ type: room.kind, id: room.id, topics: row.topics || '', vibe: row.vibe || '' }]
+        })
+    },
+  })
   const botFromReq = (req, body?: Record<string, any>): BotRef => {
     const q = http?.query?.(req) || {}
     const platform = String(q.platform || body?.platform || '').trim()

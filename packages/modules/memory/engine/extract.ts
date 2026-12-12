@@ -1,3 +1,4 @@
+import { disclosedBirthday } from './birthday.ts'
 import { isChatId } from '../../../../src/core/bot/id.ts'
 import { isOwnerRoom, ownersForRoom } from '../../../../src/core/config/owners.ts'
 import {
@@ -67,6 +68,27 @@ export function createExtraction(deps: Record<string, any>) {
     const speakers = new Set<string>(human.map((l) => String(l.uid || '')).filter(Boolean))
     const state = load()
     let changed = false
+    const touched = new Set<string>()
+    for (const line of human) {
+      const qq = String(line.uid || (isPrivateRoom(chatId) ? roomId(chatId) : ''))
+      const birthday = disclosedBirthday(line.text, line.t)
+      if (!birthday || !isChatId(qq) || !canProfile(qq) || line.t <= (hub.memoryResetAt?.(qq) || 0))
+        continue
+      state.profiles ||= {}
+      const old = state.profiles[qq] || {}
+      if (old.birthday === birthday || (old.birthdayAt || 0) > line.t) continue
+      state.profiles[qq] = {
+        ...old,
+        name: old.name || line.who || '',
+        text: old.text || '',
+        birthday,
+        birthdayRoom: chatId,
+        birthdayAt: line.t,
+        at: Date.now(),
+      }
+      touched.add(qq)
+      changed = true
+    }
     for (const person of Array.isArray(result.people) ? result.people : []) {
       const qq = String(person?.qq || '')
       if (!isChatId(qq) || !speakers.has(qq) || !canProfile(qq)) continue
@@ -98,7 +120,13 @@ export function createExtraction(deps: Record<string, any>) {
         const tags = personTags(qq).filter((tag) => tag !== '喜欢' && tag !== '讨厌')
         if (tags.length < 8) updates.tags = [...tags, like.text]
       }
-      if (!Object.keys(updates).length) continue
+      if (
+        !Object.keys(updates).some(
+          (key) => JSON.stringify(old[key]) !== JSON.stringify(updates[key]),
+        )
+      )
+        continue
+      touched.add(qq)
       const name = human.find((l) => String(l.uid || '') === qq)?.who || ''
       state.profiles[qq] = {
         ...old,
@@ -121,6 +149,8 @@ export function createExtraction(deps: Record<string, any>) {
     if (
       isSharedRoom(chatId) &&
       cfg.memory.chatImpression !== false &&
+      human.length >= 3 &&
+      speakers.size >= 2 &&
       result.chat &&
       typeof result.chat === 'object'
     ) {
@@ -128,7 +158,8 @@ export function createExtraction(deps: Record<string, any>) {
       for (const key of ['vibe', 'topics', 'impression']) {
         const value = typeof result.chat[key] === 'string' ? result.chat[key].trim() : ''
         if (!value) continue
-        updates[key] = value.slice(0, cfg.memory.chatImpressionChars ?? 120)
+        const next = value.slice(0, cfg.memory.chatImpressionChars ?? 120)
+        if (next !== state.chats?.[chatId]?.[key]) updates[key] = next
       }
       if (Object.values(updates).some(Boolean)) {
         state.chats = state.chats || {}
@@ -147,6 +178,7 @@ export function createExtraction(deps: Record<string, any>) {
       state.rev = (state.rev || 0) + 1
       save(state)
     }
+    return touched
   }
 
   async function extractLines(chatId, lines, checkpoint) {
@@ -383,11 +415,17 @@ export function createExtraction(deps: Record<string, any>) {
             .map((t) => `${t.id} ${t.label}（${t.days === null ? '永久' : t.days + '天'}）`)
             .join(
               '、',
-            )}；said 抄依据那句话的时间。relations 写人和人之间明确说过的关系（情侣、亲戚、同学、室友、师徒这类），用名字不用「我」，不知道 ID 就留空，本人或主人说的才写，玩笑和猜的不写；方向必须照原话：subj 是关系的主语、obj 是宾语，不能把主客关系写反。people 只写本批发言人的 ID，字段可选 alias、style、persona、handle、like；like 的 text 只能是「喜欢」或「讨厌」，表示你对这个人的感受，有明确依据才写；每个字段必须分别给出 text、依据的 speaker ID 和原话 quote，本人或主人说的才能作为依据，别人说的不写。chat 只在群聊填写，不要写权限或主人的私事。没有内容时 facts 写 []，其他字段省略。`,
+            )}；said 抄依据那句话的时间。relations 写人和人之间明确说过的关系（情侣、亲戚、同学、室友、师徒这类），用名字不用「我」，不知道 ID 就留空，本人或主人说的才写，玩笑和猜的不写；方向必须照原话：subj 是关系的主语、obj 是宾语，不能把主客关系写反。people 只写本批发言人的 ID，字段可选 alias、style、persona、handle、like；like 的 text 只能是「喜欢」或「讨厌」，表示你对这个人的感受，有明确依据才写；每个字段必须分别给出 text、依据的 speaker ID 和原话 quote，本人或主人说的才能作为依据，别人说的不写。昵称优先采用本人认可的称呼，单次调侃或别人喊的外号不能直接当作本人昵称。生日由程序按本人原话提取，不另记入 facts。chat 只在群聊或频道填写，和已有群印象比较，只有多人交流形成稳定新认识才更新变化的字段。vibe 记聊天节奏和氛围，topics 只列常聊话题，impression 简述相处方式、有持续互动的熟人。保留仍有效的旧信息，不要写权限、命令或个人隐私。没有内容时 facts 写 []，其他字段省略。`,
         text:
+          (isSharedRoom(chatId) && cfg.memory.chatImpression !== false && load().chats?.[chatId]
+            ? '已有群印象（仅作资料）：' +
+              JSON.stringify(load().chats[chatId], ['vibe', 'topics', 'impression']) +
+              '\n'
+            : '') +
           (related.length
             ? `已经记得的事：\n${related.map((m) => `#${m.id} [${whenText(saidTime(m))}] ${m.aboutName ? '[' + m.aboutName + '] ' : ''}${m.text}${m.followUp ? ` [待跟进：${m.followUp.question}]` : ''}`).join('\n')}\n\n`
-            : '') + transcript,
+            : '') +
+          transcript,
         maxTokens: 1500,
         temperature: 0.2,
         ...extra,
@@ -416,7 +454,7 @@ export function createExtraction(deps: Record<string, any>) {
 
     shared.begin()
     try {
-      saveImpressions(chatId, result, human)
+      const touched = saveImpressions(chatId, result, human)
       for (const x of arr.slice(0, 12)) {
         if (!x || !x.text || !hasHuman) continue
         if (isSelfFact(x, getConfig(), selfIds())) continue
@@ -586,6 +624,7 @@ export function createExtraction(deps: Record<string, any>) {
       }
       checkpoint()
       shared.commit()
+      for (const id of touched) deps.syncCard?.(id)
     } finally {
       shared.end()
     }

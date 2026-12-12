@@ -11,9 +11,12 @@ import {
 import { createModuleEvents } from '../../src/core/module/kernel/events.ts'
 import { ServiceRegistry } from '../../src/core/service/registry.ts'
 import { botCollection } from '../../src/core/bot/instance/registry.ts'
+import { consumeTurnRequest } from '../../src/core/pipeline/turn-request.ts'
+import { runCommandTool } from '../../src/core/module/kernel/command-tool.ts'
+import { sessionOwner } from '../../src/core/llm/session-turn.ts'
 import { Pipeline } from '../../src/core/pipeline/index.ts'
 
-function setup(t, bots = []) {
+function setup(t, bots = [], commandTool = undefined) {
   const root = new Context()
   const services = new ServiceRegistry()
   const unlink = linkServices(root, services)
@@ -44,7 +47,14 @@ function setup(t, bots = []) {
         return track(() => clearTimeout(timer))
       },
     },
-    { pipeline, services, bots: botCollection(bots), hostContext: root, dispatch: events.dispatch },
+    {
+      commandTool,
+      pipeline,
+      services,
+      bots: botCollection(bots),
+      hostContext: root,
+      dispatch: events.dispatch,
+    },
   )
   const stop = () => {
     controller.abort()
@@ -297,4 +307,150 @@ test('model declarations made before database startup reach current and replacem
   })
   await root.lifecycle.flush()
   assert.deepEqual(tables, ['probe', 'probe'])
+})
+
+test('派生和丛生子指令共享前缀、参数、权限、目录与卸载', async (t) => {
+  const { ctx, pipeline } = setup(t)
+  const send = async (content, authority = 1) =>
+    (await pipeline.dispatch({ content, authority })).value
+  const first = ctx.command('消息.文本 <value:text>', '发送文字').action((_, v) => v)
+  const second = ctx.command('消息/测试', '测试消息').action(() => 'ok')
+  ctx.command('消息.管理', '管理', { authority: 4 }).action(() => 'admin')
+  assert.equal(await send('消息'), '当前子指令有：\n文本：发送文字\n测试：测试消息')
+  assert.match(await send('/消息', 4), /管理/)
+  assert.equal(await send('文本 foo'), undefined)
+  assert.equal(await send('消息.文本 a b'), 'a b')
+  assert.equal(await send('/消息    文本 a b'), 'a b')
+  assert.equal(await send('测试'), 'ok')
+  assert.equal(await send('消息 测试'), 'ok')
+  assert.equal(await send('/消息 测试'), 'ok')
+  assert.equal(await send('/消息 管理'), undefined)
+  assert.equal(await send('消息 管理', 4), 'admin')
+  pipeline.setCommandOverrides(() => ({ '消息.测试': { disabledNames: ['测试'] } }))
+  assert.equal(await send('测试'), undefined)
+  assert.equal(await send('消息 测试'), 'ok')
+  pipeline.config.commandPrefixes = ['!']
+  assert.equal(await send('消息 测试'), undefined)
+  assert.equal(await send('!消息 测试'), 'ok')
+  first.dispose()
+  second.dispose()
+  assert.equal(await send('!消息'), undefined)
+})
+test('父指令动作只处理自身，子级优先处理剩余参数', async (t) => {
+  const { ctx, pipeline } = setup(t)
+  const parent = ctx.command('foo [value:text]').action((_, v) => v || 'root')
+  parent.subcommand('/bar <n:integer>').action((_, n) => n + 1)
+  parent.subcommand('.baz').action(() => 'baz')
+  const send = async (content) => (await pipeline.dispatch({ content })).value
+  assert.equal(await send('foo'), 'root')
+  assert.equal(await send('/foo hello'), 'hello')
+  assert.equal(await send('bar 1'), 2)
+  assert.equal(await send('foo bar 2'), 3)
+  assert.equal(await send('foo baz'), 'baz')
+  assert.equal(await send('baz'), undefined)
+  assert.deepEqual(pipeline.parseCommand('/foo bar 3'), {
+    prefix: '/',
+    command: 'foo.bar',
+    args: '3',
+  })
+  parent.dispose()
+  assert.equal(await send('/foo'), undefined)
+})
+
+test('插件会话请求只消费一次，群与账号独立限频，私聊、自身和卸载后拒绝', async (t) => {
+  const { ctx, pipeline, stop } = setup(t)
+  const s = {
+    bot: { id: 'a', platform: 'qq', selfId: '100' },
+    type: 'group',
+    userId: '200',
+    channelId: '42',
+    content: '谁 @ 我了？',
+  }
+  const log = []
+  ctx.middleware((session, next) => {
+    log.push(ctx.requestTurn(session))
+    return next()
+  })
+  pipeline.onLlm((session) => {
+    log.push(consumeTurnRequest(session), consumeTurnRequest(session))
+  })
+  await pipeline.dispatch(s)
+  assert.deepEqual(log, [true, true, false])
+  assert.equal(ctx.requestTurn({ ...s }), false)
+  assert.equal(ctx.requestTurn({ ...s, channelId: '43' }), true)
+  assert.equal(ctx.requestTurn({ ...s, bot: { ...s.bot, id: 'b' } }), true)
+  assert.equal(ctx.requestTurn({ ...s, channelId: '44', type: 'private' }), false)
+  assert.equal(ctx.requestTurn({ ...s, channelId: '44', userId: '100' }), false)
+  const later = Date.now() + 31000
+  t.mock.method(Date, 'now', () => later)
+  assert.equal(ctx.requestTurn({ ...s }), true)
+  stop()
+  assert.equal(ctx.requestTurn({ ...s, channelId: '45' }), false)
+})
+
+test('指令调用真实会话工具，动态验权、过滤器及作用域结束后拒绝', async (t) => {
+  const bot = { platform: 'qq', id: 'a', selfId: '11111', status: 'online' }
+  const target = { platform: 'qq', type: 'private', botId: 'a', id: '22222' }
+  const s = {
+    bot,
+    target,
+    platform: 'qq',
+    selfId: bot.selfId,
+    userId: '22222',
+    messageId: '8',
+    channelId: '22222',
+    type: 'private',
+    authority: 5,
+    content: '/验收 官方余额',
+  }
+  let level = 5,
+    call,
+    hit = 0
+  const cfg = {
+    enabled: true,
+    pluginFilters: { other: { expression: 'session.userId === "44444"' } },
+  }
+  const invoke = (s, name, args) =>
+    runCommandTool(
+      s,
+      name,
+      args,
+      () => cfg,
+      (where, native, allowed) => {
+        assert.equal(allowed({ source: 'user', moduleId: 'other', def: {} }), false)
+        assert.equal(where.chat.chatId, 'private:22222#qq/a')
+        assert.equal(where.session.messageId, '8')
+        assert.equal(sessionOwner(where.sessionId), true)
+        return [
+          {
+            name: 'aura-tool-balance_now',
+            execute(args) {
+              hit++
+              return { message: args.source }
+            },
+          },
+        ]
+      },
+      { read: () => level },
+    )
+  const { ctx, pipeline } = setup(t, [bot], invoke)
+  ctx.command('验收.官方余额').action(async (argv) => {
+    call = argv.callTool
+    assert.equal((await call('qq_api_call')).ok, false)
+    assert.equal((await call('balance_now', { source: 'official' })).message, 'official')
+    level = 1
+    assert.equal((await call('balance_now')).ok, false)
+  })
+  await pipeline.dispatch(s)
+  assert.equal(hit, 1)
+  level = 5
+  assert.equal((await call('balance_now')).ok, false)
+  assert.equal((await invoke({ ...s, authority: 1 }, 'balance_now', {})).ok, false)
+  assert.equal(
+    (await invoke({ ...s, target: { ...target, id: '33333' } }, 'balance_now', {})).ok,
+    false,
+  )
+  cfg.debug = true
+  assert.equal((await invoke(s, 'balance_now', {})).ok, false)
+  assert.equal(hit, 1)
 })

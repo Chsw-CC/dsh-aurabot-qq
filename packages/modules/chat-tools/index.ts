@@ -6,6 +6,8 @@ import { authorizedGroup, receivesGroupMemory } from '../../../src/chat/memory-s
 import { acceptsInbound } from '../../../src/chat/inbound/filter/global-access.ts'
 import { roomKey, roomOf as parseRoom, targetForAccount } from '../../../src/core/bot/room.ts'
 import { defineTool, str, int, bool } from '../../../src/tools/index.ts'
+import { attachmentTools } from './attachments.ts'
+import { createEnvironmentReview } from './environment-review.ts'
 import { readChatFile } from './file.ts'
 import { groupSettingsTool } from './group-settings.ts'
 import { chatListTools } from './whitelist.ts'
@@ -32,7 +34,7 @@ async function resolveGroup(bot, allow, wanted, showNames) {
 
 export const name = '聊天工具'
 export const usage =
-  '聊天时可以请机器人查找历史消息或读取收到的文件。主人需要跨会话发送消息或文件时，请先配置接收人或群的白名单。'
+  '可在当前会话处理收到的文件、语音或合并转发。普通用户仅能将自己的附件裁剪或复制后发回原聊天，查看运行环境摘要须主人批准。主人需要跨会话发送消息或文件时，请先配置接收人或群的白名单。'
 
 export const version = '1.0.0'
 
@@ -40,6 +42,7 @@ export const description =
   '翻聊天记录、跨天搜流水、读收到的文件；主人开口时给白名单里的人和群发消息或文件，由 5 级主人管理白名单和黑名单，调整群接话设置'
 
 export function apply(ctx, config) {
+  const environmentReview = createEnvironmentReview(ctx)
   ctx.tool(
     ({ chat, level, sessionId, target, actors, session }) => {
       if (!target) return []
@@ -193,6 +196,7 @@ export function apply(ctx, config) {
           }),
         )
       if (!hub) return tools
+      tools.push(...attachmentTools(ctx, { bot, hub, chat, target, session, environmentReview }))
       tools.push(
         defineTool({
           name: 'search_chatlog',
@@ -269,7 +273,7 @@ export function apply(ctx, config) {
           execute: async ({ name }) => {
             if (!mayReadFile())
               return { ok: false, message: '当前会话没有读取附件的权限' }
-            const list = hub.recentFiles(chat.chatId)
+            const list = hub.recentFiles(chat.chatId).filter((f) => !f.kind)
             if (!list.length)
               return { ok: false, message: '这个聊天最近没收到文件（重启后记录会清空）' }
             const want = String(name || '').trim()
@@ -292,7 +296,7 @@ export function apply(ctx, config) {
           },
         }),
       )
-      if (session?.authority >= 4 && ctx.root.config.files?.enabled && ctx.turnFromOwner?.(sessionId))
+      if (session?.authority >= 4 && ctx.root.config.files?.enabled && session.platformTurn)
         tools.push(
           defineTool({
             name: 'import_workspace_file',
@@ -301,7 +305,7 @@ export function apply(ctx, config) {
             properties: { file: str('要导入的源文件绝对路径') },
             required: ['file'],
             execute: async ({ file }) => {
-              if (!ctx.turnFromOwner(sessionId) || session.authority < 4)
+              if (!session.platformTurn || !(session.authority >= 4) || !ctx.root.config.files?.enabled)
                 return { ok: false, message: '当前请求需要管理员权限' }
               const path = await importWorkspaceFile(ctx.root.config, file)
               return { ok: true, path, message: '工作区副本：' + path }
@@ -310,7 +314,7 @@ export function apply(ctx, config) {
         )
 
       if (
-        maySend() &&
+        (maySend() || (session?.platformTurn && session.authority >= 4)) &&
         ctx.root.config.files?.enabled &&
         [target.type, 'private', 'group'].some(
           (type) => bot.supports?.('file', type) || bot.supports?.('image', type),
@@ -329,8 +333,11 @@ export function apply(ctx, config) {
             required: ['file'],
             execute: async ({ file, name, target: to }) => {
               const cfg = ctx.root.config
-              if (chat.kind === 'group' && !ctx.turnFromOwner(sessionId))
-                return { ok: false, message: '群里只有主人开口时才能发文件，这一轮不是。' }
+              if (
+                !cfg.files?.enabled ||
+                (!maySend() && (to || !session?.platformTurn || !(session.authority >= 4)))
+              )
+                return { ok: false, message: '当前请求无权发送该文件。' }
               let chatId = chat.chatId
               const t = String(to || '').trim()
               if (t) {
@@ -487,6 +494,9 @@ export function apply(ctx, config) {
       'grant_user_authority',
       'search_chatlog',
       'read_file',
+      'workspace_attachment',
+      'workspace_environment',
+      'read_forward',
       'import_workspace_file',
       'send_file',
       'send_message',

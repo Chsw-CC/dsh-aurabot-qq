@@ -1,3 +1,4 @@
+import { monthDay, showBirthday } from './birthday.ts'
 import { isChatId } from '../../../../src/core/bot/id.ts'
 import { isOwnerRoom, ownersForRoom, ownerId } from '../../../../src/core/config/owners.ts'
 import {
@@ -231,7 +232,9 @@ export function createPanelViews(deps: PanelViewDeps) {
     const id = String(qq || '')
     if (!isChatId(id) || Object.hasOwn(Object.prototype, id))
       return { ok: false, message: '用户 ID 不对' }
-    const fields = ['alias', 'style', 'persona', 'handle', 'text']
+    if (patch?.birthday && !monthDay(String(patch.birthday)))
+      return { ok: false, message: '生日请填写有效的月-日，如 02-29' }
+    const fields = ['birthday', 'alias', 'style', 'persona', 'handle', 'text']
     if (
       !remembers(id) &&
       fields.some(
@@ -272,6 +275,13 @@ export function createPanelViews(deps: PanelViewDeps) {
     }
     for (const key of fields)
       if (Object.hasOwn(patch, key)) profile[key] = String(patch[key] ?? '').trim()
+    if (Object.hasOwn(patch, 'birthday')) {
+      profile.birthday = monthDay(profile.birthday)
+      if (profile.birthday !== s.profiles[id]?.birthday) {
+        profile.birthdayAt = Date.now()
+        delete profile.birthdayRoom
+      }
+    }
     profile.at = Date.now()
     s.profiles[id] = profile
     if (s.dirtyProfiles) delete s.dirtyProfiles[id]
@@ -374,6 +384,14 @@ export function createPanelViews(deps: PanelViewDeps) {
     if (tags.length) lines.push('标签：' + tags.join('、'))
     const aff = normalizeAffinity(p)
     lines.push(`好感度：${aff.score}（${aff.label}）`)
+    if (
+      p.birthday &&
+      (ownerPrivate ||
+        !p.birthdayRoom ||
+        sameRoomKind(chat.chatId, 'private', base.qq) ||
+        p.birthdayRoom === chat.chatId)
+    )
+      lines.push('生日：' + showBirthday(p.birthday))
     if (full && p.text) lines.push(`小档案：${p.text}`)
     const account = scopeOfRoom(chat.chatId)
     let sharedChannels: string[] = []
@@ -400,7 +418,8 @@ export function createPanelViews(deps: PanelViewDeps) {
 
   function lookupChat(chat, group = '') {
     const ownerPrivate = chat.kind === 'private' && isOwnerRoom(getConfig(), chat.chatId)
-    if (chat.kind !== 'group' && !ownerPrivate) return { ok: false, message: '这里看不了群印象' }
+    if (!isSharedRoom(chat.chatId) && !ownerPrivate)
+      return { ok: false, message: '这里看不了群印象' }
     const all = chats().filter((row) => sameRoomAccount(row.chatId, chat.chatId))
     const want = String(group || '').trim()
     if (ownerPrivate && !want)

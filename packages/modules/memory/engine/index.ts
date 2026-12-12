@@ -885,6 +885,7 @@ export function createMemoryStore({
         id,
         name: p.name || '',
         alias: p.alias || '',
+        birthday: p.birthday || '',
         tags: personTags(id, s),
         text: p.text || '',
         style: p.style || '',
@@ -1159,6 +1160,7 @@ export function createMemoryStore({
   })
   let consolidation: ReturnType<typeof createConsolidation>
   const consolidationDeps = {
+    syncCard,
     isSelf,
     hintCache,
     vector,
