@@ -534,6 +534,42 @@ test('模拟测试：消息、命令、她的回复都走一遍模块，但不�
     await fake.call('/modules/tool', { as: 'owner', kind: 'private', name: 'echo_tool', args: {} })
   ).json()
   assert.equal(t.result.ok, true)
+  const catalog = (await fake.call('/modules/tool-catalog')).json()
+  const instance = catalog.tools.find((tool) => tool.name === 'aura-tool-echo_tool').instance
+  const account = catalog.accounts.find(
+    (bot) => bot.platform === 'qq' && bot.botId === 'adapter-onebot',
+  )
+  assert.ok(account)
+  const request = {
+    ...account,
+    instance,
+    name: 'aura-tool-echo_tool',
+    as: 'other',
+    kind: 'group',
+    groupId: '777',
+    args: {},
+  }
+  const probe = async (payload) =>
+    (await fake.call('/modules/tool', { ...request, ...payload })).json()
+  assert.equal((await probe({})).result.ok, true)
+  assert.equal((await probe({ instance: 'wrong-instance' })).ok, false)
+  assert.equal((await probe({ selfId: 'changed' })).ok, false)
+  assert.equal((await probe({ args: [] })).ok, false)
+  assert.equal((await probe({ args: { invalid: 42 } })).ok, false)
+  const scoped = (
+    await fake.call(
+      '/modules/tools?' +
+        new URLSearchParams({ ...account, instance, as: 'other', kind: 'group', groupId: '777' }),
+    )
+  ).json()
+  assert.equal(scoped.target.id, '777')
+  assert.equal((await probe({ scopeKey: scoped.scopeKey })).ok, true)
+  assert.equal((await probe({ scopeKey: scoped.scopeKey, groupId: '888' })).ok, false)
+  assert.ok(scoped.authority <= 1)
+  assert.deepEqual(
+    scoped.list.map((item) => item.name),
+    ['aura-tool-echo_tool'],
+  )
   assert.equal(
     mock.calls.filter((x) => /^send_/.test(x.action)).length,
     mock.calls.slice(0, before).filter((x) => /^send_/.test(x.action)).length,

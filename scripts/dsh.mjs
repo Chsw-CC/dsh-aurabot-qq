@@ -20,7 +20,11 @@ const mode = process.argv[2] === 'start' ? 'start' : 'dev'
 const dev = mode === 'dev'
 const network = launcherNetwork(process.env)
 
-const env = { ...process.env, AURABOT_DEV: dev ? '1' : '0' }
+const env = {
+  ...process.env,
+  AURABOT_DEV: dev ? '1' : '0',
+  AURABOT_DEV_PLUGINS: dev ? join(import.meta.dirname, '..', 'plugins') : '',
+}
 
 const children = []
 const logDir = join(import.meta.dirname, '..', 'data')
@@ -180,7 +184,10 @@ process.on('SIGTERM', () => {
   stop()
   process.exit(0)
 })
+let releaseLauncher
 try {
+  const { reserveLauncher } = await import('../src/core/runtime/instance.ts')
+  releaseLauncher = reserveLauncher()
   const runtime = await resolveHarnessRuntime({
     configure: process.argv.includes('--configure'),
     requireHarness: true,
@@ -201,4 +208,5 @@ try {
   process.exitCode = 1
 } finally {
   stop()
+  releaseLauncher?.()
 }

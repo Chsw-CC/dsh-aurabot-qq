@@ -43,6 +43,7 @@ type StopOptions = Partial<Record<'quiet', any>>
 type RemoveModuleOptions = Partial<Record<'purge', any>>
 
 export * from '../loader.ts'
+import { buildDevelopmentPanel, developmentPlugins, panelEntry } from '../dev-repositories.ts'
 import { createImporter } from '../importer.ts'
 import { createPlugin } from '../scaffold.ts'
 export * from '../governance.ts'
@@ -53,7 +54,7 @@ import {
   instanceKey,
   stampOfTarget,
   SNAP,
-  scanUser,
+  scanUser as scanDirectory,
   userDir,
   ID_RE,
   idDir,
@@ -97,7 +98,20 @@ export function createModules({
   initialServices = {},
 }) {
   const log = logger.child('modules')
-  const importer = createImporter(userDir())
+  const devDir = process.env.AURABOT_DEV === '1' && process.env.AURABOT_DEV_PLUGINS
+  const roots = devDir ? [userDir(), devDir] : [userDir()]
+  const importer = createImporter(...roots)
+  function scanUser() {
+    const users = scanDirectory()
+    if (!devDir) return users
+    const reserved = new Set([...builtinDefs.keys(), ...users.map((source) => source.id)])
+    for (const source of developmentPlugins(devDir)) {
+      if (reserved.has(source.id)) continue
+      reserved.add(source.id)
+      users.push({ ...source, localDevelopment: true })
+    }
+    return users
+  }
   const builtinDefs = new Map<string, ModuleDef>(
     (builtins as ModuleDef[]).map((d) => [d.id, prepareDef(d)]),
   )
@@ -154,7 +168,7 @@ export function createModules({
 
   const instanceSeen = new Map()
   let watching = null
-  let watcher = null
+  const watchers: ReturnType<typeof watch>[] = []
   let pendingSync = null
   let disposed = false
   const availableServices = applicationServices(hostContext)
@@ -183,7 +197,7 @@ export function createModules({
   const modCfg = (id: string) => {
     const builtin = builtinDefs.get(id)
     return {
-      enabled: !!builtin && !externalAdapter(builtin),
+      enabled: builtin ? !externalAdapter(builtin) : installed.get(id)?.localDevelopment === true,
       ...getConfig().modules?.[id],
       ...(builtin?.kind === 'adapter' && { removed: false }),
       ...(coreModules.has(id) && { enabled: true, removed: false }),
@@ -816,10 +830,6 @@ export function createModules({
   }
 
   function startWatching() {
-    const dir = userDir()
-    try {
-      mkdirSync(dir, { recursive: true })
-    } catch (error) {}
     const kick = () => {
       if (disposed || pendingSync) return
       pendingSync = setTimeout(() => {
@@ -828,24 +838,38 @@ export function createModules({
       }, 150)
       pendingSync.unref?.()
     }
-    try {
-      watcher = watch(dir, { recursive: true, persistent: false }, (_event, file) => {
-        if (file && String(file).includes(SNAP)) return
-        kick()
-      })
-      watcher.on?.('error', (error) => log.warn('模块目录监听出错：', error.message))
-    } catch (error) {
-      log.warn(`模块目录监听不支持递归（${error.message}），退回 3 秒轮询`)
-      watching = setInterval(() => {
-        sync().catch((error) => log.warn('检查模块变化出错：', error.message))
-      }, 3000)
-      watching.unref?.()
-      return
+    let interval = 30_000
+    for (const dir of roots) {
+      try {
+        mkdirSync(dir, { recursive: true })
+        const watcher = watch(dir, { recursive: true, persistent: false }, (_event, file) => {
+          if (
+            file &&
+            String(file)
+              .split(/[\\/]/)
+              .some(
+                (part) =>
+                  part === SNAP ||
+                  part === '.git' ||
+                  part === 'node_modules' ||
+                  part.startsWith('.clone-'),
+              )
+          )
+            return
+          kick()
+        })
+        watchers.push(watcher)
+        watcher.on?.('error', (error) => log.warn('模块目录监听出错：', error.message))
+      } catch (error) {
+        log.warn(`模块目录监听不支持递归（${error.message}），退回 3 秒轮询`)
+        interval = 3000
+      }
     }
     watching = setInterval(() => {
       sync().catch((error) => log.warn('检查模块变化出错：', error.message))
-    }, 30_000)
+    }, interval)
     watching.unref?.()
+    if (devDir) kick()
   }
 
   let syncing = null
@@ -1172,10 +1196,7 @@ export function createModules({
     events.close()
     clearInterval(watching)
     clearTimeout(pendingSync)
-    try {
-      watcher?.close?.()
-    } catch (error) {}
-    watcher = null
+    for (const watcher of watchers) watcher.close()
     for (const id of [...live.keys()].reverse()) stop(id, { quiet: true })
     unbind?.()
     unlinkServices()
@@ -1235,7 +1256,12 @@ export function createModules({
       rec?.dir ||
       (fromUser ? source?.dir : builtin?.packageDir || (builtin && join(BUILTIN_DIR, id)))
     if (typeof def.panel === 'function') return def.panel
-    if (!root || !def.panel) return ''
+    if (!root) return ''
+    if (fromUser && source?.localDevelopment && isUserOn()) {
+      const entry = panelEntry(root)
+      if (entry) return entry
+    }
+    if (!def.panel) return ''
     try {
       const base = realpathSync(root)
       const file = realpathSync(
@@ -1249,6 +1275,8 @@ export function createModules({
   function panelSource(id) {
     const file = panelFile(id)
     if (typeof file === 'function') return 'return (' + file.toString() + ')(React, h, ui, call)'
+    if (file && file.endsWith('.ts') && installed.get(id)?.localDevelopment)
+      return buildDevelopmentPanel(file, installed.get(id).dir)
     return file ? readFileSync(file, 'utf8') : null
   }
 
@@ -1260,6 +1288,8 @@ export function createModules({
         message: '内置适配器随框架提供，请在机器人页面删除对应实例',
       }
 
+    if (installed.get(id)?.localDevelopment)
+      return { ok: false, message: '开发插件请在项目的 plugins 目录中管理源码。' }
     const singleName = existsSync(join(userDir(), `${id}.js`))
       ? `${id}.js`
       : existsSync(join(userDir(), `${id}.mjs`))

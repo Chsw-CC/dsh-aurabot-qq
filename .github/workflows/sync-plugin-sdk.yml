@@ -25,7 +25,7 @@ jobs:
           node-version: 22
       - uses: pnpm/action-setup@v4
       - run: pnpm install --frozen-lockfile
-      - name: Export SDK sources
+      - name: Export SDK runtime, types and sources
         run: node scripts/export-sdk-source.mjs "$RUNNER_TEMP/sdk-source"
       - uses: actions/checkout@v4
         with:

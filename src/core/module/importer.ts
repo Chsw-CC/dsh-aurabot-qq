@@ -7,8 +7,9 @@ import { stampOfTarget } from './loader.ts'
 
 type Source = { dir: string; file: string; single?: boolean }
 
-export function createImporter(root: string) {
-  const prefix = pathToFileURL(resolve(root) + sep).href
+export function createImporter(...roots: string[]) {
+  const prefixes = roots.map((root) => pathToFileURL(resolve(root) + sep).href)
+  const inRoots = (url?: string) => prefixes.some((prefix) => url?.startsWith(prefix))
   const versions = new Map<string, string>()
   const host = randomUUID()
   let hooks: ReturnType<typeof registerHooks> | undefined
@@ -18,7 +19,7 @@ export function createImporter(root: string) {
   function enableResolution() {
     hooks ??= registerHooks({
       resolve(specifier, context, next) {
-        if (!context.parentURL?.startsWith(prefix)) return next(specifier, context)
+        if (!inRoots(context.parentURL)) return next(specifier, context)
         const parent = new URL(context.parentURL)
         const version = parent.searchParams.get('aurabot')
         const directory = versions.get(version)
@@ -40,7 +41,7 @@ export function createImporter(root: string) {
         return { ...result, url: url.href }
       },
       load(url, context, next) {
-        if (!url.startsWith(prefix) || !versions.has(new URL(url).searchParams.get('aurabot')))
+        if (!inRoots(url) || !versions.has(new URL(url).searchParams.get('aurabot')))
           return next(url, context)
         const path = fileURLToPath(url)
         if (path.endsWith('.ts')) {

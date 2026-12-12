@@ -2,17 +2,17 @@ import React from '../../../core/ui/react.ts'
 import { setPath } from '../../../core/ui/format.ts'
 import { Card, Row, Select, Switch, useField } from '../../../core/ui/ui.ts'
 import styles from './panel.css'
-function Security({ draft, setDraft }) {
+function Security({ draft, setDraft, st }) {
   const f = useField(draft, setDraft)
   const mode = (draft.security && draft.security.ssrfMode) || 'loose'
-  const unstable = Boolean(draft.update && draft.update.unstable)
+  const unstable = draft.update?.unstable ?? Boolean(st?.version?.split('+')[0].includes('-'))
   return (
     <div className="ab-grid ab-security">
       <style>{styles}</style>
-      <Card title="更新推送" desc="插件有新版本时，面板会提示并给出更新命令。">
+      <Card title="更新推送" desc="概览页会检查 GitHub 上的框架版本，并提供已发布的安装包。">
         <Row
           label="订阅不稳定版本"
-          hint="默认只接收正式版。开启后也接收 beta 和 rc 测试版，功能可能不稳定。"
+          hint="默认跟随已安装版本的渠道。开启后也接收 beta 和 rc 测试版，关闭后仅提示正式版。"
         >
           <Switch on={unstable} onChange={(v) => setDraft(setPath(draft, 'update.unstable', v))} />
         </Row>

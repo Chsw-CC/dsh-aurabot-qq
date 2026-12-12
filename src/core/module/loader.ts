@@ -167,9 +167,8 @@ export function stampOfTarget(u) {
 
 export const entryOf = (dir) => entryOfManifest(dir)
 
-export function scanUser() {
+export function scanUser(root = userDir()) {
   const out = []
-  const root = userDir()
   let names = []
   try {
     names = readdirSync(root, { withFileTypes: true })
@@ -221,7 +220,8 @@ export function scanUser() {
     for (const sub of subs) {
       if (!sub.isDirectory() || /^[_.]/.test(sub.name)) continue
       const id = `${e.name.replace(/^@/, '')}/${sub.name}`
-      if (ID_RE.test(id) && join(dir, sub.name) === idDir(id)) push(join(dir, sub.name), id)
+      if (ID_RE.test(id) && (root !== userDir() || join(dir, sub.name) === idDir(id)))
+        push(join(dir, sub.name), id)
     }
   }
   return out

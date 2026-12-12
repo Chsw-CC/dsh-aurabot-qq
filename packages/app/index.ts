@@ -38,6 +38,7 @@ import { registerModelRoutes } from './panel/agent/models.ts'
 import { registerAvatarRoutes } from './panel/platform/avatar.ts'
 import { readFileSync, mkdirSync } from 'node:fs'
 import { join, resolve as resolvePath } from 'node:path'
+import { acquireInstance } from '../../src/core/runtime/instance.ts'
 import { ROOT as packageRoot } from '../../src/core/support/util/root.ts'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -137,6 +138,17 @@ const STARTED_AT = Date.now()
 const PREFIX = '/aurabot/api'
 
 export function apply(ctx) {
+  const release = acquireInstance()
+  try {
+    ctx.effect(() => release, 'aurabot: 运行实例')
+    return startAuraBot(ctx)
+  } catch (error) {
+    release()
+    throw error
+  }
+}
+
+function startAuraBot(ctx) {
   let previousData: string | undefined
   let rolledBack: { snapshotId: string; archivedCurrent: string } | undefined
   let resetError = ''
@@ -1176,6 +1188,7 @@ export function apply(ctx) {
   registerLocalRoutes({ http, local, openFolder, getConfig })
   registerContributors({ http, log })
   registerModuleRoutes({
+    bots: botRegistry,
     http,
     mods,
     getConfig,

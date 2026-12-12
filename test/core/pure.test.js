@@ -293,7 +293,7 @@ test('更新：版本比较、仓库名、更新命令、更新说明', async ()
   assert.equal(u.changelogSection(log, '9.9.9'), '')
   const check = u.createUpdateChecker({
     pkg: { name: 'test', version: '0.2.0' },
-    fetchImpl: async () => Response.json({ latest: '0.3.0' }),
+    fetchImpl: async () => Response.json({ name: 'test', version: '0.3.0' }),
   })
   const r = await check()
   assert.equal(r.newer, true)

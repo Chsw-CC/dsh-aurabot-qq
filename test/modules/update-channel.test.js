@@ -2,42 +2,71 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createUpdateChecker, compareVersions } from '../../src/core/runtime/update.ts'
 
-test('npm 渠道可即时切换，正式版覆盖预览，重复查询复用缓存', async () => {
+const pkg = { name: 'dsh-aurabot-qq', version: '2.0.0-beta.3' }
+const repo = 'aureth-labs/dsh-aurabot-qq-v2'
+test('GitHub package.json 区分渠道、合并并发请求并校验发布包', async () => {
   let subscribed = false,
-    calls = 0,
     stable = '1.7.0'
+  const urls = []
   const check = createUpdateChecker({
-    pkg: { name: '@team/bot', version: '2.0.0-beta.3' },
+    pkg,
     unstable: () => subscribed,
     fetchImpl: async (url) => {
-      calls++
-      assert.equal(url, 'https://registry.npmjs.org/-/package/%40team%2Fbot/dist-tags')
-      return Response.json({ latest: stable, beta: '2.0.0-beta.10', next: 'oops' })
+      urls.push(url)
+      if (url === 'https://raw.githubusercontent.com/' + repo + '/main/package.json')
+        return Response.json({ ...pkg, version: stable })
+      if (url === 'https://raw.githubusercontent.com/' + repo + '/beta/package.json')
+        return Response.json({ ...pkg, version: '2.0.0-beta.10' })
+      if (url === 'https://api.github.com/repos/' + repo + '/releases/tags/v2.0.0-beta.10')
+        return Response.json({
+          tag_name: 'v2.0.0-beta.10',
+          assets: [
+            {
+              name: 'aurabot-2.0.0-beta.10.tgz',
+              state: 'uploaded',
+              browser_download_url: 'https://invalid.test',
+            },
+          ],
+        })
+      return new Response(null, { status: 404 })
     },
   })
   const [a, b] = await Promise.all([check(), check()])
-  assert.equal(calls, 1)
   assert.deepEqual(a, b)
   assert.equal(a.newer, false)
+  assert.equal(urls.length, 2)
   subscribed = true
-  assert.equal((await check()).latest, '2.0.0-beta.10')
-  assert.equal(calls, 2)
+  const preview = await check()
+  assert.equal(preview.latest, '2.0.0-beta.10')
+  assert.equal(
+    preview.download,
+    'https://github.com/' + repo + '/releases/download/v2.0.0-beta.10/aurabot-2.0.0-beta.10.tgz',
+  )
   stable = '2.0.0'
-  assert.equal((await check({ force: true })).latest, '2.0.0')
+  assert.equal((await check()).latest, preview.latest)
+  const next = await check({ force: true })
+  assert.equal(next.latest, stable)
+  assert.equal(next.newer, true)
+  assert.equal(next.download, undefined)
+  assert.ok(next.releases.endsWith('/releases'))
   assert(compareVersions('2.0.0-rc.1', '2.0.0-beta.10') > 0)
   assert.equal(compareVersions('2.0.0+local', '2.0.0'), 0)
 })
 
-test('未发布与暂时离线分别报告，手动重查可恢复', async () => {
-  let status = 404
-  const check = createUpdateChecker({
-    pkg: { name: 'aurabot', version: '1.0.0' },
-    fetchImpl: async () =>
-      status === 200 ? Response.json({ latest: '1.1.0' }) : new Response(null, { status }),
-  })
-  assert.match((await check()).message, /尚无 npm 发布/)
-  status = 503
-  assert.equal((await check({ force: true })).ok, false)
-  status = 200
-  assert.equal((await check({ force: true })).newer, true)
+test('GitHub 空渠道、故障、错误清单、仅有 beta 分支和强制重查', async () => {
+  let response = () => new Response(null, { status: 404 })
+  const check = createUpdateChecker({ pkg, fetchImpl: async (url) => response(url) })
+  const force = () => check({ force: true })
+  assert.match((await check()).message, /暂无可用版本/)
+  response = () => new Response(null, { status: 503 })
+  assert.equal((await force()).ok, false)
+  response = () => Response.json({ name: 'other', version: '4.0.0' })
+  assert.equal((await force()).ok, false)
+  response = () => Response.json({ ...pkg, version: 'bad' })
+  assert.equal((await force()).ok, false)
+  response = (url) =>
+    url.includes('/beta/')
+      ? Response.json({ ...pkg, version: '2.0.0-beta.4' })
+      : new Response(null, { status: 404 })
+  assert.equal((await force()).newer, true)
 })

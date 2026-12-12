@@ -64,6 +64,7 @@ import { modelPages } from '../../packages/modules/llm/web/client.ts'
 import { PluginUsage } from '../tabs/system/plugin-usage.ts'
 import { PluginFilterCard } from '../tabs/system/PluginFilterCard.tsx'
 import { CommandList } from '../tabs/manage/Commands.tsx'
+import { ToolDebug } from '../tabs/manage/ToolDebug.tsx'
 import { CommandEditor } from '../tabs/manage/CommandEditor.tsx'
 import { ExtPage, Market, Modules } from '../tabs/system/modules.ts'
 import { findMissingRequiredFields } from '../tabs/system/schema-field.ts'
@@ -1523,6 +1524,9 @@ function AurabotPage() {
     String(tab).startsWith('new-bot:') &&
     mods.find((m) => m.id === tab.slice(8) && m.kind === 'adapter')
   if (newAdapter) tabs.push({ id: tab, label: newAdapter.name, navGroup: 'adapters' })
+  const debugRoute = /^tool-debug:(overview|manage):([^:]+):(.+)$/.exec(String(tab))
+  if (debugRoute)
+    tabs.push({ id: tab, label: '工具调试 · ' + debugRoute[3], navGroup: 'workbench' })
   const commandEditName = String(tab).startsWith('cmd:') ? tab.slice(4) : ''
   if (commandEditName) {
     tabs.push({
@@ -1694,6 +1698,7 @@ function AurabotPage() {
   const pageTitle = selected.pageTitle
   const group =
     selected.page ||
+    debugRoute ||
     commandEditName ||
     ['overview', 'global', 'commands', 'archive', 'logs', 'database'].includes(selected.id)
       ? { label: '工作台' }
@@ -1702,13 +1707,15 @@ function AurabotPage() {
     curTab.id === 'voice' ? mods.filter((m) => hasUi(m) && tabOf(m) === 'voice') : []
   const PageView: React.ComponentType<any> = newAdapter
     ? NewBot
-    : commandEditName
-      ? CommandEditor
-      : curTab.page
-        ? PluginPageFrame
-        : curTab.ext
-          ? ExtPage
-          : nativePages[curTab.id] || Overview
+    : debugRoute
+      ? ToolDebug
+      : commandEditName
+        ? CommandEditor
+        : curTab.page
+          ? PluginPageFrame
+          : curTab.ext
+            ? ExtPage
+            : nativePages[curTab.id] || Overview
 
   const TAB_KEYS = {
     access: ['inboundAccess'],
@@ -2200,6 +2207,7 @@ function AurabotPage() {
               <TabBoundary onHome={() => go('overview')}>
                 <PageView
                   {...pageViewProps}
+                  debugRoute={debugRoute}
                   name={commandEditName || undefined}
                   returnTab={commandReturnTab || undefined}
                   onSelectCommand={(cmdName) => {

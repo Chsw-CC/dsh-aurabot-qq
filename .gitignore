@@ -1,4 +1,5 @@
 node_modules/
+/plugins/
 *.log
 *.tmp-*
 # 编辑器 / 系统垃圾

@@ -22,16 +22,26 @@ import { modOn } from '../../core/nav.ts'
 import { LogLine } from '../../core/log.ts'
 import { Btn, Card, Empty, Switch } from '../../core/ui/ui.ts'
 import { avatarSrc } from '../workspace/client.ts'
+import { ManageTools } from '../manage/Panel.tsx'
 import { UsageSummary } from './usage.ts'
 import { DebugChat } from '../system/system.ts'
 import styles from './panel.css'
 function UpdateNotes({ st }) {
   const [upd, setUpd] = useState(null)
   const [notes, setNotes] = useState(null)
+  const [checking, setChecking] = useState(false)
+  const refresh = async (force = false) => {
+    setChecking(true)
+    try {
+      setUpd(await get('/update/check' + (force ? '?force=1' : '')))
+    } catch {
+      setUpd({ current: st.version, message: '检查更新失败，请重试' })
+    } finally {
+      setChecking(false)
+    }
+  }
   useEffect(() => {
-    get('/update/check')
-      .then(setUpd)
-      .catch(() => {})
+    void refresh()
     let seen = null
     try {
       seen = localStorage.getItem('aurabot.seenVersion')
@@ -66,9 +76,17 @@ function UpdateNotes({ st }) {
       {upd ? (
         <div className={upd.newer ? 'ab-note' : 'ab-release-version'}>
           <b>{'当前 v' + upd.current}</b>
-          {upd.latest ? ' · npm v' + upd.latest : ' · ' + upd.message}
+          {upd.latest ? ' · GitHub v' + upd.latest : ' · ' + upd.message}
+          <Btn small kind="ghost" disabled={checking} onClick={() => refresh(true)}>
+            {checking ? '检查中…' : '检查更新'}
+          </Btn>
           {upd.newer ? (
-            <div className="ab-small">新版本可在 DeepSeek Harness 的插件管理中更新。</div>
+            <div className="ab-small">
+              <a href={upd.download || upd.releases} target="_blank" rel="noopener noreferrer">
+                {upd.download ? '下载新版安装包' : '前往 GitHub Releases 查看发布进度'} ↗
+              </a>
+              {!upd.download && ' · 暂未确认安装包可用'}
+            </div>
           ) : null}
         </div>
       ) : null}
@@ -422,6 +440,7 @@ function Overview({ st, boot, toast, go, reload, lastSyncAt, onAddBot, runState,
           <RecentLogs go={go} />
         </div>
       </div>
+      <ManageTools mods={st.modules || []} st={st} go={go} origin="overview" />
     </div>
   )
 }

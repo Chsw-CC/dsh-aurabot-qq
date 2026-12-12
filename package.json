@@ -20,6 +20,8 @@
   "scripts": {
     "build": "node scripts/with-dsh-node.mjs scripts/build.mjs",
     "dev": "node scripts/dsh.mjs dev",
+    "clone": "node scripts/with-dsh-node.mjs scripts/clone.mjs",
+    "new": "node scripts/with-dsh-node.mjs scripts/new.mjs",
     "start": "node scripts/dsh.mjs start",
     "check": "node scripts/with-dsh-node.mjs --check",
     "test": "node scripts/with-dsh-node.mjs --test"

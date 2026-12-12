@@ -11,6 +11,7 @@ await mkdir(target)
 const scratch = await mkdtemp(join(tmpdir(), 'aurabot-sdk-inputs-'))
 try {
   const inputs = await bundleSdk(root, scratch, { collectSources: true })
+  await cp(scratch, join(target, 'dist/sdk'), { recursive: true })
   const files = new Set([
     'LICENSE',
     'tsconfig.json',

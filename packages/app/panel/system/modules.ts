@@ -12,7 +12,11 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { instanceKey } from '../../../../src/core/module/loader.ts'
 import { configRevision, publicConfig, mergeFromPanel } from '../../../../src/core/config/index.ts'
-import { validateFilterExpression } from '../../../../src/core/module/filter.ts'
+import { toolInputError } from '../../../../src/tools/input-check.ts'
+import {
+  matchesPluginFilter,
+  validateFilterExpression,
+} from '../../../../src/core/module/filter.ts'
 import {
   REGISTRY_URL,
   PAGES_URL,
@@ -30,6 +34,7 @@ export function registerModuleRoutes({
   openFolder,
   hub,
   pipeline,
+  bots,
 }) {
   const { route, query, readBody, send } = http
 
@@ -53,6 +58,9 @@ export function registerModuleRoutes({
   route('/modules/tool-catalog', () => ({
     ok: true,
     tools: mods.toolCatalog(),
+    accounts: (bots?.list() || [])
+      .filter((b) => b.status === 'online')
+      .map(({ platform, id, selfId }) => ({ platform, botId: id, selfId })),
   }))
   route('/modules', async () => ({
     ok: true,
@@ -338,9 +346,15 @@ export function registerModuleRoutes({
   })
 
   const simScope = () => roomOf(ownerRoom(getConfig())) ?? { platform: 'sandbox', botId: 'sim' }
-  const simChat = (b) => {
-    const owner = b.as !== 'other'
-    const userId = owner ? ownerId(getConfig()) : '10001'
+  const simChat = (b, bot = null) => {
+    const scope = bot ? { platform: bot.platform, botId: bot.id } : simScope()
+    const configured = bot
+      ? getConfig().owners?.find(
+          (o) => o.platform === bot.platform && (!o.botId || o.botId === bot.id),
+        )?.userId
+      : ownerId(getConfig())
+    const owner = b.as !== 'other' && !!configured
+    const userId = owner ? configured : '10001'
     const group = b.kind === 'group'
     const groupId = String(b.groupId || getConfig().allow.groups[0] || '10002')
     return {
@@ -348,13 +362,13 @@ export function registerModuleRoutes({
       userId,
       chat: group
         ? {
-            chatId: roomKey({ ...simScope(), type: 'group', id: groupId }),
+            chatId: roomKey({ ...scope, type: 'group', id: groupId }),
             kind: 'group',
             groupId,
             userId,
           }
         : {
-            chatId: roomKey({ ...simScope(), type: 'private', id: userId }),
+            chatId: roomKey({ ...scope, type: 'private', id: userId }),
             kind: 'private',
             userId,
           },
@@ -424,10 +438,25 @@ export function registerModuleRoutes({
     return { ok: true, steps, sent: sentLines(sent) }
   })
   async function simulatedTools(input) {
-    const { owner, userId, chat } = simChat(input)
+    const bot = input.botId && bots?.get(input.botId, input.platform)
+    if (
+      input.botId &&
+      (!input.platform ||
+        bot?.status !== 'online' ||
+        bot.platform !== input.platform ||
+        (input.selfId && bot.selfId !== input.selfId))
+    )
+      return null
+    const { owner, userId, chat } = simChat(input, bot)
     const target = targetOfRoom(chat.chatId)
+    const selfId = bot?.selfId || (target && bots?.get(target.botId, target.platform)?.selfId)
     const sessionId = 'sim-' + randomUUID()
     const session = {
+      userId,
+      platform: target?.platform,
+      type: target?.type,
+      channelId: target?.id,
+      selfId,
       get authority() {
         if (!target) return 0
         const rank =
@@ -443,22 +472,45 @@ export function registerModuleRoutes({
     const fromOwner = () => session.authority >= 4
     const level = fromOwner() && chat.kind === 'private' ? 'full' : 'social'
     const tools = await withSessionOwner(sessionId, fromOwner, async () =>
-      mods.buildTools({
-        chat,
-        target,
-        level,
-        sessionId,
-        session,
-        actors: () => [userId],
-      }),
+      mods.buildTools(
+        {
+          chat,
+          target,
+          level,
+          sessionId,
+          session,
+          actors: () => [userId],
+          selfId,
+          images: [],
+        },
+        false,
+        (rec) =>
+          (!input.instance || rec.key === input.instance) &&
+          (rec.source !== 'user' ||
+            rec.def.filter === false ||
+            matchesPluginFilter(getConfig().pluginFilters?.[rec.moduleId], session)),
+      ),
     )
-    return { level, tools, sessionId, fromOwner }
+    return {
+      level,
+      tools,
+      sessionId,
+      fromOwner,
+      authority: session.authority,
+      target,
+      scopeKey: JSON.stringify([chat.chatId, userId, selfId, session.authority]),
+    }
   }
 
   route('/modules/tools', async (req) => {
-    const { level, tools } = await simulatedTools(query(req))
+    const context = await simulatedTools(query(req))
+    if (!context) return { ok: false, message: '机器人已离线或账号已变更，请重新选择。' }
+    const { level, tools, authority, target, scopeKey } = context
     return {
       ok: true,
+      authority,
+      target,
+      scopeKey,
       level,
       list: tools.map((t) => ({
         name: t.name,
@@ -468,18 +520,29 @@ export function registerModuleRoutes({
     }
   })
   route('/modules/tool', async (req) => {
+    if (req.method !== 'POST') return { ok: false, message: '请使用 POST 请求' }
     const b = await readBody(req)
-    const { tools, sessionId, fromOwner } = await simulatedTools(b)
+    if (!b || typeof b.name !== 'string' || !b.name.trim())
+      return { ok: false, message: '请选择工具。' }
+    const context = await simulatedTools(b)
+    if (!context) return { ok: false, message: '机器人已离线或账号已变更，请重新选择。' }
+    if (b.scopeKey !== undefined && context.scopeKey !== b.scopeKey)
+      return { ok: false, message: '目标会话或权限已变化，请刷新工具后重试。' }
+    const { tools, sessionId, fromOwner } = context
     const tool = resolveTurnTool<ToolDefinition>(tools, b.name)
     if (!tool) return { ok: false, message: `这个场合没有 ${b.name} 这个工具` }
-    const { result, sent } = await hub.capture(
-      () =>
-        withSessionOwner(sessionId, fromOwner, () =>
-          tool.execute(b.args && typeof b.args === 'object' ? b.args : {}, {}),
-        ),
-      { simulate: true },
-    )
-    return { ok: true, result, sent: sentLines(sent) }
+    const args = b.args === undefined ? {} : b.args
+    const problem = toolInputError(args, b.instance ? tool.parameters : undefined)
+    if (problem) return { ok: false, message: problem }
+    try {
+      const { result, sent } = await hub.capture(
+        () => withSessionOwner(sessionId, fromOwner, () => tool.execute(args, {})),
+        { simulate: true },
+      )
+      return { ok: true, result, sent: sentLines(sent) }
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : '工具执行失败。' }
+    }
   })
   route('/modules/panel', async (req, res) => {
     const src = mods.panelSource(String(query(req).id || ''))

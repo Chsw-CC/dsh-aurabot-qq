@@ -42,6 +42,8 @@ interface Release {
   newer: boolean
   channel: string
   message?: string
+  download?: string
+  releases?: string
 }
 
 export function createUpdateChecker({
@@ -58,30 +60,73 @@ export function createUpdateChecker({
       newer: false,
       channel: preview ? 'preview' : 'latest',
     }
-    try {
-      const url =
-        'https://registry.npmjs.org/-/package/' + encodeURIComponent(pkg.name) + '/dist-tags'
-      const response = await fetchImpl(url, { signal: AbortSignal.timeout(8000) })
-      if (response.status === 404) return { ...result, ok: true, message: '此包尚无 npm 发布记录' }
+    const repo = 'aureth-labs/dsh-aurabot-qq-v2'
+    const signal = AbortSignal.timeout(8000)
+    async function manifest(branch: string) {
+      const response = await fetchImpl(
+        'https://raw.githubusercontent.com/' + repo + '/' + branch + '/package.json',
+        { signal, headers: { 'Cache-Control': 'no-cache' } },
+      )
+      if (response.status === 404) return ''
       if (!response.ok) throw Error('HTTP ' + response.status)
-      const tags = (await response.json()) as Record<string, unknown>
-      const versions = (preview ? ['latest', 'next', 'beta', 'rc'] : ['latest'])
-        .map((tag) => tags[tag])
-        .filter(
-          (v): v is string =>
-            typeof v === 'string' && VERSION.test(v) && (preview || !wantsUnstable(null, v)),
+      const { name, version } = (await response.json()) as { name?: string; version?: string }
+      if (name !== pkg.name || typeof version !== 'string' || !VERSION.test(version))
+        throw Error('无效的框架 package.json')
+      return version
+    }
+    try {
+      const results = await Promise.allSettled(['main', 'beta'].map(manifest))
+      const versions = results.flatMap((r) =>
+        r.status === 'fulfilled' && r.value ? [r.value] : [],
+      )
+      const latest = versions
+        .filter((v) => preview || !wantsUnstable(null, v))
+        .sort(compareVersions)
+        .at(-1)
+      const failure = results.find((r) => r.status === 'rejected')
+      if (failure && (!latest || compareVersions(latest, pkg.version) <= 0)) throw failure.reason
+      if (!latest)
+        return {
+          ...result,
+          ok: true,
+          message: versions.length
+            ? 'GitHub 暂无正式版，可在安全防护中订阅测试版'
+            : 'GitHub 暂无可用版本',
+        }
+      const newer = compareVersions(latest, pkg.version) > 0
+      const release: Release = { ...result, ok: true, latest, newer }
+      if (!newer) return release
+      release.releases = 'https://github.com/' + repo + '/releases'
+      const tag = 'v' + latest
+      const filename = 'aurabot-' + latest + '.tgz'
+      try {
+        const metadata = await fetchImpl(
+          'https://api.github.com/repos/' + repo + '/releases/tags/' + tag,
+          {
+            signal: AbortSignal.timeout(5000),
+            headers: { 'Cache-Control': 'no-cache' },
+          },
         )
-      const latest = versions.sort(compareVersions).at(-1) || ''
-      return {
-        ...result,
-        ok: true,
-        latest,
-        newer: Boolean(latest && compareVersions(latest, pkg.version) > 0),
-        ...(!latest && { message: '当前订阅的渠道尚无版本' }),
+        if (metadata.ok) {
+          const data = (await metadata.json()) as {
+            tag_name?: string
+            draft?: boolean
+            assets?: { name: string; state: string }[]
+          }
+          if (
+            data.tag_name === tag &&
+            !data.draft &&
+            data.assets?.some((asset) => asset.name === filename && asset.state === 'uploaded')
+          )
+            release.download = release.releases + '/download/' + tag + '/' + filename
+        }
+      } catch (error) {
+        log?.debug('GitHub 发布包暂不可用', String(error))
       }
+      return release
     } catch (error) {
-      log?.debug('npm 版本检查失败', String(error))
-      return { ...result, ok: false, message: '无法读取 npm 版本信息' }
+      log?.debug('GitHub 版本检查失败', String(error))
+      return { ...result, ok: false, message: '无法读取 GitHub 版本信息' }
     }
   }
   return async function check({ force = false } = {}) {
@@ -91,7 +136,8 @@ export function createUpdateChecker({
     const entry = { until: Infinity, value: lookup(preview) }
     cache.set(preview, entry)
     const result = await entry.value
-    entry.until = Date.now() + (result.ok ? 6 * 3600_000 : 60_000)
+    entry.until =
+      Date.now() + (result.ok && (!result.newer || result.download) ? 6 * 3600_000 : 60_000)
     return result
   }
 }

@@ -848,3 +848,75 @@ test('应用插件可声明内置服务依赖，并随 ctx.set 提供的必需�
   await f.modules.sync()
   assert.equal(g.state.setups, 2)
 })
+
+test('开发工程在已运行框架中新建 TypeScript 插件、刷新、停用，不覆盖安装目录', async (t) => {
+  const { createRepositoryPlugin } = await import('../../src/core/module/scaffold.ts')
+  const project = tempV2Dir(join(tmpdir(), 'aurabot-project-'))
+  const old = { ...process.env }
+  t.after(() => {
+    for (const name of ['AURABOT_DEV', 'AURABOT_DEV_PLUGINS']) {
+      if (old[name] === undefined) delete process.env[name]
+      else process.env[name] = old[name]
+    }
+  })
+  process.env.AURABOT_DEV = '1'
+  process.env.AURABOT_DEV_PLUGINS = join(project, 'plugins')
+  const pipeline = new Pipeline()
+  const f = fixture(t, { core: { pipeline } })
+  f.write('installed', "export function apply(ctx) { ctx.command('existing', () => {}) }")
+  await f.modules.boot()
+  const root = process.env.AURABOT_DEV_PLUGINS
+  const add = (name, repo = 'team/first') => createRepositoryPlugin(root, repo, name, '示例', true)
+  assert.equal(add('sample').ok, false)
+  for (const repo of ['first', 'second']) {
+    const dir = join(root, 'team', repo)
+    mkdirSync(join(dir, '.git'), { recursive: true })
+    mkdirSync(join(dir, repo === 'first' ? 'modules' : 'data/modules'), { recursive: true })
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ private: true }))
+  }
+  f.write('team/installed', 'export function apply() {}')
+  for (const name of ['installed', '../bad', 'chat', 'xx/yy']) assert.equal(add(name).ok, false)
+  const result = add('sample')
+  assert.ok(result.ok, result.message)
+  assert.equal(result.file, join(root, 'team/first/modules/sample/src/index.ts'))
+  assert.equal(add('sample').ok, false)
+  assert.equal(add('sample', 'team/second').ok, false)
+  mkdirSync(join(result.dir, 'lib'))
+  writeFileSync(join(result.dir, 'lib/index.js'), "throw Error('不能加载旧产物')")
+  const row = () => f.modules.status().find((m) => m.id === 'team/sample')
+  const waitFor = async (check) => {
+    for (let i = 0; i < 100 && !check(); i++) await sleep(50)
+  }
+  await waitFor(() => row()?.running)
+  assert.equal(row()?.running, 'user', JSON.stringify(row()))
+  assert.equal(row().name, '示例')
+  const panel = f.modules.panelSource('team/sample')
+  assert.match(panel, /示例/)
+  assert.equal(typeof new Function('React', panel)({}), 'function')
+  assert.deepEqual(
+    pipeline
+      .list()
+      .map((c) => c.name)
+      .sort(),
+    ['existing', 'sample'],
+  )
+  writeFileSync(result.file, "export function apply(ctx) { ctx.command('changed', () => {}) }")
+  await waitFor(() => pipeline.list().some((c) => c.name === 'changed'))
+  assert.deepEqual(
+    pipeline
+      .list()
+      .map((c) => c.name)
+      .sort(),
+    ['changed', 'existing'],
+  )
+  f.setConfig({
+    ...f.config(),
+    modules: { ...f.config().modules, 'team/sample': { enabled: false } },
+  })
+  await f.modules.sync()
+  assert.equal(row().running, null)
+  assert.deepEqual(
+    pipeline.list().map((c) => c.name),
+    ['existing'],
+  )
+})
