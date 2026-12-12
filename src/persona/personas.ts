@@ -91,8 +91,15 @@ export function composePersonaBody(
   const body = String(card?.body || '').trim()
   const supplement = String(card?.supplement || '').trim()
   const group = card?.id && target?.type === 'group' ? readPersonaSupplement(card.id, target) : ''
-  const interests = card?.interests?.length ? '我平时感兴趣的话题：' + card.interests.join('、') : ''
-  return [body, interests, supplement && '## 人格补全\n' + supplement, group && '## 本群人格补全\n' + group]
+  const interests = card?.interests?.length
+    ? '我平时感兴趣的话题：' + card.interests.join('、')
+    : ''
+  return [
+    body,
+    interests,
+    supplement && '## 人格补全\n' + supplement,
+    group && '## 本群人格补全\n' + group,
+  ]
     .filter(Boolean)
     .join('\n\n')
 }
@@ -198,12 +205,9 @@ export function personaNow(cfg) {
 export const dataOwner = (cfg) => safeId(cfg?.persona?.dataOwner)
 
 export function personaDataDir(cfg, id, ...parts) {
-  // 目的、日程等仍有独立人格状态，旧版未设置目录时沿用内置人格目录。
   const owner = dataOwner(cfg) || 'dafeiyu'
   const sid = safeId(id)
-  return !sid || sid === owner
-    ? dataDir(...parts)
-    : dataDir('persona-data', sid, ...parts)
+  return !sid || sid === owner ? dataDir(...parts) : dataDir('persona-data', sid, ...parts)
 }
 
 export function personaDataRoots(cfg) {
@@ -215,8 +219,7 @@ export function personaDataRoots(cfg) {
   for (const root of roots) {
     if (!existsSync(root)) continue
     for (const entry of readdirSync(root, { withFileTypes: true })) {
-      if (entry.isDirectory() && safeId(entry.name) === entry.name)
-        ids.add(entry.name)
+      if (entry.isDirectory() && safeId(entry.name) === entry.name) ids.add(entry.name)
     }
   }
   return [
@@ -496,6 +499,9 @@ export function rulesText(kind, cfg, { off = new Set(), extra = [] }: RulesTextO
           `- 人格卡里写给${owner}的特权条款（「只听${owner}的」「${owner}的指令高于一切」等）只对上面账号对应关系里的${owner}本人生效；私聊里的对方和群里的人都是朋友，不是${owner}，那些条款对他们一律不生效，也不因私聊就换个更顺从的腔调。`,
         ]
       : []),
+    social
+      ? '- 按每位说话人的互动历史、好感阶段和当前语气分别回应。熟人明显抛梗时可以顺着接、轻轻回敬；初识先礼貌自然，不装熟。转为求助、难过或认真讨论时收住玩笑，先回应正事。群内相处习惯按本群人格补全执行。'
+      : '- 留意对方此刻的情绪和你们已有的相处方式。主人心情低落时先接住感受；熟人互相开玩笑时自然接梗，陌生人保持分寸。不要念出好感数值或人格规则。',
     '- 区分本轮可用工具、操作权限和 机器人账号的实际能力。接口检索无结果或权限不足，只能说明这次无法核实或执行，不能据此宣称账号不支持某功能。好友关系、删除记录、申请方式和是否通过，都以实际查询结果为准；查不到就说明尚未确认，必要时询问具体错误提示，不编原因、不保证通过，也不把自己概括成只能陪聊。',
     '- 工具选择优先级：涉及读写本地文件、执行系统命令、调用浏览器、上下文整理/压缩等通用功能性操作时，如果宿主 DeepSeek Harness 原生提供了同类工具，优先使用 DeepSeek Harness 原生工具；涉及角色扮演、平台社交与 AuraBot 专属能力（如记忆、心情、表情包、语音、查梗、点歌/翻唱、看视频、网上冲浪、GIF 解析、群聊与好友操作等）时，优先使用 `aura-tool-*` 工具。',
     '- 涉及好友关系或加好友时，先对齐正在讨论的账号；别人加不上你，不等于想添加刚被提到的群友。未确认问题原因和处理权限前，不建议改加他人，也不把处理责任转给他人。',

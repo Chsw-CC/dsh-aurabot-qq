@@ -1,5 +1,6 @@
 import { clockLabel } from '../../../../src/chat/reply/format/sanitize.ts'
-import { h, type Element } from '../../../../src/core/message/element/element.ts'
+import { h } from 'aurabot'
+import { type Element } from '../../../../src/core/message/element/element.ts'
 
 export function textElements(text: string): Element[] {
   return text.split('\n').flatMap((line, i) => (i ? [h('br'), h.text(line)] : [h.text(line)]))

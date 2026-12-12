@@ -13,6 +13,7 @@ import {
 } from 'node:fs'
 import { join, dirname, extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { resolveBuiltinImports } from './builtin-imports.mjs'
 import { changelogSection } from '../src/core/runtime/update.ts'
 import { bundleClient } from './bundle-client.mjs'
 import { bundleSdk } from './bundle-sdk.mjs'
@@ -99,6 +100,18 @@ if (existsSync(history)) {
 }
 
 tsc('tsconfig.json', STAGE.lib)
+function resolveBuiltins(dir) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const file = join(dir, entry.name)
+    if (entry.isDirectory()) resolveBuiltins(file)
+    else if (entry.name.endsWith('.js')) {
+      const code = readFileSync(file, 'utf8')
+      const resolved = resolveBuiltinImports(STAGE.lib, file, code)
+      if (code !== resolved) writeFileSync(file, resolved)
+    }
+  }
+}
+resolveBuiltins(join(STAGE.lib, 'packages/modules'))
 
 tsc('tsconfig.types.json', STAGE.lib)
 await bundleClient(join(STAGE.dist, 'client.js'))

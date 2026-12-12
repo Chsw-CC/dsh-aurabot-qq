@@ -24,15 +24,13 @@ interface SessionMap {
 
 function readMap(file: string): SessionMap {
   if (!existsSync(file)) return { chats: {} }
-  // 迁移前必须完整读出旧文件，不能把解析失败当作空库覆盖。
+
   const state = JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))
   if (!state?.chats || typeof state.chats !== 'object' || Array.isArray(state.chats))
     throw Error('会话映射格式不正确：' + file)
   return state
 }
 
-// chatId 自带平台、机器人实例、会话类型与目标。旧目录只读一次，保留原文件供回溯。
-// 同一房间以前可能有多个 DSH 会话，只续接最近的一个，其余仍保留在账号归档索引。
 function importSessions(cfg, file: string, state: SessionMap) {
   const seen = new Map<string, number>()
   const merge = (source: SessionMap, id: string, modified: number) => {
@@ -64,7 +62,6 @@ function importSessions(cfg, file: string, state: SessionMap) {
     writeJson(file, state)
 }
 
-// 同一进程的多个机器人共用映射文件，遗忘边界也要同步可见。
 const cutoffCache = new Map<string, Record<string, number>>()
 
 export function createSessionStore({ getConfig, scope }: CreateSessionStoreOptions) {
@@ -96,7 +93,7 @@ export function createSessionStore({ getConfig, scope }: CreateSessionStoreOptio
     if (!qq) return 0
     const cutoffs = memoryCutoffs()
     const key = account ? roomKey({ ...account, type: 'private', id: qq }) : qq
-    // 旧格式没有实例信息，继续执行原有遗忘边界。
+
     return Math.max(Number(cutoffs[key]) || 0, Number(cutoffs[qq]) || 0)
   }
   function chatMemoryCutoff(chatId, uid) {

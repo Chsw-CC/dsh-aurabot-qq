@@ -46,6 +46,7 @@ export interface ThinkOptions {
 }
 
 export interface ApiDeps {
+  scheduler: ReturnType<typeof import('./scheduler.ts').createScheduler>
   chatLog?: ChatLogFacade
   deliverModule?: (
     id: string,
@@ -177,21 +178,26 @@ export function createApi(deps: ApiDeps) {
       return release
     }
 
-    // 取消调度不会终止已进入的异步回调。等待其返回的 Promise，再交接给新实例。
     const tasks = new Set<Promise<unknown>>()
     const runTimer = (fn: () => unknown, label: string) => {
       if (!active()) return
       const task = personaScope.run(personaNow(getConfig()), () =>
         Promise.resolve()
           .then(() => (active() ? fn() : undefined))
-          .catch((error) => note(rec.key, label, error)),
+          .catch((error) => {
+            if (active()) note(rec.key, label, error)
+            throw error
+          }),
       )
       tasks.add(task)
       void task.then(
         () => tasks.delete(task),
         () => tasks.delete(task),
       )
+      return task
     }
+    const scheduler = deps.scheduler.bind(rec.key, track, runTimer)
+    const delays = deps.scheduler.bind(rec.key, track, runTimer, true)
     track(() => (tasks.size ? Promise.allSettled(tasks) : undefined))
 
     const prefix = rec.instance
@@ -412,23 +418,11 @@ export function createApi(deps: ApiDeps) {
       },
       emit: writable('emit', (event, ...args) => emit(event, ...args)),
 
-      every: (ms, fn, label = '定时任务') => {
-        const t = setInterval(() => runTimer(fn, label), Math.max(0, Number(ms) || 0))
-        t.unref?.()
-        return track(() => clearInterval(t))
-      },
-      later: (ms, fn) => {
-        const t = setTimeout(
-          () => {
-            release()
-            runTimer(fn, '延时任务')
-          },
-          Math.max(0, Number(ms) || 0),
-        )
-        t.unref?.()
-        const release = track(() => clearTimeout(t))
-        return release
-      },
+      scheduler,
+      every: (ms, fn, label = '定时任务') =>
+        scheduler.every(label, Math.max(1, Number(ms) || 1), () => fn()),
+      later: (ms, fn) =>
+        delays.at('延时任务', Date.now() + Math.max(0, Number(ms) || 0), () => fn()),
       route: (path, handler, options: RouteOptions) => {
         if (!active()) return () => {}
         if (options.access != null && options.access !== 'panel')

@@ -68,7 +68,7 @@ export function moduleChanges(
         const id = owners.get(dir)
         if (id) selected.add(id)
       }
-      // Windows 还会报告发生内容变化的父目录，实际文件事件已携带所需信息。
+
       if (statSync(file, { throwIfNoEntry: false })?.isDirectory()) {
         if (
           !owners.has(file) &&

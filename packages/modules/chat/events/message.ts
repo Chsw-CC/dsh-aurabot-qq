@@ -55,8 +55,7 @@ export function createIncomingMessages({
       personaScope.run(personaId, () => onPersonaMessage(session, quoteDeleted, receivedAt))
     const dispatch = () =>
       session.target ? chatSettingsScope.run(chatSettingsKey(session.target), run) : run()
-    // Quote lookups, module hooks and ASR may finish out of order. Preserve arrival order
-    // up to enqueue, without serializing model generation or independent groups.
+
     const key = JSON.stringify([session.bot.platform, session.bot.id, session.type, session.channelId])
     const previous = ingress.get(key)
     const current = previous ? previous.then(dispatch, dispatch) : dispatch()

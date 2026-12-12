@@ -115,3 +115,28 @@ test('分步重试清单与断流，联网恢复后复用已校验的包', async
   await prepare()
   assert.equal(downloads, 2)
 })
+
+test('V2 同版本也重装，降级校验目标版本，不匹配时不会写入', async t => {
+  const dev = process.env.AURABOT_DEV
+  process.env.AURABOT_DEV = '0'
+  t.after(() => {
+    if (dev === undefined) delete process.env.AURABOT_DEV
+    else process.env.AURABOT_DEV = dev
+  })
+  const name = 'dsh-aurabot-qq'
+  const version = '2.0.0-beta.31'
+  const installed = []
+  const manager = {
+    listBundles: () => [{installed: true, name, version, availability: 'profile'}],
+    installBundle: async (file, opts) => {
+      installed.push(opts.expected)
+      return {application: 'restart-required'}
+    },
+  }
+  const ctx = {get: key => key === 'pluginManager' ? manager : null}
+  const run = (wanted, actual = wanted) => rollbackV1(ctx, {}, () => {}, async () => ({file: 'test.tgz', version: actual}), wanted)
+  assert.deepEqual(await run(version), {restart: true})
+  await run('2.0.0-beta.30')
+  await assert.rejects(run(version, '1.3.5'), /无效/)
+  assert.deepEqual(installed, [{name, version}, {name, version: '2.0.0-beta.30'}])
+})

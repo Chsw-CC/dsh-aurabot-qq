@@ -1,5 +1,3 @@
-// 优先用本机等宽字体显示拉丁字符和数字，汉字由后面的中文无衬线字体补齐。
-// 主面板嵌入 DSH，样式仅作用于自己的根节点。独立页面可直接使用 :root。
 export function typographyCss(root: '.ab-root' | ':root') {
   return `
 ${root}{

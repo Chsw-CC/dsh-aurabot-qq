@@ -1,4 +1,3 @@
-// 子进程的 stdout 还会写入 dev.out.log。只在启动器转发到终端时加颜色。
 export function reloadLine(
   action: string,
   path: string,
@@ -11,7 +10,6 @@ export function reloadLine(
   return `${date} ${time} [${failed ? 'E' : 'I'}] hmr ${action}  ${file}`
 }
 
-// 同一次构建共享时间和耗时，终端按行着色。文件名本身也可以包含逗号。
 export function reloadLines(
   action: string,
   paths: readonly string[],

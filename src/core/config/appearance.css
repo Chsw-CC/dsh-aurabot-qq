@@ -52,8 +52,6 @@
   --ab-warn: var(--warn);
   --ab-err: var(--err);
 }
-
-/* Native single-selects in plugins, inline editors and the sandbox. */
 @supports (appearance: base-select) and selector(select::picker(select)) {
   .ab-root select:not([multiple]):is(:not([size]),[size="0"],[size="1"]) {
     appearance: base-select;

@@ -227,6 +227,7 @@ test('首次安装等导航刷新后打开同一配置页，取消、更新和�
     let reads = 0
     const routes = []
     const ui = mountMarket(({ path }) => {
+      if (path === '/modules/community/versions') return { ok: true, versions: [item.version, '1.0', '0.9'] }
       if (path === '/modules/community') return { ok: true, list: [{ ...item, installed, update: scenario.update }] }
       if (path === '/modules/community/install') {
         if (scenario.failed) return { ok: false, message: '失败' }
@@ -249,6 +250,17 @@ test('首次安装等导航刷新后打开同一配置页，取消、更新和�
     const label = scenario.update ? '更新' : '安装'
     const button = findAll(ui.render(), (n) => n.type === 'button' && text(n) === label)[0]
     await button.props.onClick()
+    if (scenario.update) {
+      ui.render()
+      await flush()
+      const dialog = findAll(ui.render(), n => n.type === 'dialog')[0]
+      const selector = findAll(dialog, n => n.type === 'select')[0]
+      assert.equal(selector.props.value, item.version)
+      selector.props.onChange({ target: { value: '1.0' } })
+      const reinstall = findAll(ui.render(), n => n.type === 'button' && text(n) === '重新安装')[0]
+      await reinstall.props.onClick()
+      assert.equal(ui.calls.find(call => call.path === '/modules/community/install').body.version, '1.0')
+    }
     assert.deepEqual(routes, scenario.target ? [scenario.target] : [], JSON.stringify(scenario))
     assert.equal(reads, scenario.cancel ? 0 : scenario.stale || scenario.missing ? 2 : 1)
   }

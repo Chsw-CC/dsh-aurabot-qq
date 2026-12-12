@@ -104,7 +104,7 @@ export async function openMessageLog(db: Database, scope: string, legacyDir: str
           await db.create('chat_journal', { scope, day, at: Number(payload.t) || 0, payload }),
         )
       }),
-    // 旧流水按天追加。用出现次数去重，保留同一毫秒内发送的多条相同消息。
+
     importDay(day: string, rows: Payload[]) {
       return transact(async () => {
         const key = (p: Payload) => JSON.stringify([p.chatId, p.t, p.mid, p.uid, p.who, p.text])
@@ -213,7 +213,7 @@ export function messageLogOf(db: Database, scope: string, directory: string) {
 }
 
 const snapshots = new WeakMap<Database, Map<string, MessageLog>>()
-// 旧人格流水保留在原表、原作用域；新消息统一写主流水，显式遗忘和删除按天覆盖旧分区。
+
 export function accountJournal(db: Database | null): MessageLog | undefined {
   const views = db && snapshots.get(db)
   const primary = views?.get('')

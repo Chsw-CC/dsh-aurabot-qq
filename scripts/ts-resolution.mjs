@@ -9,6 +9,11 @@ export function install() {
   installed = true
   registerHooks({
     resolve(specifier, context, nextResolve) {
+      if (specifier === 'aurabot' && context.parentURL?.includes('/packages/modules/'))
+        return nextResolve(
+          new URL('../src/core/module/public-api.ts', import.meta.url).href,
+          context,
+        )
       if (
         context.parentURL?.startsWith('file:') &&
         specifier.startsWith('.') &&

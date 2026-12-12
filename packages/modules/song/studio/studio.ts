@@ -478,7 +478,6 @@ export function createSongStudio({
     let last = { at: Date.now(), bytes: dirSize(dir) }
     const base = last.bytes
 
-    // 下载进程可能延迟退出，关闸时立即停止扫描目录。
     const t = setInterval(() => {
       const bytes = dirSize(dir)
       const now = Date.now()

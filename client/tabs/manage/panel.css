@@ -16,7 +16,6 @@
   align-items: start;
   border-top: 1px solid var(--ab-line);
 }
-/* 只在按钮所在行留位，展开的参数可以用满整行。 */
 .ab-tool-line > .ab-tool-entry,
 .ab-tool-line > .ab-btn {
   grid-area: 1 / 1;

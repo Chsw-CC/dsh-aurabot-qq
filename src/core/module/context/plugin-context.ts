@@ -1,3 +1,4 @@
+import { caller } from '../../llm/caller.ts'
 import { requestTurn } from '../../pipeline/turn-request.ts'
 import { PERSONA_MEMORY_MODULE } from '../privileged.ts'
 import { hostPage } from './page.ts'
@@ -104,6 +105,7 @@ interface KernelApi {
     options?: boolean | { prepend?: boolean },
   ) => () => void
   emit: (event: string, ...args: any[]) => void
+  scheduler?: PluginContext['scheduler']
   every: (ms: number, fn: () => unknown, label?: string) => () => void
   later: (ms: number, fn: () => unknown) => () => void
   onDispose: (fn: () => unknown) => () => void
@@ -258,20 +260,51 @@ export function createPluginContext(
   value('harness', api.dsh)
 
   const services = extras.services
-  value('get', (id: string) => (services?.get(id) as any) ?? (api.use?.(id) as any))
+  const scopedModels = new WeakMap<object, any>()
+  const scopedModel = (name: string, provider: any) => {
+    if (name !== 'llm' || !provider || typeof provider !== 'object') return provider
+    if (!scopedModels.has(provider)) {
+      scopedModels.set(
+        provider,
+        new Proxy(
+          {},
+          {
+            get(_, key) {
+              const method = provider[key]
+              if (typeof method !== 'function') return method
+              return (...args) => {
+                lifetime.throwIfAborted()
+                api.assertActive?.()
+                return caller.run(api.instanceId ?? api.id, () => method.apply(provider, args))
+              }
+            },
+            has: (_, key) => key in provider,
+            ownKeys: () => Reflect.ownKeys(provider),
+            getOwnPropertyDescriptor: (_, key) => {
+              const d = Object.getOwnPropertyDescriptor(provider, key)
+              return d && { ...d, configurable: true }
+            },
+          },
+        ),
+      )
+    }
+    return scopedModels.get(provider)
+  }
+  const lookup = (id: string) => scopedModel(id, services?.get(id) ?? api.use?.(id))
+  value('get', lookup)
   const lazyService = (id: string) =>
     new Proxy(
       {},
       {
         get: (_t, key) => {
-          const impl: any = (services?.get(id) as any) ?? (api.use?.(id) as any)
+          const impl: any = lookup(id)
           const v = impl?.[key]
           return typeof v === 'function' ? v.bind(impl) : v
         },
         has: (_t, key) =>
           Boolean(
             ((services?.get(id) as any) ?? (api.use?.(id) as any)) &&
-              key in ((services?.get(id) as any) ?? (api.use?.(id) as any)),
+            key in ((services?.get(id) as any) ?? (api.use?.(id) as any)),
           ),
       },
     )
@@ -285,14 +318,14 @@ export function createPluginContext(
   value('theme', (id, theme) => ctx.provide(themeService(id, theme), structuredClone(theme)))
   value('require', (name: string) => {
     if (!services) throw new Error('宿主没有提供服务表')
-    return services.require(name)
+    return scopedModel(name, services.require(name))
   })
   value('services', {
-    get: (name: string) => services?.get(name) ?? null,
+    get: (name: string) => scopedModel(name, services?.get(name) ?? null),
     has: (name: string) => Boolean(services?.has(name)),
     require: (name: string) => {
       if (!services) throw new Error('宿主没有提供服务表')
-      return services.require(name)
+      return scopedModel(name, services.require(name))
     },
     names: () => services?.names() ?? [],
   })
@@ -321,10 +354,12 @@ export function createPluginContext(
     get config() {
       return textModel().config
     },
-    generate: (...args) => textModel().generate(...args),
-    polish: (...args) => textModel().polish(...args),
-    rewrite: (...args) => textModel().rewrite(...args),
-    summarize: (...args) => textModel().summarize(...args),
+    generate: (...args) =>
+      caller.run(api.instanceId ?? api.id, () => textModel().generate(...args)),
+    polish: (...args) => caller.run(api.instanceId ?? api.id, () => textModel().polish(...args)),
+    rewrite: (...args) => caller.run(api.instanceId ?? api.id, () => textModel().rewrite(...args)),
+    summarize: (...args) =>
+      caller.run(api.instanceId ?? api.id, () => textModel().summarize(...args)),
     generateImage: generation('generateImage'),
     generateVideo: generation('generateVideo'),
   })
@@ -423,6 +458,19 @@ export function createPluginContext(
   value('tempDir', (...parts: string[]) => api.tempDir(...parts))
   value('dataDir', (...parts: string[]) => api.dataDir(...parts))
 
+  getter('subscriptions', () => {
+    const dispatcher = services?.get('subscriptions') as
+      import('../../../../packages/sdk/types/context.js').SubscriptionDispatcher | undefined
+    if (!dispatcher) return undefined
+    return {
+      publish: (notice) => {
+        lifetime.throwIfAborted()
+        api.assertActive?.()
+        return dispatcher.publish(api.instanceId ?? api.id, notice, lifetime)
+      },
+    }
+  })
+  value('scheduler', api.scheduler)
   value('setInterval', (fn: () => unknown, delay: number, label?: string) =>
     api.every(delay, fn, label),
   )
@@ -573,7 +621,7 @@ export function createPluginContext(
         filter: composeSessionFilter(filter),
         module: api.id,
         instance: api.instanceId,
-        // Only the bundled plugin gets this privilege, including its optional commands.
+
         builtinOwnerCommand: api.source === 'builtin' && api.id === 'owner-commands',
       },
     )
@@ -820,6 +868,11 @@ export function createPluginContext(
       },
       settings: config ? () => config : api.settings,
       configForBot: config ? () => config : api.configForBot,
+      scheduler: api.scheduler && {
+        every: (...args) => track(api.scheduler.every(...args)),
+        cron: (...args) => track(api.scheduler.cron(...args)),
+        at: (...args) => track(api.scheduler.at(...args)),
+      },
       every: (...args) => track(api.every(...args)),
       later: (...args) => track(api.later(...args)),
       on: (...args) => track(api.on(...args)),
@@ -849,7 +902,7 @@ export function createPluginContext(
     )
     return createScopedHttpClient(raw, selection)
   }
-  const view = installScopes(ctx, api, native, childContext, httpFor, readConfigForBot)
+  const view = installScopes(ctx, api, native, childContext, httpFor, readConfigForBot, scopedModel)
   publicRoot = view.any()
   return view
 }
@@ -947,6 +1000,7 @@ function installScopes(
   childContext: (child: RuntimeContext, config?: Record<string, any>) => PluginContext,
   httpFor: (selection: RuntimeContext, service: any) => any,
   readConfigForBot: (bot?: BotRef) => Record<string, any>,
+  scopedModel: (name: string, provider: any) => any,
 ): PluginContext {
   let bots: BotsAccessor
   const plugins = new WeakMap<object, Parameters<RuntimeContext['plugin']>[0]>()
@@ -958,6 +1012,20 @@ function installScopes(
       Object.getOwnPropertyDescriptors(ctx),
     ) as PluginContext
 
+    view.tool = (builder, names) =>
+      ctx.tool((where) => {
+        const t = where.target
+        if (
+          !accepts({
+            ...where.session,
+            ...t,
+            channelId: t?.id,
+            bot: ctx.bots?.get(t?.botId, t?.platform),
+          })
+        )
+          return []
+        return typeof builder === 'function' ? builder(where) : builder
+      }, names)
     view.middleware = (fn, options) =>
       ctx.middleware(
         (session, next) => (accepts(filterSession(session)) ? fn(session, next) : next()),
@@ -1289,7 +1357,8 @@ function installScopes(
       const key = serviceKey(selection, name)
       return selection.set(key, key === name || service == null ? service : { read: () => service })
     }
-    const readService = (name: string) => selection.get(availability(name))?.read()
+    const readService = (name: string) =>
+      scopedModel(name, selection.get(availability(name))?.read())
     const clients = new WeakMap<object, PluginContext['http']>()
     Object.defineProperty(view, 'http', {
       get: () => {

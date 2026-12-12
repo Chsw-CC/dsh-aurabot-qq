@@ -1,6 +1,6 @@
 import React from '../../../../client/core/ui/react.ts'
 import { useState, useEffect, useRef } from '../../../../client/core/ui/react.ts'
-import { panelGet } from '../../../../client/core/api/api.ts'
+import { panelGet, post } from '../../../../client/core/api/api.ts'
 import { fmtBytes } from '../../../../client/core/ui/format.ts'
 import { LogLine } from '../../../../client/core/log.ts'
 import { Btn, Empty, Seg, Select, Switch } from '../../../../client/core/ui/ui.ts'
@@ -59,6 +59,10 @@ function Logs({ st }) {
     view === 'files' && file ? '/logs/tail?name=' + encodeURIComponent(file) : '',
     'lines',
   )
+  const tasks = useLogRows(view === 'tasks' ? '/logs/tasks' : '', 'tasks', true)
+  const [question, setQuestion] = useState('')
+  const [answer, setAnswer] = useState('')
+  const [asking, setAsking] = useState(false)
   const items = live.rows
   const lines = tail.rows
   const failure = view === 'live' ? live : directory.error ? directory : tail
@@ -81,6 +85,8 @@ function Logs({ st }) {
           options={[
             { value: 'live', label: '实时' },
             { value: 'files', label: '文件' },
+            { value: 'tasks', label: '后台任务' },
+            { value: 'behavior', label: '行为查询' },
           ]}
         />
         {view === 'live' && (
@@ -104,26 +110,30 @@ function Logs({ st }) {
             data-empty={(needle ?? '') === '' || undefined}
           />
         )}
-        <Select
-          value={area}
-          onChange={setArea}
-          width={130}
-          options={[
-            ['', '所有模块'],
-            ['core', '核心'],
-            ['modules', '插件管理'],
-            ['chat', '聊天'],
-            ['adapter', '平台适配器'],
-            ['sticker', '表情'],
-            ['voice', '语音'],
-            ['imagegen', '生图'],
-            ['speakup', '搭话'],
-          ].map(([value, label]) => ({ value, label }))}
-        />
-        <span className="ab-switch-row">
-          <Switch on={auto} onChange={setAuto} />
-          <span className="ab-muted ab-small">跟随最新</span>
-        </span>
+        {view === 'live' && (
+          <>
+            <Select
+              value={area}
+              onChange={setArea}
+              width={130}
+              options={[
+                ['', '所有模块'],
+                ['core', '核心'],
+                ['modules', '插件管理'],
+                ['chat', '聊天'],
+                ['adapter', '平台适配器'],
+                ['sticker', '表情'],
+                ['voice', '语音'],
+                ['imagegen', '生图'],
+                ['speakup', '搭话'],
+              ].map(([value, label]) => ({ value, label }))}
+            />
+            <span className="ab-switch-row">
+              <Switch on={auto} onChange={setAuto} />
+              <span className="ab-muted ab-small">跟随最新</span>
+            </span>
+          </>
+        )}
       </div>
       {failure.error && (
         <p role="alert">
@@ -132,7 +142,93 @@ function Logs({ st }) {
           <Btn onClick={failure.retry}>重试</Btn>
         </p>
       )}
-      {view === 'files' ? (
+      {view === 'tasks' ? (
+        <div style={{ overflowX: 'auto' }}>
+          {tasks.error ||
+            (!tasks.rows ? (
+              '加载中…'
+            ) : !tasks.rows.length ? (
+              '当前没有后台任务'
+            ) : (
+              <table className="ab-background-tasks">
+                <thead>
+                  <tr>
+                    {[
+                      '插件实例',
+                      '任务',
+                      '调度',
+                      '下次执行',
+                      '状态',
+                      '上次结果',
+                      '执行 / 失败',
+                    ].map((x) => (
+                      <th key={x}>{x}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {tasks.rows.map((t) => (
+                    <tr key={t.id}>
+                      <td>{t.owner}</td>
+                      <td>{t.name}</td>
+                      <td>{t.schedule}</td>
+                      <td>{t.state === '等待' ? new Date(t.next).toLocaleString() : '—'}</td>
+                      <td>{t.state}</td>
+                      <td>{t.result || '—'}</td>
+                      <td>
+                        {t.runs} / {t.failures}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ))}
+        </div>
+      ) : view === 'behavior' ? (
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault()
+            if (asking || !question.trim()) return
+            setAsking(true)
+            try {
+              const r = await post('/logs/behavior', { question })
+              setAnswer(
+                [
+                  r.answer || r.message,
+                  ...(r.lines || []).map((line, i) => i + 1 + '. ' + line),
+                ].join('\n'),
+              )
+            } catch {
+              setAnswer('查询失败，请稍后重试')
+            } finally {
+              setAsking(false)
+            }
+          }}
+        >
+          <p className="ab-muted">
+            从最近 400 条日志中匹配线索，最多向当前模型发送 9 条脱敏片段。查询可能消耗 Token。
+          </p>
+          <div className="ab-flex">
+            <input
+              aria-label="行为查询"
+              style={{ flex: 1, minWidth: 0 }}
+              maxLength={240}
+              value={question}
+              onChange={(e) => setQuestion(e.target.value)}
+              placeholder="例如，20:30 为什么跳过了群聊回复？"
+            />
+            <button type="submit" className="ab-btn" disabled={asking || !question.trim()}>
+              {asking ? '分析中…' : '查询'}
+            </button>
+          </div>
+          <div
+            role="status"
+            style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', marginTop: 16 }}
+          >
+            {answer}
+          </div>
+        </form>
+      ) : view === 'files' ? (
         <div>
           <div className="ab-flex" style={{ marginBottom: 8 }}>
             <Select

@@ -47,7 +47,6 @@ function readDatabase(db) {
   return state
 }
 
-// 引导读取档案与事实，避免反序列化关联索引、短期记忆和每日梗概。
 function readOnboardingRows(db): MemoryState {
   const state: MemoryState = { items: [], gists: [] }
   for (const row of db

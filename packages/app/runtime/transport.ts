@@ -101,8 +101,7 @@ export function createTransport({
     onError: ({ stage, error }) => log.warn('管线 ' + stage + ' 出错', String(error)),
     getCommandOverrides: () => getConfig().commands,
   })
-  // Reserve before asynchronous directory, quote and plugin lookups. Only the
-  // handoff to chat is ordered; independent rooms and command handlers can run concurrently.
+
   const tails = new Map<string, Promise<void>>()
   function reserve(bot: BotLike, type: string, channelId: string) {
     const key = JSON.stringify([bot.platform, bot.id, bot.selfId, type, channelId])
@@ -142,8 +141,7 @@ export function createTransport({
     )
     if (!bound && adapterRegistry.instanceOf(bot.platform, bot.id) !== sandboxAdapterId) return false
     if (directory.authority(scope, message) === 5) return true
-    // A group block also zeroes normal session authority. Allow the owner to undo it
-    // from inside the group, while still respecting global and room-specific user bans.
+
     const gate = cfg.inboundAccess ?? defaultInboundAccess
     return (
       message.type !== 'private' &&

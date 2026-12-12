@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { accountOwners, isSandboxAccount } from '../../../src/core/config/owners.ts'
-import { h } from '../../../src/core/message/element/element.ts'
+import { h } from 'aurabot'
 import { findFfmpeg } from '../../../src/core/runtime/executable.ts'
 import { readJson, writeJson } from '../../../src/core/store/index.ts'
 

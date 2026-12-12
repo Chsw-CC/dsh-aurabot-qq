@@ -104,7 +104,7 @@ export function supplements(root: string, dir: string, cfg, current: boolean, st
   else if (current) add('主人约束', cfg.ext?.autotelic?.constraintRules)
   if (Array.isArray(state.insights?.self))
     for (const item of state.insights.self) add('自身经验', item?.text)
-  // V1 技能库是全局的，只挂到原当前人格，避免扩散给其他人格。
+
   const skills = join(global, 'skills')
   if (current && available && regular(skills, true)) {
     for (const layer of ['memory', 'skills', 'instinct']) {
@@ -132,7 +132,7 @@ export function installSupplement(id: string, content: string) {
   const prefix = [old, '## V1 迁移补充\n'].filter(Boolean).join('\n\n')
   const overflow = prefix.length + content.length > 12000
   if (overflow) {
-    // V2 的编辑器最多保存 12000 字。不截断原文，也不挤掉已有补全。
+
     const name = 'supplement-v1-' + digest(Buffer.from(content)).slice(0, 16) + '.txt'
     const path = join(folder, name)
     if (!regular(path)) writeFileSync(path, content, { flag: 'wx' })

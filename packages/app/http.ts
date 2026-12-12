@@ -14,7 +14,6 @@ export interface HttpOptions {
 
 export type RouteOptions = Partial<Record<'skipHostCheck', any>>
 
-// 关闸后仅保留管理面板读取状态、编辑配置及重新开启所需的接口。
 const offlineRoutes = new Set([
   '/avatar', '/panel/v1/rollback',
   '/state', '/save', '/usage', '/panel/bootstrap', '/panel/config', '/panel/state',

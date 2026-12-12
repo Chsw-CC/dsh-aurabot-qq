@@ -195,7 +195,7 @@ test('热更新先验入口，失败后恢复旧命令、监听与路由，异�
   await Promise.all([f.modules.sync(), f.modules.sync()])
   assert.equal(g.state.setups, 4)
   assert.deepEqual(pipeline.list().map(item => item.name), ['probe'])
-  assert.deepEqual(await f.modules.handle('/aurabot/api/ext/hot-test/read'), {version:'second'})
+  assert.deepEqual(await f.modules.handle('/aurabot/api/ext/hot-test/read'), {version: 'second'})
   f.modules.emit('check')
   assert.equal(g.state.events, 1)
   await f.modules.shutdown()
@@ -390,12 +390,8 @@ test('异步 setup 跨过停止或卸载后，迟到资源和 exports 都会被�
       assert.equal(g.state.events, 0)
       assert.equal(f.modules.has('slow-setup'), false)
       assert.equal(f.modules.hasRoute('/aurabot/api/ext/slow-setup/late'), false)
-      assert.equal(interval.mock.calls.length, 1)
-      const timer = interval.mock.calls[0].result
-      assert.ok(
-        clear.mock.calls.some((call) => call.arguments[0] === timer),
-        '迟到 interval 已撤销',
-      )
+      assert.equal(interval.mock.calls.length, 0)
+      assert.equal(f.modules.tasks().length, 0)
       f.modules.dispose()
       assert.equal(g.state.disposed, 1, '重复卸载不会重复销毁导出')
     })
@@ -671,7 +667,7 @@ test('旧实例清理时启动同名新实例，路由和监听器仍属于新�
   f = fixture(t, { builtins: [builtin] })
   await f.modules.boot()
   f.modules.stop('same-id')
-  // 从 dispose 中发起的同步必须排在本轮回收之后。
+
   assert.equal(starts, 1)
   await f.modules.sync()
   assert.equal(starts, 2)
@@ -1171,4 +1167,22 @@ test('平级开发仓库仅加载指定源码，跨插件 TS 依赖可重载，�
   })
   await f.modules.sync()
   assert.deepEqual(commands(), ['driver', 'installed', 'second'])
+})
+
+test('插件清单同时约束指令和工具，控制台保留注册记录', async t => {
+  const pipeline = new Pipeline()
+  const f = fixture(t, {core: {pipeline}})
+  f.write('qq-only', "export function apply(ctx){ctx.command('probe',()=>{});ctx.tool([{name:'onlyqq'}])}")
+  const path = join(f.dir, 'modules', 'qq-only', 'package.json')
+  const pkg = JSON.parse(readFileSync(path, 'utf8'))
+  pkg.aurabot.platforms = ['qq', 'onebot']
+  writeFileSync(path, JSON.stringify(pkg))
+  await f.modules.boot()
+  assert.equal(pipeline.list().length, 1, f.warnings.join(' '))
+  for (const platform of ['qq', 'onebot', 'telegram', 'discord', 'feishu']) {
+    const target = {platform, botId: 'test', type: 'group', id: 'room'}
+    const expected = platform === 'onebot' || platform === 'qq' ? 1 : 0
+    assert.equal(pipeline.list({...target, target, bot: {platform, id: 'test'}}).length, expected, platform)
+    assert.equal(f.modules.buildTools({sessionId: 'real', target, chat: {kind: 'group'}}).length, expected, platform)
+  }
 })

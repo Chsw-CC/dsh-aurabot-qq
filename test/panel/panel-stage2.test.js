@@ -182,7 +182,7 @@ test('usePanelSubview：子视图持久化与回退行为正常', () => {
 test('Manage：保留命令和工具两个标签，工具折叠摘要包含名称和描述', async () => {
   const p = loadPanel()
   const props = { st: { modules: [] }, go() {} }
-  // 先只渲染标签栏，避免模拟器把命令列表的 Hook 状态复用给工具列表。
+
   const tree = p.panelTest.Manage(props)
   const tabs = findAll(tree, (n) => n.props?.role === 'tab')
   assert.equal(tabs[0].props['aria-selected'], true)

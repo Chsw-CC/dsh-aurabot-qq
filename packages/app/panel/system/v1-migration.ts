@@ -1,3 +1,5 @@
+import { frameworkVersions } from '../../../../src/core/runtime/releases.ts'
+import { downloadVerified } from './v1-rollback.ts'
 import { createHash } from 'node:crypto'
 import {
   oneBotAccountId,
@@ -40,7 +42,7 @@ export function registerV1Migration({
       const id = oneBotAccountId(row.id, legacy)
       bots.set(id, [row.nickname, row.selfId, id].filter(Boolean).join(' · '))
     }
-    // 第一次运行还没接入账号。预留基础实例，绝不把 QQ 号当作 V2 的 botId。
+
     if (!bots.size) {
       bots.set(oneBotAccountId(oneBotModule, legacy), 'OneBot v11（待接入）')
       bots.set(notRainMeowOneBotModule, 'NotRainMeow（待接入）')
@@ -51,7 +53,7 @@ export function registerV1Migration({
   async function scan() {
     try {
       const inventory = await v1Inventory()
-      // 数据库或卡片损坏时仍允许备份原件和回退，禁止将不完整的记忆写入 V2。
+
       let source: Awaited<ReturnType<typeof scanV1>> & {
         inventory: typeof inventory
         unreadable: boolean
@@ -131,17 +133,51 @@ export function registerV1Migration({
     }
   })
 
+  let changingV2 = false
+  http.route('/panel/v2/versions', async (req) => {
+    if (!owner(req)) throw Error('需要 DSH 所有者权限')
+    const rows = await frameworkVersions()
+    return { ok: true, versions: rows.map((r) => r.version) }
+  })
+  http.route('/panel/v2/install', async (req) => {
+    if (req.method !== 'POST' || !owner(req)) throw Error('需要所有者提交安装确认')
+    const body = await http.readBody(req)
+    if (body.confirm !== true || typeof body.version !== 'string') throw Error('请确认所选版本')
+    if (running || versionBusy() || dataBusy() || hub.busy())
+      throw Error('当前有任务正在执行，请稍后重试')
+    changingV2 = true
+    try {
+      const target = (await frameworkVersions()).find((r) => r.version === body.version)
+      if (!target) throw Error('目标版本缺少可校验的 V2 发行包，当前版本未修改')
+      const { restart } = await rollbackV1(
+        ctx,
+        getConfig().github,
+        () => {},
+        (mirrors, report) =>
+          downloadVerified(mirrors, target.version, target.url, target.size, target.sha256, report),
+        target.version,
+      )
+      if (restart) rollback = { phase: 'reload', busy: false, restart: true, startedAt: Date.now() }
+      return {
+        ok: true,
+        message: restart ? '安装完成，请重启 DSH' : '已安装 v' + target.version + '，请刷新控制台',
+      }
+    } finally {
+      changingV2 = false
+    }
+  })
   let running = false
   let rollback: { phase: string; busy: boolean; startedAt: number; restart?: boolean } | null = null
-  const versionBusy = () => !!(rollback?.busy || rollback?.restart)
-  const owner = (req) =>
-    ctx?.get?.('connection')?.admit?.(req)?.peer?.principal?.kind === 'owner'
+  const versionBusy = () => changingV2 || !!(rollback?.busy || rollback?.restart)
+  const owner = (req) => ctx?.get?.('connection')?.admit?.(req)?.peer?.principal?.kind === 'owner'
   function startRollback() {
     if (dataBusy()) throw Error('请先完成或取消数据重置或历史回滚。')
     if (hub.busy()) throw Error('请等待机器人空闲后再回退。')
     rollback = { phase: 'check', busy: true, startedAt: Date.now() }
-    const report = (patch) => { rollback = { ...rollback, ...patch } }
-    // 先返回进度，插件卸载时不依赖旧路由还能发出最终响应。
+    const report = (patch) => {
+      rollback = { ...rollback, ...patch }
+    }
+
     void rollbackV1(ctx, getConfig().github, report, prepareV1).then(
       ({ restart }) => report({ phase: 'reload', busy: !restart, restart }),
       (error) => {
@@ -160,10 +196,12 @@ export function registerV1Migration({
     return { ok: true, rollback }
   }
 
-  // 全局设置可单独回退程序版本，不要求旧文件仍在，也不执行迁移或清理。
   http.route('/panel/v1/rollback', async (req, res) => {
     if (req.method === 'GET') return { ok: true, rollback }
-    if (req.method !== 'POST' || !/^application\/json(?:\s*;|$)/i.test(req.headers?.['content-type'] || ''))
+    if (
+      req.method !== 'POST' ||
+      !/^application\/json(?:\s*;|$)/i.test(req.headers?.['content-type'] || '')
+    )
       return http.send(res, 405, { ok: false, message: '请使用 POST JSON' })
     if (!owner(req)) throw Error('请使用 DSH 所有者会话回退版本。')
     const body = await http.readBody(req)
@@ -197,8 +235,7 @@ export function registerV1Migration({
         ownerQQ,
       } = await scan()
       if (body.revision !== revision) throw Error('V1 数据已变化，请重新检测')
-      if (ctx && !owner(req))
-        throw Error('请使用 DSH 所有者会话处理旧数据')
+      if (ctx && !owner(req)) throw Error('请使用 DSH 所有者会话处理旧数据')
       if (body.action === 'clear' || body.action === 'rollback') {
         if (!ctx) throw Error('缺少所有者身份')
         if (!inventory.count || body.verify !== body.action)

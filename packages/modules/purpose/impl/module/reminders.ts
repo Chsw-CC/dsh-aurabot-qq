@@ -18,6 +18,7 @@ interface Entry {
   createdAt: number
   nextAt: number
   expiresAt: number
+  deadline?: number
   attempts: number
   lastError: string
 }
@@ -27,6 +28,7 @@ interface Appointment extends Entry {
 }
 interface Intention extends Entry {
   purpose: IntentionPurpose
+  finishOn?: 'topic' | 'contact' | 'exchange'
   completeWhen: string
 }
 
@@ -57,7 +59,6 @@ function parseTime(raw: unknown) {
   return Number.isFinite(at) && formatTime(at) === text ? at : 0
 }
 
-// Separate files ensure a social intention can never be restored as a literal appointment.
 function openList<T extends Entry>(file: () => string, accepts: (row: T) => boolean) {
   function save(rows: T[]) {
     writeJson(file(), rows)
@@ -177,6 +178,8 @@ export function createReminders({
     text: unknown,
     purpose: unknown,
     completeWhen: unknown = '',
+    finishOn: unknown = 'topic',
+    expires: unknown = '',
   ) {
     if (purpose !== 'greeting' && purpose !== 'follow-up')
       return { ok: false, message: '请选择问候或事情跟进' }
@@ -196,7 +199,22 @@ export function createReminders({
     const completion = String(completeWhen || '')
       .trim()
       .slice(0, 180)
-    intentions.save([...rows, { ...row, purpose, completeWhen: completion }])
+    if (finishOn !== 'topic' && finishOn !== 'contact' && finishOn !== 'exchange')
+      return { ok: false, message: '无效的完成条件' }
+    const deadline = expires ? parseTime(expires) : undefined
+    if (expires && (!deadline || deadline <= row.at))
+      return { ok: false, message: '过期时间需晚于复看时间' }
+    intentions.save([
+      ...rows,
+      {
+        ...row,
+        purpose,
+        finishOn,
+        deadline,
+        expiresAt: deadline ?? row.expiresAt,
+        completeWhen: completion,
+      },
+    ])
     return receipt(row, '待复看的念头')
   }
   function close<T extends Entry>(store: ReturnType<typeof openList<T>>, id: string) {
@@ -205,6 +223,19 @@ export function createReminders({
     return { ok, message: ok ? '已关闭' : '记录不存在或已结束' }
   }
   function satisfied(row: Intention, now: number) {
+    if (row.deadline && now >= row.deadline) return '计划已过期'
+    if (row.finishOn === 'contact' || row.finishOn === 'exchange') {
+      const day = new Date(row.at)
+      day.setHours(0, 0, 0, 0)
+      const recent = (channel?.recent() ?? []).filter(
+        (line) => line.at > row.createdAt && line.at >= day.getTime() && line.at <= now,
+      )
+      if (
+        recent.some((line) => line.role === 'user') &&
+        (row.finishOn === 'contact' || recent.some((line) => line.role === 'assistant'))
+      )
+        return '已自然联系'
+    }
     if (row.purpose === 'greeting') {
       return greetedToday(channel?.recent() || [], row.at, now, channel ? 0 : hub.lastOwnerChatAt)
     }
@@ -247,7 +278,7 @@ export function createReminders({
     let raw: string
     if (channel) {
       raw = await channel.generate(prompt, turn)
-      // A draft invalidated by a concurrent inbound message must be reconsidered.
+
       if (!raw) return revision !== appointmentRevision || Boolean(satisfied(row, Date.now()))
     } else {
       const result = await hub.runTurnInChat(room, prompt, {
@@ -298,7 +329,8 @@ export function createReminders({
       if (done || getConfig().speakUp?.reminderRetry === false) return false
       if (!enabled() || (channel && !channel.available())) return true
       const now = Date.now()
-      if (!current.attempts) current.expiresAt = now + GRACE_MS
+      if (!current.attempts)
+        current.expiresAt = Math.min(current.deadline ?? Infinity, now + GRACE_MS)
       if (now + RETRY_MS >= current.expiresAt) return false
       current.attempts++
       current.nextAt = now + RETRY_MS

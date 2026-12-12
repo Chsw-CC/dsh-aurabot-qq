@@ -1,12 +1,3 @@
-/* 潮汐：控制台的设计层，最后加载。
- *
- * 只认主题令牌（--canvas/--surface/--ink/--acc …），12 套内置主题和插件主题都能直接套用。
- * 外壳：导航落在底色上，内容是一张圆角纸面；概览顶部是她的「角色舞台」。
- * 性能约定：不用 backdrop-filter、不用常驻动画、不随指针重绘；会动的只有 transform/opacity，且只在交互时。
- * 插件主题能改的部件（themeParts：.v2-nav、.ab-crumbs、.ab-card …）这里只用 .ab-root 前缀，
- * 让 .ab-root[data-scheme="ext-…"] 的规则照样盖得过。
- */
-
 .ab-root[data-scheme]{
   --ab-scale:1;
   --t-ease:cubic-bezier(.2,.8,.2,1);
@@ -20,8 +11,6 @@
   font-size:calc(14px * var(--ab-scale));letter-spacing:.005em;
   background:var(--canvas);
 }
-
-/* ---------------- 外壳 ---------------- */
 .ab-root[data-scheme] .ab-content{
   margin:0;padding:0 clamp(20px,4.4vw,66px) 56px;
   background:color-mix(in srgb,var(--panel) 68%,var(--surface));border:1px solid var(--t-line);border-radius:24px;box-shadow:var(--t-sheet);
@@ -29,8 +18,6 @@
 }
 .ab-root[data-scheme] .ab-content>*{box-sizing:border-box;width:100%;max-width:1120px;margin-inline:auto}
 .ab-root[data-scheme] .ab-content>.ab-view:is([data-page^="page:"],[data-page=logs],[data-page=database]){max-width:none}
-
-/* 页眉：分组做眉标，标题放大 */
 .ab-root[data-scheme] .ab-content>.ab-topbar{
   position:relative;top:auto;z-index:auto;min-height:0;margin-block:0;padding:26px 0 0;gap:12px;
   background:none;border:0;
@@ -46,11 +33,8 @@
   margin:0;color:var(--ink);font:600 clamp(25px,2.3vw,32px)/1.3 var(--ab-font);letter-spacing:.01em;
 }
 .ab-root[data-scheme] .ab-content>.ab-view:not(:has(>.ab-view-heading)){padding-top:18px}
-/* 概览和市场页由各自首屏开场，不再重复顶部大标题 */
 .ab-root[data-scheme] .ab-view:is([data-page=overview],[data-page=market])>:is(.ab-view-heading,.ab-capabilities){display:none}
 .ab-root[data-scheme] .ab-content>.ab-view:is([data-page=overview],[data-page=market]){padding-top:0}
-
-/* ---------------- 导航（侧边栏 / 精简图标栏） ---------------- */
 .ab-root[data-scheme] .ab-wrap{position:relative;grid-template-columns:clamp(212px,16vw,242px) minmax(0,1fr);gap:12px;padding:12px;transition:grid-template-columns 220ms var(--t-ease)}
 .ab-root[data-scheme] .ab-wrap:has(>.v2-nav[data-collapsed]){grid-template-columns:56px minmax(0,1fr);gap:10px}
 .ab-root .v2-nav{
@@ -58,13 +42,11 @@
   background:transparent;border:0;border-radius:0;box-shadow:none;
   overflow:hidden;transition:padding 220ms var(--t-ease);
 }
-/* 滚动条借用侧栏右侧的留白，菜单和状态灯保持原位。 */
 .ab-root .ab-wrap>.v2-nav:not([data-collapsed])>.v2-nav-scroll{margin-inline-end:-8px;padding-inline-end:8px}
 .ab-root .v2-drawer .v2-nav{border:0;border-radius:0;box-shadow:none;animation:none}
 .ab-root .v2-nav>header{gap:10px;padding:8px 5px 15px;align-items:center}
 .ab-root .v2-nav>header>b{color:var(--ink);font:650 15px/1.35 var(--ab-font);letter-spacing:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ab-root .v2-nav>header>b small{display:block;margin-top:2px;color:var(--sub);font:400 12px/1.4 var(--ab-font);font-variant-numeric:tabular-nums}
-/* 品牌：一双活的眼睛。底色跟主题强调色走，眼睛用强调色上的前景色 */
 .ab-root .v2-nav>header>.v2-brand-btn,
 .ab-root .v2-nav>header>.v2-brand-btn:hover{
   flex:none;width:36px;height:36px;padding:0;border-radius:12px;color:var(--acc-ink);overflow:hidden;
@@ -88,7 +70,6 @@
 .ab-root .v2-nav[data-collapsed] .v2-nav-scroll{width:100%;display:flex;flex-direction:column;align-items:center}
 .ab-root .v2-nav[data-collapsed] [data-region]{width:100%;display:flex;flex-direction:column;align-items:center;padding-bottom:6px}
 .ab-root .v2-nav[data-collapsed] [data-region=settings]{border-top:1px solid var(--t-line);padding-top:6px}
-/* “更多”弹层仍是导航的 DOM 后代，里面的菜单项始终使用完整布局。 */
 .ab-root .v2-nav[data-collapsed] :is(h3,.v2-label,.v2-community,.v2-status,.v2-grip,.v2-archive-grip,.v2-archive-count,.v2-group-head small,.v2-group-body,.v2-more-toggle,.v2-more-chevron,.v2-reset,.v2-indicator):not(.v2-more-menu *){display:none}
 .ab-root .v2-nav[data-collapsed] :is(.v2-item,.v2-group,.v2-group-head,.v2-more):not(.v2-more-menu *){width:100%;display:flex;justify-content:center;margin-left:0;padding-left:0;border-left:0}
 .ab-root .v2-nav[data-collapsed] .v2-item:not(.v2-more-menu *)>button:first-child,
@@ -105,12 +86,10 @@
 .ab-root .ab-eyes[data-blink=double] .ab-eyes-open rect{animation:t-blink 170ms ease-in-out 2 alternate-reverse}
 @keyframes t-blink{0%,100%{transform:none}50%{transform:scale(1.08,.1)}}
 .ab-root .ab-eyes :is(.ab-eyes-happy,.ab-eyes-sleep){display:none;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round}
-/* 悬停睁大一点，按下眯一下，保存成功笑成弯弯的 */
 .ab-root .v2-nav>header>.v2-brand-btn:hover .ab-eyes-open rect{transform:scale(1.08,1.12)}
 .ab-root .v2-nav>header>.v2-brand-btn:active .ab-eyes-open rect{transform:scale(1.12,.42)}
 .ab-root[data-saved] .v2-nav .ab-eyes-open{display:none}
 .ab-root[data-saved] .v2-nav .ab-eyes-happy{display:inline}
-/* 总开关关着：闭眼休息；没有机器人在线：眼神往下 */
 .ab-root .ab-eyes[data-mood=sleep] .ab-eyes-open{display:none}
 .ab-root .ab-eyes[data-mood=sleep] .ab-eyes-sleep{display:inline}
 .ab-root .ab-eyes[data-mood=worried]{--rest:1.8px}
@@ -148,7 +127,6 @@
 .ab-root .v2-nav .v2-group-head small{display:grid;place-items:center;color:var(--dim);transition:transform 160ms var(--t-ease)}
 .ab-root .v2-nav .v2-group-head small svg{width:14px;height:14px}
 .ab-root .v2-nav .v2-group-head [aria-expanded=true] small{transform:rotate(90deg)}
-/* 缩进留在按钮内，悬停和选中都覆盖整行，包括收纳按钮和状态灯。 */
 .ab-root .v2-nav .v2-group .v2-item{margin-left:0;border-left:0;transition:background-color 120ms}
 .ab-root .v2-nav .v2-group .v2-item::before{content:"";position:absolute;inset:0 auto 0 19px;width:1px;background:var(--t-line);pointer-events:none}
 .ab-root .v2-nav .v2-group .v2-item>button:first-child{padding-left:35px;min-height:31px;font-size:calc(13px * var(--ab-scale));background:transparent}
@@ -177,8 +155,6 @@
 .ab-root .v2-avatar{border-color:var(--surface)}
 .ab-root .v2-nav .v2-foot-actions{gap:2px}
 .ab-root .v2-nav .v2-foot-actions .v2-item>button{width:32px;height:32px;min-height:32px;padding:0;justify-content:center}
-
-/* 运行状态气泡、查找面板、手机抽屉 */
 .ab-root .ab-runtime-pop{border:1px solid var(--t-line);border-radius:14px;background:var(--surface);box-shadow:var(--t-shadow-pop);padding:14px 16px}
 .ab-root .ab-runtime-pop strong{color:var(--dim);font-size:11px;font-weight:600;letter-spacing:.1em}
 .ab-root .v2-palette,.ab-root .v2-drawer{background:var(--surface);border:1px solid var(--t-line);box-shadow:var(--t-shadow-pop)}
@@ -189,8 +165,6 @@
 .ab-root .v2-palette button{padding:9px 14px;border-radius:10px;font-size:14px}
 .ab-root .v2-palette button:hover,.ab-root .v2-palette button:focus-visible{background:var(--acc-wash);color:var(--ink);outline:0}
 .ab-root .v2-space-note{top:auto;bottom:24px;right:24px;border-radius:999px;box-shadow:var(--t-shadow-pop)}
-
-/* ---------------- 基础部件 ---------------- */
 .ab-root[data-scheme] .ab-grid{gap:16px}
 .ab-root .ab-card{
   background:var(--surface);border:1px solid var(--t-line);border-radius:20px;padding:20px 22px;
@@ -238,7 +212,6 @@
 .ab-root[data-scheme] .ab-sel-btn{box-sizing:border-box;min-height:34px}
 .ab-root[data-scheme] .ab-sel-btn:disabled{opacity:.55;cursor:not-allowed}
 .ab-root[data-scheme] .ab-sel-btn[data-empty]:not(:has(.ab-muted)){background-image:none}
-/* Keep a single focus ring on the trigger while the filter has focus. */
 .ab-root[data-scheme] .ab-sel-search:focus{outline:0;box-shadow:none;border:0}
 .ab-root[data-scheme] .ab-sel-opt{min-height:36px;box-sizing:border-box}
 .ab-root[data-scheme] .ab-sel-opt.act:not(.on,[aria-disabled=true]){background:var(--acc-wash)}
@@ -281,8 +254,6 @@
 .ab-root[data-scheme] .ab-capability-note{margin:0}
 .ab-root[data-scheme] .ab-capability-note ul{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .ab-root[data-scheme] .ab-capability-note code{padding:2px 8px;border-radius:6px;background:var(--surface);border:1px solid var(--t-line);font:12px/1.6 var(--ab-font)}
-
-/* 保存条、提示 */
 .ab-root[data-scheme] .ab-savebar-anchor{
   position:sticky;top:0;z-index:55;flex:none;align-self:stretch;width:100%;height:0;overflow:visible;
   margin:0;padding:14px 0 0;box-sizing:border-box;
@@ -310,8 +281,6 @@
 .ab-root[data-scheme] .ab-toast.err{background:var(--ink);color:var(--surface)}
 .ab-root[data-scheme] .ab-toast.err:before{background:var(--err);box-shadow:0 0 0 3px color-mix(in srgb,var(--err) 30%,transparent)}
 @keyframes t-toast{from{opacity:0;transform:translate(-50%,-10px)}to{opacity:1;transform:translate(-50%,0)}}
-
-/* ---------------- 机器人账号 ---------------- */
 .ab-root[data-scheme] .ab-accounts{padding:20px 22px;border:1px solid var(--t-line);border-radius:16px;background:var(--surface)}
 .ab-root[data-scheme] .ab-accounts>header{margin-bottom:14px}
 .ab-root[data-scheme] .ab-accounts h2{color:var(--ink);font-size:15px;font-weight:650;letter-spacing:-.01em}
@@ -321,8 +290,6 @@
 .ab-root[data-scheme] .ab-account-add{min-height:62px;border:1px dashed var(--t-line-strong);border-radius:14px;color:var(--sub);transition:border-color 120ms,background-color 120ms,color 120ms}
 .ab-root[data-scheme] .ab-account-add:hover,.ab-root[data-scheme] .ab-account-add:focus-visible{border-color:var(--acc);background:var(--acc-wash);color:var(--ink)}
 .ab-root[data-scheme] .ab-account-add b{color:var(--ink)}
-
-/* ---------------- 启动中 ---------------- */
 .ab-root[data-scheme] .ab-boot{
   display:flex;align-items:center;gap:22px;padding:26px 28px;border:1px solid var(--t-line);border-radius:22px;
   background:radial-gradient(90% 120% at 100% 0%,color-mix(in srgb,var(--acc) 12%,transparent),transparent 60%),color-mix(in srgb,var(--acc) 3%,var(--surface));
@@ -345,8 +312,6 @@
 }
 .ab-root[data-scheme] .ab-boot-note b{color:var(--ink)}
 .ab-root[data-scheme] .ab-skel{border-radius:10px;background:var(--t-tint);animation:none}
-
-/* ---------------- 手机 ---------------- */
 @media(max-width:980px){
   .ab-root[data-scheme] .ab-content{padding-inline:22px}
   .ab-root .v2-search kbd{display:none}
@@ -355,7 +320,6 @@
   .ab-root[data-scheme] .ab-wrap{padding:0;gap:0}
   .ab-root[data-scheme] .ab-content{margin:0;padding:0 16px 40px;border:0;border-radius:0;box-shadow:none}
   .ab-root[data-scheme] .ab-content>.ab-topbar{padding:18px 0 0;min-height:0}
-  /* 顶栏占一行：菜单、那双眼睛、名字；正文从它下面开始滚 */
   .ab-root .v2-mobilebar{flex:none;display:flex;align-items:center;gap:10px;height:56px;padding:0 14px;box-sizing:border-box;background:var(--canvas);border-bottom:1px solid var(--t-line)}
   .ab-root .v2-mobilebar .v2-launch{position:static;inset:auto;flex:none;width:38px;height:38px;min-width:0;min-height:0;display:grid;place-items:center;border:1px solid var(--t-line);border-radius:11px;background:var(--surface);box-shadow:var(--t-shadow-1);color:var(--ink)}
   .ab-root .v2-mobilebar .v2-launch svg{width:18px;height:18px}
@@ -367,20 +331,14 @@
   .ab-root[data-scheme] .ab-view-heading{margin-bottom:18px;padding-bottom:16px}
   .ab-root[data-scheme] .ab-card,.ab-root[data-scheme] .ab-accounts{padding:16px}
 }
-
-/* 账号格子里那个可点的身份按钮：不再自带一层底色，整格就是一个卡片 */
 .ab-root[data-scheme] .ab-account-card .ab-account{background:transparent;border-radius:10px;color:inherit}
 .ab-root[data-scheme] .ab-account-card .ab-account:hover{background:var(--t-tint)}
-
-/* 为手机端覆盖式滚动条留出空间。 */
 .ab-root .v2-drawer .v2-nav-scroll{padding-inline-end:8px}
-/* 始终保留状态灯一列，避免没有状态灯时收纳按钮右移。 */
 .ab-root .v2-drawer .v2-has-archive{
   display:grid;
   grid-template-columns:minmax(0,1fr) auto var(--nav-status-size);
 }
 .ab-root .v2-drawer .v2-has-archive>.dirty{position:absolute;inset-inline-start:2px}
-/* 手机抽屉底部的外观 / 关于也只放图标，文字留给读屏 */
 .ab-root .v2-drawer .v2-foot-actions .v2-label{display:none}
 
 .ab-root[data-scheme] .ab-card{contain:style}
@@ -388,3 +346,6 @@
   animation-duration:0.001ms!important;animation-iteration-count:1!important;transition-duration:0.001ms!important;scroll-behavior:auto!important;
 }
 
+
+.ab-root .ab-market-grid > * { content-visibility:auto; contain-intrinsic-block-size:auto 244px; animation:none }
+@media (prefers-reduced-motion:reduce){.ab-root *, .ab-root *::before,.ab-root *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}

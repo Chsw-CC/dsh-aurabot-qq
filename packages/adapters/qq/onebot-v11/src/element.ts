@@ -51,7 +51,7 @@ export function fromOneBot(segments: unknown): Element[] {
       continue
     }
     if (type === 'file') {
-      // OneBot 的 file 常为文件名，只有明确的网络地址才作为下载源。
+
       const file = String(data.file ?? '')
       const url = [data.url, file].find((value) => /^https?:\/\//i.test(String(value || '')))
       const id = String(data.file_id || data.fileId || data.id || '')

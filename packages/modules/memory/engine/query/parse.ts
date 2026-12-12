@@ -212,8 +212,3 @@ export function checkAbstractText(text, sourceTexts = []) {
   }
   return { ok: true, text: t }
 }
-
-/**
- * directory：这个人格的记忆放在哪（记忆库、向量索引、召回日志），默认数据目录根下（见 personas.js 的 personaDataDir）。
- * blocked(qq)：别的人格里设了「不再记住」的人，这里也不记。
- */

@@ -1,4 +1,4 @@
-import type { BotsAccessor, BotLike, SendOptions } from '../adapter/bot.ts'
+import type { BotsAccessor, BotLike } from '../adapter/bot.ts'
 import type { AdapterHandle, AdapterSpec } from '../adapter/adapter.ts'
 import type { Element, ElementFactory, ElementSource } from '../core/element.ts'
 import type {
@@ -14,10 +14,9 @@ import type { Target } from '../core/target.ts'
 import type { BotRef } from '../../core/config/bot-overrides.ts'
 import type { BotScope } from '../../core/module/context/bot-scope.ts'
 
-export interface ModuleSendOptions extends SendOptions {
-  proactive?: boolean
-  proactiveCause?: string
-}
+import type { ModuleSendOptions } from '../../../packages/sdk/types/bot.js'
+export type { ModuleSendOptions }
+import type { Dependencies } from '../../core/module/dependency-declaration.ts'
 
 export interface BroadcastResult {
   target: Target
@@ -25,17 +24,29 @@ export interface BroadcastResult {
   error?: string
 }
 
-export interface LlmTextOptions {
-  instruction?: string
-
-  maxTokens?: number
-  temperature?: number
-
-  model?: { provider: string; model: string }
-}
-
-export interface LlmSummaryOptions extends LlmTextOptions {
-  maxLength?: number
+import type {
+  GenerateImageOptions,
+  GenerateVideoOptions,
+  GenerateImage,
+  GenerateVideo,
+  ChatModelChoice,
+  ChatModelConfig,
+  LlmFacade,
+  TtsFacade,
+  LlmTextOptions,
+  LlmSummaryOptions,
+} from '../../../packages/sdk/types/services.js'
+export type {
+  GenerateImageOptions,
+  GenerateVideoOptions,
+  GenerateImage,
+  GenerateVideo,
+  ChatModelChoice,
+  ChatModelConfig,
+  LlmFacade,
+  TtsFacade,
+  LlmTextOptions,
+  LlmSummaryOptions,
 }
 
 export interface CommandArg {
@@ -90,62 +101,6 @@ export interface ServerFacade extends Pick<HttpHelpers, 'body' | 'raw' | 'query'
   delete(path: string, handler: RouteHandler, options?: { access?: 'panel' | null }): () => void
 }
 
-export interface GenerateImageOptions {
-  shape?: 'square' | 'portrait' | 'landscape' | 'wide'
-  size?: string
-  count?: number
-  format?: 'static' | 'gif'
-  references?: Uint8Array[]
-}
-
-export interface GenerateVideoOptions {
-  seconds?: number
-  firstFrame?: Uint8Array
-}
-
-export type GenerateImage = (prompt: string, options?: GenerateImageOptions) => Promise<Element[]>
-export type GenerateVideo = (prompt: string, options?: GenerateVideoOptions) => Promise<Element>
-
-export interface ChatModelChoice {
-  provider: string
-  model: string
-}
-
-export interface ChatModelConfig {
-  list(): Promise<
-    Array<
-      ChatModelChoice & { name: string; reasoning?: { efforts: string[]; default?: string } | null }
-    >
-  >
-  get(target: Target, selfId: string): ChatModelChoice | null
-  set(target: Target, selfId: string, choice: ChatModelChoice | null): void
-  setEffort(target: Target, selfId: string, choice: ChatModelChoice, effort: string): void
-}
-
-export interface LlmFacade {
-  readonly generateImage: GenerateImage
-  readonly generateVideo: GenerateVideo
-  readonly config: { readonly model: ChatModelConfig }
-  generate(options: {
-    text: string
-    system?: string
-    sessionId?: string
-    maxTokens?: number
-    temperature?: number
-    model?: ChatModelChoice
-  }): Promise<string>
-
-  polish(text: string, options?: LlmTextOptions): Promise<string>
-
-  rewrite(text: string, options?: LlmTextOptions): Promise<string>
-
-  summarize(text: string, options?: LlmSummaryOptions): Promise<string>
-}
-
-export interface TtsFacade {
-  speak(text: string): Promise<string>
-}
-
 export interface ThinkOptions {
   title?: string
 
@@ -182,7 +137,10 @@ export interface ChatFacade {
     userId?: string,
     options?: { via?: string; at?: number },
   ): Promise<boolean>
-  deleteChatLog(day: string, account?: { platform: string; botId: string; selfId?: string }): Promise<void>
+  deleteChatLog(
+    day: string,
+    account?: { platform: string; botId: string; selfId?: string },
+  ): Promise<void>
   forgetChatLog(userId: string, query?: string, room?: string): Promise<number | undefined>
   chatLogRevision(): number
   chatLogDays(account?: { platform: string; botId: string; selfId?: string }): string[]
@@ -486,6 +444,8 @@ export interface PluginContext extends ScopeFactory {
     scope?: 'plugin' | 'root',
   ): Record<string, any>
 
+  readonly subscriptions?: import('../../../packages/sdk/types/context.js').Ctx['subscriptions']
+  readonly scheduler: import('../../../packages/sdk/types/context.js').Scheduler
   setInterval: (fn: () => unknown, ms: number, label?: string) => () => void
   setTimeout: (fn: () => unknown, ms: number) => () => void
   readonly schema: import('./runtime-api.ts').RuntimeServices['schema']
@@ -682,5 +642,3 @@ export interface PluginContext extends ScopeFactory {
   tts?: TtsFacade
   [key: string]: any
 }
-
-type Dependencies = readonly string[] | Record<string, { required: boolean } | readonly string[]>

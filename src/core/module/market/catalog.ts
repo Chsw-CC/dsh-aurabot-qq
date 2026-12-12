@@ -179,7 +179,7 @@ export function parseCatalog(value: unknown): CommunityIndex {
       throw new Error(entry.id + ' 的发行包信息无效')
     }
   }
-  // 旧镜像也可能保留框架内置人格。预览、下载与列表共用过滤后的索引。
+
   return index.personas
     ? { ...index, personas: index.personas.filter((card) => card.id !== 'dafeiyu') }
     : index

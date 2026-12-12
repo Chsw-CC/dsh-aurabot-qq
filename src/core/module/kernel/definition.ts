@@ -22,6 +22,12 @@ export async function loadDefinition(
   }
   if (manifest) {
     if (named.name === source.id.split('/').pop()) def.name = manifest.name
+    if (
+      def.kind !== 'adapter' &&
+      manifest.platforms?.length &&
+      (!named.platforms?.length || !manifest.platforms.includes('*'))
+    )
+      def.platforms = manifest.platforms
     if (def.kind === 'adapter')
       def.platforms = manifest.kind === 'adapter' ? manifest.platforms : []
     def.api = Math.max(Number(named.api || 1) || 1, manifest.api)

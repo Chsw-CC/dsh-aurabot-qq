@@ -19,7 +19,6 @@ const read = (file: string) =>
     .replace(/^\uFEFF/, '')
     .replace(/\r\n/g, '\n')
 
-// 即使只读打开 WAL 数据库，SQLite 也可能在源目录创建共享内存和日志文件。
 async function readSource(dir: string) {
   const db = join(dir, 'memory.sqlite')
   const wal = db + '-wal'
@@ -51,7 +50,6 @@ async function readSource(dir: string) {
   }
 }
 
-// V1 1.3.2 唯一随包分发的原版卡。编辑过同名卡也应导入。
 const defaultDigest = '70295531945326e1aa77fe26d01970124e3d011080cdadaa5e68f5f5f9c70f14'
 type Card = { id: string; raw: string; name: string; look?: ReturnType<typeof cardLook> }
 
@@ -88,7 +86,6 @@ export async function scanV1() {
       roots.push({ id: d.name, dir: join(others, d.name) })
   }
 
-  // V1 的“不再记住”跨人格生效。任何一库损坏时都不能绕过该限制。
   const blocked = new Set<string>()
   const sources = []
   const ownerQQ = String(cfg.ownerQQ || '')

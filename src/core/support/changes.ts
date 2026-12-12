@@ -1,7 +1,6 @@
 import { watch } from 'node:fs'
 import { resolve, sep } from 'node:path'
 
-/** 目录级监听能跨过编辑器的临时文件 + rename 保存。校验计时器只负责漏报。 */
 export function watchChanges(
   roots: string[],
   onChange: (files: Set<string> | null) => void | Promise<void>,

@@ -1,7 +1,6 @@
 import { bundleClientSync } from '../../scripts/bundle-client.mjs'
 import { Script } from 'node:vm'
 
-// The panel runs in a browser. Node's isolated VM does not install web codecs.
 export class PanelScript extends Script {
   runInNewContext(env, options) {
     env.TextDecoder ??= TextDecoder

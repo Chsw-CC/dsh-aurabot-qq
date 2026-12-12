@@ -14,7 +14,6 @@ export interface ChatRequest {
   system?: string
 }
 
-// Estimate text only. Never count attachment bytes or provider replay metadata.
 export function estimateText(text: string) {
   let units = text.length
   for (let i = 0; i < text.length; i++) {
@@ -84,7 +83,7 @@ export function createContextUsage(
       try {
         latest = measure(request, new Set(registeredNames()), toolCounts?.(request.sessionId || ''))
       } catch {
-        // An unfamiliar host request must never interrupt generation.
+
       }
     },
     latest: () => latest,

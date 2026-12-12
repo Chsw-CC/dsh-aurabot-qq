@@ -1108,7 +1108,7 @@ function AurabotPage() {
 
   const [guide, setGuide] = useState('auto')
   const [tourStep, setTourStep] = useState(0)
-  // 详情保留独立路由，侧栏只选中所属页面，不把详情加入导航和搜索。
+
   const commandEditName = String(tab).startsWith('cmd:') ? tab.slice(4) : ''
   const debugRoute = /^tool-debug:(overview|manage):([^:]+):(.+)$/.exec(String(tab))
   const navTabId = commandEditName || tab === 'commands' || debugRoute ? 'manage' : tab

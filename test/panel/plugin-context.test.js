@@ -172,3 +172,20 @@ test('ctx.command 只认字符串签名：v1 对象写法明确报错', async ()
   assert.deepEqual(pipeline.order(), ['command', 'llm'])
   assert.equal((await pipeline.dispatch({ content: '/local' })).by, 'command')
 })
+
+test('插件并发请求按实例归属，直接调用与服务表入口一致', async () => {
+  const { caller } = await import('../../src/core/llm/caller.ts')
+  const llm = Object.freeze({
+    async generate() {
+      await new Promise(resolve => setImmediate(resolve))
+      return caller.getStore()
+    }
+  })
+  const services = {names: () => ['llm'], get: name => name === 'llm' ? llm : null, require: () => llm}
+  const contexts = ['one', 'two'].map(instanceId => createPluginContext({...fakeApi().api, instanceId}, {services}))
+  await Promise.all(contexts.map(async (ctx, i) => {
+    const result = await Promise.all([ctx.llm, ctx.get('llm'), ctx.services.require('llm'), ctx.lazy('llm')].map(m => m.generate()))
+    assert.deepEqual(result, Array(4).fill(i === 0 ? 'one' : 'two'))
+  }))
+  assert.equal(caller.getStore(), undefined)
+})

@@ -86,7 +86,7 @@ export function registerModuleRoutes({
     }
   })
   if (process.env.AURABOT_DEV === '1')
-    route('/modules/hmr', () => ({ok:true, ...mods.reloadDiagnostics()}))
+    route('/modules/hmr', () => ({ ok: true, ...mods.reloadDiagnostics() }))
   route('/modules/service-health', async (req, res) => {
     const after = Number(query(req).after ?? -1)
     const controller = new AbortController()
@@ -232,11 +232,17 @@ export function registerModuleRoutes({
     if (req.method !== 'POST') return { ok: false, message: '请使用 POST' }
     return community.updateMany((await readBody(req)).items)
   })
+  route('/modules/community/versions', async (req) => ({
+    ok: true,
+    versions: await community.versions(String((await readBody(req)).id || '')),
+  }))
   route('/modules/community/install', async (req) => {
     const b = await readBody(req)
     return {
       ...((await community.install(String(b.id || ''), {
         confirmReplace: b.confirmReplace === true,
+        version: b.version,
+        from: b.from,
       })) as Record<string, any>),
       modules: mods.status(),
     }

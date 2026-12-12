@@ -16,7 +16,7 @@ export function ensureDevBuild(log, ctx) {
   if (process.env.AURABOT_DEV !== '1' || process.env.AURABOT_DEV_WATCH === '0') return
 
   if (underTest()) return
-  // 以宿主的完成事件为准。tsc 输出 lib 与 DSH 直接重载源码是两条独立路径。
+
   ctx.on('hmr/reload', (reloads) => {
     for (const { filename } of reloads.values()) {
       if (!filename?.startsWith('file:')) continue

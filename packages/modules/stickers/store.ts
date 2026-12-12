@@ -1,5 +1,6 @@
 import { readSticker, type StickerSource } from '../../../src/core/message/media/sticker.ts'
-import { h, type Element } from '../../../src/core/message/element/element.ts'
+import { h } from 'aurabot'
+import { type Element } from '../../../src/core/message/element/element.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync, mkdirSync, unlinkSync } from 'node:fs'
 import { basename, join } from 'node:path'
@@ -17,9 +18,13 @@ interface AddOptions {
   element?: Element
 }
 const metadataOf = (element?: Element) =>
-  Object.fromEntries(Object.entries(element?.attrs ?? {}).filter(([key, value]) =>
-    key.includes(':') && !(typeof value === 'string' && /^(?:https?:|data:|file:)/i.test(value)),
-  ))
+  Object.fromEntries(
+    Object.entries(element?.attrs ?? {}).filter(
+      ([key, value]) =>
+        key.includes(':') &&
+        !(typeof value === 'string' && /^(?:https?:|data:|file:)/i.test(value)),
+    ),
+  )
 interface CaptionOptions {
   all?: boolean
   limit?: number
@@ -169,7 +174,9 @@ export function createStickerStore({
           ...(target ? { model: target } : {}),
           system:
             '整理表情包。输出 JSON 对象，description 为至多10个字的中文画面描述，优先写可辨认的角色、动作或图中文字，拿不准角色就写外观。subject 为画面中可辨认的角色名或主体外观，不能根据备注猜测身份，category 为主要情绪或用途，tags 为最多三个简短的角色、场景或情绪标签。不要输出链接。',
-          text: [image.note, hint ? '平台备注（仅供参考）：' + hint : '', '根据实际画面整理。'].filter(Boolean).join('\n'),
+          text: [image.note, hint ? '平台备注（仅供参考）：' + hint : '', '根据实际画面整理。']
+            .filter(Boolean)
+            .join('\n'),
           images: [{ data: image.bytes.toString('base64'), mediaType: image.type }],
 
           maxTokens: 1000,
@@ -183,7 +190,11 @@ export function createStickerStore({
         text = await ask({ reasoningEffort: 'off', maxTokens: 2500, temperature: 0.1 })
       }
       if (!text) log.warn('看图起名：重试后仍然没有文字')
-      const parsed = JSON.parse(String(text).trim().replace(/^```(?:json)?\s*|\s*```$/gi, ''))
+      const parsed = JSON.parse(
+        String(text)
+          .trim()
+          .replace(/^```(?:json)?\s*|\s*```$/gi, ''),
+      )
       const short = (s: unknown, n: number) =>
         typeof s === 'string' ? Array.from(s.trim()).slice(0, n).join('') : ''
       const name = short(parsed.description, 10)
@@ -266,23 +277,27 @@ export function createStickerStore({
   let pendingLabels = Promise.resolve()
   function labelInBackground(item, current = () => true) {
     if (!getConfig().stickers.caption) return
-    pendingLabels = pendingLabels.then(async () => {
-      if (disposed || !current() || !getConfig().stickers.caption) return
-      const saved = loadLibrary().items.find((row) => row.md5 === item.md5 && row.revision === item.revision)
-      if (!saved || (saved.description && saved.category)) return
-      const label = await caption(readFileSync(stickerPath(saved)), saved.summary || '')
-      if (!label.name || disposed || !current()) return
-      const lib = loadLibrary()
-      const it = lib.items.find((row) => row.md5 === item.md5 && row.revision === item.revision)
-      if (!it) return
-      it.description = label.name
-      it.subject = label.subject
-      it.category = label.category
-      it.name ||= label.name
-      if (!it.tags?.length) it.tags = label.tags
-      saveLibrary(lib)
-      if (it.emojiId) await accountFor(it)?.rename?.(it.emojiId, it.name)
-    }).catch((error) => log.warn('表情整理失败：', error.message))
+    pendingLabels = pendingLabels
+      .then(async () => {
+        if (disposed || !current() || !getConfig().stickers.caption) return
+        const saved = loadLibrary().items.find(
+          (row) => row.md5 === item.md5 && row.revision === item.revision,
+        )
+        if (!saved || (saved.description && saved.category)) return
+        const label = await caption(readFileSync(stickerPath(saved)), saved.summary || '')
+        if (!label.name || disposed || !current()) return
+        const lib = loadLibrary()
+        const it = lib.items.find((row) => row.md5 === item.md5 && row.revision === item.revision)
+        if (!it) return
+        it.description = label.name
+        it.subject = label.subject
+        it.category = label.category
+        it.name ||= label.name
+        if (!it.tags?.length) it.tags = label.tags
+        saveLibrary(lib)
+        if (it.emojiId) await accountFor(it)?.rename?.(it.emojiId, it.name)
+      })
+      .catch((error) => log.warn('表情整理失败：', error.message))
   }
 
   async function addFromBuffer(
@@ -446,8 +461,6 @@ export function createStickerStore({
     const img = picture(item.md5)
     if (!img) return null
     return h.image('data:' + img.type + ';base64,' + img.bytes.toString('base64'), {
-      // A native pack reference can make the adapter ignore the supplied file.
-      // Animated stickers must go out as the exact GIF saved on disk.
       ...(img.type === 'image/gif' ? {} : { ...source()?.attributes?.(item), ...item.metadata }),
       sticker: true,
       alt: '[' + (item.name || '表情') + ']',
@@ -592,7 +605,9 @@ export function createStickerStore({
       return {
         ok: true,
         total: 0,
-        message: all ? '表情库里还没有表情' : '每张已有画面描述和分类（想全部重做就勾「全部重做」）',
+        message: all
+          ? '表情库里还没有表情'
+          : '每张已有画面描述和分类（想全部重做就勾「全部重做」）',
       }
     const job = {
       running: true,
@@ -720,7 +735,7 @@ export function createStickerStore({
     match: (q) => {
       const items = loadLibrary().items
       if (String(q).startsWith('id:')) return items.find((it) => it.md5 === q.slice(3)) ?? null
-      // Old replies may contain a name or tag. Never choose randomly between different pictures.
+
       const names = items.filter((item) => item.name && item.name === q)
       const matches = names.length ? names : items.filter((item) => matchSticker([item], q))
       return matches.length === 1 ? matches[0] : null

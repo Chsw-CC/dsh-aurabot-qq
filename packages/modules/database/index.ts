@@ -34,7 +34,7 @@ export async function apply(ctx: PluginContext) {
   })
   const database = await openIdentityGroups(service, dataDir('identity.sqlite'))
   await messageLogOf(service, '', dataDir('chatlog'))
-  // 已删除的卡片可能只留下数据库里的旧流水，不能只枚举仍然存在的人格目录。
+
   const scopes = new Set(personaDataRoots(ctx.root.config).slice(1).map(({ id }) => id))
   for (const { scope } of await service.select('chat_journal').groupBy('scope').execute()) {
     if (scope && safeId(scope) === scope) scopes.add(scope)

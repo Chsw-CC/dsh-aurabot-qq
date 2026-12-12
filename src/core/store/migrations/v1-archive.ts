@@ -8,7 +8,6 @@ import { dshHome } from '../index.ts'
 import { dirname, join, relative, parse, isAbsolute } from 'node:path'
 import { storageRoot } from '../version-root.ts'
 
-// V1 与 V2 共用父目录。不能对父目录执行递归删除，也不能把未知目录当作 V1 所有。
 const names = new Set(
   `config.json avatar.img personas persona-data memory.sqlite memory.sqlite-wal memory.sqlite-shm
 memory.sqlite-journal memories.json memory-json-fallback.json recall-log.json memory-vectors.json
@@ -56,7 +55,7 @@ export async function v1Inventory() {
       bytes += s.size
     } else throw Error('旧数据中含链接或特殊文件，请先检查')
   }
-  // 单有 logs、tmp 等通用目录不足以确定这是 AuraBot 的 V1 数据。
+
   if (
     !top.some((name) =>
       /^(personas|persona-data|memory\.sqlite|memories\.json|chatlog|modules-data|imagegen|video-out|stickers|purpose|local|config\.json)$/.test(
@@ -67,7 +66,7 @@ export async function v1Inventory() {
     top.length = 0
   for (const name of top) await walk(name)
   const recognized = count
-  // V1 插件可能在大目录下写入自定义文件。完整备份包含这些额外内容，清除仍只处理已知项。
+
   const extra = top.length
     ? all.filter(
         (name) =>
@@ -140,7 +139,7 @@ export async function backupV1(expected: Inventory) {
 export async function clearV1(expected: Inventory) {
   await verify(expected)
   const root = legacyRoot()
-  // 自定义数据路径可能误指向包含同名文件的普通目录。清除要求独立的 V1 存储特征。
+
   const hasMemory =
     expected.names.includes('memory.sqlite') || expected.names.includes('memories.json')
   let configured = false

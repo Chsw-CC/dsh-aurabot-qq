@@ -93,8 +93,6 @@
 .ab-sel-label{word-break:normal;overflow-wrap:anywhere;text-wrap:pretty}
 .ab-sel-pop .tx{min-width:0;overflow-wrap:anywhere;white-space:normal}
 .ab-satori-account{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px}
-/* Size the text track from its contents. Leave room for editors, while small
-   controls only claim their intrinsic width. Reset on each row for nested forms. */
 .ab-row{--ab-setting-columns:fit-content(65%) minmax(0,1fr)}
 @container ab-content (min-width:680px){
   .ab-row:where(:has(>.ab-label + .ab-ctl)){display:grid;grid-template-columns:var(--ab-setting-columns)}
@@ -124,9 +122,6 @@
   .ab-root .ab-proactive-timing .ab-row{grid-template-columns:minmax(220px,.9fr) minmax(280px,1fr);gap:24px}
   .ab-root .ab-proactive-timing .ab-row>.ab-ctl{justify-content:flex-start}
 }
-
-/* A setting has one reading column and one control edge. Compact switches
-   reserve only their actual width, even inside a narrow desktop host. */
 .ab-root{
   --ab-field-width:20rem;
   --ab-field-more-size:30px;
@@ -153,7 +148,6 @@
 }
 .ab-root .ab-card .ab-ctl>.ab-setting-actions:has(>.ab-switch:first-child){width:auto;justify-content:flex-end;gap:var(--ab-field-gap)}
 .ab-root .ab-card .ab-row>.ab-ctl:has(>.ab-switch:only-child){padding-inline-end:var(--ab-field-tools)}
-/* 独立数字和时间控件使用短输入框，带单位或多个输入框的组合沿用组件布局。 */
 .ab-root .ab-card .ab-row:has(>.ab-ctl>input:is([type=number],[type=time],[inputmode=numeric]):only-child),
 .ab-root .ab-card .ab-row:has(>.ab-ctl>.ab-setting-actions:only-child>input:is([type=number],[type=time])){
   --ab-short-field:8rem;
@@ -176,7 +170,6 @@
   }
   & > .ab-setting-actions > input{flex:1 1 0%;min-width:0;margin:0}
 }
-/* 单字段和可选操作按钮共用一列，嵌套表格、列表和多字段组合自行布局。 */
 .ab-root .ab-card .ab-row:has(
   > .ab-ctl > .ab-setting-actions:first-child > :is(.ab-input:not(.sm,[type=number],[type=time]),.ab-textarea,.ab-sel:not(.ab-sel-compact),.ab-link-field,.ab-secret-control,.ab-schema-dynamic,.ab-schema-path,.ab-range):first-child,
   > .ab-ctl > :is(.ab-input:not(.sm,[type=number],[type=time]),.ab-textarea,.ab-sel:not(.ab-sel-compact),.ab-secret-control,.ab-range):first-child
@@ -194,7 +187,6 @@
   & > .ab-ctl > .ab-setting-actions > :first-child{
     flex:1 1 0%;min-width:0;max-width:100%;
   }
-  /* 没有更多菜单的输入框也保留菜单槽。 */
   & > .ab-ctl:not(:has(> .ab-setting-actions)){
     padding-inline-end:var(--ab-field-tools);
   }
@@ -366,7 +358,6 @@
 .ab-root :is(a,button,input,textarea,select,summary):focus-visible{outline:2px solid var(--ab-sea);outline-offset:2px}
 .ab-root .ab-label small{font-size:max(12px,.85em);line-height:1.6}
 .ab-root .ab-sel-btn .chev{justify-self:end}
-/* Built-in settings share a reading column and an aligned control column. */
 @container ab-content (min-width:680px){
  .ab-root .ab-form-layout .ab-card .ab-row:has(>.ab-ctl):where(:not(:has(>.ab-ctl>.ab-setting-actions>:is(.ab-schema-list,.ab-schema-table,.ab-schema-object)))){display:grid;grid-template-columns:var(--ab-setting-columns);gap:10px 14px}
  .ab-root .ab-form-layout .ab-card .ab-row>.ab-ctl{width:100%;justify-self:stretch!important;justify-content:flex-end!important}
@@ -416,8 +407,6 @@
 .ab-setting-actions>.ab-secret-control:has(>.ab-secret-toggle)>input,.ab-setting-actions>.ab-link-field:has(>a)>input{width:100%;padding-inline-end:2.5rem}
 .ab-setting-actions>.ab-secret-control:has(>input)>.ab-secret-toggle,.ab-setting-actions>.ab-link-field>a{position:absolute;right:4px;top:50%;transform:translateY(-50%)}
 .ab-schema-dynamic small{display:block;margin-top:4px;color:var(--ab-dim)}
-
-/* 配置项左侧状态竖线（必填未填亮红 / 有未保存改动亮当前主题色 / 保存后恢复透明） */
 .ab-root .ab-card .ab-row{position:relative;padding-left:12px}
 .ab-root .ab-card .ab-row::before{
   content:"";position:absolute;left:0;top:10px;bottom:10px;width:3px;border-radius:999px;
@@ -441,8 +430,6 @@
 .ab-root .ab-card .ab-row:has([required][data-empty]) :is(.ab-input,.ab-textarea,.ab-sel-btn,.ab-schema-path>.ab-btn){
   border-color:color-mix(in srgb,var(--err,#ef4444) 72%,var(--t-line,var(--ab-hair)));
 }
-
-/* 必填配置缺失拦截时的快速苹果式聚光灯聚焦效果 */
 .ab-field-spotlight{
   position:fixed;inset:0;z-index:9990;pointer-events:none;
   background:radial-gradient(
@@ -474,8 +461,6 @@
   .ab-field-spotlight{animation-duration:280ms}
   .ab-root .ab-card .ab-row.ab-spotlight-target{animation-duration:280ms}
 }
-
-/* 配置项右侧常驻 ⋯ 菜单与编辑 JSON 弹窗 */
 .ab-field-more-wrap{position:relative;flex:none;display:inline-flex;align-items:center}
 .ab-field-more{
   cursor:pointer;display:grid;place-items:center;width:var(--ab-field-more-size);height:var(--ab-field-more-size);padding:0;
@@ -528,8 +513,6 @@
 .ab-json-dialog-close:hover{background:var(--t-tint,var(--ab-card-2));color:var(--ink,var(--ab-ink))}
 .ab-json-editor{min-height:110px;width:100%;box-sizing:border-box}
 .ab-json-dialog-err{min-height:18px;margin:6px 0 0;color:var(--err,var(--ab-err));font-size:12px}
-
-/* 标题下方显眼的适配器作用域条 */
 .ab-scope-strip{
   margin:0 0 14px;padding:10px 12px;
   border:1px solid var(--t-line,var(--ab-hair));border-radius:14px;

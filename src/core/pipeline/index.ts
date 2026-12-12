@@ -363,7 +363,7 @@ export class Pipeline {
     revalidate: () => Promise<boolean>,
   ): Promise<PipelineResult | null> {
     if (session.authority !== 5) return null
-    // Restrict both command matching and /help before any unrelated plugin filter runs.
+
     this.ownerOnly.add(session)
     const parsed = this.findCommand(session)
     if (!parsed) return null
@@ -432,7 +432,7 @@ export class Pipeline {
           continue
         }
         if (el.type === 'at') {
-          // content 可能已被展平为纯文本，不能再拿它匹配发给其他人的指令。
+
           if (!selfId || el.attrs?.type === 'all' || String(el.attrs?.id ?? '') !== selfId) return ''
           strippedAt = true
           index++

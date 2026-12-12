@@ -1,3 +1,4 @@
+import { caller } from './caller.ts'
 import { runToolTurn, type ToolTurn } from './tool-turn.ts'
 import { randomUUID } from 'node:crypto'
 import { cleanText } from '../support/util/text.ts'
@@ -154,8 +155,7 @@ async function runStream(llm, params) {
 }
 
 type PromptBlock =
-  | { type: 'text'; text: string }
-  | { type: 'image'; data: string; mediaType: string; name: string }
+  { type: 'text'; text: string } | { type: 'image'; data: string; mediaType: string; name: string }
 
 export interface LlmParams {
   signal?: AbortSignal
@@ -196,7 +196,7 @@ export async function askModel(dsh, o: AskModelOptions): Promise<string> {
   const signal = o.signal
   if (!signal) return requestModel(dsh, o)
   signal.throwIfAborted()
-  // 部分宿主不会立刻结束 stream。让插件先退出等待，迟到的返回值由下方各轮检查丢弃。
+
   let cancel: () => void
   const aborted = new Promise<never>((_, reject) => {
     cancel = () => reject(signal.reason)
@@ -263,12 +263,16 @@ async function requestModel(dsh, o: AskModelOptions): Promise<string> {
   let temperatureTried = false
   o.signal?.throwIfAborted()
 
-  const proxy = modelProxy(llm, {
-    module: moduleLabel(o.module || 'background'),
-    task: o.usageTask,
-    provider: t.provider,
-    model: t.model,
-  }, o.observeChat)
+  const proxy = modelProxy(
+    llm,
+    {
+      module: moduleLabel(caller.getStore() || o.module || 'background'),
+      task: o.usageTask,
+      provider: t.provider,
+      model: t.model,
+    },
+    o.observeChat,
+  )
   if (o.turn?.available().length) {
     return runToolTurn(
       proxy,

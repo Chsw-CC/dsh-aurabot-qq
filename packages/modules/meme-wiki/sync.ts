@@ -26,7 +26,7 @@ function sleepAbortable(ms: number, signal?: AbortSignal, background = false): P
       signal?.removeEventListener('abort', onAbort)
       resolve(true)
     }, ms)
-    // 手动同步需要等到下一页完成，后台任务仍允许宿主退出。
+
     if (background) timer.unref?.()
     const onAbort = () => {
       clearTimeout(timer)

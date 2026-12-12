@@ -56,7 +56,7 @@ function advance(room: Room, turn: symbol, actor: string) {
     if (Date.now() - choice.at >= idle || room.index - choice.last > retain)
       room.selected.delete(id)
   }
-  // Never evict a plugin halfway through a multi-step task.
+
   while (room.selected.size > retain) room.selected.delete(room.selected.keys().next().value!)
 }
 
@@ -89,7 +89,7 @@ export function createChatTools(getConfig, collect, note) {
       where.target?.botId, where.target?.type, where.target?.id])
     const actor = identity(where)
     const turn = options?.turn ?? Symbol()
-    // The harness also mounts before the real senders are known. Never age the cache there.
+
     const room: Room = (options && rooms.get(roomId)) ||
       { turn, index: 0, actor, selected: new Map() }
     advance(room, turn, actor)
@@ -145,7 +145,7 @@ export function createChatTools(getConfig, collect, note) {
       } catch (error) {
         note(id, '生成工具概览', error)
       }
-      // Keep tools discoverable when a summary fails or returns an empty string.
+
       if (!brief) brief = line(group.map(e => line(e.tool.description).slice(0, 32) || stripAuraToolPrefix(e.tool.name)).join('、'))
       catalog.push(id + '：' + brief)
       waiting.set(id, rec)

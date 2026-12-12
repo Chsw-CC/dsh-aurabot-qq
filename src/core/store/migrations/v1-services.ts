@@ -5,7 +5,6 @@ import { entries } from './v1-files.ts'
 import { DEFAULTS } from '../../config/shape/defaults.ts'
 import { normalizePools, type KeyPool, type CloudProvider } from '../../config/state/key-pool.ts'
 
-// 每行是一项完整的内置服务。地址、模型和凭据一起处理，不能按同名键递归合并配置。
 type Service = {
   name: string
   area: string
@@ -15,7 +14,7 @@ type Service = {
   pool?: KeyPool
   engine?: string
 }
-// 面板会显示地址，不能把 URL 中的凭据当作普通文本写进去。
+
 function serviceUrl(value: string) {
   if (!URL.canParse(value)) return false
   const url = new URL(value)
@@ -50,7 +49,7 @@ export function serviceSettings(cfg): Service[] {
       )
         values[key] = val
     }
-    // 老配置可能只存了修改过的字段。把凭据与 V1 当时使用的地址、供应商一并比对。
+
     for (const k of ['apiKey', 'key', 'fishApiKey', 'baseUrl', 'url', 'provider']) {
       if (fields.split(' ').includes(k) && !(k in values)) values[k] = defaults[k]
     }
@@ -73,7 +72,7 @@ export function serviceSettings(cfg): Service[] {
         )
       )
         return
-      // HTTP 的普通请求头在面板可见。只迁移固定内容类型和密钥占位符，明文 Key 存入脱敏的账号池。
+
       const headers = []
       for (const line of (values.headers || '').split(/\r?\n/)) {
         if (/^content-type:\s*[\w/;+ .-]+$/i.test(line)) headers.push(line)
@@ -174,7 +173,7 @@ export function applyServices(config, services: Service[]) {
     const target = section ? cfg[area][section] : cfg[area]
     const defaults = section ? DEFAULTS[area][section] : DEFAULTS[area]
     const existing = provider && cfg.voice.keyPools?.[provider]
-    // 重排引擎在未单独填 Key 时会复用向量服务的 Key，避免把已有 Key 带到另一地址。
+
     if (
       section === 'rerank' &&
       !values.apiKey &&
@@ -216,7 +215,6 @@ export function applyServices(config, services: Service[]) {
   return { cfg, added }
 }
 
-// V1 1.3.2 自带模板的 LF 摘要。只接受两版都支持的五个脚本入口。
 const templates = {
   tts: '9fd437c45f8dcb5eb99cbc31848aa71b5878aa2105ecb06e44bc0a3e0bc9c90d',
   song: 'a9c39f4c1f67a8cf256ceb758ba4614bc2fb186bb0bae25f80a3d34acacd603f',

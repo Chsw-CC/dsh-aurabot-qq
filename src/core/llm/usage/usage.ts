@@ -265,7 +265,7 @@ async function persistUsage(
     !(id && (await store.module(id)) !== undefined)
   )
     return null
-  if (module === '记忆' && task) row.task = task
+  if (task) row.task = task
   if (id) row.id = id
   await store.put(row)
   return row
@@ -417,7 +417,14 @@ export async function usageReport({
       all: 'all',
     }).map(([key, id]) => {
       const [a, b] = bounds[id]
-      return [key, totalsOf(days.filter((d) => d.at >= a && d.at <= b))]
+      const selected = days.filter((d) => d.at >= a && d.at <= b)
+      return [
+        key,
+        {
+          ...totalsOf(selected),
+          ...((id === 'today' || id === 'yesterday') && { byModule: groupBy(selected, moduleOf) }),
+        },
+      ]
     }),
   )
   const conversation = (row: UsageRow) => Boolean(row.chat && !row.chat.startsWith('system:'))

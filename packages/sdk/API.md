@@ -649,3 +649,57 @@ const env = python.detect({ executable, modules: ['numpy'], force: true })
 ~~~
 
 `detect()` 返回解释器的绝对路径、完整版本和所查顶层模块的可用状态；找不到可用解释器时返回 `null`。指定 `executable` 时只检查该解释器。`force: true` 会立即复查，默认缓存 30 秒。`prepare()` 接收绝对目录，复用或创建虚拟环境，返回环境内的解释器路径。可指定 `version: '3.12'`。宿主解释器无法创建所需环境时，服务会尝试使用 uv 准备对应版本。首次安装可能需要下载工具和解释器。插件要用 uv 安装业务依赖时，可通过 `await python.ensureUv()` 取得命令或路径。创建过程支持 `signal`，并随调用方或服务停用而取消。插件自行安装和维护其业务依赖。处理音视频时可调用 `ctx.ffmpeg.run(args)`，需要流式输出时通过 `ctx.ffmpeg.path()` 取得可执行文件路径。
+
+## 平台范围、消息与任务（V2 beta.32 起）
+
+插件从 `aurabot` 导入 `h`、`Schema` 和类型。构建时保留这个导入，交给宿主加载。跨平台插件使用 Satori 元素。文字用 `h.text(text)` 包裹，图片用 `h.image(url)`，语音用 `h.voice(url)`，引用用 `h.quote(messageId)`。富媒体和合并转发应按 Satori XML 结构组织，先检查目标适配器是否支持，必要时降级为普通消息。不要把用户文本拼进 XML，也不要向通用会话发送 CQ 码。
+
+整个插件只供 QQ 使用时，在 package.json 的 aurabot 对象中声明 `"platforms": ["qq", "onebot"]`。通用插件声明 `["*"]`。命令可能仍出现在管理页面，实际匹配、消息中间件和聊天工具按会话平台过滤。通用插件中的 QQ 专用部分用子上下文注册。仍需核对账号、群角色和接口权限。
+
+~~~ts
+import { h, type Ctx } from 'aurabot'
+
+export function apply(ctx: Ctx) {
+  const qq = ctx.platform('qq', 'onebot')
+  qq.command('示例').action(() => h.text('这是 QQ 限定命令'))
+  qq.tool(({ target }) => !target ? [] : [{
+    name: 'qq_target_info',
+    description: '查看当前 QQ 会话类型，不发消息',
+    properties: {},
+    execute: () => ({ type: target.type }),
+  }])
+}
+~~~
+
+### 后台任务
+
+`ctx.setInterval(fn, ms, label)` 和 `ctx.setTimeout(fn, ms)` 均返回取消函数。推荐给业务任务起名，便于在「日志 → 后台任务」中查看。一次执行结束后才排下一次。示例中的任务定义应放在插件 apply 内。
+
+~~~ts
+const stop = ctx.scheduler.every('检查订阅', '60s', async signal => {
+  signal.throwIfAborted()
+  await checkUpdates(signal)
+}, { timeoutMs: 30000 })
+ctx.scheduler.cron('每日整理', '0 3 * * *', organize)
+ctx.scheduler.at('单次提醒', Date.now() + 60000, remind)
+~~~
+
+间隔可用正整数毫秒或 ms、s、m、h、d。cron 使用宿主本地时区，顺序为分、时、日、月、星期，支持星号、范围、逗号和步长。at 接收 Date 或毫秒时间戳。停止插件、热重载或关闭总开关时释放任务。手动提前取消可调用 stop()。超时或取消会中止 signal，请传给网络请求并在产生副作用前再次检查。宿主不能强行中断同步代码。调度注册只在内存中存在，重启需从插件存储恢复业务计划，重新检查到期时间和完成条件。
+
+### 统一订阅投递
+
+安装并启用社区服务「订阅推送中心」后，来源插件可使用 `ctx.subscriptions.publish`。插件只负责检测业务事件并保存订阅，不接受模型指定任意投递目标。source 来自实际已授权的订阅会话，必须包含 platform、botId、type、id。相同事件重试必须复用 key。
+
+~~~ts
+const service = ctx.subscriptions
+if (!service) return
+const result = await service.publish({
+  source,
+  key: 'post:' + postId,
+  content: [h.text(title), h.image(cover)],
+  expiresAt: publishedAt + 86400000,
+})
+if (result.ok) await markSent(postId)
+~~~
+
+路由按来源插件实例和原会话匹配。配置接收人时只能选择在线账号下明确列出的白名单群或私聊。全量模式逐目标记录成功，随机模式首次选择后固定。重试由来源插件在有效期内重新提交，服务会限制重试频率并跳过已确认目标。平台没有确认时仍可能发生重复投递。B站动态、Steam 和洛克王国订阅在未启用服务时沿用原先的订阅目标。使用 `ctx.llm` 时框架会自动归属调用来源，开发者无需改写调用。

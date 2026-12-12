@@ -26,8 +26,8 @@ export function apply(ctx, config) {
     use: (id) => ctx.get(id),
     personaText: () => ctx.chat.persona.current(),
   })
-  ctx.setInterval(() => purpose.tickAppointments(), 5_000, '预约提醒')
-  ctx.setInterval(() => purpose.tick(), 60_000, '主动私聊')
+  ctx.scheduler.every('预约提醒', '5s', () => purpose.tickAppointments())
+  ctx.scheduler.every('主动私聊', '60s', () => purpose.tick())
   const ownerEngine = ({ chat, target }) => {
     if (
       chat?.kind !== 'private' ||
@@ -90,6 +90,13 @@ export function apply(ctx, config) {
           properties: {
             at: str('预计复看的本地时间 yyyy-mm-dd HH:MM'),
             note: str('想关心的具体事项，保留主人原话里的事件和话题'),
+            finishOn: {
+              type: 'string',
+              enum: ['topic', 'contact', 'exchange'],
+              description:
+                '默认按原话题判断。contact 表示计划当天主人已联系即结束，exchange 表示当天双方已交谈即结束。具体事件跟进选 topic。',
+            },
+            expires: str('可选：最晚有效的本地时间 yyyy-mm-dd HH:MM，过期不再发'),
             completeWhen: str('可选：这件事在什么情况下算结束，例如主人已经说过饭局上的见闻'),
             purpose: {
               type: 'string',
@@ -98,9 +105,9 @@ export function apply(ctx, config) {
             },
           },
           required: ['at', 'note', 'purpose'],
-          execute: ({ at, note, purpose, completeWhen }) =>
+          execute: ({ at, note, purpose, completeWhen, finishOn, expires }) =>
             authorized()
-              ? engine.addIntention(at, note, purpose, completeWhen)
+              ? engine.addIntention(at, note, purpose, completeWhen, finishOn, expires)
               : { ok: false, message: '仅当前主人私聊可记录念头' },
         }),
         defineTool({

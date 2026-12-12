@@ -62,6 +62,19 @@ export interface ChatModelConfig {
   setEffort(target: Target, selfId: string, choice: ChatModelChoice, effort: string): void
 }
 
+export interface LlmTextOptions {
+  instruction?: string
+
+  maxTokens?: number
+  temperature?: number
+
+  model?: ChatModelChoice
+}
+
+export interface LlmSummaryOptions extends LlmTextOptions {
+  maxLength?: number
+}
+
 export interface LlmFacade {
   readonly generateImage: GenerateImage
   readonly generateVideo: GenerateVideo
@@ -74,23 +87,11 @@ export interface LlmFacade {
     temperature?: number
     model?: ChatModelChoice
   }): Promise<string>
-  polish(
-    text: string,
-    options?: { instruction?: string; maxTokens?: number; temperature?: number },
-  ): Promise<string>
-  rewrite(
-    text: string,
-    options?: { instruction?: string; maxTokens?: number; temperature?: number },
-  ): Promise<string>
-  summarize(
-    text: string,
-    options?: {
-      maxLength?: number
-      instruction?: string
-      maxTokens?: number
-      temperature?: number
-    },
-  ): Promise<string>
+  polish(text: string, options?: LlmTextOptions): Promise<string>
+
+  rewrite(text: string, options?: LlmTextOptions): Promise<string>
+
+  summarize(text: string, options?: LlmSummaryOptions): Promise<string>
 }
 
 export interface TtsFacade {

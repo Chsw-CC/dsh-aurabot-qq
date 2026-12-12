@@ -127,7 +127,7 @@ test('沙盒适配器产物可独立加载页面、收发消息并回放附件',
         page.setDefaultTimeout(8000)
         page.setDefaultNavigationTimeout(30000)
         page.on('pageerror', (error) => errors.push(error.message))
-        // Online, history and attachment checks below wait for actual application readiness.
+
         const navigation = { waitUntil: 'domcontentloaded' }
         await page.goto(url, navigation)
         const online = () => page.waitForSelector('#status[data-connected="true"]')

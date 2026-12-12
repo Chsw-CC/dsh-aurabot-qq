@@ -46,7 +46,7 @@ function forwardStream(source, output, file) {
     : output.isTTY && !process.env.NO_COLOR && process.env.TERM !== 'dumb'
   if (file) source.pipe(file, { end: false })
   if (dev && useColor) {
-    // 管道可能在中文字符或一行日志中间分块。
+
     createInterface({ input: source, crlfDelay: Infinity }).on('line', (line) => {
       output.write(colorReloadLine(line) + '\n')
     })

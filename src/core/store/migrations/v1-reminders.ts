@@ -80,7 +80,7 @@ function merge(path: string, items: any[]) {
   if (list.length > before) writeJson(path, list)
   return list.length - before
 }
-// QQ 尚未登录时不知道真实 selfId。待同一机器人实例确认主人后，再由目的引擎落到实际会话目录。
+
 const pending = (bot: string, owner: string) =>
   dataDir('purpose', 'pending-v1', hash(bot, owner) + '.json')
 export function queueReminders(bot: string, owner: string, items: any[]) {

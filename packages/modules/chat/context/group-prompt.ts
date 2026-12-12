@@ -61,8 +61,7 @@ export function createGroupPromptBuilder(deps: GroupPromptDeps) {
     const validId = (id: string) => Boolean(id && id !== '0')
     const contextIds = new Set(history.map((line) => line.mid).filter(validId))
     const all: any[] = groupBuf.get(chat.chatId) || []
-    // Unaddressed remarks around a direct call can supply its missing antecedent.
-    // They remain background, including when the caller has permission to use tools.
+
     const nearby =
       scene?.kind === 'direct'
         ? all
