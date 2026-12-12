@@ -32,5 +32,30 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run check
       - run: pnpm run build
-      - name: Run tests
-        run: pnpm test
+      # 需要真实 Chrome 的两个文件由独立的 Windows 作业执行。
+      - name: Run Linux tests
+        shell: bash
+        run: |
+          mapfile -d '' -t files < <(git ls-files -z -- 'test/*.test.js' ':!test/modules/browser-service.test.js' ':!test/modules/browser-tools.test.js')
+          test "${#files[@]}" -gt 0
+          pnpm test "${files[@]}"
+
+  browser:
+    name: Chrome integration
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: pnpm/action-setup@v4
+      - run: pnpm install --frozen-lockfile
+      - name: Require installed Chrome
+        shell: pwsh
+        run: |
+          $chrome = (Get-Command chrome.exe -ErrorAction SilentlyContinue).Source
+          if (!$chrome) { $chrome = Join-Path $env:ProgramFiles 'Google/Chrome/Application/chrome.exe' }
+          if (!(Test-Path -LiteralPath $chrome -PathType Leaf)) { throw 'Chrome is required for browser tests' }
+          "AURABOT_BROWSER=$chrome" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - run: pnpm test test/modules/browser-service.test.js test/modules/browser-tools.test.js

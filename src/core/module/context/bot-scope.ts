@@ -192,17 +192,17 @@ export function createBotScopeManager(options: {
       ): Promise<T> {
         const queueName = queueOpts?.queue || 'default'
         const prev = queues.get(queueName) ?? Promise.resolve()
-        const run = prev
-          .catch(() => {})
-          .then(() => {
-            if (disposed || pluginDisposed || controller.signal.aborted) {
-              throw new Error(`机器人作用域已释放：${target.platform}/${target.botId}`)
-            }
-            return withActiveBot(currentRef(), () => task(publicScope))
-          })
-        const settled = run.finally(() => {
-          if (queues.get(queueName) === settled) queues.delete(queueName)
+        const run = prev.then(() => {
+          if (disposed || pluginDisposed || controller.signal.aborted) {
+            throw new Error(`机器人作用域已释放：${target.platform}/${target.botId}`)
+          }
+          return withActiveBot(currentRef(), () => task(publicScope))
         })
+        // 调用方接收原始错误。队尾只记录完成状态，避免再产生一次未处理的拒绝。
+        const clear = () => {
+          if (queues.get(queueName) === settled) queues.delete(queueName)
+        }
+        const settled = run.then(clear, clear)
         queues.set(queueName, settled)
         return run
       },
