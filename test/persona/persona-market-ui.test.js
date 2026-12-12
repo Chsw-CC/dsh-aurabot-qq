@@ -162,6 +162,78 @@ function text(node) {
   return (node.children || []).map(text).join('')
 }
 
+test('插件市场卡片显示版本和分类，作者标签支持精确匹配、组合搜索与移除', async () => {
+  const base = { version: '2.0.1', api: 3, category: 'tool', license: 'MIT', owner: 'demo-org' }
+  const list = [
+    { ...base, id: 'demo-org/music', name: '点歌', author: 'Alice' },
+    { ...base, id: 'demo-org/news', name: '新闻', author: 'alice' },
+    { ...base, id: 'demo-org/other', name: '点歌助手', author: 'alice2' },
+    { ...base, id: 'demo-org/service', name: '浏览器', kind: 'service' },
+  ]
+  const ui = mountMarket(({ path }) =>
+    path === '/modules/community' ? { ok: true, list } : { ok: true },
+  )
+  ui.render()
+  await flush()
+  let tree = ui.render()
+  const byLabel = (label) => findAll(tree, (n) => n.props?.['aria-label'] === label)[0]
+  const names = () => findAll(tree, (n) => n.type === 'h3').map(text)
+  assert.match(text(tree), /v2\.0\.1 · 工具/)
+  assert.match(text(tree), /v2\.0\.1 · 服务/)
+  assert.doesNotMatch(text(tree), /接口 v3|MIT/)
+  assert.ok(byLabel('筛选作者 demo-org'))
+  const author = byLabel('筛选作者 Alice')
+  assert.equal(
+    findAll(author, (n) => n.type === 'img')[0].props.src,
+    'https://avatars.githubusercontent.com/Alice?s=64',
+  )
+  author.props.onClick()
+  tree = ui.render()
+  assert.match(text(tree), /author:Alice/)
+  assert.ok(names().includes('新闻'))
+  assert.ok(!names().includes('点歌助手'))
+  byLabel('搜索插件').props.onChange({ target: { value: '点歌' } })
+  tree = ui.render()
+  assert.ok(names().includes('点歌') && !names().includes('新闻'))
+  byLabel('移除作者筛选 Alice').props.onClick()
+  tree = ui.render()
+  assert.ok(names().includes('点歌助手') && !names().includes('新闻'))
+  byLabel('搜索插件').props.onChange({ target: { value: 'author:ALICE2' } })
+  tree = ui.render()
+  assert.ok(names().includes('点歌助手') && !names().includes('点歌'))
+})
+
+test('插件市场从镜像生成分类、卡片和计数，不加载本机内置清单', async () => {
+  let list = [
+    { id: 'demo/news', name: '新闻', category: 'tool' },
+    { id: 'demo/db', name: '社区数据库', kind: 'service', category: 'manage', installed: '1.0' },
+  ]
+  const ui = mountMarket(({ path }) => {
+    if (path === '/modules/community' || path === '/modules/community?force=1')
+      return { ok: true, list }
+    return { ok: true }
+  })
+  const button = (label) => findAll(ui.render(), (n) => n.type === 'button' && text(n) === label)[0]
+  ui.render()
+  await flush()
+  assert.ok(button('全部2'))
+  assert.ok(button('已安装1'))
+  assert.ok(!button('内置插件') && !button('适配器'))
+  button('服务').props.onClick()
+  assert.ok(button('全部1'))
+  assert.match(text(ui.render()), /社区数据库/)
+  assert.doesNotMatch(text(ui.render()), /新闻/)
+
+  list = [{ id: 'demo/adapter-test', name: '社区适配器', kind: 'adapter' }]
+  await button('刷新').props.onClick()
+  assert.ok(!button('服务'))
+  assert.match(text(ui.render()), /社区适配器/)
+  button('适配器').props.onClick()
+  assert.ok(button('全部1'))
+  assert.ok(button('已安装0'))
+  assert.ok(!ui.calls.some(({ path }) => path.startsWith('/modules/builtins')))
+})
+
 test('Spec 65 & 64：顶部大标题切换无重复标题，详情页结构化展示、折叠原文与明显返回按钮', async () => {
   const cards = [
     {
@@ -207,7 +279,6 @@ test('Spec 65 & 64：顶部大标题切换无重复标题，详情页结构化�
   const ui = mountMarket((call) => {
     if (call.path.startsWith('/modules/community'))
       return { ok: true, list: [], generatedAt: '2026-12-08T06:00:00.000Z' }
-    if (call.path === '/modules/builtins') return { ok: true, list: [] }
     if (call.path === '/modules/registry') return { ok: true, url: '', default: '', presets: [] }
     if (call.path.startsWith('/persona/market/preview')) {
       const id = new URLSearchParams(call.path.split('?')[1]).get('id')
