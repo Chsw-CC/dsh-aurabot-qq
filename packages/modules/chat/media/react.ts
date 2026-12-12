@@ -27,7 +27,8 @@ export function createReact({
       const chance = cfg.stickers?.reactChance ?? 0
       if (!(chance > 0) || !msg.messageId || msg.messageId === '0') return
       const bot = botOf()
-      if (!bot?.supports('reaction')) return
+      if (!bot?.supports('reaction', msg.kind)) return
+      if (bot.reactionFormat === 'qq-face' && msg.kind !== 'group') return
       if (Math.random() >= chance * mood().sticker) return
       const cap = cfg.stickers?.reactMaxPerHour ?? 10
       const ts = Date.now()

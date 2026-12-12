@@ -319,13 +319,12 @@ function Autotelic({ st, draft, setDraft, toast }) {
   const NumRow = ({ label, hint, k, min, max, step = 1, suffix = '' }) => (
     <Row label={label} hint={hint} dirty={Number(dv(k)) !== Number(savedDv(k))}>
       <BoundField path={A + '.' + k} draft={draft} setDraft={setDraft}>
-        <div className="ab-flex" style={{ alignItems: 'center', gap: 8 }}>
+        <div className="ab-range">
           <input
             type="range"
             min={min}
             max={max}
             step={step}
-            style={{ flex: 1, minWidth: 110, accentColor: 'var(--ab-sea, #2a86c6)' }}
             value={Number(dv(k))}
             onChange={(e) => ap({ [k]: Number(e.target.value) })}
           />
@@ -362,21 +361,21 @@ function Autotelic({ st, draft, setDraft, toast }) {
       }
     >
       <div className="ab-flex" style={{ alignItems: 'center', gap: 8 }}>
-        <input
-          className="ab-input"
-          type="time"
-          style={{ width: '118px' }}
-          value={String(aut[kf] || '')}
-          onChange={(e) => ap({ [kf]: e.target.value })}
-        />
-        <span className="ab-muted ab-small">到</span>
-        <input
-          className="ab-input"
-          type="time"
-          style={{ width: '118px' }}
-          value={String(aut[kt] || '')}
-          onChange={(e) => ap({ [kt]: e.target.value })}
-        />
+        <div className="ab-time-pair">
+          <input
+            className="ab-input"
+            type="time"
+            value={String(aut[kf] || '')}
+            onChange={(e) => ap({ [kf]: e.target.value })}
+          />
+          <span className="ab-muted ab-small">到</span>
+          <input
+            className="ab-input"
+            type="time"
+            value={String(aut[kt] || '')}
+            onChange={(e) => ap({ [kt]: e.target.value })}
+          />
+        </div>
         <Btn small onClick={() => ap({ [kf]: '', [kt]: '' })}>
           清空=关
         </Btn>

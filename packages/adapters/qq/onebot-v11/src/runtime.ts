@@ -154,6 +154,7 @@ export function applyOneBotAdapter(
       'guild-member-request',
       'friend-request',
       'friend-added',
+      'like',
     ],
     name: options.adapterName,
     async connect(_, runtime) {

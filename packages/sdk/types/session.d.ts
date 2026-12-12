@@ -80,6 +80,7 @@ export type NoticeName =
   | 'guild-request'
   | 'friend-request'
   | 'friend-added'
+  | 'like'
   | 'guild-member-added'
   | 'guild-member-updated'
   | 'guild-member-removed'

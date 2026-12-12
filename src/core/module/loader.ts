@@ -123,7 +123,7 @@ export const INSTANCE_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/i
 export const SKIP_DIRS = new Set(['node_modules', '.aurabot-cache', '.git'])
 export const SNAP = '.aurabot-cache'
 
-export function filesOf(dir, base = dir, out = []) {
+export function filesOf(dir, base = dir, out = [], exclude?: Set<string>) {
   let list = []
   try {
     list = readdirSync(dir, { withFileTypes: true })
@@ -131,17 +131,18 @@ export function filesOf(dir, base = dir, out = []) {
     return out
   }
   for (const e of list) {
+    if (dir === base && exclude?.has(e.name)) continue
     const full = join(dir, e.name)
     if (e.isDirectory()) {
-      if (!SKIP_DIRS.has(e.name)) filesOf(full, base, out)
+      if (!SKIP_DIRS.has(e.name)) filesOf(full, base, out, exclude)
     } else if (e.isFile()) out.push(relative(base, full))
   }
   return out
 }
 
-export function stampOf(dir, files?: Map<string, string>) {
+export function stampOf(dir, files?: Map<string, string>, exclude?: Set<string>) {
   const hash = createHash('sha256')
-  for (const f of filesOf(dir).sort()) {
+  for (const f of filesOf(dir, dir, [], exclude).sort()) {
     try {
       const stat = statSync(join(dir, f), { bigint: true })
       const value = JSON.stringify([f, String(stat.mtimeNs), String(stat.ctimeNs), String(stat.size)])
@@ -165,7 +166,9 @@ export function stampOfTarget(u, files?: Map<string, string>) {
       return ''
     }
   }
-  return stampOf(u.dir, files)
+  const exclude = u.developmentRoot || u.localDevelopment ? new Set(['client', 'dist']) : undefined
+  if (u.file === join(u.dir, 'src/index.ts')) exclude?.add('lib')
+  return stampOf(u.dir, files, exclude)
 }
 
 export const entryOf = (dir) => entryOfManifest(dir)

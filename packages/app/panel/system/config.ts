@@ -426,16 +426,10 @@ export function registerConfigRoutes({
       `设置已保存｜总开关 ${getConfig().enabled ? '开' : '关'}｜调试 ${getConfig().debug ? '开' : '关'}`,
     )
     await waitPlugins()
-    await mods.sync().catch(() => {})
-    mods.testEnabledServices?.(before, committed)
+    if (getConfig().enabled) mods.testEnabledServices?.(before, committed)
 
-    try {
-      hub.remountAll?.('设置已保存')
-    } catch (error) {
-      log.debug('重挂工具失败：', error.message)
-    }
     let debugNote = ''
-    if (getConfig().debug) {
+    if (getConfig().enabled && getConfig().debug) {
       try {
         const d = await hub.ensureDebugSession()
         debugNote = d.created ? '，调试会话已建好' : ''
@@ -446,7 +440,7 @@ export function registerConfigRoutes({
     return {
       ...(await overview()),
       ...saveReceipt(),
-      ...(body.modules && {
+      ...((body.modules || before.enabled !== committed.enabled) && {
         navigation: {
           ...mods.summarizeModules?.(),
           pages: mods.pages(),

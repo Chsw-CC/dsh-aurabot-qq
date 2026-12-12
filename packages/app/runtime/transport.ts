@@ -125,9 +125,8 @@ export function createTransport({
     }
   })
 
-  const allowed = (bot: Pick<BotLike, 'platform' | 'id'>): boolean =>
-    !closed &&
-    (getConfig().enabled || adapterRegistry.instanceOf(bot.platform, bot.id) === sandboxAdapterId)
+  const allowed = (_bot: Pick<BotLike, 'platform' | 'id'>): boolean =>
+    !closed && getConfig().enabled
 
   function hasOwner(bot: BotLike) {
     const instance = adapterRegistry.instanceOf(bot.platform, bot.id)

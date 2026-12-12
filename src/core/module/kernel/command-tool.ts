@@ -88,7 +88,13 @@ export async function runCommandTool(
         session: actor,
         actors: () => [userId],
         level: owner() && type === 'private' ? 'full' : 'social',
-        chat: { kind: type, chatId: roomKey(target), userId, channelId },
+        chat: {
+          kind: type,
+          chatId: roomKey(target),
+          userId,
+          channelId,
+          ...(type === 'group' ? { groupId: channelId } : {}),
+        },
       },
       false,
       (rec) =>

@@ -279,6 +279,14 @@ const NAV_ALIAS = {
   backup: '备份 恢复 换电脑 迁移 导入 导出',
 }
 
+const groupKeys = {
+  内置插件: 'builtin',
+  插件: 'plugins',
+  平台: 'adapters',
+  控制台: 'self',
+  服务: 'services',
+}
+
 const readFolded = (): string[] => {
   const defaults = ['self']
   try {
@@ -287,6 +295,22 @@ const readFolded = (): string[] => {
   } catch {
     return defaults
   }
+}
+
+function revealNavEntry(scroll: HTMLElement, active: HTMLElement, collapsed: boolean) {
+  const group = active.closest('.v2-group')
+  const row = collapsed && group ? group.querySelector<HTMLElement>('.v2-group-head') : active
+  if (!row?.offsetHeight || !scroll?.clientHeight) return false
+  const target = row.getBoundingClientRect()
+  const body = row.closest<HTMLElement>('.v2-group-body')
+  // 分组展开动画尚未露出当前入口时，等 ResizeObserver 再次测量。
+  if (body && (body.inert || target.bottom > body.getBoundingClientRect().bottom + 1)) return false
+  const bounds = scroll.getBoundingClientRect()
+  const gap = Math.min(16, Math.max(0, scroll.clientHeight - row.offsetHeight))
+  if (target.top < bounds.top) scroll.scrollTop -= Math.ceil(bounds.top - target.top) + gap
+  else if (target.bottom > bounds.bottom)
+    scroll.scrollTop += Math.ceil(target.bottom - bounds.bottom) + gap
+  return true
 }
 
 function NavBar({
@@ -387,9 +411,6 @@ function NavBar({
       } catch {}
       return next
     })
-  useEffect(() => {
-    if (cur.id === 'manage') openGroup('self')
-  }, [cur.id])
   const select = (t) => {
     go(t.id)
     drawer.current?.close()
@@ -437,6 +458,11 @@ function NavBar({
   const visibleGroups = arrange('groups')
     .map((group) => ({ group, ids: arrange(group).filter((id) => !archivedSet.has(id)) }))
     .filter(({ ids }) => ids.length > 0)
+  const activeGroup = visibleGroups.find(({ ids }) => ids.includes(cur.id))?.group
+  const activeKey = activeGroup && groupKeys[activeGroup]
+  React.useLayoutEffect(() => {
+    if (activeKey) openGroup(activeKey)
+  }, [cur.id, activeKey])
   const openPalette = () => {
     setQuery('')
     palette.current?.showModal()
@@ -458,15 +484,23 @@ function NavBar({
     return () => window.removeEventListener('keydown', key, true)
   }, [collapsed, narrow])
   const [bars, setBars] = useState({})
+  // 只在切换入口或重新显示侧栏时定位，状态轮询不能把用户手动滚动的位置拉回去。
+  const revealPending = useRef(false)
+  React.useLayoutEffect(() => {
+    revealPending.current = (!narrow || openDrawer) && !tour
+  }, [cur.id, activeKey, narrow, collapsed, openDrawer, tour])
   React.useLayoutEffect(() => {
     const el = root.current
     if (!el) return
+    const scroll = el.querySelector('.v2-nav-scroll')
     const update = () => {
       const next = {}
       for (const region of ['workbench', 'settings']) {
         const area = el.querySelector('[data-region="' + region + '"]'),
           active =
             area?.querySelector('[data-active-more]') || area?.querySelector('[aria-current=page]')
+        if (revealPending.current && active && revealNavEntry(scroll, active, collapsed))
+          revealPending.current = false
         if (active && !active.closest('[inert]') && active.offsetHeight)
           next[region] = {
             height: active.offsetHeight,
@@ -484,7 +518,7 @@ function NavBar({
     observer.observe(el)
     el.querySelectorAll('.v2-group').forEach((group) => observer.observe(group))
     return () => observer.disconnect()
-  }, [cur.id, narrow, collapsed, folded, openDrawer, sorting.order, tabs, archived])
+  }, [cur.id, narrow, collapsed, folded, openDrawer, sorting.order, tabs, archived, tour])
   const icons = {
     overview: '◉',
     'page:/sandbox': '◌',
@@ -683,13 +717,7 @@ function NavBar({
           {indicator('settings')}
           <h3>设置</h3>
           {visibleGroups.map(({ group: g, ids }) => {
-            const key = {
-              内置插件: 'builtin',
-              插件: 'plugins',
-              平台: 'adapters',
-              控制台: 'self',
-              服务: 'services',
-            }[g]
+            const key = groupKeys[g]
             const open = !folded.includes(key)
             return (
               <section

@@ -187,11 +187,11 @@ const BROADCAST = new Set([
   'setOutboundEngineResolver',
 ])
 
-export function createChatEngines({ registry, create, log, ownerChat = () => '' }) {
+export function createChatEngines({ registry, create, log, ownerChat = () => '', active = () => true }) {
   const hubs = new Map<string, any>()
   const keyOf = (platform: string, id: string) => platform + '/' + id
   function hubFor(bot: BotLike | undefined) {
-    if (!bot) return undefined
+    if (!bot || !active()) return undefined
     const key = keyOf(bot.platform, bot.id)
     let hub = hubs.get(key)
     if (!hub) {

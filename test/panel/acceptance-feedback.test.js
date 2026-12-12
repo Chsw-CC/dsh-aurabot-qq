@@ -334,6 +334,35 @@ test('平台机器人页面展示机器人头像；侧边栏切页不自动收�
   assert.equal(find(drawNav(tabs[2]), (node) => node.type === 'nav').props['data-collapsed'], true)
 })
 
+test('侧栏等待分组展开，只在当前入口超出视口时滚动导航列表', () => {
+  const { panelTest: { revealNavEntry } } = loadPanel(['revealNavEntry'])
+  const scroll = {
+    clientHeight: 300,
+    scrollTop: 100,
+    getBoundingClientRect: () => ({ top: 80, bottom: 380 }),
+  }
+  let top = 620
+  let groupBottom = 200
+  const body = { getBoundingClientRect: () => ({ bottom: groupBottom }) }
+  const entry = {
+    offsetHeight: 36,
+    closest: (selector) => selector === '.v2-group-body' ? body : null,
+    getBoundingClientRect: () => ({ top, bottom: top + 36 }),
+  }
+  assert.equal(revealNavEntry(scroll, entry, false), false)
+  assert.equal(scroll.scrollTop, 100)
+  groupBottom = 660
+  assert.equal(revealNavEntry(scroll, entry, false), true)
+  assert.ok(scroll.scrollTop >= 100 + 656 - 380)
+  const after = scroll.scrollTop
+  top = 170
+  revealNavEntry(scroll, entry, false)
+  assert.equal(scroll.scrollTop, after)
+  top = 20
+  revealNavEntry(scroll, entry, false)
+  assert.ok(scroll.scrollTop <= after - 60)
+})
+
 test('沙盒适配器在前端隐藏、市场页去掉模块市场大标题、保存提示置顶且停用提示在使用说明上方', async () => {
   let slots = []
   let cursor = 0
@@ -620,7 +649,8 @@ test('概览最近动态高度自适应、关闭机器人总开关弹二级确�
     /\.ab-bento-logs\s*\{[\s\S]*flex-direction:column/,
     '最近动态网格列应启用纵向伸缩',
   )
-  assert.match(shellPanel, /确认关掉所有的适配器吗？/, '关闭机器人总开关前应弹出二级确认框')
+  assert.match(shellPanel, /确认关闭机器人总开关吗？/, '关闭机器人总开关前应弹出二级确认框')
+  assert.match(shellPanel, /取消定时任务并停止模型调用/)
   assert.match(apiTs, /'@local'/, '内置插件目录软链迁移应兼容旧 @local 映射')
   assert.match(pkgJson.scripts.build, /with-dsh-node\.mjs/, 'build 脚本应走 Harness Node 包装器')
   assert.match(pkgJson.scripts.check, /with-dsh-node\.mjs/, 'check 脚本应走 Harness Node 包装器')

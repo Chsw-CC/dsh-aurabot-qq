@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs'
@@ -6,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { cleanupDir } from '../helpers/cleanup.js'
 import { githubDownload } from '../../src/core/net/github-download.ts'
 import { registerAvatarRoutes } from '../../packages/app/panel/platform/avatar.ts'
-import { rollbackV1 } from '../../packages/app/panel/system/v1-rollback.ts'
+import { rollbackV1, latestV1, prepareRollback } from '../../packages/app/panel/system/v1-rollback.ts'
 
 test('回退仅访问选中的镜像，失败时不直连 GitHub', async () => {
   const seen = []
@@ -35,7 +36,11 @@ test('镜像包校验失败时不调用插件安装器', async (t) => {
     installBundle: install,
   }
   const ctx = { get: key => key === 'pluginManager' ? manager : null }
-  t.mock.method(globalThis, 'fetch', async () => new Response('bad'))
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (url.endsWith('/main/package.json')) return Response.json({ name: 'dsh-aurabot-qq', version: '1.3.3' })
+    if (url.endsWith('.json')) return Response.json({ version: '1.3.3', bytes: 3, sha256: '0'.repeat(64) })
+    return new Response('bad')
+  })
   const updates = []
   await assert.rejects(rollbackV1(ctx, { proxies: ['hk'] }, p => updates.push(p)), /校验/)
   assert.equal(updates.at(-1).received, 3)
@@ -62,4 +67,51 @@ test('切换插件安装目录后仍可读取仓库的默认头像', (t) => {
   registerAvatarRoutes({ http, ROOT })
   unlinkSync(file)
   return routes['/avatar']({})
+})
+
+test('main 选择最新可重新升级的 V1 正式版，拒绝旧版本、预览版和 V2', async (t) => {
+  let version = '1.3.5'
+  t.mock.method(globalThis, 'fetch', async url => {
+    assert.ok(url.endsWith('/main/package.json'))
+    return Response.json({ name: 'dsh-aurabot-qq', version: url.includes('edgeone.') ? '1.3.3' : version })
+  })
+  assert.equal(await latestV1({ proxies: ['edgeone', 'hk'] }), '1.3.5')
+  for (version of ['1.3.2', '1.5.0-beta.1', '2.0.1', '1.3.3/other']) {
+    await assert.rejects(latestV1({ proxies: ['hk'] }), /无效/)
+  }
+})
+
+test('分步重试清单与断流，联网恢复后复用已校验的包', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'aurabot-retry-v1-'))
+  const orig = process.env.DSH_HOME
+  process.env.DSH_HOME = root
+  t.after(() => {
+    if (orig === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = orig
+    cleanupDir(root)
+  })
+  const version = '1.4.0'
+  const hash = createHash('sha256').update('abcdef').digest('hex')
+  let checks = 0, metadata = 0, downloads = 0
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (url.endsWith('/main/package.json')) {
+      if (++checks === 1) throw Error('fetch failed')
+      return Response.json({ name: 'dsh-aurabot-qq', version })
+    }
+    assert.ok(url.includes('/download/v1.4.0/aurabot-1.4.0.'))
+    if (url.endsWith('.json')) {
+      if (++metadata === 1) return new Response('', { status: 503 })
+      return Response.json({ version, bytes: 6, sha256: hash })
+    }
+    return new Response(++downloads === 1 ? 'abc' : 'abcdef')
+  })
+  const retries = []
+  const prepare = () => prepareRollback({ proxies: ['hk'] }, p => { if (p.retry) retries.push(p.retry) }, async () => {})
+  const result = await prepare()
+  assert.equal(result.version, version)
+  assert.equal(readFileSync(result.file, 'utf8'), 'abcdef')
+  assert.deepEqual(retries, [2, 2, 2])
+  assert.deepEqual([checks, metadata, downloads], [2, 2, 2])
+  await prepare()
+  assert.equal(downloads, 2)
 })

@@ -106,6 +106,7 @@ export function SchemaField({
     onUndo || (savedValue !== undefined ? () => onChange(structuredClone(savedValue)) : undefined)
   const control = (
     <ResetValue
+      disabled={field.disabled}
       label={field.label || field.key}
       value={value}
       onEditJson={(next) => onChange(next)}
@@ -136,17 +137,7 @@ export function SchemaField({
   ) : (
     control
   )
-  return (
-    <PickerScope.Provider value={scope}>
-      {field.disabled ? (
-        <fieldset disabled className="ab-schema-disabled">
-          {content}
-        </fieldset>
-      ) : (
-        content
-      )}
-    </PickerScope.Provider>
-  )
+  return <PickerScope.Provider value={scope}>{content}</PickerScope.Provider>
 }
 
 function DynamicSelect({

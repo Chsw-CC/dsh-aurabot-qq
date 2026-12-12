@@ -65,16 +65,26 @@ export function createApprovalRelay({
     return true
   }
 
+  const deadlines = new Set<() => void>()
   function withDeadline(request, next) {
     return new Promise((resolve, reject) => {
+      const cancel = () => {
+        clearTimeout(timer)
+        deadlines.delete(cancel)
+        resolve('unavailable')
+      }
+      deadlines.add(cancel)
       const timer = setTimeout(() => {
         log?.warn?.(`「${request.toolName}」的授权一直没人答，按没批准处理`)
-        resolve('unavailable')
+        cancel()
       }, timeoutMs)
       Promise.resolve()
         .then(next)
         .then(resolve, reject)
-        .finally(() => clearTimeout(timer))
+        .finally(() => {
+          clearTimeout(timer)
+          deadlines.delete(cancel)
+        })
     })
   }
 
@@ -124,13 +134,18 @@ export function createApprovalRelay({
     return true
   }
 
+  function clear() {
+    for (const cancel of deadlines) cancel()
+    for (const item of [...queue].reverse()) settle(item, 'unavailable')
+  }
   function dispose() {
     disposed = true
-    for (const item of [...queue]) settle(item, 'unavailable')
+    clear()
   }
 
   return {
     onRequest,
+    clear,
     handleReply,
     handles,
     dispose,

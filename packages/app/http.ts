@@ -14,6 +14,16 @@ export interface HttpOptions {
 
 export type RouteOptions = Partial<Record<'skipHostCheck', any>>
 
+// 关闸后仅保留管理面板读取状态、编辑配置及重新开启所需的接口。
+const offlineRoutes = new Set([
+  '/avatar', '/panel/v1/rollback',
+  '/state', '/save', '/usage', '/panel/bootstrap', '/panel/config', '/panel/state',
+  '/panel/pulse', '/panel/machine', '/panel/browser', '/panel/secret', '/panel/bots',
+  '/panel/connections', '/panel/adapters', '/panel/console-addresses', '/panel/lan-console',
+  '/modules', '/modules/builtins', '/logs', '/logs/files', '/logs/tail',
+])
+const disabled = () => ({ ok: false, code: 'DISABLED', message: '机器人总开关已关闭，请先在概览中开启' })
+
 export function createHttp({ ctx, getConfig, log, prefix, getMods }: HttpOptions) {
   const send = (res, code, body, type = 'application/json; charset=utf-8', req = null) => {
     try {
@@ -185,6 +195,7 @@ export function createHttp({ ctx, getConfig, log, prefix, getMods }: HttpOptions
               if (panelBlocked(req, res)) return undefined
               if (!opts.skipHostCheck && adminHostBlocked(req, res)) return undefined
               if (csrfBlocked(req, res)) return undefined
+              if (getConfig().enabled === false && !offlineRoutes.has(path)) return disabled()
               return handler(req, res)
             }),
         }),
@@ -206,6 +217,7 @@ export function createHttp({ ctx, getConfig, log, prefix, getMods }: HttpOptions
             const admin = getMods().routeAccess(path, req.method) === 'panel'
             if (panelBlocked(req, res, admin) || (admin && adminHostBlocked(req, res)))
               return undefined
+            if (getConfig().enabled === false) return disabled()
             return getMods().handle(path, req, res)
           }),
       }),

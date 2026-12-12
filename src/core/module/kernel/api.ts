@@ -177,6 +177,23 @@ export function createApi(deps: ApiDeps) {
       return release
     }
 
+    // 取消调度不会终止已进入的异步回调。等待其返回的 Promise，再交接给新实例。
+    const tasks = new Set<Promise<unknown>>()
+    const runTimer = (fn: () => unknown, label: string) => {
+      if (!active()) return
+      const task = personaScope.run(personaNow(getConfig()), () =>
+        Promise.resolve()
+          .then(() => (active() ? fn() : undefined))
+          .catch((error) => note(rec.key, label, error)),
+      )
+      tasks.add(task)
+      void task.then(
+        () => tasks.delete(task),
+        () => tasks.delete(task),
+      )
+    }
+    track(() => (tasks.size ? Promise.allSettled(tasks) : undefined))
+
     const prefix = rec.instance
       ? `/ext/${id}/i/${rec.instance}`
       : routesAtRoot(id)
@@ -308,8 +325,8 @@ export function createApi(deps: ApiDeps) {
       toolSummary: (entry: string | ((where: any) => string)) => {
         if (typeof entry !== 'function' && !(typeof entry === 'string' && entry.trim()))
           throw Error('工具概览需要一句话或返回一句话的函数')
-        const summary = typeof entry === 'function'
-          ? (where) => withActiveBot(where, () => entry(where)) : entry
+        const summary =
+          typeof entry === 'function' ? (where) => withActiveBot(where, () => entry(where)) : entry
         rec.toolSummary = summary
         return () => {
           if (rec.toolSummary === summary) delete rec.toolSummary
@@ -396,19 +413,7 @@ export function createApi(deps: ApiDeps) {
       emit: writable('emit', (event, ...args) => emit(event, ...args)),
 
       every: (ms, fn, label = '定时任务') => {
-        const t = setInterval(
-          () => {
-            if (!active()) return
-            personaScope.run(personaNow(getConfig()), () =>
-              Promise.resolve()
-                .then(() => {
-                  if (active()) return fn()
-                })
-                .catch((error) => note(rec.key, label, error)),
-            )
-          },
-          Math.max(0, Number(ms) || 0),
-        )
+        const t = setInterval(() => runTimer(fn, label), Math.max(0, Number(ms) || 0))
         t.unref?.()
         return track(() => clearInterval(t))
       },
@@ -416,13 +421,7 @@ export function createApi(deps: ApiDeps) {
         const t = setTimeout(
           () => {
             release()
-            personaScope.run(personaNow(getConfig()), () =>
-              Promise.resolve()
-                .then(() => {
-                  if (active()) return fn()
-                })
-                .catch((error) => note(rec.key, '延时任务', error)),
-            )
+            runTimer(fn, '延时任务')
           },
           Math.max(0, Number(ms) || 0),
         )

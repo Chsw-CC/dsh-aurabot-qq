@@ -768,8 +768,8 @@ function AurabotPage() {
     }
   }, [ready])
   useEffect(() => {
-    if (ready) return watchServiceHealth(setSt, setBoot)
-  }, [ready])
+    if (ready && st?.config?.enabled) return watchServiceHealth(setSt, setBoot)
+  }, [ready, st?.config?.enabled])
   const navigating = useRef(false)
   const focusAfterNavigation = useRef('')
   useEffect(() => {
@@ -1079,8 +1079,8 @@ function AurabotPage() {
   const quickToggle = async (path, v) => {
     if (path === 'enabled' && !v) {
       const res = await askDialog({
-        title: '确认关掉所有的适配器吗？',
-        message: '关闭机器人总开关会停止并断开所有已启用的平台适配器（聊天沙盒仍可使用）。',
+        title: '确认关闭机器人总开关吗？',
+        message: '将停用全部插件，断开平台账号和聊天沙盒，取消定时任务并停止模型调用。再次开启时会按原配置恢复。',
         accept: '确认关闭',
       })
       if (res.action !== 'accept') return

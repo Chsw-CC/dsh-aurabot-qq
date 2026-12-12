@@ -133,9 +133,8 @@ function LocalApi({ draft, setDraft, toast }) {
               </div>
             )}
             {x.slot === 'video' ? (
-              <Row label="最多等多久" hint="超过设定时长仍未生成时，结束本次请求。">
+              <Row label="最多等多久（分钟）" hint="超过设定时长仍未生成时，结束本次请求。">
                 {f.num('local.videoTimeoutMin', { min: 1 })}
-                <span className="ab-muted">分钟</span>
               </Row>
             ) : null}
             {x.slot === 'image' && img ? (

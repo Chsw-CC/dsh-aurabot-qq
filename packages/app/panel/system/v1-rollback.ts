@@ -5,57 +5,122 @@ import { createHash } from 'node:crypto'
 import { promisify } from 'node:util'
 import { ROOT } from '../../../../src/core/support/util/root.ts'
 import { dshHome } from '../../../../src/core/store/index.ts'
+import { setTimeout as delay } from 'node:timers/promises'
+import { proxyOptions } from '../../../../src/core/config/github-mirrors.ts'
+import { compareVersions } from '../../../../src/core/runtime/update.ts'
 import { githubDownload } from '../../../../src/core/net/github-download.ts'
 
 const name = 'dsh-aurabot-qq'
-const version = '1.3.2'
-const commit = '18a2f68f895d1181b11141731941523460db6ef5'
-export const v1Spec = 'github:aureth-labs/dsh-aurabot#' + commit
-// 与该提交的 Git 树逐文件比对过的 GitHub 源码包。镜像返回的其他内容不可安装。
-const digest = '68f45bb1f3322e14cfd55348854543285bab087cc929abeb59cf351e531254d1'
-const total = 17119499
+const repo = 'aureth-labs/dsh-aurabot'
+const manifest = 'https://raw.githubusercontent.com/' + repo + '/main/package.json'
+export class V1Unavailable extends Error {}
+const supported = (v) => typeof v === 'string' && /^1\.\d+\.\d+$/.test(v) && compareVersions(v, '1.3.3') >= 0
 
-async function downloadV1(mirrors, report) {
-  let received = 0
-  report({ phase: 'download', received, total })
-  const archive = await githubDownload(
-    { fetcher: fetch, mirrors, mirrorOnly: true },
-    'https://github.com/aureth-labs/dsh-aurabot/archive/' + commit + '.tar.gz',
-    { signal: AbortSignal.timeout(90000) },
-    async (response) => {
-      if (!response.ok || !response.body) throw Error('镜像下载失败')
-      const chunks = []
-      let bytes = 0
-      for await (const chunk of response.body) {
-        bytes += chunk.length
-        if (bytes > total) throw Error('安装包大小异常')
-        chunks.push(chunk)
-        // 并行镜像只展示最快一条的进度，避免将多个下载量相加。
-        if (bytes > received) {
-          received = bytes
-          report({ phase: 'download', received, total })
-        }
-      }
-      const buf = Buffer.concat(chunks)
-      if (bytes !== total || createHash('sha256').update(buf).digest('hex') !== digest)
-        throw Error('V1 安装包校验失败')
-      return buf
-    },
-  )
-  // DSH 会把文件路径写入 profile，后续维护时仍要能找到它。
-  const cache = join(dshHome(), 'cache', 'aurabot')
-  mkdirSync(cache, { recursive: true })
-  const file = join(cache, 'aurabot-' + commit + '.tgz')
-  writeFileSync(file, archive)
-  return file
+function transient(error) {
+  return /fetch failed|terminated|network|timeout|timed out|EAI_AGAIN|ENOTFOUND|ECONN|ETIMEDOUT|ENET|EHOST|EPIPE|socket|(?:FETCH_|HTTP )(?:408|429|5\d\d)|下载中断/i
+    .test([error?.name, error?.message, error?.cause?.code, error?.code, error?.stderr, error?.stdout].join(' '))
 }
 
-export async function rollbackV1(ctx, mirrors, report, prepare = downloadV1) {
+async function retry<T>(run: () => Promise<T>, report, wait = delay) {
+  for (let attempt = 1; ; attempt++) {
+    try { return await run() } catch (error) {
+      if (attempt >= 3 || !transient(error)) throw error
+      report({ retry: attempt + 1 })
+      await wait(1000 * attempt)
+      report({ retry: 0 })
+    }
+  }
+}
+
+function readJson(mirrors, url, signal, accept) {
+  return githubDownload(
+    { fetcher: fetch, mirrors, mirrorOnly: true },
+    url, { signal, headers: { 'Cache-Control': 'no-cache' } },
+    async (response) => {
+      if (!response.ok) throw Error('HTTP ' + response.status)
+      return accept(await response.json())
+    },
+  )
+}
+
+// 只接受 main 上可再次升级的正式 V1，不从跨主版本的 tag 列表猜测目标。
+export async function latestV1(mirrors) {
+  const selected = proxyOptions(mirrors)
+  if (!selected.proxyEnabled || !selected.proxies.length) throw Error('未启用 GitHub 镜像')
+  const round = new AbortController()
+  const signal = AbortSignal.any([round.signal, AbortSignal.timeout(10000)])
+  const versions: string[] = []
+  let grace
+  const results = await Promise.allSettled(selected.proxies.map(async (id) => {
+    const version = await readJson({ proxies: [id] }, manifest, signal, (body) => {
+      if (body.name !== name || !supported(body.version)) throw new V1Unavailable('无效的 V1 清单')
+      return body.version
+    })
+    versions.push(version)
+    if (versions.length === 1) grace = setTimeout(() => round.abort(), 1500)
+  }))
+  clearTimeout(grace)
+  if (!versions.length) {
+    const errors = results.flatMap(r => r.status === 'rejected' ? [r.reason] : [])
+    throw errors.find(transient) || errors[0]
+  }
+  return versions.sort((a, b) => compareVersions(b, a))[0]
+}
+
+export async function prepareRollback(mirrors, report, wait = delay) {
+  report({ phase: 'resolve' })
+  const version = await retry(() => latestV1(mirrors), report, wait)
+  report({ phase: 'metadata', version })
+  const prefix = 'https://github.com/' + repo + '/releases/download/v' + version + '/aurabot-' + version
+  const { bytes: total, sha256 } = await retry(() => readJson(
+    mirrors, prefix + '.json', AbortSignal.timeout(12000), (info) => {
+      if (info.version !== version || !Number.isSafeInteger(info.bytes) || info.bytes <= 0 ||
+          info.bytes > 128 * 1024 * 1024 || !/^[a-f0-9]{64}$/.test(info.sha256))
+        throw Error('无效的 V1 发布包清单')
+      return info
+    },
+  ), report, wait)
+  const cache = join(dshHome(), 'cache', 'aurabot')
+  const file = join(cache, 'aurabot-' + version + '-' + sha256 + '.tgz')
+  const valid = (buf) => buf.length === total && createHash('sha256').update(buf).digest('hex') === sha256
+  if (existsSync(file) && valid(readFileSync(file))) return { file, version }
+  const archive = await retry(async () => {
+    let received = 0
+    report({ phase: 'download', received, total })
+    return githubDownload(
+      { fetcher: fetch, mirrors, mirrorOnly: true },
+      prefix + '.tgz', { signal: AbortSignal.timeout(90000) },
+      async (response) => {
+        if (!response.ok || !response.body) throw Error('HTTP ' + response.status)
+        const chunks = []
+        let bytes = 0
+        for await (const chunk of response.body) {
+          bytes += chunk.length
+          if (bytes > total) throw Error('安装包大小异常')
+          chunks.push(chunk)
+          if (bytes > received) {
+            received = bytes
+            report({ phase: 'download', received, total })
+          }
+        }
+        if (bytes < total) throw Error('安装包下载中断')
+        const buf = Buffer.concat(chunks)
+        if (!valid(buf)) throw Error('V1 安装包校验失败')
+        return buf
+      },
+    )
+  }, report, wait)
+  mkdirSync(cache, { recursive: true })
+  writeFileSync(file, archive)
+  return { file, version }
+}
+
+export async function rollbackV1(ctx, mirrors, report, prepare = prepareRollback) {
   const manager = ctx?.get?.('pluginManager', false)
   const installed = (await manager?.listBundles?.())?.find((row) => row.name === name)
   if (
     !installed?.installed || installed.availability !== 'profile' ||
-    (!installed.version?.startsWith('2.') && installed.version !== version) ||
+    (!installed.version?.startsWith('2.') && !supported(installed.version)) ||
     process.env.AURABOT_DEV === '1'
   ) throw Error('源码或外部启动器无法自动回退，请关闭 V2 并启动原 V1。')
 
@@ -68,20 +133,23 @@ export async function rollbackV1(ctx, mirrors, report, prepare = downloadV1) {
       !existsSync(dir) || realpathSync(dir) !== realpathSync(ROOT)))
     throw Error('无法确认当前 DSH 安装位置，请从原启动器恢复 V1。')
 
+  const { file, version } = await prepare(mirrors, report)
+  if (!supported(version)) throw Error('无效的回退版本')
   if (installed.version !== version) {
-    const file = await prepare(mirrors, report)
-    report({ phase: 'install' })
+    report({ phase: 'install', version })
     if (!hmr) {
-      const result = await manager.installBundle(file, { enabled: true, expected: { name, version } })
+      const result = await retry<any>(
+        () => manager.installBundle(file, { enabled: true, expected: { name, version } }), report,
+      )
       if (!['applied', 'restart-required'].includes(result?.application))
         throw Error('DSH 未能安装 V1。')
       return { restart: result.application === 'restart-required' }
     }
-    await promisify(execFile)(
+    await retry(() => promisify(execFile)(
       process.execPath,
       [bin, 'plugin', '--profile', profile, 'add', file, '--ignore-scripts'],
       { windowsHide: true, timeout: 180000 },
-    )
+    ), report)
   }
   report({ phase: 'verify' })
   const actual = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))

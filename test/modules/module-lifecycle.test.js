@@ -1,4 +1,5 @@
 import { tempV2Dir } from '../helpers/v2-data.js'
+import { publicPluginSettings } from '../../src/core/config/plugin-settings.ts'
 import { Pipeline } from '../../src/core/pipeline/index.ts'
 
 import { test } from 'node:test'
@@ -154,6 +155,159 @@ test('未启用的社区模块不会执行入口，启停再启后路由恢复',
     assert.equal(f.modules.hasRoute(route), enabled)
   }
   assert.equal(g.state.setups, 2)
+})
+
+test('热更新先验入口，失败后恢复旧命令、监听与路由，异步清理不与新实例重叠', async t => {
+  const pipeline = new Pipeline()
+  const f = fixture(t, { core: { pipeline } })
+  const g = gate(t)
+  const source = version => `
+    const state = ${g.source}
+    export function apply(ctx) {
+      if (state.setups !== state.cleanups) throw Error('overlap')
+      state.setups++
+      ctx.on('dispose', async () => {
+        await new Promise(resolve => setTimeout(resolve, 25))
+        state.cleanups++
+      })
+      ctx.on('check', () => state.events++)
+      ctx.command('probe', () => {})
+      ctx.server.get('/read', () => ({ version: '${version}' }))
+      if ('${version}' === 'broken') throw Error('broken')
+      return {version:'${version}'}
+    }
+  `
+  f.write('hot-test', source('first'))
+  await f.modules.boot()
+  const entry = join(f.dir, 'modules', 'hot-test', 'index.mjs')
+  writeFileSync(entry, 'export function apply(')
+  await f.modules.sync()
+  assert.equal(g.state.cleanups, 0)
+  assert.equal(f.modules.use('hot-test').version, 'first')
+  writeFileSync(entry, source('broken'))
+  await f.modules.sync()
+  assert.equal(g.state.setups, 3)
+  assert.equal(g.state.cleanups, 2)
+  assert.equal(f.modules.use('hot-test').version, 'first')
+  await f.modules.sync()
+  assert.equal(g.state.setups, 3)
+  writeFileSync(entry, source('second'))
+  await Promise.all([f.modules.sync(), f.modules.sync()])
+  assert.equal(g.state.setups, 4)
+  assert.deepEqual(pipeline.list().map(item => item.name), ['probe'])
+  assert.deepEqual(await f.modules.handle('/aurabot/api/ext/hot-test/read'), {version:'second'})
+  f.modules.emit('check')
+  assert.equal(g.state.events, 1)
+  await f.modules.shutdown()
+  assert.equal(g.state.cleanups, 4)
+  assert.equal(pipeline.list().length, 0)
+})
+
+test('异步定时任务收到取消信号并结束之后才替换实例', async t => {
+  const g = gate(t)
+  const f = fixture(t)
+  f.write('timer-test', `export function apply(ctx) {
+    const state = ${g.source}
+    ctx.setTimeout(async () => {
+      state.enter()
+      await state.ready
+      if (ctx.signal.aborted) state.cleanups++
+    }, 1)
+  }`)
+  await f.modules.boot()
+  await bounded(g.entered)
+  f.write('timer-test', `export function apply() {
+    const state = ${g.source}
+    state.setups++
+    return {finished: state.cleanups}
+  }`)
+  const changing = f.modules.sync()
+  await sleep(40)
+  assert.equal(g.state.setups, 0)
+  g.release()
+  await bounded(changing)
+  assert.equal(f.modules.use('timer-test').finished, 1)
+  assert.equal(g.state.setups, 1)
+})
+
+test('旧版插件停用时可读取表单和独立前端，保存不加载入口，首次启用读取新配置', async (t) => {
+  const f = fixture(t)
+  const g = gate(t)
+  const id = 'preview'
+  f.write(id, `
+    import { Schema } from '@aurabot/plugin-api'
+    const gate = ${g.source}
+    gate.events++
+    export const usage = '先填写配置'
+    export const configSections = [{ title: '用量', fields: ['quota'] }]
+    export const config = Schema.object({
+      provideTool: Schema.boolean().default(true).description('是否提供工具'),
+      token: Schema.string().role('secret').default('internal'),
+      quota: Schema.number().min(1).default(500000).hidden(),
+    })
+    export function apply(ctx, config) {
+      gate.setups++
+      gate.values = config
+    }
+  `, false)
+  const dist = join(f.dir, 'modules', id, 'dist')
+  mkdirSync(dist)
+  const panel = 'return ({ draftSettings }) => draftSettings.quota'
+  writeFileSync(join(dist, 'panel.js'), panel)
+  await f.modules.boot()
+  const status = () => f.modules.status().find((mod) => mod.id === id)
+  const before = status()
+  assert.equal(before.usage, '先填写配置')
+  assert.deepEqual(before.configSections, [{ title: '用量', fields: ['quota'] }])
+  assert.equal(before.settings[2].hidden, true)
+  assert.equal(before.panel, true)
+  assert.equal(f.modules.panelSource(id), panel)
+  assert.deepEqual(before.settings.map((s) => s.type), ['boolean', 'password', 'number'])
+  assert.equal(before.defaults.quota, 500000)
+  assert.equal(JSON.stringify(before).includes('internal'), false)
+  const values = { provideTool: false, token: 'new-token', quota: 300 }
+  f.setConfig({ ...f.config(), ext: { [id]: values } })
+  await f.modules.sync()
+  assert.equal(g.state.events, 0)
+  assert.equal(g.state.setups, 0)
+  assert.deepEqual(publicPluginSettings(f.config().ext, f.modules.fields)[id], {
+    provideTool: false, token: '', tokenSet: true, quota: 300,
+  })
+  f.setConfig({ ...f.config(), modules: { [id]: { enabled: true } } })
+  await f.modules.sync()
+  assert.equal(g.state.events, 1)
+  assert.equal(g.state.setups, 1)
+  for (const [key, value] of Object.entries(values)) assert.equal(g.state.values[key], value)
+  assert.deepEqual(status().settings, before.settings)
+})
+
+test('停用的单文件脚本只读取声明，动态配置不会执行或生成残缺表单', async (t) => {
+  const f = fixture(t)
+  const g = gate(t)
+  mkdirSync(join(f.dir, 'modules'), { recursive: true })
+  for (const id of ['simple', 'dynamic']) {
+    writeFileSync(join(f.dir, 'modules', id + '.js'), `
+      import { Schema } from 'aurabot'
+      ${g.source}.events++
+      export const name = '脚本'
+      const initial = '仅指令'
+      export const config = Schema.object({
+        mode: Schema.union(['仅指令', '仅中间件']).default(initial),
+        ${id === 'dynamic' ? 'secret: unknownFunction(),' : ''}
+      })
+      export function apply() {}
+    `)
+  }
+  await f.modules.boot()
+  const scripts = f.modules.status()
+  const simple = scripts.find((m) => m.id === 'simple')
+  const dynamic = scripts.find((m) => m.id === 'dynamic')
+  assert.equal(simple.name, '脚本')
+  assert.equal(simple.defaults.mode, '仅指令')
+  assert.equal(simple.settings[0].type, 'select')
+  assert.equal(dynamic.configUnavailable, true)
+  assert.deepEqual(dynamic.settings, [])
+  assert.equal(g.state.events, 0)
 })
 
 test('boot 已完成后，在途用户模块 import 不会在卸载后启动', async (t) => {
@@ -517,6 +671,9 @@ test('旧实例清理时启动同名新实例，路由和监听器仍属于新�
   f = fixture(t, { builtins: [builtin] })
   await f.modules.boot()
   f.modules.stop('same-id')
+  // 从 dispose 中发起的同步必须排在本轮回收之后。
+  assert.equal(starts, 1)
+  await f.modules.sync()
   assert.equal(starts, 2)
   assert.deepEqual(await f.modules.handle('/aurabot/api/probe'), { instance: 2 })
   f.modules.emit('probe')
@@ -901,6 +1058,20 @@ test('开发工程在已运行框架中新建 TypeScript 插件、刷新、停�
   const panel = f.modules.panelSource('team/sample')
   assert.match(panel, /示例/)
   assert.equal(typeof new Function('React', panel)({}), 'function')
+  const oldRuntime = f.modules.use('team/sample')
+  const oldRevision = row().panelRevision
+  const entry = join(result.dir, 'client/client.ts')
+  writeFileSync(entry, 'export default function Updated(){ return "fresh-panel" }')
+  await waitFor(() => row().panelRevision !== oldRevision)
+  assert.notEqual(row().panelRevision, oldRevision)
+  const updated = f.modules.panelSource('team/sample')
+  assert.match(updated, /fresh-panel/)
+  writeFileSync(entry, 'export default (')
+  await waitFor(() => f.modules.reloadDiagnostics().recent[0]?.failed)
+  assert.equal(f.modules.reloadDiagnostics().recent[0]?.failed, true)
+  assert.equal(f.modules.panelSource('team/sample'), updated)
+  await f.modules.sync()
+  assert.equal(f.modules.use('team/sample'), oldRuntime)
   assert.deepEqual(
     pipeline
       .list()

@@ -10,13 +10,34 @@ type Source = { dir: string; file: string; single?: boolean; developmentRoot?: s
 export function createImporter(...roots: string[]) {
   const prefixes = roots.map((root) => pathToFileURL(resolve(root) + sep).href)
   const inRoots = (url?: string) => prefixes.some((prefix) => url?.startsWith(prefix))
-  const versions = new Map<string, { directory: string; root?: string; shared: Set<string> }>()
+  const versions = new Map<
+    string,
+    { path: string; directory: string; root?: string; shared: Set<string> }
+  >()
   const dependencies = new Map<string, Set<string>>()
+  const consumers = new Map<string, Set<string>>()
+  const empty: ReadonlySet<string> = new Set()
+  function record(directory: string, shared: Set<string>, file: string) {
+    shared.add(file)
+    if (dependencies.get(directory) !== shared) return
+    if (!consumers.has(file)) consumers.set(file, new Set())
+    consumers.get(file)!.add(directory)
+  }
+  function forget(directory: string) {
+    for (const file of dependencies.get(directory) || []) {
+      const owners = consumers.get(file)
+      owners?.delete(directory)
+      if (!owners?.size) consumers.delete(file)
+    }
+    dependencies.delete(directory)
+  }
   function stamp(source: Source, files?: Map<string, string>) {
     const own = stampOfTarget(source, files)
     const shared = dependencies.get(source.dir)
     if (!shared?.size) return own
-    return own + ':' + [...shared].map((file) => stampOfTarget({ file, single: true }, files)).join(':')
+    return (
+      own + ':' + [...shared].map((file) => stampOfTarget({ file, single: true }, files)).join(':')
+    )
   }
   const host = randomUUID()
   let hooks: ReturnType<typeof registerHooks> | undefined
@@ -46,7 +67,7 @@ export function createImporter(...roots: string[]) {
         if (!result.url.startsWith(scope.directory)) {
           if (!scope.root || !result.url.startsWith(scope.root) || !/\.[jt]s$/.test(result.url))
             return result
-          scope.shared.add(fileURLToPath(result.url))
+          record(scope.path, scope.shared, fileURLToPath(result.url))
         }
         const url = new URL(result.url)
         url.searchParams.set('aurabot', version)
@@ -74,18 +95,31 @@ export function createImporter(...roots: string[]) {
   async function importSource(source: Source) {
     enableResolution()
     const initial = stamp(source)
+    // 入口或已知依赖可能在顶层 await 期间再次保存，不能把后一次写入误标成已应用。
+    const before = initial.split(':', 1)[0]
     const directory = pathToFileURL(resolve(source.dir) + sep).href
     const version = host + ':' + directory + ':' + initial
     if (!versions.has(version)) {
       const root =
         source.developmentRoot && pathToFileURL(resolve(source.developmentRoot) + sep).href
-      versions.set(version, { directory, root, shared: new Set() })
+      versions.set(version, { path: source.dir, directory, root, shared: new Set() })
     }
-    if (source.developmentRoot) dependencies.set(source.dir, versions.get(version)!.shared)
+    const previous = dependencies.get(source.dir)
+    const shared = versions.get(version)!.shared
+    if (source.developmentRoot && previous !== shared) {
+      forget(source.dir)
+      dependencies.set(source.dir, shared)
+      for (const file of shared) record(source.dir, shared, file)
+    }
     const url = pathToFileURL(source.file)
     url.searchParams.set('aurabot', version)
-    const mod = await import(url.href)
-    return { mod, stamp: source.developmentRoot ? stamp(source) : initial }
+    const mod = await import(url.href).catch((error) => {
+      // 损坏的版本可能在解析完依赖之前失败，保留旧依赖以便修复后立即重试。
+      for (const file of previous || []) record(source.dir, shared, file)
+      throw error
+    })
+    const loaded = source.developmentRoot ? stamp(source) : initial
+    return { mod, stamp: before !== loaded.split(':', 1)[0] ? initial : loaded }
   }
 
   function cleanup() {
@@ -93,10 +127,13 @@ export function createImporter(...roots: string[]) {
     hooks?.deregister()
     versions.clear()
     dependencies.clear()
+    consumers.clear()
   }
 
   return {
     stamp,
+    forget,
+    consumers: (file: string) => consumers.get(file) || empty,
     async load(source: Source) {
       if (closed) throw new Error('插件加载器已关闭')
       pending++

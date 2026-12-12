@@ -4,6 +4,7 @@ import type { BotScopeOption } from './BotScopeBar.tsx'
 import { PersonaMarket } from './PersonaMarket.tsx'
 import { ScriptMarket } from './ScriptMarket.tsx'
 import { MarketUpdates } from './MarketUpdates.tsx'
+import { MarketDescription } from './MarketDescription.tsx'
 import { formatMarketUpdatedAt } from './market-time.ts'
 import { createFfmpegView } from '../../../packages/modules/ffmpeg/web/client.ts'
 import { HttpRulesPanel } from '../../../packages/modules/http/web/client.ts'
@@ -345,7 +346,7 @@ function Market(props) {
       </div>
       <div role="tabpanel" id={'market-panel-' + section} aria-labelledby={'market-tab-' + section}>
         {section === 'personas' ? (
-          <PersonaMarket toast={props.toast} reload={props.reload} />
+          <PersonaMarket toast={props.toast} reload={props.reload} go={props.go} />
         ) : section === 'scripts' ? (
           <ScriptMarket st={props.st} toast={props.toast} reload={props.reload} go={props.go} />
         ) : (
@@ -364,6 +365,7 @@ function PluginMarket({ st, toast, reload, go }) {
   const [q, setQ] = useState('')
   const [author, setAuthor] = useState('')
   const search = useRef(null)
+  const inMarket = useRef(false)
   const query = marketQuery(q)
   const activeAuthor = (query.author || author).toLowerCase()
   const selectAuthor = (login: string) => {
@@ -395,7 +397,11 @@ function PluginMarket({ st, toast, reload, go }) {
     }
   }
   useEffect(() => {
+    inMarket.current = true
     load()
+    return () => {
+      inMarket.current = false
+    }
   }, [])
 
   useEffect(() => {
@@ -447,8 +453,25 @@ function PluginMarket({ st, toast, reload, go }) {
       </div>
     </div>
   ) : null
-  const done = async (r) => {
+  const openSettings = (m, state = st) => {
+    const module = state.modules?.find((item) => item.id === m.id)
+    return go(pluginSettingsTab(m.id, module?.kind || m.kind, state))
+  }
+  const done = async (r, installed = null) => {
     toast(r.message, r.ok ? 'ok' : 'err')
+    if (r.ok && installed) {
+      // 面板状态请求可能复用安装前的在途请求。等导航里有新模块再进入配置。
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const state = await reload()
+        if (!inMarket.current) return
+        if (!state || state.ok === false) break
+        if (!state.modules?.some((m) => m.id === installed.id)) continue
+        if ((await openSettings(installed, state)) !== false) return
+        break
+      }
+      await load()
+      return
+    }
     await load()
     reload()
   }
@@ -478,6 +501,7 @@ function PluginMarket({ st, toast, reload, go }) {
           id: m.id,
           confirmReplace: Boolean(m.replacesBuiltin),
         }),
+        m.installed ? null : m,
       )
     } finally {
       setBusy('')
@@ -545,7 +569,7 @@ function PluginMarket({ st, toast, reload, go }) {
     </button>
   )
   const card = (m) => {
-    const settings = m.installed ? () => go(pluginSettingsTab(m.id, m.kind, st)) : null
+    const settings = m.installed ? () => openSettings(m) : null
     const note = [m.foreign ? '有同名的自己写的文件夹，不会覆盖' : '', m.blocked]
       .filter(Boolean)
       .join(' · ')
@@ -589,11 +613,7 @@ function PluginMarket({ st, toast, reload, go }) {
             {(timeMode === 'updated' ? '最近更新 ' : '发布于 ') + dateTextOf(m)}
           </div>
         ) : null}
-        {m.description ? (
-          <p className="ab-desc" style={{ margin: '8px 0' }}>
-            {m.description}
-          </p>
-        ) : null}
+        {m.description ? <MarketDescription source={m.description} /> : null}
         {capText(m).length ? (
           <div className="ab-small ab-muted" style={{ marginBottom: 10 }}>
             {'会用到：' + capText(m).join('、')}
@@ -957,20 +977,25 @@ function ExtPanel({
   reload,
   go,
   accounts = [],
-  saveOverride = undefined,
+  savePayload,
 }) {
   const [Comp, setComp] = useState(null)
   const [err, setErr] = useState('')
   useEffect(() => {
     let alive = true
+    const request = new AbortController()
+    setComp(null)
+    setErr('')
     fetch(API + '/modules/panel?id=' + encodeURIComponent(m.id) + '&t=' + Date.now(), {
+      signal: request.signal,
       cache: 'no-store',
     })
       .then((r) => (r.ok ? r.text() : Promise.reject(new Error('读不到 panel.js'))))
       .then((src) => {
+        if (!alive) return
         const base = m.routesAtRoot ? '' : '/ext/' + m.id
         const call = async (p, body) => {
-          if (!m.running)
+          if (!alive || !m.running)
             return {
               ok: false,
               code: 'plugin-disabled',
@@ -1003,13 +1028,13 @@ function ExtPanel({
       .catch((e) => alive && setErr(e.message))
     return () => {
       alive = false
+      request.abort()
     }
-  }, [m.id, m.startedAt])
+  }, [m.id, m.startedAt, m.running, m.routesAtRoot, m.panelRevision])
   if (err) return <div className="ab-note err">{'面板加载失败：' + err}</div>
   if (!Comp) return <Empty icon="⏳" text="加载中…" />
   const save = async (patch) => {
-    if (typeof saveOverride === 'function') return saveOverride(patch)
-    const r = await post('/save', { ext: { [m.id]: patch } })
+    const r = await post('/save', savePayload(patch))
     if (r.ok === false) throw Error(r.message || '保存失败')
     await reload()
     return r
@@ -1099,36 +1124,35 @@ function ExtPage({
     ? { ...draftSettings, ...draftBotOverride }
     : draftSettings
   const effectiveSavedSettings = activeBot ? { ...settings, ...savedBotOverride } : settings
+  const settingsPatch = (previous, patch) => {
+    if (!activeBot) return { ext: { [m.id]: patch } }
+    // 服务端按插件替换覆盖表。保留其他账号，单独保存时只合并已保存的值。
+    const plugin = previous.botOverrides?.[m.id] || {}
+    const current = plugin[activeBot.key]?.config || {}
+    return {
+      botOverrides: {
+        [m.id]: {
+          ...plugin,
+          [activeBot.key]: {
+            ...(activeBot.adapterInstance ? { adapterInstance: activeBot.adapterInstance } : {}),
+            ...(activeBot.platform ? { platform: activeBot.platform } : {}),
+            ...(activeBot.botId ? { botId: activeBot.botId } : {}),
+            config: { ...current, ...patch },
+          },
+        },
+      },
+    }
+  }
   const setSettings = (patch) =>
     setDraft((previous) => {
-      if (activeBot) {
-        const prevOverrides = previous.botOverrides || {}
-        const prevPlugin = prevOverrides[m.id] || {}
-        const prevEntry = prevPlugin[activeBot.key] || {}
-        const nextConfig = { ...(prevEntry.config || {}), ...patch }
-        return {
-          ...previous,
-          botOverrides: {
-            ...prevOverrides,
-            [m.id]: {
-              ...prevPlugin,
-              [activeBot.key]: {
-                ...(activeBot.adapterInstance
-                  ? { adapterInstance: activeBot.adapterInstance }
-                  : {}),
-                ...(activeBot.platform ? { platform: activeBot.platform } : {}),
-                ...(activeBot.botId ? { botId: activeBot.botId } : {}),
-                config: nextConfig,
-              },
-            },
-          },
-        }
-      }
+      const change = settingsPatch(previous, patch)
+      if (change.botOverrides)
+        return { ...previous, botOverrides: { ...previous.botOverrides, ...change.botOverrides } }
       return {
         ...previous,
         ext: {
           ...previous.ext,
-          [m.id]: { ...(previous.ext || {})[m.id], ...patch },
+          [m.id]: { ...previous.ext?.[m.id], ...patch },
         },
       }
     })
@@ -1255,7 +1279,10 @@ function ExtPage({
               </Btn>
             </div>
           ))}
-      {visible.length > 0 || (m.errors || []).length || (!m.panel && !m.usage) ? (
+      {m.configUnavailable && !m.panel && (
+        <p className="ab-note">此版本未附带静态表单，配置需要在启用后加载。可尝试更新插件。</p>
+      )}
+      {visible.length > 0 || (m.errors || []).length || (!m.panel && !m.usage && !m.configUnavailable) ? (
         <Card
           title={embedded ? m.name : visible.length ? '插件配置' : '插件说明'}
           className="ab-schema-form"
@@ -1295,6 +1322,7 @@ function ExtPage({
           accounts={st.connections}
           key={m.id + m.startedAt + (activeBot ? ':' + activeBot.key : '')}
           m={m}
+          savePayload={(patch) => settingsPatch(st.config, patch)}
           settings={effectiveSavedSettings}
           draftSettings={effectiveDraftSettings}
           setSettings={setSettings}

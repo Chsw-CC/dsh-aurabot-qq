@@ -50,7 +50,25 @@ export function fromOneBot(segments: unknown): Element[] {
       out.push(h.text(String(data.text ?? '')))
       continue
     }
-    if (type === 'image' || type === 'voice' || type === 'video' || type === 'file') {
+    if (type === 'file') {
+      // OneBot 的 file 常为文件名，只有明确的网络地址才作为下载源。
+      const file = String(data.file ?? '')
+      const url = [data.url, file].find((value) => /^https?:\/\//i.test(String(value || '')))
+      const id = String(data.file_id || data.fileId || data.id || '')
+      out.push(
+        h('file', {
+          name: String(data.name || (file !== url ? file : '') || '附件'),
+          id,
+          fileId: id,
+          url: String(url || ''),
+          size: Number(data.file_size ?? data.size) || 0,
+          file_hash: String(data.file_hash || data.hash || ''),
+          busid: Number(data.busid ?? data.bus_id) || 0,
+        }),
+      )
+      continue
+    }
+    if (type === 'image' || type === 'voice' || type === 'video') {
       const url = String(data.url ?? data.file ?? '')
       const attrs: Record<string, unknown> = { url }
       if (data.file && data.url) attrs.file = data.file

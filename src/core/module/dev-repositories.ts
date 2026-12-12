@@ -102,7 +102,11 @@ export function panelEntry(dir: string) {
     return entry
 }
 
-export function buildDevelopmentPanel(entry: string, dir: string) {
+export function buildDevelopmentPanel(
+  entry: string,
+  dir: string,
+  inputs?: (files: string[]) => void,
+) {
   const { buildSync } = createRequire(import.meta.url)('esbuild') as typeof import('esbuild')
   const react = [
     join(dir, 'host-react.js'),
@@ -111,6 +115,8 @@ export function buildDevelopmentPanel(entry: string, dir: string) {
   ].find((file) => lstatSync(file, { throwIfNoEntry: false })?.isFile())
   const result = buildSync({
     absWorkingDir: dir,
+    metafile: true,
+    logLevel: 'silent',
     entryPoints: [entry],
     write: false,
     bundle: true,
@@ -123,5 +129,6 @@ export function buildDevelopmentPanel(entry: string, dir: string) {
     target: 'es2022',
     charset: 'utf8',
   })
+  inputs?.(Object.keys(result.metafile.inputs).map((name) => join(dir, name)))
   return result.outputFiles[0].text
 }

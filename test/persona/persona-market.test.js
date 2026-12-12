@@ -33,6 +33,7 @@ test('从市场预览、下载新卡，立即列出并切换，同时保留本�
     size: Buffer.byteLength(plainText),
     sha256: createHash('sha256').update(plainText).digest('hex'),
   }
+  const builtin = { ...card, name: '大肥鱼', id: 'dafeiyu' }
   const requests = []
   const registryUrl = 'https://example.org/market.json'
   let file = raw
@@ -49,7 +50,7 @@ test('从市场预览、下载新卡，立即列出并切换，同时保留本�
             schema: 2,
             generatedAt: '2026-12-08T06:00:00.000Z',
             entries: [],
-            personas: [card, plain],
+            personas: [builtin, card, plain],
           })
         requests.push(String(url))
         return new Response(String(url) === plain.rawUrl ? plainText : file)
@@ -78,6 +79,10 @@ test('从市场预览、下载新卡，立即列出并切换，同时保留本�
   })
   const call = (path, data = {}) => routes.get(path)({ method: 'POST', ...data })
   const marketRes = await call('/persona/market')
+  assert.deepEqual(marketRes.cards.map((c) => c.id), [card.id, plain.id])
+  await assert.rejects(call('/persona/market/preview', builtin), /市场条目已变化/)
+  await assert.rejects(call('/persona/market/install', { ...builtin, localId: 'copy' }), /市场条目已变化/)
+  assert.deepEqual(requests, [])
   assert.equal(marketRes.cards[0].installed, false)
   assert.equal(marketRes.generatedAt, '2026-12-08T06:00:00.000Z')
   assert.equal((await call('/persona/market/preview', card)).raw, raw)

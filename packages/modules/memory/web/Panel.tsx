@@ -248,20 +248,23 @@ function MemoryPage({ st, draft, setDraft, toast }) {
             hint="把临时记忆（聊天流水）提炼成长期记忆、相处经验和说话方式；第二次只处理新聊天，过了一天的流水整理完清空；各会话自己的上下文不受影响"
           >
             {f.sw('memory.dailyConsolidate')}
-            <span className="ab-muted">每天</span>
-            <input
-              className="ab-input sm"
-              type="time"
-              value={times[0] || '04:00'}
-              onChange={(e) => setTime(0, e.target.value)}
-            />
-            <span className="ab-muted">和</span>
-            <input
-              className="ab-input sm"
-              type="time"
-              value={times[1] || '16:00'}
-              onChange={(e) => setTime(1, e.target.value)}
-            />
+          </Row>
+          <Row label="每日整理时间">
+            <div className="ab-time-pair">
+              <input
+                className="ab-input sm"
+                type="time"
+                value={times[0] || '04:00'}
+                onChange={(e) => setTime(0, e.target.value)}
+              />
+              <span className="ab-muted">和</span>
+              <input
+                className="ab-input sm"
+                type="time"
+                value={times[1] || '16:00'}
+                onChange={(e) => setTime(1, e.target.value)}
+              />
+            </div>
             <Btn
               small
               onClick={async () => {
@@ -276,7 +279,7 @@ function MemoryPage({ st, draft, setDraft, toast }) {
             </Btn>
           </Row>
           <Row
-            label="自动记忆容量"
+            label="自动记忆容量（条）"
             hint="默认 3000 条，可调高到 100000；聊天提炼、经历和日记按现有比例分配。手动记忆和分档事实不受此限制，过期与压缩规则照常生效。"
           >
             <input
@@ -316,7 +319,6 @@ function MemoryPage({ st, draft, setDraft, toast }) {
                 setCapacityInput(null)
               }}
             />
-            <span className="ab-muted">条</span>
           </Row>
           {chatlogRow}
           {mergeRow}
@@ -340,18 +342,16 @@ function MemoryPage({ st, draft, setDraft, toast }) {
             {f.range('memory.assoc.recall', 0, 8, 1, (v) => v + ' 条')}
           </Row>
           <Row
-            label="想起总数上限"
+            label="想起总数上限（条）"
             hint="直接 + 联想合起来的总条数；0 = 不额外限制（就等于「直接 N 条 + 联想 M 条」）。调小可以在上下文紧张时封顶。"
           >
             {f.num('memory.recallTotal', { min: 0, max: 24 })}
-            <span className="ab-muted">条</span>
           </Row>
           <Row
-            label="常驻记忆上限"
+            label="常驻记忆上限（字）"
             hint="每一轮都会带上的长期记忆最多多少字，超了从末尾截断。太小会显得忘事，太大会占上下文；默认 1200，范围 200~4000"
           >
             {f.num('memory.residentMaxChars', { min: 200, max: 4000 })}
-            <span className="ab-muted">字</span>
           </Row>
         </div>
         <div className="ab-note">
@@ -400,17 +400,14 @@ function MemoryPage({ st, draft, setDraft, toast }) {
           >
             {f.sw('memory.shortTerm')}
           </Row>,
-          <Row key="sh" label="记住最近多久的聊天">
+          <Row key="sh" label="记住最近多久的聊天（小时）">
             {f.num('memory.shortTermHours', { min: 0.1, step: 0.1 })}
-            <span className="ab-muted">小时</span>
           </Row>,
-          <Row key="si" label="聊天停多久后整理">
+          <Row key="si" label="聊天停多久后整理（分钟）">
             {f.num('memory.shortTermIdleMinutes', { min: 0 })}
-            <span className="ab-muted">分钟</span>
           </Row>,
           <Row key="sc" label="刚才的印象最多多少字">
             {f.num('memory.shortTermChars', { min: 1 })}
-            <span className="ab-muted">字</span>
           </Row>,
         ])}
       </Card>
@@ -485,9 +482,8 @@ function MemoryPage({ st, draft, setDraft, toast }) {
           </Row>
         </div>
         {more('更多设置', [
-          <Row key="al" label="每条最多连几个" hint="度上限，防止一条记忆连到半个库">
+          <Row key="al" label="每条最多连几条" hint="度上限，防止一条记忆连到半个库">
             {f.num('memory.assoc.limit', { min: 1, max: 8 })}
-            <span className="ab-muted">条</span>
           </Row>,
           <Row
             key="hd"
@@ -505,11 +501,10 @@ function MemoryPage({ st, draft, setDraft, toast }) {
           </Row>,
           <Row
             key="ah"
-            label="联想带出的记忆也算想起"
+            label="联想带出的记忆也算想起（次/天）"
             hint="几次联想折算成「想起来一天」。2 = 联想两次算一次想起（比直接命中轻）；1 = 一样重"
           >
             {f.num('memory.tierGrow.assocPerHitDay', { min: 1, max: 20 })}
-            <span className="ab-muted">次/天</span>
           </Row>,
           <Row
             key="pd"
@@ -524,7 +519,6 @@ function MemoryPage({ st, draft, setDraft, toast }) {
             hint="默认 3 天；偶然想起一两次不该把她记的事推到重要档"
           >
             {f.num('memory.tierGrow.minHitDays', { min: 0, max: 60 })}
-            <span className="ab-muted">天</span>
           </Row>,
           <Row
             key="cp"
@@ -533,14 +527,16 @@ function MemoryPage({ st, draft, setDraft, toast }) {
           >
             {f.range('memory.tierGrow.cap', 0, 1, 0.05, (v) => Math.round(v * 100) + '%')}
           </Row>,
-          <Row key="t2" label="升到「一般」要想起几天、多重要" hint="默认 5 天且 ≥ 60%">
+          <Row key="t2" label="升到「一般」需要想起的天数" hint="默认 5 天，需同时满足重要度要求。">
             {f.num('memory.tierGrow.tier2.hitDays', { min: 0, max: 365 })}
-            <span className="ab-muted">天 /</span>
+          </Row>,
+          <Row key="t2imp" label="升到「一般」的最低重要度" hint="默认 60%">
             {f.range('memory.tierGrow.tier2.imp', 0, 1, 0.05, (v) => Math.round(v * 100) + '%')}
           </Row>,
-          <Row key="t3" label="升到「重要」要想起几天、多重要" hint="默认 10 天且 ≥ 75%">
+          <Row key="t3" label="升到「重要」需要想起的天数" hint="默认 10 天，需同时满足重要度要求。">
             {f.num('memory.tierGrow.tier3.hitDays', { min: 0, max: 365 })}
-            <span className="ab-muted">天 /</span>
+          </Row>,
+          <Row key="t3imp" label="升到「重要」的最低重要度" hint="默认 75%">
             {f.range('memory.tierGrow.tier3.imp', 0, 1, 0.05, (v) => Math.round(v * 100) + '%')}
           </Row>,
           <AssocPreview key="ap" toast={toast} />,
@@ -781,11 +777,9 @@ function MemoryPage({ st, draft, setDraft, toast }) {
           </Row>
           <Row label="取前多少条候选重排">
             {f.num('memory.rerank.topN', { min: 2, max: 50 })}
-            <span className="ab-muted">条</span>
           </Row>
           <Row label="超时多少毫秒放弃">
             {f.num('memory.rerank.timeoutMs', { min: 500, max: 10000 })}
-            <span className="ab-muted">ms</span>
           </Row>
           <div className="ab-flex" style={{ marginTop: 6 }}>
             <Btn
@@ -859,11 +853,10 @@ function MemoryPage({ st, draft, setDraft, toast }) {
               </Row>
             ))}
           <Row
-            label="忘得多快"
+            label="忘得多快（天）"
             hint="默认 20 天。数值越小忘得越快、越像真人：8 左右时一天后剩七成、一个月后基本淡忘；20 时普通记忆约两个月才淡掉。重要度 0.6 以上的和永久档不受影响。"
           >
             {f.num('memory.retentionBase', { min: 1, max: 365 })}
-            <span className="ab-muted">天</span>
           </Row>
           <Row
             label="把细节浓缩成长期印象"
@@ -872,11 +865,10 @@ function MemoryPage({ st, draft, setDraft, toast }) {
             {f.sw('memory.compress')}
           </Row>
           <Row
-            label="多久以前的事开始浓缩"
+            label="多久以前的事开始浓缩（天）"
             hint="这些天以前的琐碎记忆才会被概括；最近的事先留着具体细节。默认 14 天"
           >
             {f.num('memory.compressAfterDays', { min: 1, max: 365 })}
-            <span className="ab-muted">天</span>
           </Row>
         </Fold>,
       ])}

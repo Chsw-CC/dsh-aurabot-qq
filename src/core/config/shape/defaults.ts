@@ -303,8 +303,8 @@ export const DEFAULTS = {
     limitTagged: false,
     keywordExemption: false,
 
-    react: false,
-    reactChance: 0.15,
+    react: true,
+    reactChance: 0,
     reactMaxPerHour: 10,
     collect: true,
     collectWho: 'owner',

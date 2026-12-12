@@ -138,6 +138,27 @@ export function oneBotNotice(payload: unknown, sn: number) {
         message,
       }
   }
+  // 资料卡点赞与群消息的表情回应是不同的通知。
+  if (
+    event.post_type === 'notice' &&
+    ((event.notice_type === 'notify' &&
+      ['profile_like', 'like'].includes(String(event.sub_type))) ||
+      event.notice_type === 'profile_like' ||
+      event.notice_type === 'like')
+  ) {
+    const actor = id('operator_id') || id('sender_id') || userId
+    const self = id('self_id')
+    const target = id('target_id') || self
+    if (!actor || !target || actor === target || (self && target !== self)) return
+    return {
+      ...common,
+      type: 'like',
+      user: { id: actor },
+      channel: { id: actor, type: 1 },
+      targetId: target,
+      times: Number(event.times) || 1,
+    }
+  }
   if (event.post_type === 'notice' && event.notice_type === 'friend_add' && user) {
     return { ...common, type: 'friend-added', channel: { id: user.id, type: 1 } }
   }

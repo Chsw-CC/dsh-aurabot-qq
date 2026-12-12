@@ -121,7 +121,13 @@ test('插件和机器人开关独立控制注册、外部连接与沙盒；卸�
     cmds().some((c) => c.name === 'state'),
     false,
   )
-  assert.ok(cmds().some((c) => c.name === 'hostprobe'))
+  assert.equal(cmds().length, 0)
+  assert.equal(app.bots.list().length, 0)
+  assert.ok(app.modules.status().every((m) => !m.running))
+  assert.equal((await call('/sandbox/status')).code, 'DISABLED')
+  await save({ enabled: true })
+  assert.equal(cmds().filter((c) => c.name === 'hostprobe').length, 1)
+  assert.equal(app.modules.has('owner-commands'), false)
   const sandbox = await until(async () => {
     const s = await call('/sandbox/status')
     return s.connected && s

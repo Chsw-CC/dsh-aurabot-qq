@@ -3,12 +3,13 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { Script } from 'node:vm'
 import { clientBundleText, injectExports } from '../helpers/client-bundle.js'
+import { dialogDocument } from '../helpers/dialog-document.js'
 
 const flush = async () => {
   for (let i = 0; i < 12; i++) await Promise.resolve()
 }
 
-function mountMarket(respond) {
+function mountMarket(respond, overrides = {}, confirm = () => true) {
   let loader
   const instances = new Map()
   let active = null
@@ -59,6 +60,7 @@ function mountMarket(respond) {
   }
   const source = injectExports(clientBundleText(), '{ Market }')
   new Script(source).runInNewContext({
+    document: dialogDocument(confirm),
     TextDecoder,
     TextEncoder,
     window: {
@@ -125,6 +127,7 @@ function mountMarket(respond) {
       reloads++
     },
     go() {},
+    ...overrides,
   }
   const render = () => {
     const tree = expand({ type: Market, props, children: [] })
@@ -204,6 +207,95 @@ test('插件市场卡片显示版本和分类，作者标签支持精确匹配�
   byLabel('搜索插件').props.onChange({ target: { value: 'author:ALICE2' } })
   tree = ui.render()
   assert.ok(names().includes('点歌助手') && !names().includes('点歌'))
+})
+
+test('首次安装等导航刷新后打开同一配置页，取消、更新和失败均不跳转', async () => {
+  const id = 'demo/test'
+  const cases = [
+    { target: 'ext:demo/test' },
+    { kind: 'adapter', target: 'new-bot:demo/test' },
+    { kind: 'adapter', instance: true, target: 'ext:demo/test@bot1' },
+    { kind: 'service', stale: true, target: 'ext:demo/test' },
+    { update: true },
+    { cancel: true },
+    { failed: true },
+    { missing: true },
+  ]
+  for (const scenario of cases) {
+    const item = { id, name: '测试', kind: scenario.kind || 'plugin', version: '1.1' }
+    let installed = scenario.update ? '1.0' : ''
+    let reads = 0
+    const routes = []
+    const ui = mountMarket(({ path }) => {
+      if (path === '/modules/community') return { ok: true, list: [{ ...item, installed, update: scenario.update }] }
+      if (path === '/modules/community/install') {
+        if (scenario.failed) return { ok: false, message: '失败' }
+        installed = item.version
+      }
+      return { ok: true }
+    }, {
+      reload: async () => {
+        reads++
+        if (scenario.missing || (scenario.stale && reads === 1)) return { modules: [] }
+        return {
+          modules: [item],
+          config: scenario.instance ? { ext: { [id]: { instances: [{ id: 'bot1' }] } } } : {},
+        }
+      },
+      go: (route) => routes.push(route),
+    }, () => !scenario.cancel)
+    ui.render()
+    await flush()
+    const label = scenario.update ? '更新' : '安装'
+    const button = findAll(ui.render(), (n) => n.type === 'button' && text(n) === label)[0]
+    await button.props.onClick()
+    assert.deepEqual(routes, scenario.target ? [scenario.target] : [], JSON.stringify(scenario))
+    assert.equal(reads, scenario.cancel ? 0 : scenario.stale || scenario.missing ? 2 : 1)
+  }
+})
+
+test('市场简述按原顺序渲染行内 Markdown，图片和链接随正文一起截断', async () => {
+  const url = 'https://example.org/preview.png'
+  const badge = 'https://example.org/button.png'
+  const descriptions = [
+    '**订阅**' + '好'.repeat(77) + '👩‍💻超出 [![点击查看预览效果](' + badge + ')](' + url + ')',
+    '![查看原图](' + url + ')',
+    '简述'.repeat(100) + ' [查看详情](' + url + ')',
+    '参考 [文档](' + url + ') 的 `demo`',
+    '<img src=x onerror=alert(1)> [危险](javascript:alert(1)) [文件](file:///etc/test)',
+    '![错误](data:image/png;base64,AA==) [链接](https://a:b@example.org/)',
+    '字'.repeat(80),
+    '查看 [![示意图](' + badge + ')](' + url + ') 了解详情',
+    '末尾的 [文字链接](' + url + ')',
+    '字'.repeat(80) + '[更多](' + url + ')',
+  ]
+  const list = descriptions.map((description, i) => ({ description, id: 'sample/p' + i }))
+  const ui = mountMarket(({ path }) => path === '/modules/community' ? { ok: true, list } : { ok: true })
+  ui.render()
+  await flush()
+  const tree = ui.render()
+  const summaries = findAll(tree, (n) => n.props?.className === 'ab-desc ab-market-summary')
+  assert.equal(summaries.length, descriptions.length)
+  assert.equal(text(summaries[0]), '订阅' + '好'.repeat(77) + '👩‍💻…')
+  assert.equal(text(summaries[6]), '字'.repeat(80))
+  assert.equal(text(findAll(summaries, (n) => n.type === 'strong')[0]), '订阅')
+  assert.equal(text(findAll(summaries, (n) => n.type === 'code')[0]), 'demo')
+  assert.equal(text(summaries[3]), '参考 文档 的 demo')
+  assert.equal(text(summaries[8]), '末尾的 文字链接')
+  assert.equal(text(summaries[9]), '字'.repeat(80) + '…')
+  assert.equal(findAll(tree, (n) => n.props?.className === 'ab-market-preview').length, 0)
+  assert.equal(findAll(summaries[1], (n) => n.type === 'a').length, 0)
+  const images = findAll(summaries, (n) => n.type === 'img')
+  assert.deepEqual(images.map((n) => n.props.src), [url, badge])
+  assert.equal(images[1].props.alt, '示意图')
+  const links = findAll(summaries, (n) => n.type === 'a')
+  assert.deepEqual(links.map(text), ['文档', '', '文字链接'])
+  assert.equal(findAll(links[1], (n) => n.type === 'img')[0], images[1])
+  for (const link of links) {
+    assert.equal(link.props.href, url)
+    assert.equal(link.props.target, '_blank')
+    assert.equal(link.props.rel, 'noopener noreferrer')
+  }
 })
 
 test('插件市场从镜像生成分类、卡片和计数，不加载本机内置清单', async () => {

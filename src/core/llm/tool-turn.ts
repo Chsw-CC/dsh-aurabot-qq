@@ -75,6 +75,7 @@ export async function runToolTurn(llm: Stream, base: LlmParams, turn: ToolTurn) 
   const messages = [...base.messages]
   const completed = new Map<string, { key: string; result: Awaited<ReturnType<typeof execute>> }>()
   for (let round = 0; round <= 4; round++) {
+    base.signal?.throwIfAborted()
     if (!turn.active()) throw Error('会话已结束')
     const offered = round < 4 ? turn.available() : []
     const tools = offered.map(({ name, description, parameters }) => ({
@@ -87,6 +88,7 @@ export async function runToolTurn(llm: Stream, base: LlmParams, turn: ToolTurn) 
       replayState: unknown,
       finished = ''
     for await (const chunk of llm.stream({ ...base, messages, tools })) {
+      base.signal?.throwIfAborted()
       if (!turn.active()) throw Error('会话已结束')
       if (chunk.type === 'text-delta') text += chunk.text || ''
       if (chunk.type === 'block-end' && chunk.block)
@@ -98,6 +100,7 @@ export async function runToolTurn(llm: Stream, base: LlmParams, turn: ToolTurn) 
         replayState = chunk.replayState
       }
     }
+    base.signal?.throwIfAborted()
     const content = [...blocks.entries()].sort(([a], [b]) => a - b).map(([, v]) => v)
     const calls = content.filter(isCall)
     if (!calls.length)
@@ -117,6 +120,7 @@ export async function runToolTurn(llm: Stream, base: LlmParams, turn: ToolTurn) 
       content,
     })
     for (const call of calls) {
+      base.signal?.throwIfAborted()
       if (!turn.active()) throw Error('会话已结束')
       const key = JSON.stringify([call.name, call.arguments]),
         previous = completed.get(call.id)

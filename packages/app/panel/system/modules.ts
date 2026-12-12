@@ -1,3 +1,4 @@
+import { readLocalFile } from '../local-file.ts'
 import type { ToolDefinition } from '../../../../src/tools/index.ts'
 import { resolveTurnTool } from '../../../../src/core/llm/tool-turn.ts'
 import { registerSchemaFiles } from './schema-files.ts'
@@ -84,6 +85,8 @@ export function registerModuleRoutes({
       modules: mods.status(),
     }
   })
+  if (process.env.AURABOT_DEV === '1')
+    route('/modules/hmr', () => ({ok:true, ...mods.reloadDiagnostics()}))
   route('/modules/service-health', async (req, res) => {
     const after = Number(query(req).after ?? -1)
     const controller = new AbortController()
@@ -172,6 +175,10 @@ export function registerModuleRoutes({
     } catch (error) {
       return { ok: false, message: error.message }
     }
+  })
+  route('/modules/scripts/import', async (req) => {
+    const { filename, raw } = await readLocalFile(req, http.readRaw, /\.m?js$/i)
+    return community.importScript(filename, raw)
   })
   route('/modules/scripts/market/install', async (req) => {
     if (req.method !== 'POST') return { ok: false, message: '请使用 POST' }

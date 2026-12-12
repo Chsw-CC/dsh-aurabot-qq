@@ -1,3 +1,4 @@
+import { readLocalFile } from '../local-file.ts'
 import {
   readLook,
   lookImage,
@@ -21,6 +22,7 @@ import {
 } from '../../../../src/persona/personas.ts'
 import {
   isValidPersonaId,
+  parseImportedPersonaMarkdown,
   normalizeReferenceImages,
   personaHeader,
 } from '../../../../src/persona/frontmatter.ts'
@@ -127,24 +129,13 @@ export function registerPersonaRoutes({
     const { id, sha256 } = query(req)
     return { ok: true, raw: (await community.personaFile(id, sha256)).raw }
   })
-  route('/persona/market/install', async (req, res) => {
-    if (!personaPost(req, res)) return
-    const { id, sha256, localId: requestedId } = await readBody(req)
-    const base = requestedId === undefined ? id : requestedId
-    if (
-      typeof base !== 'string' ||
-      base !== base.trim().toLowerCase() ||
-      !isValidPersonaId(base)
-    )
-      return { ok: false, message: '请输入有效的本机人格 ID' }
-    const conflict = { ok: false, message: '本机已有这个 ID 的人格，请换一个 ID' }
-    if (requestedId !== undefined && readPersona(base)) return conflict
-    const { card, raw } = await community.personaFile(id, sha256, 'install')
+  const conflict = { ok: false as const, message: '本机已有这个 ID 的人格，请换一个 ID' }
+  function storeCard(base: string, raw: string, displayName: string, allowCopy: boolean) {
     const parsed = parsePersona('', raw)
     if (!parsed.body) throw Error('人格正文为空')
     let installed = raw
-    if (!parsed.name && card.name) {
-      const name = card.name.replace(/[\r\n]+/g, ' ')
+    if (!parsed.name && displayName) {
+      const name = displayName.replace(/[\r\n]+/g, ' ')
       const text = raw.replace(/^\uFEFF/, '')
       const header = personaHeader(text)
       installed = header
@@ -160,7 +151,7 @@ export function registerPersonaRoutes({
         break
       } catch (error) {
         if (error.code !== 'EEXIST') throw error
-        if (requestedId !== undefined) return conflict
+        if (!allowCopy) return conflict
         const suffix = '-' + number
         localId = base.slice(0, 40 - suffix.length) + suffix
         folder = join(root, localId)
@@ -180,6 +171,36 @@ export function registerPersonaRoutes({
     } finally {
       rmSync(tmp, { force: true })
     }
+    return { ok: true as const, localId, parsed }
+  }
+
+  route('/persona/import', async (req, res) => {
+    if (!personaPost(req, res)) return
+    const { filename, raw } = await readLocalFile(req, readRaw, /\.(?:md|markdown)$/i)
+    const card = parseImportedPersonaMarkdown(filename, raw)
+    if ('error' in card) return { ok: false, message: card.error }
+    // 只导入 Markdown，保留原始扩展字段，不主动访问文件中包含的外部图片链接。
+    const result = storeCard(card.id, raw, card.name, true)
+    if (!result.ok) return result
+    bridge.refresh()
+    return { ok: true, id: result.localId, message: '已导入人格「' + card.name + '」，可在人格插件中切换' }
+  })
+
+  route('/persona/market/install', async (req, res) => {
+    if (!personaPost(req, res)) return
+    const { id, sha256, localId: requestedId } = await readBody(req)
+    const base = requestedId === undefined ? id : requestedId
+    if (
+      typeof base !== 'string' ||
+      base !== base.trim().toLowerCase() ||
+      !isValidPersonaId(base)
+    )
+      return { ok: false, message: '请输入有效的本机人格 ID' }
+    if (requestedId !== undefined && readPersona(base)) return conflict
+    const { card, raw } = await community.personaFile(id, sha256, 'install')
+    const result = storeCard(base, raw, card.name, requestedId === undefined)
+    if (!result.ok) return result
+    const { localId, parsed } = result
     const refUrls = normalizeReferenceImages([
       ...(parsed.referenceImages || []),
       ...(card.referenceImages || []),

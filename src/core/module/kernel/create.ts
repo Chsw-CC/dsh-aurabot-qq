@@ -1,5 +1,7 @@
+import { watchChanges } from '../../support/changes.ts'
+import { moduleChanges } from './changes.ts'
 import { sandboxAdapterId } from '../../bot/sandbox.ts'
-import { changedInputs, reloadLine } from '../../support/log/dev-reload.ts'
+import { changedInputs, reloadLines } from '../../support/log/dev-reload.ts'
 import { dependencyEntries } from '../dependency-declaration.ts'
 import { applicationServices, bindApplication, linkServices } from '../context/application.ts'
 import { Context as RuntimeContext } from '../context/runtime.ts'
@@ -18,7 +20,6 @@ import {
   statSync,
   renameSync,
   rmSync,
-  watch,
 } from 'node:fs'
 import { writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
@@ -44,12 +45,7 @@ type StopOptions = Partial<Record<'quiet', any>>
 type RemoveModuleOptions = Partial<Record<'purge', any>>
 
 export * from '../loader.ts'
-import {
-  buildDevelopmentPanel,
-  developmentPlugins,
-  linkedRepository,
-  panelEntry,
-} from '../dev-repositories.ts'
+import { developmentPlugins, linkedRepository, panelEntry } from '../dev-repositories.ts'
 import { createImporter } from '../importer.ts'
 import { createPlugin } from '../scaffold.ts'
 export * from '../governance.ts'
@@ -58,7 +54,6 @@ import {
   BUILTIN_DIR,
   API_VERSION,
   instanceKey,
-  SNAP,
   scanUser as scanDirectory,
   userDir,
   ID_RE,
@@ -84,6 +79,7 @@ import { runCommandTool } from './command-tool.ts'
 import { createContributions } from './contributions.ts'
 import { createModuleCatalog } from './catalog.ts'
 import { loadDefinition } from './definition.ts'
+import { panelMetadata } from './panel-metadata.ts'
 import { createAdapterCatalog } from './adapters.ts'
 import { trackDependencies } from './dependencies.ts'
 import { toolService } from '../tool-definition.ts'
@@ -101,6 +97,7 @@ export function createModules({
   deliverModule = undefined,
   chatLog = undefined,
   initialServices = {},
+  isRunning = () => true,
 }) {
   const log = logger.child('modules')
   const devDir = process.env.AURABOT_DEV === '1' && process.env.AURABOT_DEV_PLUGINS
@@ -174,13 +171,35 @@ export function createModules({
   const userSeen = new Map()
 
   const instanceSeen = new Map()
-  let watching = null
-  const watchers: ReturnType<typeof watch>[] = []
-  let pendingSync = null
+  let watching: ReturnType<typeof watchChanges>
+  const replacing = new Set<string>()
+  const recentUpdates: Array<{
+    id: string
+    action: string
+    at: number
+    duration: number
+    failed: boolean
+    paths: string[]
+  }> = []
+  function report(id: string, action: string, paths: string[], began: number, failed = false) {
+    const at = Date.now()
+    const duration = at - began
+    recentUpdates.unshift({ id, action, at, duration, failed, paths })
+    recentUpdates.length = Math.min(30, recentUpdates.length)
+    if (!devDir) return
+    const lines = reloadLines(`${action} (${duration} ms)`, paths.length ? paths : [id], { failed })
+    if (failed) console.error(lines)
+    else console.log(lines)
+  }
   let disposed = false
   const availableServices = applicationServices(hostContext)
-  const dependencies = trackDependencies(availableServices, live, errors, stop, sync, (error) =>
-    log.warn(String(error)),
+  const dependencies = trackDependencies(
+    availableServices,
+    live,
+    errors,
+    stop,
+    (ids) => scheduleSync(ids),
+    (error) => log.warn(String(error)),
   )
 
   const coreModules = new Set([
@@ -199,8 +218,8 @@ export function createModules({
   ])
   const externalAdapter = (def?: { id?: string; kind?: string }) =>
     def?.kind === 'adapter' && def.id !== sandboxAdapterId
-  const pausedAdapter = (def?: { id?: string; kind?: string }) =>
-    getConfig().enabled === false && externalAdapter(def)
+  // 总闸只改变运行资格。保留每个插件和实例的配置，重新开启时按原配置恢复。
+  const paused = () => getConfig().enabled === false || !isRunning()
   const modCfg = (id: string) => {
     const builtin = builtinDefs.get(id)
     const local = installed.get(id)
@@ -215,11 +234,19 @@ export function createModules({
     }
   }
   const isEnabled = (id) =>
+    !paused() &&
     !['shangxueink/commands', 'aureth-labs/hello'].includes(id) &&
     modCfg(id).enabled !== false &&
     !modCfg(id).removed
   const isUserOn = () => !getConfig().safeMode
   const installed = new Map<string, UserModule>()
+  const changes = moduleChanges(installed, importer, (id, files, began, error) => {
+    const paths = files.map((file) => relative(installed.get(id)!.dir, file))
+    report(id, `面板 ${id} ${error ? '编译失败' : '热重载完成'}`, paths, began, !!error)
+    if (error) return log.warn(`面板 ${id} 编译失败`, error.message)
+    healthRevision++
+    for (const notify of healthListeners) notify()
+  })
   const inspected = new Map<string, { def: ModuleDef; file: string; stamp: string }>()
 
   function installedDefinition(id: string, source?: UserModule): ModuleDef {
@@ -295,7 +322,7 @@ export function createModules({
     }
   }
   async function healthUpdates(after: number, signal?: AbortSignal) {
-    if (after === healthRevision && !disposed && !signal?.aborted)
+    if (after === healthRevision && !disposed && !paused() && !signal?.aborted)
       await new Promise<void>((resolve) => {
         const done = () => {
           clearTimeout(timer)
@@ -307,7 +334,7 @@ export function createModules({
         healthListeners.add(done)
         signal?.addEventListener('abort', done, { once: true })
       })
-    const entries =
+    const entries: Record<string, Record<string, unknown>> | undefined =
       after === healthRevision
         ? undefined
         : Object.fromEntries(
@@ -326,6 +353,10 @@ export function createModules({
                 : []
             }),
           )
+    if (entries) {
+      for (const [id, panelRevision] of changes.revisions)
+        entries[id] = { ...entries[id], panelRevision, panel: Boolean(panelFile(id)) }
+    }
     return { revision: healthRevision, entries }
   }
   const {
@@ -354,7 +385,8 @@ export function createModules({
     userSeen,
     installed,
     builtinDefs,
-    discover: scanUser,
+    discover: () => (watching ? [...installed.values()] : scanUser()),
+    panelRevision: (id) => changes.revisions.get(id),
     modCfg,
     isCoreModule: (id) => coreModules.has(id),
     isUserOn,
@@ -476,14 +508,26 @@ export function createModules({
   }
 
   const pendingCleanups = new Set<Promise<void>>()
-  function cleanup(fn) {
+  const draining = new Map<string, Set<Promise<void>>>()
+  async function drain(key: string) {
+    while (draining.has(key)) await Promise.all(draining.get(key)!)
+  }
+  function cleanup(fn, key?: string) {
     const failed = (error) => log.warn('模块清理失败：', String(error?.message || error))
     try {
       const result = fn()
       if (result && typeof result.then === 'function') {
         const pending = Promise.resolve(result).then(() => {}, failed)
         pendingCleanups.add(pending)
-        void pending.then(() => pendingCleanups.delete(pending))
+        if (key) {
+          if (!draining.has(key)) draining.set(key, new Set())
+          draining.get(key)!.add(pending)
+        }
+        void pending.then(() => {
+          pendingCleanups.delete(pending)
+          if (key && draining.get(key)?.delete(pending) && !draining.get(key)!.size)
+            draining.delete(key)
+        })
       }
     } catch (error) {
       failed(error)
@@ -501,7 +545,7 @@ export function createModules({
   }
 
   async function start(def, source, extra: StartOptions = {}) {
-    if (disposed || !isEnabled(def.id) || pausedAdapter(def)) return null
+    if (disposed || !isEnabled(def.id)) return null
     const id = def.id
     const instance = String(extra.instance || '').trim()
     if (
@@ -511,6 +555,15 @@ export function createModules({
     )
       return null
     const key = instance ? instanceKey(id, instance) : id
+    if (draining.has(key)) {
+      const revision = revisions.get(key)
+      await drain(key)
+      if (disposed || !isEnabled(id) || revisions.get(key) !== revision)
+        return null
+      if (source === 'user' && !isUserOn()) return null
+      if (instance && !instancesOf(id).some((item) => item.id === instance && item.enabled))
+        return null
+    }
     def = prepareDef(def)
     const rec: ModuleRecord = {
       key,
@@ -538,16 +591,19 @@ export function createModules({
       const cur = getConfig().ext?.[id] || {}
       const missing = Object.keys(def.defaults).filter((k) => !(k in cur))
       if (missing.length)
-        setConfig({
-          ...getConfig(),
-          ext: {
-            ...getConfig().ext,
-            [id]: {
-              ...Object.fromEntries(missing.map((k) => [k, def.defaults[k]])),
-              ...cur,
+        setConfig(
+          {
+            ...getConfig(),
+            ext: {
+              ...getConfig().ext,
+              [id]: {
+                ...Object.fromEntries(missing.map((k) => [k, def.defaults[k]])),
+                ...cur,
+              },
             },
           },
-        })
+          id,
+        )
     }
     live.set(key, rec)
     if (source !== 'builtin' || errors.get(key)?.source !== 'user') errors.delete(key)
@@ -628,7 +684,7 @@ export function createModules({
       const r = def.apply(ctx, config)
       const exports = (r && typeof r.then === 'function' ? await r : r) ?? {}
       if (disposed || rec.stopped || live.get(key) !== rec) {
-        cleanup(() => exports?.dispose?.())
+        cleanup(() => exports?.dispose?.(), key)
         return null
       }
       rec.exports = exports
@@ -671,6 +727,7 @@ export function createModules({
       message: error.message,
       conflictWith: error.owner,
     })
+    if (replacing.has(rec.moduleId)) return
     const cfg = getConfig()
     if (rec.instance) {
       const own = cfg.ext[rec.id]
@@ -707,8 +764,8 @@ export function createModules({
     clearTurnReminders(undefined, key)
     rec.cleaning = true
     try {
-      for (const off of rec.offs.splice(0).reverse()) cleanup(off)
-      cleanup(() => rec.exports?.dispose?.())
+      for (const off of rec.offs.splice(0).reverse()) cleanup(off, key)
+      cleanup(() => rec.exports?.dispose?.(), key)
     } finally {
       rec.cleaning = false
     }
@@ -738,10 +795,8 @@ export function createModules({
     const key = instance ? instanceKey(u.id, instance) : u.id
     const revision = revisions.get(key) || 0
     const stillWanted = () => {
-      const users = isUserOn() ? scanUser() : []
       const base =
-        wanted(u.id, users) === 'user' &&
-        users.some((item) => item.id === u.id && item.file === u.file)
+        installed.get(u.id)?.file === u.file && existsSync(u.file) && wanted(u.id, [u]) === 'user'
       if (!base || !instance) return base
       return instancesOf(u.id).some((item) => item.id === instance && item.enabled)
     }
@@ -805,13 +860,14 @@ export function createModules({
     const builtin = builtinDefs.get(id)
     const user = isUserOn() && users.find((u) => u.id === id)
     if (user && !(builtin && modCfg(id).useBuiltin)) {
-      return pausedAdapter(user.manifest) ? null : 'user'
+      return 'user'
     }
-    return builtin && !pausedAdapter(builtin) ? 'builtin' : null
+    return builtin ? 'builtin' : null
   }
 
   function boot() {
     if (disposed) return Promise.resolve()
+    if (paused()) return sync()
     const users = isUserOn() ? scanUser() : []
 
     const starting = []
@@ -827,7 +883,7 @@ export function createModules({
     }
     return (async () => {
       await Promise.all(starting)
-      if (disposed) return
+      if (disposed || paused()) return
       globalThis.aurabot = {
         version,
         apiVersion: API_VERSION,
@@ -837,75 +893,150 @@ export function createModules({
       }
       installDocs()
       await sync()
-      if (disposed) return
+      if (disposed || paused()) return
       startWatching()
     })().catch((error) => log.error('加载自己写的模块出错：', error.message))
   }
 
   function startWatching() {
-    const kick = () => {
-      if (disposed || pendingSync) return
-      pendingSync = setTimeout(() => {
-        pendingSync = null
-        sync().catch((error) => log.warn('检查模块变化出错：', error.message))
-      }, 150)
-      pendingSync.unref?.()
+    if (watching) return
+    for (const dir of roots) mkdirSync(dir, { recursive: true })
+    watching = watchChanges(
+      roots,
+      async (files) => {
+        if (disposed || paused()) return
+        const ids = changes.targets(files)
+        if (!ids || ids.size) await scheduleSync(ids)
+      },
+      (message) => log.warn(message),
+    )
+  }
+
+  // 先验证入口、依赖和各实例配置。只有通过后才释放旧注册，失败时用旧定义重建。
+  async function replaceSource(u, seen, records: ModuleRecord[]) {
+    const id = u.id
+    const began = Date.now()
+    const previous = records[0].def
+    const wantedNow = () => !disposed && wanted(id, [u]) === 'user' && existsSync(u.file)
+    let released = false
+    let failed = false
+    let stamp = importer.stamp(u)
+    const activate = async (def: ModuleDef) => {
+      for (const rec of records) {
+        if (!wantedNow()) return false
+        if (
+          rec.instance &&
+          (!def.reusable ||
+            !instancesOf(id).some((item) => item.id === rec.instance && item.enabled))
+        )
+          continue
+        if (
+          !(await start(def, 'user', {
+            dir: u.dir,
+            instance: rec.instance,
+            replaces: rec.replaces,
+          }))
+        )
+          return false
+      }
+      return true
     }
-    let interval = 30_000
-    for (const dir of roots) {
-      try {
-        mkdirSync(dir, { recursive: true })
-        const watcher = watch(dir, { recursive: true, persistent: false }, (_event, file) => {
-          if (
-            file &&
-            String(file)
-              .split(/[\\/]/)
-              .some(
-                (part) =>
-                  part === SNAP ||
-                  part === '.git' ||
-                  part === 'node_modules' ||
-                  part.startsWith('.clone-'),
-              )
-          )
-            return
-          kick()
-        })
-        watchers.push(watcher)
-        watcher.on?.('error', (error) => log.warn('模块目录监听出错：', error.message))
-      } catch (error) {
-        log.warn(`模块目录监听不支持递归（${error.message}），退回 3 秒轮询`)
-        interval = 3000
+    const release = async () => {
+      stopModule(id, { quiet: true })
+      await Promise.all(records.map((rec) => drain(rec.key)))
+    }
+    replacing.add(id)
+    try {
+      if (u.manifest && !readManifest(u.dir, { id }).manifest) throw Error('package.json 无效')
+      const imported = await loadDefinition(importer, u)
+      stamp = imported.stamp
+      if (!wantedNow() || records.some((rec) => live.get(rec.key) !== rec)) return
+      const def = prepareDef(imported.def)
+      for (const [name, meta] of dependencyEntries(def.inject))
+        if (meta.required && !availableServices.has(name)) throw Error('缺少服务「' + name + '」')
+      for (const rec of records) {
+        const input = instanceSettings(getConfig().ext?.[id], def.settings || [], rec.instance)
+        if (!canRunWithSettings(def, input)) throw Error('新版本的配置校验失败')
+      }
+      released = true
+      await release()
+      if (!(await activate(def))) {
+        const error = records.map((rec) => errors.get(rec.key)).find(Boolean)
+        throw Error(error?.message || '启动被中断')
+      }
+      inspected.set(id, { def, file: u.file, stamp })
+      definitions.set(id, def)
+      errors.delete(id)
+    } catch (error) {
+      failed = true
+      if (!released) stamp = importer.stamp(u)
+      if (released) await release()
+      if (!wantedNow()) return
+      const restored = !released || (await activate(previous))
+      const message = `热重载失败，${restored ? '沿用旧版本' : '旧版本恢复失败'}：${error.message}`
+      errors.set(id, { source: 'user', at: Date.now(), message: message.slice(0, 800) })
+      bumpNavigation()
+      log.warn(`插件 ${id} ${message}`)
+    } finally {
+      replacing.delete(id)
+      if (wantedNow()) {
+        const files = new Map<string, string>()
+        const latest = importer.stamp(u, files)
+        userSeen.set(id, { ...u, stamp, files })
+        const paths = seen.files ? changedInputs(seen.files, files) : []
+        report(
+          id,
+          `插件 ${id} 热重载${failed ? '失败' : '完成'}`,
+          (paths.length ? paths : [u.file]).map((file) =>
+            relative(u.developmentRoot || userDir(), file),
+          ),
+          began,
+          failed,
+        )
+        if (latest !== stamp) resyncRequested = true
       }
     }
-    watching = setInterval(() => {
-      sync().catch((error) => log.warn('检查模块变化出错：', error.message))
-    }, interval)
-    watching.unref?.()
-    if (devDir) kick()
   }
 
   let syncing = null
   let resyncRequested = false
   let knownPackages = ''
-  async function syncPass() {
-    const discovered = scanUser()
-    const idsOnDisk = new Set(discovered.map((source) => source.id))
-    for (const id of inspected.keys()) if (!idsOnDisk.has(id)) inspected.delete(id)
-    installed.clear()
-    for (const source of discovered) installed.set(source.id, source)
-    const inventory = JSON.stringify(discovered.map((source) => source.id).sort())
-    if (inventory !== knownPackages) {
-      knownPackages = inventory
-      bumpNavigation()
+  async function syncPass(selection: Set<string> | null) {
+    const discovered = selection ? [...installed.values()] : scanUser()
+    if (!selection) {
+      // 写到一半的清单不能把仍在运行的开发插件当成已卸载。
+      for (const [id, source] of installed) {
+        if (
+          source.localDevelopment &&
+          source.manifest &&
+          hasModule(id) &&
+          !discovered.some((item) => item.id === id || item.dir === source.dir) &&
+          existsSync(String(source.file)) &&
+          existsSync(join(source.dir, 'package.json')) &&
+          !readManifest(source.dir).manifest
+        )
+          discovered.push(source)
+      }
+      const idsOnDisk = new Set(discovered.map((source) => source.id))
+      for (const id of inspected.keys()) if (!idsOnDisk.has(id)) inspected.delete(id)
+      installed.clear()
+      for (const source of discovered) installed.set(source.id, source)
+      const inventory = JSON.stringify(discovered.map((source) => source.id).sort())
+      if (inventory !== knownPackages) {
+        knownPackages = inventory
+        bumpNavigation()
+      }
+      changes.index()
     }
     const users = isUserOn() ? discovered : []
-    const ids = new Set([
-      ...builtinDefs.keys(),
-      ...users.map((u) => u.id),
-      ...[...live.values()].map((rec) => rec.moduleId),
-    ])
-    for (const id of ids) {
+    const ids =
+      selection ??
+      new Set([
+        ...builtinDefs.keys(),
+        ...users.map((u) => u.id),
+        ...[...live.values()].map((rec) => rec.moduleId),
+      ])
+    async function reconcile(id: string) {
       if (disposed || resyncRequested) return
       const want = wanted(id, users)
       const rec = live.get(id)
@@ -913,32 +1044,34 @@ export function createModules({
       if (!want) {
         if (hasModule(id)) stopModule(id)
         userSeen.delete(id)
+        definitions.delete(id)
         const cached = inspected.get(id)
         if (cached && (!u || u.file !== cached.file || importer.stamp(u) !== cached.stamp))
           inspected.delete(id)
         for (const key of errors.keys())
           if ((key === id || key.startsWith(id + '@')) && !errors.get(key)?.conflictWith)
             errors.delete(key)
-        if (u?.single && !inspected.has(id)) {
-          try {
-            const imported = await loadDefinition(importer, u)
-            inspected.set(id, {
-              def: prepareDef(imported.def),
-              file: u.file,
-              stamp: imported.stamp,
-            })
-          } catch (error) {
-            errors.set(id, {
-              message: String(error?.message || error).slice(0, 800),
-              at: Date.now(),
-              source: 'user',
-              fallback: builtinDefs.has(id),
-            })
-          }
+        if (u && isUserOn() && !modCfg(id).removed && !inspected.has(id)) {
+          inspected.set(id, { def: panelMetadata(u), file: u.file, stamp: importer.stamp(u) })
         }
         const def = installedDefinition(id, u)
         fields.set(id, (def.settings ?? []) as SettingsField[])
-        continue
+        return
+      }
+      const prior = userSeen.get(id)
+      if (
+        want === 'user' &&
+        prior &&
+        hasModule(id) &&
+        (prior.file !== u.file || prior.stamp !== importer.stamp(u))
+      ) {
+        const records = [...live.values()].filter(
+          (item) => item.moduleId === id && item.source === 'user',
+        )
+        if (records.length) {
+          await replaceSource(u, prior, records)
+          return
+        }
       }
       if (modCfg(id).baseDisabled || modCfg(id).baseEnabled === false) {
         let def = want === 'builtin' ? builtinDefs.get(id) : definitions.get(id)
@@ -958,45 +1091,46 @@ export function createModules({
               at: Date.now(),
               message: String(error.message || error),
             })
-            continue
+            return
           }
         }
         if (def?.kind === 'adapter') {
           if (rec) stop(id, { quiet: true })
           errors.delete(id)
           await syncInstances(id, users)
-          continue
+          return
         }
       }
       if (want === 'builtin') {
         if (rec && rec.source === 'builtin') {
           await syncInstances(id, users)
-          continue
+          return
         }
         if (errors.get(id)?.source === 'builtin' && !rec && !dependencies.ready(id)) {
           if (errors.get(id)?.invalidConfig) await syncInstances(id, users)
-          continue
+          return
         }
         if (hasModule(id)) stopModule(id)
         await start(builtinDefs.get(id), 'builtin')
         await syncInstances(id, users)
-        continue
+        return
       }
 
       const seen = userSeen.get(id)
       const changed = !seen || seen.file !== u.file || seen.stamp !== importer.stamp(u)
       if (rec && rec.source === 'user' && !changed) {
         await syncInstances(id, users)
-        continue
+        return
       }
       if (!changed && !dependencies.ready(id) && (!rec || rec.fallback)) {
         if (errors.get(id)?.invalidConfig) await syncInstances(id, users)
-        continue
+        return
       }
 
       if (hasModule(id)) stopModule(id, { quiet: true })
       clearInstanceSeen(id)
       if (seen && changed && !devDir) log.info(`模块「${id}」文件改了，重新加载`)
+      const began = Date.now()
       const revision = revisions.get(id) || 0
       const ok = await startUser(u)
       if (disposed) return
@@ -1010,20 +1144,20 @@ export function createModules({
           const paths = seen.files ? changedInputs(seen.files, files) : []
           if (!paths.length) paths.push(u.file)
           const root = u.developmentRoot || userDir()
-          const line = reloadLine(
+          report(
+            id,
             `插件 ${id} 热重载${ok ? '完成' : '失败'}`,
-            paths.map((file) => relative(root, file)).join(', '),
-            { failed: !ok },
+            paths.map((file) => relative(root, file)),
+            began,
+            !ok,
           )
-          if (ok) console.log(line)
-          else console.error(line)
         }
       }
 
-      if (resyncRequested) continue
+      if (resyncRequested) return
       if ((revisions.get(id) || 0) !== revision) {
         if (errors.get(id)?.invalidConfig) await syncInstances(id, users)
-        continue
+        return
       }
 
       if (
@@ -1041,6 +1175,22 @@ export function createModules({
       }
       await syncInstances(id, users)
     }
+    // 同批独立插件可并行。服务和显式依赖仍按注册顺序处理。
+    const parallel: string[] = []
+    for (const id of ids) {
+      const def = live.get(id)?.def
+      if (
+        selection &&
+        def &&
+        def.kind !== 'service' &&
+        !dependencyEntries(def.inject).length &&
+        installed.has(id)
+      )
+        parallel.push(id)
+      else await reconcile(id)
+    }
+    await Promise.all(parallel.map(reconcile))
+    if (selection) return
     for (const id of [...userSeen.keys()])
       if (!users.some((u) => u.id === id)) {
         userSeen.delete(id)
@@ -1118,14 +1268,25 @@ export function createModules({
   }
 
   function stopDisabled() {
+    if (paused()) {
+      for (const notify of healthListeners) notify()
+      watching?.close()
+      watching = undefined
+      if (globalThis.aurabot?.modules === publicHandle) delete globalThis.aurabot
+      // 先释放消费者，最后释放它们依赖的服务。停机时不再广播模块停用事件。
+      for (const key of [...live.keys()].reverse()) stop(key, { quiet: true })
+      userSeen.clear()
+      instanceSeen.clear()
+      errors.clear()
+      return
+    }
     for (const [key, rec] of live) {
       if (
         !isEnabled(rec.moduleId) ||
         (!rec.instance &&
           rec.def.kind === 'adapter' &&
           (modCfg(rec.moduleId).baseDisabled || modCfg(rec.moduleId).baseEnabled === false)) ||
-        (rec.source === 'user' && !isUserOn()) ||
-        pausedAdapter(rec.def)
+        (rec.source === 'user' && !isUserOn())
       ) {
         stop(key)
         userSeen.delete(rec.moduleId)
@@ -1134,37 +1295,54 @@ export function createModules({
     }
   }
 
-  function sync() {
+  let pendingIds: Set<string> | null = new Set()
+  const restart = new Set<string>()
+  function scheduleSync(ids: Set<string> | null, force: string[] = []): Promise<void> {
     if (disposed) return Promise.resolve()
-    if (syncing) {
-      resyncRequested = true
-      return syncing
-    }
-    syncing = (async () => {
-      do {
-        resyncRequested = false
-        await syncPass()
-      } while (resyncRequested && !disposed)
-    })().finally(() => {
-      syncing = null
+    if (!ids) pendingIds = null
+    else for (const id of ids) pendingIds?.add(id)
+    for (const key of force) restart.add(key)
+    if (syncing) return syncing
+    syncing = Promise.resolve().then(async () => {
+      try {
+        while (!disposed && (!pendingIds || pendingIds.size)) {
+          const batch = pendingIds
+          pendingIds = new Set()
+          resyncRequested = false
+          for (const key of restart) {
+            if (key.includes('@')) {
+              stop(key, { quiet: true })
+              instanceSeen.delete(key)
+            } else {
+              stopModule(key, { quiet: true })
+              clearInstanceSeen(key)
+              userSeen.delete(key)
+            }
+            errors.delete(key)
+          }
+          restart.clear()
+          await syncPass(batch)
+          // 停用或删除的实例没有下一次 start 来等待清理，保存回执也要等资源归还。
+          await Promise.all(
+            [...draining.keys()].filter((key) => !batch || batch.has(key.split('@')[0])).map(drain),
+          )
+          if (resyncRequested) pendingIds = null
+        }
+      } finally {
+        syncing = null
+      }
     })
     return syncing
   }
+  function sync() {
+    if (paused()) stopDisabled()
+    return scheduleSync(null)
+  }
 
   async function reload(id) {
-    if (id.includes('@')) {
-      stop(id, { quiet: true })
-      instanceSeen.delete(id)
-      errors.delete(id)
-      await sync()
-      return status().find((m) => m.id === id.split('@')[0]) || null
-    }
-    stopModule(id, { quiet: true })
-    clearInstanceSeen(id)
-    errors.delete(id)
-    userSeen.delete(id)
-    await sync()
-    return status().find((m) => m.id === id) || null
+    const base = id.split('@')[0]
+    await scheduleSync(new Set([base]), [id])
+    return status().find((m) => m.id === base) || null
   }
 
   async function reloadOnConfigChange(
@@ -1172,6 +1350,9 @@ export function createModules({
     nextExt: Record<string, unknown> = {},
     force: readonly string[] = [],
   ) {
+    const affected = new Set<string>()
+    const resets: string[] = []
+    const began = Date.now()
     const ids = new Set([...force, ...Object.keys(beforeExt), ...Object.keys(nextExt)])
     for (const id of ids) {
       const changed = JSON.stringify((beforeExt || {})[id]) !== JSON.stringify((nextExt || {})[id])
@@ -1188,14 +1369,15 @@ export function createModules({
           JSON.stringify(withoutInstances(beforeExt[id])) ===
             JSON.stringify(withoutInstances(nextExt[id])))
       ) {
-        await sync()
+        affected.add(id)
         continue
       }
       const runningInstance = [...live.values()].some(
         (rec) => rec.moduleId === id && rec.key !== id,
       )
       if (runningInstance || instancesOf(id).length) {
-        await reload(id).catch(() => {})
+        affected.add(id)
+        resets.push(id)
         continue
       }
       const previous = beforeExt[id]
@@ -1213,9 +1395,17 @@ export function createModules({
         running?.kind !== 'adapter' &&
         def?.reloadOnConfig !== true &&
         (!running || canRunWithSettings(running, isObj(next) ? next : {}))
-      )
+      ) {
+        if (devDir && running) report(id, `插件 ${id} 配置热更新`, [`ext.${id}`], began)
         continue
-      await reload(id).catch(() => {})
+      }
+      affected.add(id)
+      resets.push(id)
+    }
+    if (affected.size) {
+      await scheduleSync(affected, resets)
+      for (const id of affected)
+        report(id, `插件 ${id} 配置更新`, [`ext.${id}`], began, errors.has(id))
     }
     probes.refresh()
   }
@@ -1226,9 +1416,7 @@ export function createModules({
     for (const notify of healthListeners) notify()
     dependencies.off()
     events.close()
-    clearInterval(watching)
-    clearTimeout(pendingSync)
-    for (const watcher of watchers) watcher.close()
+    watching?.close()
     for (const id of [...live.keys()].reverse()) stop(id, { quiet: true })
     unbind?.()
     unlinkServices()
@@ -1308,7 +1496,7 @@ export function createModules({
     const file = panelFile(id)
     if (typeof file === 'function') return 'return (' + file.toString() + ')(React, h, ui, call)'
     if (file && file.endsWith('.ts') && installed.get(id)?.localDevelopment)
-      return buildDevelopmentPanel(file, installed.get(id).dir)
+      return changes.panel(id, file)
     return file ? readFileSync(file, 'utf8') : null
   }
 
@@ -1530,14 +1718,14 @@ export function createModules({
     ) {
       if (isObj(patch)) {
         for (const id of Object.keys(patch)) {
-          const def = definitions.get(id) ?? builtinDefs.get(id)
+          const def = definitions.get(id) ?? installedDefinition(id, installed.get(id))
           if (def && isObj(next[id]))
             next[id] = normalizePluginEdit(def, previous[id] ?? {}, next[id])
         }
       }
       if (isObj(botOverridePatch) && isObj(nextBotOverrides)) {
         for (const id of Object.keys(botOverridePatch)) {
-          const def = definitions.get(id) ?? builtinDefs.get(id)
+          const def = definitions.get(id) ?? installedDefinition(id, installed.get(id))
           if (def && isObj(nextBotOverrides[id])) {
             nextBotOverrides[id] = normalizeBotOverrideEdit(
               def,
@@ -1569,6 +1757,13 @@ export function createModules({
     promptFor,
     panelSource,
     reloadOnConfigChange,
+    syncSelected: (ids: string[]) => scheduleSync(new Set(ids)),
+    reloadDiagnostics: () => ({
+      degraded: watching?.degraded ?? false,
+      pending: pendingIds?.size ?? 'all',
+      cleaning: [...draining.keys()],
+      recent: recentUpdates.slice(),
+    }),
 
     stopDisabled,
     stop: (id, options) => stopModule(id, options),

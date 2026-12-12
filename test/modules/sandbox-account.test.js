@@ -156,15 +156,13 @@ test('宿主按实际注册区分沙盒与同号 Satori，隔离 Admin、名单�
   await probeAt(foreign.url, 'rank 1 via foreign-satori')
   assert.ok((await call('/save', { enabled: false })).ok)
   const pulse = await call('/panel/pulse')
-  assert.ok(
-    pulse.connections.some(
-      (row) => row.instanceId === 'adapter-sandbox' && row.stage === 'connected',
-    ),
-  )
-  assert.ok(
-    !pulse.connections.some(
-      (row) => row.instanceId !== 'adapter-sandbox' && row.stage === 'connected',
-    ),
-  )
-  await probeAt(local.url, 'rank 5 via ' + sharedId)
+  assert.ok(pulse.connections.every((row) => !row.enabled && row.stage !== 'connected'))
+  assert.equal(app.bots.list().length, 0)
+  assert.equal((await call('/sandbox/status')).code, 'DISABLED')
+  assert.ok((await call('/save', { enabled: true })).ok)
+  const resumed = await until(async () => {
+    const state = await call('/sandbox/status')
+    return state.connected && state
+  })
+  await probeAt(resumed.url, 'rank 5 via ' + sharedId)
 })
