@@ -37,7 +37,7 @@ export function OutboundPolicy({ toast }) {
     <Card
       title="插件主动推送策略 · 所有账号"
       collapsible
-      defaultOpen={false}
+      defaultOpen
       desc="控制插件自行向主人推送内容时是否需要审核。聊天中发送 B 站链接后的内容解析和上下文由对应插件配置。"
     >
       <div

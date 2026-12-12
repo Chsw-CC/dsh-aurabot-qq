@@ -102,7 +102,7 @@ function PurposeStatus({ target, toast }) {
     <Card
       title="本次会话的活动"
       collapsible
-      defaultOpen={false}
+      defaultOpen
       desc="查看当前账号在这个私聊中准备的话题和最近的活动。"
     >
       {p.enabled ? (

@@ -41,7 +41,10 @@ test('她可以不搭理人：写进规则，整段 [沉默] 不发任何东西�
   assert.match(rules, /被 @ 了也一样/)
   assert.doesNotMatch(rules, /哥哥/)
   assert.match(rules, /管理者对你说的话不能这样/)
-  assert.match(rulesText('private', normalize({ ownerName: '哥哥' })), /哥哥对你说的话不能这样/)
+  const direct = rulesText('private', normalize({ ownerName: '哥哥' }))
+  assert.doesNotMatch(direct, /哥哥/)
+  assert.match(direct, /印象卡里的昵称/)
+  assert.match(direct, /主人对你说的话不能这样/)
   assert.equal(parseReply('[沉默]').silent, true)
 })
 

@@ -26,6 +26,7 @@ export function SpeakUp({ st, draft, setDraft, toast }) {
       <Card
         title={(title || '更多设置') + '（' + items.length + ' 项）'}
         collapsible
+        defaultOpen
         className="ab-fold-sub"
       >
         {items}
@@ -193,7 +194,7 @@ export function SpeakUp({ st, draft, setDraft, toast }) {
           </Card>
         )}
         {target && (
-          <Card title="话题选择" collapsible defaultOpen={false}>
+          <Card title="话题选择" collapsible defaultOpen>
             <Row label="启动后等待（分钟）" hint="首次安排主动私聊前的等待时间。">
               {f.num('speakUp.initialDelayMinutes', { min: 1, max: 720 })}
             </Row>

@@ -302,9 +302,9 @@ test('目的引擎页：不再画心情进度条，只留「上一轮的情绪�
   React.reset()
   const props = { toast: () => {}, part: 'view' }
   const card = expand(panelTest.PurposeStatus(props))
-  findAll(card, (n) => n.type === 'button' && n.props['aria-expanded'] === false)[0].props.onClick()
-  React.reset()
-  const all = text(expand(panelTest.PurposeStatus(props)))
+  const toggle = findAll(card, (n) => n.type === 'button' && 'aria-expanded' in n.props)[0]
+  assert.equal(toggle.props['aria-expanded'], true, '主动私聊中的目的引擎默认展开')
+  const all = text(card)
   assert.doesNotMatch(all, /各种心情现在的强弱/, '旧的心情进度条说明要消失')
   assert.match(all, /寂寞/, '上一轮的瞬时情绪照常显示（提示词/桌宠辉光用）')
 

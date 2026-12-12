@@ -2,6 +2,7 @@ import React from './ui/react.ts'
 import { useEffect, useRef, useState } from './ui/react.ts'
 
 export function MoreApps({
+  onExpand,
   entry = null,
   label = '更多',
   icon = null,
@@ -10,6 +11,7 @@ export function MoreApps({
   active,
   route,
 }: {
+  onExpand?: () => void
   entry?: any
   label?: string
   icon?: any
@@ -24,10 +26,15 @@ export function MoreApps({
     timer = useRef(null)
   const [open, setOpen] = useState(false)
   const cancelClose = () => clearTimeout(timer.current)
-  const hide = () => panel.current?.hidePopover()
+  const pinned = useRef(false)
+  const hide = () => {
+    pinned.current = false
+    cancelClose()
+    panel.current?.hidePopover()
+  }
   const leave = (event) => {
     cancelClose()
-    if (event.pointerType === 'mouse')
+    if (!pinned.current && event.pointerType === 'mouse')
       timer.current = setTimeout(() => {
         if (!panel.current?.contains(document.activeElement)) hide()
       }, 180)
@@ -82,15 +89,34 @@ export function MoreApps({
     document.addEventListener('pointerdown', onOutside, true)
     return () => document.removeEventListener('pointerdown', onOutside, true)
   }, [open])
+  useEffect(() => {
+    if (!open) return
+    const observer = new ResizeObserver(() => {
+      if (panel.current?.matches(':popover-open')) show()
+    })
+    observer.observe(row.current)
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') hide()
+    }
+    document.addEventListener('keydown', escape)
+    return () => {
+      observer.disconnect()
+      document.removeEventListener('keydown', escape)
+    }
+  }, [open])
   const toggleMenu = (event) => {
     event.preventDefault()
     event.stopPropagation()
-    if (panel.current.matches(':popover-open')) hide()
-    else show()
+    if (pinned.current) return hide()
+    pinned.current = true
+    onExpand?.()
+    show()
   }
   const handleKeyDown = (e) => {
     if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
       e.preventDefault()
+      pinned.current = true
+      onExpand?.()
       show()
       panel.current.querySelector('button')?.focus()
     }

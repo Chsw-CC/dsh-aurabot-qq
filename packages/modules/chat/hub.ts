@@ -712,7 +712,18 @@ export function createHub({
     scenes,
     groupBuf,
   })
+  const contactName = (chatId: string, id: string) => {
+    const target = targetForAccount(chatId, botOf())
+    if (!target) return id
+    return services?.('session-authority')?.displayName?.({
+      platform: target.platform,
+      botId: target.botId,
+      kind: 'user',
+      id,
+    }) || id
+  }
   const background = createBackgroundTurns({
+    contactName,
     dsh,
     log,
     getConfig,
@@ -728,6 +739,7 @@ export function createHub({
     sourcesFor,
   })
   const directTurns = createDirectTurns({
+    contactName,
     getConfig,
     log,
     assertActive,

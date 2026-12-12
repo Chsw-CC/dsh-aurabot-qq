@@ -41,6 +41,7 @@ declare global {
     interface Meta<T = any> {
       title?: string
       visibleWhen?: string
+      requiredUnless?: string[]
       path?: { filters?: string[]; allowCreate?: boolean }
       dynamic?: { refresh?: string; dependencies?: string[]; allowCustom?: boolean; source: string }
     }
@@ -65,6 +66,8 @@ declare global {
   > {
     title(label: string): Schemastery<S, T, Mode>
     visibleWhen(key: string): Schemastery<S, T, Mode>
+    /** 指定的其他文本字段全部填好时，本字段可留空。 */
+    requiredUnless(...keys: string[]): Schemastery<S, T, Mode>
   }
   const Schema: SchemaFactory
 

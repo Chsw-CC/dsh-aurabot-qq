@@ -456,21 +456,11 @@ export function createSongStudio({
 
   async function expandZip(python, zip, dir) {
     mkdirSync(dir, { recursive: true })
-    if (linux)
-      return runInstallCommand(python, ['-m', 'zipfile', '-e', zip, dir], {
-        log,
-        timeoutMs: 10 * 60_000,
-      })
-    await runInstallCommand(
-      'powershell.exe',
-      [
-        '-NoProfile',
-        '-NonInteractive',
-        '-Command',
-        'Expand-Archive -LiteralPath $env:AB_ZIP -DestinationPath $env:AB_DIR -Force',
-      ],
-      { log, env: { AB_ZIP: zip, AB_DIR: dir }, timeoutMs: 10 * 60_000 },
-    )
+    // 使用已准备好的 Python，避免 Windows 的 Expand-Archive 解压失败却返回成功。
+    await runInstallCommand(python, ['-m', 'zipfile', '-e', zip, dir], {
+      log,
+      timeoutMs: 10 * 60_000,
+    })
   }
 
   function watchDownload(dir) {

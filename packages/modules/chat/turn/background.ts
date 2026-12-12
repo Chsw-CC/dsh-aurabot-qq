@@ -12,6 +12,7 @@ export function createBackgroundTurns({
   dsh,
   log,
   getConfig,
+  contactName = (_chatId: string, id: string) => id,
   store,
   sessionToChat,
   turnState,
@@ -101,7 +102,7 @@ export function createBackgroundTurns({
       chatId: ownerRoom(cfg),
       userId: String(primaryOwner(cfg)?.userId ?? ''),
       groupId: '',
-      nickname: cfg.ownerName || '主人',
+      nickname: contactName(ownerRoom(cfg), ownerId(cfg)),
     }
     const before = map().chats[chat.chatId]
     const prevId = before
@@ -132,7 +133,7 @@ export function createBackgroundTurns({
       chatId: ownerRoom(cfg),
       userId: String(primaryOwner(cfg)?.userId ?? ''),
       groupId: '',
-      nickname: cfg.ownerName || '主人',
+      nickname: contactName(ownerRoom(cfg), ownerId(cfg)),
     }
     try {
       const { agent, sessionId } = await agentFor(chat)

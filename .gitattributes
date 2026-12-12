@@ -8,6 +8,9 @@
 /scripts/dsh.mjs !linguist-detectable
 /scripts/console-network.mjs !linguist-detectable
 
+# Keep the bundled separator configuration identical to its SHA-256 on Windows.
+/packages/modules/song/separator/*.yaml text eol=lf
+
 # Exclude test suites even if they live inside a source directory.
 **/test/** -linguist-detectable
 **/tests/** -linguist-detectable

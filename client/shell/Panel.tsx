@@ -1738,7 +1738,6 @@ function AurabotPage() {
       'middlewareAfterCommand',
       'github',
       'owners',
-      'ownerName',
       'ownerLevel',
       'notice',
       'approvalTimeoutSec',

@@ -417,20 +417,22 @@ export function createPurpose({
     }
   }
 
-  const friendName = (friend) => {
+  const friendName = (friend, fallback = '这位朋友') => {
     try {
       return (
         memoryOf()
           ?.profiles?.()
-          .find((p) => p.qq === friend)?.name || '这位朋友'
+          .find((p) => p.qq === friend)?.name || fallback
       )
     } catch {
-      return '这位朋友'
+      return fallback
     }
   }
 
   function promptFor(cfg, config, selected, ctx, state, now = Date.now(), friend = '') {
-    const name = friend ? (channel ? '这位朋友' : friendName(friend)) : cfg.ownerName || '主人'
+    const name = friend
+      ? (channel ? '这位朋友' : friendName(friend))
+      : friendName(ownerId(cfg), '主人')
     const prompt =
       buildPurposePrompt({
         now,

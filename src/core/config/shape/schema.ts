@@ -1,3 +1,4 @@
+import { alternativeConfigured } from './required.ts'
 import Schemastery from '@deepseek-ai/schemastery'
 
 function cloneValue<T>(value: T): T {
@@ -64,6 +65,7 @@ export interface SettingsField {
   item?: SettingsField
   required?: boolean
   visibleWhen?: string
+  requiredUnless?: string[]
   hidden?: boolean
   deprecated?: boolean
   experimental?: boolean
@@ -90,6 +92,7 @@ declare global {
     interface Meta<T = any> {
       title?: string
       visibleWhen?: string
+      requiredUnless?: string[]
       path?: PathOptions
       dynamic?: DynamicOptions & { source: string }
     }
@@ -116,6 +119,8 @@ declare global {
   > {
     title(label: string): Schemastery<S, T, Mode>
     visibleWhen(key: string): Schemastery<S, T, Mode>
+    /** 指定的其他文本字段全部填好时，本字段可留空。 */
+    requiredUnless(...keys: string[]): Schemastery<S, T, Mode>
   }
 }
 
@@ -167,6 +172,12 @@ function installExtensions() {
 
   Schemastery.prototype.title = function title(label: string) {
     return this.extra('title', label)
+  }
+
+  Schemastery.prototype.requiredUnless = function requiredUnless(...keys: string[]) {
+    if (this.type !== 'string' || !keys.length || !keys.every((k) => typeof k === 'string' && k.trim()))
+      throw new TypeError('requiredUnless 需要文本配置和备用字段名')
+    return this.extra('requiredUnless', keys)
   }
 
   Schemastery.prototype.visibleWhen = function visibleWhen(key: string) {
@@ -435,6 +446,10 @@ export function schemaToField(schema: AnySchema, key: string): SettingsField {
   if (schema.meta?.max !== undefined) field.max = schema.meta.max
   if (schema.meta?.min !== undefined) field.min = schema.meta.min
   if (schema.meta?.required) field.required = true
+  if (schema.meta?.requiredUnless) {
+    field.required = true
+    field.requiredUnless = schema.meta.requiredUnless
+  }
   if (schema.meta?.visibleWhen) field.visibleWhen = schema.meta.visibleWhen
   if (schema.meta?.hidden) field.hidden = true
   if (hasBadge(schema, 'deprecated')) field.deprecated = true
@@ -643,7 +658,13 @@ export function validateSchema<T = unknown>(
       if (!schema.dict) return { ok: true, value: input as T }
       const out: Record<string, unknown> = {}
       for (const [key, node] of Object.entries(schema.dict)) {
-        const r = validateSchema(node, (input as Record<string, unknown>)[key], checkPath, mode)
+        const value = (input as Record<string, unknown>)[key]
+        if (
+          mode === 'complete' && node.meta?.requiredUnless &&
+          (value == null || (typeof value === 'string' && !value.trim())) &&
+          !alternativeConfigured(node.meta.requiredUnless, input as Record<string, unknown>)
+        ) return { ok: false, error: key + '：未填写该项或完整的备用配置' }
+        const r = validateSchema(node, value, checkPath, mode)
         if (!r.ok) return { ok: false, error: `${key}：${r.error}` }
         out[key] = r.value
       }

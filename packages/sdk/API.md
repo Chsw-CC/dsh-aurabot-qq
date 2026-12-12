@@ -192,6 +192,10 @@ ctx.command('weather <city:text>')
 
 配置文件使用 `Schema.path({ filters: ['.wav', '.mp3'], allowCreate: true })`。选择宿主文件时，原生对话框返回绝对路径。也可在字段右侧的「编辑 JSON」中输入绝对路径。宿主没有桌面选择器时，可浏览插件或实例的 `data/files/`，已有的相对路径仍按 `ctx.baseDir` 解析。将 `directory` 加入 filters 可以选择目录。启用 `allowCreate` 后，也可以上传文件或创建目录。
 
+启动必填的文本项使用 `Schema.string().required()`。例如 API 密钥可用 `Schema.string().role('secret').required().title('API Key')`。插件停用时可以保存草稿，启用时会拒绝缺失、空字符串或全空白值。
+
+有两种凭据可选时，使用 `Schema.string().role('secret').requiredUnless('relayUrl', 'relayKey')`。只有同级的 `relayUrl` 和 `relayKey` 都是非空文本时，这个字段才可以留空。控制台会识别已保存的脱敏密钥，后端检查实际值。
+
 基础类型支持 string、number、boolean、date、bitset、object、array、tuple 和 dict。String、Number、Boolean 是相应必填字段的简写。required、default、title、description、hidden、disabled 和 role 可用于嵌套字段。声明式配置使用控制台主题，自定义面板中的原生输入框也继承基础样式，可在面板 CSS 中覆盖。
 
 用 `Schema.intersect([...])` 将对象分组。用 `Schema.union([...])` 声明单选项或不同类型，用 `Schema.const(value)` 作为标记字段控制分支。旧输入可通过 `Schema.transform(String, value => [value])` 在校验时转换。`Schema.computed(Number)` 接受数值或条件表。调用 `resolveComputed(value, { platform: session.platform })` 按顺序计算条件分支。AuraBot 支持会话字段的等值条件，例如 `{ $switch: { branches: [{ case: { $eq: [{ $: 'platform' }, 'qq'] }, then: 2 }], default: 1 } }`。

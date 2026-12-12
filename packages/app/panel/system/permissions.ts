@@ -124,6 +124,65 @@ export function registerPermissionRoutes({
       message: `已加入私聊白名单 ${result.changed} 人，跳过 ${result.skipped} 个重复、已存在或主人号码`,
     }
   })
+  route('/permissions/access-names', async () => {
+    const access = getConfig().inboundAccess || {}
+    const names: Record<string, string> = {}
+    const resolve = async (
+      users: boolean,
+      rules: Array<{ platform: string; botId?: string; id: string }>,
+    ) => {
+      const byId = new Map<string, Set<string>>()
+      const remember = (platform: string, botId: string, id: string, label: string) => {
+        if (!label || label === id) return
+        for (const [source, scope] of [
+          [platform, botId],
+          [platform, ''],
+          ['*', ''],
+        ]) {
+          const key = JSON.stringify([users, source, scope, id])
+          if (!byId.has(key)) byId.set(key, new Set())
+          byId.get(key).add(label)
+        }
+      }
+      const keyOf = (rule) => JSON.stringify([users, rule.platform, rule.botId || '', rule.id])
+      const exact = rules.filter((r) => !r.id.includes('*'))
+      if (!exact.length) return
+      const wanted = new Set(exact.map((rule) => rule.id))
+      for (const row of directory.labelsFor(wanted, users))
+        remember(row.platform, row.botId, row.id, row.label)
+      // 只为通讯录缺少的名字读取相应在线账号，按账号合并请求。
+      const online = bots.list().filter((bot) => bot.status === 'online')
+      await Promise.all(
+        online.map(async (bot) => {
+          const missing = exact.filter(
+            (r) =>
+              (r.platform === bot.platform || (r.platform === '*' && online.length === 1)) &&
+              (!r.botId || r.botId === bot.id) &&
+              !byId.has(keyOf(r)),
+          )
+          if (!missing.length) return
+          const ids = new Set(missing.map((r) => r.id))
+          try {
+            const contacts = users ? await bot.getFriendList() : await bot.getGuildList()
+            for (const row of contacts)
+              if (ids.has(row.id)) remember(bot.platform, bot.id, row.id, row.name || row.nick)
+          } catch {
+            // 部分适配器不能列举好友或群，仍显示原始 ID。
+          }
+        }),
+      )
+      for (const rule of exact) {
+        const key = keyOf(rule)
+        const found = byId.get(key)
+        if (found?.size === 1) names[key] = [...found][0]
+      }
+    }
+    await Promise.all([
+      resolve(true, [...(access.privateUsers || []), ...(access.blockedUsers || [])]),
+      resolve(false, [...(access.groups || []), ...(access.blockedGroups || [])]),
+    ])
+    return { ok: true, names }
+  })
   route('/permissions/friends', async (req) => {
     try {
       const { platform, botId } = query(req)

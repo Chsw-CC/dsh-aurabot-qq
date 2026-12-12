@@ -16,6 +16,14 @@ import {
 } from '../../src/chat/inbound/filter/global-access.ts'
 import { DEFAULTS } from '../../src/core/config/shape/defaults.ts'
 
+test('主人命令默认只开放 inspect，保留显式关闭设置', async () => {
+  const { Config } = await import('../../packages/modules/owner-commands/index.ts')
+  const { schemaDefaults, validateSchema } = await import('../../src/core/config/shape/schema.ts')
+  const defaults = schemaDefaults(Config)
+  assert.deepEqual(defaults, { help: false, inspect: true, state: false, mood: false })
+  assert.equal(validateSchema(Config, { ...defaults, inspect: false }).value.inspect, false)
+})
+
 async function makeOwnerHarness(t, settings = {}, source = 'builtin') {
   const root = tempV2Dir(join(tmpdir(), 'aurabot-owner-command-'))
   const previous = process.env.AURABOT_DATA_DIR

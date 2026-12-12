@@ -1,5 +1,5 @@
 import { VersionDialog } from '../../core/ui/VersionDialog.tsx'
-import { GITHUB_MIRRORS } from '../../../src/core/config/github-mirrors.ts'
+import { GITHUB_MIRRORS, proxyOptions } from '../../../src/core/config/github-mirrors.ts'
 import React from '../../core/ui/react.ts'
 import { Schema, schemaToField } from '../../../src/core/config/shape/schema.ts'
 import { SchemaField } from '../system/schema-field.ts'
@@ -437,7 +437,7 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
               ariaLabel="镜像线路"
               value={draft.github.proxies}
               options={GITHUB_MIRRORS.map(({ id, label }) => ({ value: id, label }))}
-              onChange={(values) => setDraft(setPath(draft, 'github.proxies', values))}
+              onChange={(values) => setDraft(setPath(draft, 'github.proxies', proxyOptions({ proxies: values }).proxies))}
             />
           </Row>
         )}
@@ -447,8 +447,8 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
           <OwnersField draft={draft} setDraft={setDraft} go={go} />
         </Row>
       </Card>
-      <Card title="称呼与指令">
-        <Row label="指令前缀">
+      <Card title="指令">
+        <Row label="指令前缀" className="ab-tour-setting">
           <SchemaField
             field={prefixField}
             value={draft.commandPrefixes.map((prefix) => ({ prefix: prefix ?? '' }))}
@@ -471,13 +471,10 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
         >
           {f.sw('middlewareAfterCommand')}
         </Row>
-        <Row label="ta怎么称呼你" className="ab-tour-setting">
-          {f.text('ownerName', { placeholder: '主人' })}
-        </Row>
       </Card>
       <Card title="主人授权">
         <Row label="主人私聊的权限" hint="仅作用于主人私聊。群聊权限在「聊天」中配置。">
-          <div style={{ width: '100%' }}>
+          <div style={{ display: 'grid', justifyItems: 'end', maxWidth: '100%' }}>
             <Choices
               value={draft.ownerLevel}
               onChange={(v) => setDraft(setPath(draft, 'ownerLevel', v))}

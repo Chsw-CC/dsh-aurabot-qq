@@ -407,7 +407,7 @@
 .ab-setting-actions>.ab-secret-control:has(>.ab-secret-toggle)>input,.ab-setting-actions>.ab-link-field:has(>a)>input{width:100%;padding-inline-end:2.5rem}
 .ab-setting-actions>.ab-secret-control:has(>input)>.ab-secret-toggle,.ab-setting-actions>.ab-link-field>a{position:absolute;right:4px;top:50%;transform:translateY(-50%)}
 .ab-schema-dynamic small{display:block;margin-top:4px;color:var(--ab-dim)}
-.ab-root .ab-card .ab-row{position:relative;padding-left:12px}
+.ab-root .ab-card .ab-row{position:relative;padding-inline-start:12px}
 .ab-root .ab-card .ab-row::before{
   content:"";position:absolute;left:0;top:10px;bottom:10px;width:3px;border-radius:999px;
   background:transparent;transition:background-color 140ms ease;pointer-events:none;
