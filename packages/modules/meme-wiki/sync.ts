@@ -18,7 +18,7 @@ export interface SyncProgress {
   lastSyncedAt: string
 }
 
-function sleepAbortable(ms: number, signal?: AbortSignal): Promise<boolean> {
+function sleepAbortable(ms: number, signal?: AbortSignal, background = false): Promise<boolean> {
   if (ms <= 0) return Promise.resolve(!signal?.aborted)
   if (signal?.aborted) return Promise.resolve(false)
   return new Promise((resolve) => {
@@ -26,7 +26,8 @@ function sleepAbortable(ms: number, signal?: AbortSignal): Promise<boolean> {
       signal?.removeEventListener('abort', onAbort)
       resolve(true)
     }, ms)
-    timer.unref?.()
+    // 手动同步需要等到下一页完成，后台任务仍允许宿主退出。
+    if (background) timer.unref?.()
     const onAbort = () => {
       clearTimeout(timer)
       resolve(false)
@@ -69,6 +70,7 @@ export async function fetchCnMemePages(
     pageSize?: number
     signal?: AbortSignal
     delayBetweenPagesMs?: number
+    background?: boolean
     onPage?: (info: { page: number; fetchedItems: number }) => void
     onPageItems?: (
       items: MemeEntry[],
@@ -86,7 +88,7 @@ export async function fetchCnMemePages(
   for (let page = 0; page < maxPages; page++) {
     if (options.signal?.aborted) break
     if (page > 0 && delayMs > 0) {
-      const ok = await sleepAbortable(delayMs, options.signal)
+      const ok = await sleepAbortable(delayMs, options.signal, options.background)
       if (!ok) break
     }
     const offset = page * pageSize

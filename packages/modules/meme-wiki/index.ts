@@ -93,6 +93,7 @@ export function apply(ctx: PluginContext) {
           maxPages: pages,
           pageSize: CNMEME_MAX_PAGE_SIZE,
           delayBetweenPagesMs,
+          background: mode !== 'manual',
           signal: controller.signal,
           onPage: (info) => {
             syncState.fetchedPages = info.page

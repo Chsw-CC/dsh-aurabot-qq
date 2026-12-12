@@ -308,6 +308,15 @@ test('Cordis botScope 并发运行时隔离：独立队列、状态、目录与�
   assert.equal(scopeA.ctx.config.prefix, 'botA')
   assert.equal(scopeB.ctx.config.prefix, 'botB')
 
+  // 失败后暂时没有下一个任务，错误也不能泄漏给进程。
+  const failure = new Error('tts failed')
+  await assert.rejects(
+    scopeA.enqueue(() => Promise.reject(failure), { queue: 'tts' }),
+    (error) => error === failure,
+  )
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(await scopeA.enqueue(() => 'recovered', { queue: 'tts' }), 'recovered')
+
   const disposed = []
   const stateA = capturedCtx.forBot(botA, () => ({ owner: 'A', hits: 0 }), {
     key: 'bucket',
