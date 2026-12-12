@@ -4,6 +4,7 @@ import {
   followsMode,
   schemeIds,
 } from '../../../src/core/config/appearance-css.ts'
+import { typographyCss } from '../../../src/core/config/typography.ts'
 import { readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import type { ServerResponse } from 'node:http'
@@ -48,7 +49,13 @@ export async function servePage(
   response.writeHead(200, { 'Content-Type': type + '; charset=utf-8', 'Cache-Control': 'no-cache' })
   if (file === 'index.html') response.end(data.replace('{{adaptiveSchemes}}', adaptiveSchemes))
   else if (file === 'chat.css')
-    response.end(appearanceCss + accents + Object.entries(themes).map(paletteCss).join('\n') + data)
+    response.end(
+      appearanceCss +
+        accents +
+        Object.entries(themes).map(paletteCss).join('\n') +
+        data +
+        typographyCss(':root'),
+    )
   else response.end(file.endsWith('.ts') ? stripTypeScriptTypes(data) : data)
   return true
 }

@@ -24,7 +24,6 @@ export function Asr({ draft, setDraft, toast }) {
               { value: 'openai', label: 'OpenAI' },
               { value: 'custom', label: '自定义 OpenAI 兼容' },
             ],
-            { width: 220 },
           )}
         </Row>
         {provider === 'modelscope' && (
@@ -96,7 +95,6 @@ export function Asr({ draft, setDraft, toast }) {
                     { value: 'platform', label: '先用平台自带（推荐）' },
                     { value: 'cloud', label: '先云端识别' },
                   ],
-                  { width: 220 },
                 )}
               </Row>,
               <Row

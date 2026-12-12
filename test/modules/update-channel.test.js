@@ -1,9 +1,29 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { normalize } from '../../src/core/config/state/normalize.ts'
 import { createUpdateChecker, compareVersions } from '../../src/core/runtime/update.ts'
 
 const pkg = { name: 'dsh-aurabot-qq', version: '2.0.0-beta.3' }
 const repo = 'aureth-labs/dsh-aurabot'
+test('未订阅时只提示正式版，旧配置的空值不再跟随已安装版本', async () => {
+  assert.equal(normalize({}).update.unstable, false)
+  for (const value of [null, false, 'true', true]) {
+    assert.equal(normalize({ update: { unstable: value } }).update.unstable, value === true)
+  }
+  for (const version of ['2.0.0', '2.0.0-beta.3', '2.0.0-rc.1']) {
+    const check = createUpdateChecker({
+      pkg: { ...pkg, version },
+      fetchImpl: async (url) =>
+        url.includes('/v2/')
+          ? Response.json({ ...pkg, version: '2.1.0-rc.1' })
+          : Response.json([{ tag_name: 'v2.0.0' }]),
+    })
+    const result = await check()
+    assert.equal(result.channel, 'latest')
+    assert.equal(result.latest, '2.0.0')
+  }
+})
+
 test('GitHub package.json 区分渠道、合并并发请求并校验发布包', async () => {
   let subscribed = false,
     stable = '1.7.0'
@@ -63,7 +83,7 @@ test('GitHub package.json 区分渠道、合并并发请求并校验发布包', 
 
 test('GitHub 空渠道、故障、错误清单、仅有 v2 分支和强制重查', async () => {
   let response = () => new Response(null, { status: 404 })
-  const check = createUpdateChecker({ pkg, fetchImpl: async (url) => response(url) })
+  const check = createUpdateChecker({ pkg, unstable: () => true, fetchImpl: async (url) => response(url) })
   const force = () => check({ force: true })
   assert.match((await check()).message, /暂无可用版本/)
   response = () => new Response(null, { status: 503 })

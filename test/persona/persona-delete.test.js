@@ -3,7 +3,7 @@ import { tempV2Dir } from '../helpers/v2-data.js'
 
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startMockOneBot } from '../helpers/mock-onebot.js'
@@ -71,6 +71,7 @@ before(async () => {
     JSON.stringify({
       enabled: true,
       setupDone: true,
+      conversationContext: { enabled: true },
       owners: [{ platform: 'qq', botId: 'adapter-onebot', userId: String(OWNER) }],
       inboundAccess: {
         privateUsers: [OWNER].map((id) => ({ platform: 'qq', botId: 'adapter-onebot', id })),
@@ -121,77 +122,33 @@ async function say(t) {
   mock.push(priv(t))
   await until(() => replies() > before && !api.hub.busy())
 }
-const sessionsOf = (dir) =>
-  JSON.parse(
-    readFileSync(
-      dir === dataDir ? dataPath('sessions.json') : xiaoxingDir('sessions.json'),
-      'utf8',
-    ),
-  ).chats
+const room = `private:${OWNER}#qq/adapter-onebot`
+const session = () => JSON.parse(readFileSync(dataPath('sessions.json'), 'utf8')).chats[room]
 const memories = async () => (await fake.call('/memories')).json().items
-const xiaoxingDir = (...parts) => dataPath('persona-data', 'xiaoxing', ...parts)
 
-test('没认领时不自动认领，面板能看到待认领', async () => {
-  assert.equal(api.getConfig().persona.dataOwner || '', '')
-  const r = (await fake.call('/personas')).json()
-  assert.equal(r.dataOwner, '')
-  assert.equal(r.claimPending, true)
-})
-
-let pendingSession
-test('待认领期间和老版本一样：当前人格也用根目录', async () => {
-  await say('还是老样子吗')
-  const entry = sessionsOf(dataDir)[`private:${OWNER}#qq/adapter-onebot`]
-  assert.ok(entry?.sessionId)
-  assert.equal(entry.title, 'qq · 主人私聊', '使用平台名')
-  pendingSession = entry.sessionId
-  assert.ok((await memories()).some((m) => m.text === '主人喜欢吃辣'))
-  assert.equal(existsSync(xiaoxingDir()), false)
-})
-
-test('认领前切换人格也要检查参数；认领不存在的人格被拒绝', async () => {
-  assert.equal((await fake.call('/persona/data-owner', { id: 'nobody' })).json().ok, false)
-})
-
-test('认领给大肥鱼后：小星换用自己的目录，根目录数据归大肥鱼', async () => {
-  const r = (await fake.call('/persona/data-owner', { id: 'dafeiyu' })).json()
-  assert.equal(r.ok, true, JSON.stringify(r))
-  assert.equal(api.getConfig().persona.dataOwner, 'dafeiyu')
-  assert.equal(api.getConfig().persona.current, 'xiaoxing', '认领不改当前人格')
-  assert.equal((await fake.call('/personas')).json().claimPending, false)
-  assert.ok(
-    (await memories()).some((m) => m.text === '主人喜欢吃辣'),
-    '记忆按机器人隔离，认领/切人格不清空当前机器人的记忆',
-  )
-  await say('小星来了')
-  assert.notEqual(
-    sessionsOf(xiaoxingDir())[`private:${OWNER}#qq/adapter-onebot`].sessionId,
-    pendingSession,
-  )
-  assert.equal(
-    sessionsOf(dataDir)[`private:${OWNER}#qq/adapter-onebot`].sessionId,
-    pendingSession,
-    '根目录会话留给大肥鱼',
-  )
-  assert.equal(
-    (await fake.call('/persona/data-owner', { id: 'xiaoxing' })).json().ok,
-    false,
-    '认领只能做一次',
-  )
-})
-
-test('切换人格不会冲掉认领结果', async () => {
+test('旧数据无需认领，删除人格不删除记忆、会话和当时的人格快照', async () => {
+  const panel = (await fake.call('/personas')).json()
+  assert.equal('claimPending' in panel, false)
+  assert.equal((await fake.call('/persona/delete', { id: 'xiaoxing' })).json().ok, false)
+  await say('老聊天还记得吗')
+  const old = session()
+  assert.ok(old.sessionId)
+  assert.equal(old.personas.live.name, '小星')
   assert.equal((await fake.call('/persona/use', { id: 'dafeiyu' })).json().ok, true)
-  assert.equal(api.getConfig().persona.dataOwner, 'dafeiyu')
-  assert.ok((await memories()).some((m) => m.text === '主人喜欢吃辣'))
-})
-
-test('删除人格：正在用的人格换个写法也删不掉；可以连数据一起删，根目录不受影响', async () => {
   assert.equal((await fake.call('/persona/delete', { id: 'dafeiyu!' })).json().ok, false)
-  assert.ok(existsSync(dataPath('personas', 'dafeiyu', 'dafeiyu.md')))
+  const legacy = dataPath('persona-data', 'xiaoxing', 'sessions.json')
+  mkdirSync(join(legacy, '..'), { recursive: true })
+  writeFileSync(legacy, '{"chats":{}}')
   const r = (await fake.call('/persona/delete', { id: 'xiaoxing', withData: true })).json()
   assert.equal(r.ok, true, JSON.stringify(r))
-  assert.equal(existsSync(xiaoxingDir()), false)
-  assert.ok(existsSync(dataPath('sessions.json')))
-  assert.ok(existsSync(dataPath('database.sqlite')))
+  assert.equal(existsSync(dataPath('personas', 'xiaoxing', 'xiaoxing.md')), false)
+  assert.ok(existsSync(legacy))
+  assert.deepEqual(session(), old)
+  assert.ok((await memories()).some((m) => m.text === '主人喜欢吃辣'))
+  await say('刚才你是谁')
+  assert.equal(session().sessionId, old.sessionId)
+  assert.match(fake.turns.at(-1).userText, /小星/)
+  const messages = await api.hub.recentMessagesOf(room)
+  assert.ok(messages.some((m) => m.text.includes('老聊天还记得吗') && m.personaId === 'xiaoxing'))
+  assert.ok(messages.some((m) => m.role === 'assistant' && m.personaName === '小星'))
 })

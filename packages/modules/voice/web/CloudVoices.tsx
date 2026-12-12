@@ -43,19 +43,16 @@ export function BreezeVoices({ b, draft, setDraft }) {
             : '点「列出音色」从 Breeze 拉列表，选中自动填 id，不用去官网抄'
         }
       >
-        <div className="ab-flex">
-          {list ? (
-            <Select
-              width={340}
-              value={cur}
-              options={opts}
-              onChange={(v) => setDraft(setPath(draft, 'voice.breeze.voiceId', v))}
-            />
-          ) : null}
-          <Btn small kind="ghost" disabled={busy} onClick={load}>
-            {busy ? '拉取中…' : list ? '刷新' : '列出音色'}
-          </Btn>
-        </div>
+        {list ? (
+          <Select
+            value={cur}
+            options={opts}
+            onChange={(v) => setDraft(setPath(draft, 'voice.breeze.voiceId', v))}
+          />
+        ) : null}
+        <Btn small kind="ghost" disabled={busy} onClick={load}>
+          {busy ? '拉取中…' : list ? '刷新' : '列出音色'}
+        </Btn>
       </Row>
       {err ? <div className="ab-note warn voice-message">{err}</div> : null}
     </div>
@@ -217,7 +214,7 @@ export function VolcanoVoice({ draft, setDraft }) {
         <span className="ab-muted">正在读音色清单…</span>
       ) : voices.length ? (
         [
-          <Select key="s" value={cv.voiceType || ''} options={opts} width={320} onChange={pick} />,
+          <Select key="s" value={cv.voiceType || ''} options={opts} onChange={pick} />,
           <Btn key="b" small disabled={pv.busy} onClick={preview}>
             {pv.busy ? '念着呢…' : '试听这个'}
           </Btn>,

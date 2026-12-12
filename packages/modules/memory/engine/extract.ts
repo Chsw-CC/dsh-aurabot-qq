@@ -358,10 +358,13 @@ export function createExtraction(deps: Record<string, any>) {
     const owners = new Set(ownersForRoom(getConfig(), chatId))
     const first = human[0]
     const origin =
-      first?.personaId &&
-      first.selfId &&
-      human.every((row) => row.selfId === first.selfId && row.personaId === first.personaId)
-        ? { selfId: first.selfId, personaId: first.personaId }
+      first?.selfId && human.every((row) => row.selfId === first.selfId)
+        ? {
+            selfId: first.selfId,
+            personaId: human.every((row) => row.personaId === first.personaId)
+              ? first.personaId
+              : undefined,
+          }
         : {}
     const ownerScope = isOwnerRoom(getConfig(), chatId)
     const ppl = new Set(speakers)

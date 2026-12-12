@@ -1013,19 +1013,14 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
       <div className="ab-plist">
         <label className="ab-label">
           <b>默认人格</b>
-          <select
-            className="ab-select"
-            style={{ width: '100%', marginTop: 6 }}
+          <Select
+            ariaLabel="默认人格"
             value={current}
             disabled={switching}
-            onChange={(event) => chooseDefault(event.target.value)}
-          >
-            {list.map((p) => (
-              <option key={p.id} value={p.id}>
-                {personaLabel(p)}
-              </option>
-            ))}
-          </select>
+            width="100%"
+            options={list.map((p) => ({ value: p.id, label: personaLabel(p) }))}
+            onChange={chooseDefault}
+          />
         </label>
         <button
           type="button"
@@ -1126,15 +1121,8 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
                   small
                   kind="danger"
                   onClick={async () => {
-                    if (!(await confirmAction('删掉这个人格？'))) return
-
-                    const own = !st.persona?.claimPending && edit.id !== st.persona?.dataOwner
-                    const withData =
-                      own &&
-                      (await confirmAction(
-                        '这个人格的记忆和会话记录也一起删掉吗？删了找不回来。\n选「取消」只删人格，记忆留着，以后用同一个 id 新建人格还能接上。',
-                      ))
-                    const r = await post('/persona/delete', { id: edit.id, withData })
+                    if (!(await confirmAction('确认删除这个人格？机器人的记忆和会话记录都会保留。'))) return
+                    const r = await post('/persona/delete', { id: edit.id })
                     if (r.ok) {
                       try {
                         localStorage.removeItem(personaDraftKey(edit.id))

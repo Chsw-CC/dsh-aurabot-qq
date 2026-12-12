@@ -84,7 +84,15 @@ export async function openMessageLog(db: Database, scope: string, legacyDir: str
     return result
   }
   return {
-    snapshotDays: () => [...days.keys()].sort(),
+    snapshotDays(match?: (row: Payload) => boolean) {
+      return [...days.keys()]
+        .filter((day) => {
+          if (!match) return true
+          for (const row of days.get(day)!.values()) if (match(row.payload)) return true
+          return false
+        })
+        .sort()
+    },
     snapshot(day: string) {
       return [...(days.get(day) ?? [])]
         .sort(([a, x], [b, y]) => x.at - y.at || a - b)
@@ -160,13 +168,23 @@ export async function openMessageLog(db: Database, scope: string, legacyDir: str
         days.clear()
       })
     },
-    remove(day: string) {
+    remove(day: string, match?: (row: Payload) => boolean) {
       return transact(async () => {
+        const ids: number[] = []
         await db.withTransaction(async (tx) => {
           await tx.upsert('chat_journal_day_import', [{ scope, day }])
-          await tx.remove('chat_journal', { scope, day })
+          if (!match) {
+            await tx.remove('chat_journal', { scope, day })
+            return
+          }
+          for (const row of await tx.get('chat_journal', { scope, day })) {
+            if (match(row.payload)) ids.push(row.id)
+          }
+          for (let i = 0; i < ids.length; i += 500)
+            await tx.remove('chat_journal', { scope, day, id: ids.slice(i, i + 500) })
         })
-        days.delete(day)
+        for (const id of ids) days.get(day)?.delete(id)
+        if (!match || !days.get(day)?.size) days.delete(day)
       })
     },
   }
@@ -195,6 +213,31 @@ export function messageLogOf(db: Database, scope: string, directory: string) {
 }
 
 const snapshots = new WeakMap<Database, Map<string, MessageLog>>()
+// 旧人格流水保留在原表、原作用域；新消息统一写主流水，显式遗忘和删除按天覆盖旧分区。
+export function accountJournal(db: Database | null): MessageLog | undefined {
+  const views = db && snapshots.get(db)
+  const primary = views?.get('')
+  if (!primary || views.size === 1) return primary
+  const stores = [...views.values()]
+  const sorted = (rows: Payload[][]) => rows.flat().sort((a, b) => a.t - b.t)
+  const days = (sets: string[][]) => [...new Set(sets.flat())].sort()
+  return {
+    ...primary,
+    snapshotDays: (match) => days(stores.map((s) => s.snapshotDays(match))),
+    snapshot: (day) => sorted(stores.map((s) => s.snapshot(day))),
+    days: async () => days(await Promise.all(stores.map((s) => s.days()))),
+    read: async (day) => sorted(await Promise.all(stores.map((s) => s.read(day)))),
+    async mutate(day, fn) {
+      let count = 0
+      for (const store of stores) count += await store.mutate(day, fn)
+      return count
+    },
+    async remove(day, match) {
+      for (const store of stores) await store.remove(day, match)
+    },
+  }
+}
+
 export function journalSnapshot(db: Database | null, scope: string) {
   return db && snapshots.get(db)?.get(scope)
 }

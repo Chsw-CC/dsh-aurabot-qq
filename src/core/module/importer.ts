@@ -12,11 +12,11 @@ export function createImporter(...roots: string[]) {
   const inRoots = (url?: string) => prefixes.some((prefix) => url?.startsWith(prefix))
   const versions = new Map<string, { directory: string; root?: string; shared: Set<string> }>()
   const dependencies = new Map<string, Set<string>>()
-  function stamp(source: Source) {
-    const own = stampOfTarget(source)
+  function stamp(source: Source, files?: Map<string, string>) {
+    const own = stampOfTarget(source, files)
     const shared = dependencies.get(source.dir)
     if (!shared?.size) return own
-    return own + ':' + [...shared].map((file) => stampOfTarget({ file, single: true })).join(':')
+    return own + ':' + [...shared].map((file) => stampOfTarget({ file, single: true }, files)).join(':')
   }
   const host = randomUUID()
   let hooks: ReturnType<typeof registerHooks> | undefined

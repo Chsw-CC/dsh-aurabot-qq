@@ -1,6 +1,6 @@
 import React, { useState } from '../../core/ui/react.ts'
 import { navIcon } from '../../core/ui/icons.ts'
-import { Btn } from '../../core/ui/ui.ts'
+import { Btn, Select } from '../../core/ui/ui.ts'
 import type { BotScopeOption } from './bot-scope-state.ts'
 export {
   applyScopedDraftUpdate,
@@ -335,22 +335,18 @@ export function BotScopeBar({
     >
       <label
         className="ab-small ab-muted"
-        style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+        style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', minWidth: 0 }}
       >
         配置作用域
-        <select
-          className="ab-input"
-          aria-label="配置作用域"
+        <Select
+          ariaLabel="配置作用域"
           value={selectedKey}
-          onChange={(e) => onSelect(e.target.value)}
-        >
-          <option value="">所有适配器（默认配置）</option>
-          {options.map((opt) => (
-            <option key={opt.key} value={opt.key}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
+          options={[
+            { value: '', label: '所有适配器（默认配置）' },
+            ...options.map((opt) => ({ value: opt.key, label: opt.label })),
+          ]}
+          onChange={onSelect}
+        />
       </label>
       {selectedKey ? (
         <>

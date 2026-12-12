@@ -208,6 +208,7 @@ function Select<T>({
   width,
   ariaLabel,
   compact = false,
+  autoFocus = false,
   disabled = false,
   multipleValues,
   showIdentity = false,
@@ -223,6 +224,7 @@ function Select<T>({
   multipleValues?: readonly T[]
   disabled?: boolean
   compact?: boolean
+  autoFocus?: boolean
   showIdentity?: boolean
   onOpen?: () => void
   customOption?: (text: string) => Choice<T>
@@ -382,6 +384,7 @@ function Select<T>({
       <button
         type="button"
         ref={trigger}
+        autoFocus={autoFocus}
         disabled={disabled}
         role={open ? undefined : 'combobox'}
         tabIndex={open ? -1 : 0}
@@ -449,6 +452,8 @@ function Select<T>({
           ref={pop}
           popover="manual"
           className="ab-sel-pop"
+          // A wrapping label would forward option clicks back to the trigger.
+          onClick={(event) => event.preventDefault()}
           role="listbox"
           aria-multiselectable={multipleValues ? true : undefined}
           aria-label={ariaLabel}
@@ -635,7 +640,6 @@ function FaceMapCard({ sources = [] }) {
               </span>
               <span
                 style={{
-                  fontFamily: 'ui-monospace, Consolas, monospace',
                   opacity: 0.75,
                   whiteSpace: 'nowrap',
                   flexShrink: 0,
@@ -1046,7 +1050,6 @@ function useField(draft, setDraft): any {
         rows={(props && props.rows) || 3}
         spellCheck={false}
         style={{
-          fontFamily: 'ui-monospace, Consolas, monospace',
           fontSize: 12,
           lineHeight: 1.5,
           resize: 'vertical',
@@ -1143,9 +1146,10 @@ function Fold({ title, summary = null, icon, children, defaultOpen = true, right
   )
 }
 
-function usePersisted(key, initial) {
+function usePersisted(key, initial, override?: typeof initial) {
   const full = 'aurabot.pref.' + key
   const [v, setV] = useState(() => {
+    if (override !== undefined) return override
     try {
       const raw = localStorage.getItem(full)
       if (raw === null) return initial

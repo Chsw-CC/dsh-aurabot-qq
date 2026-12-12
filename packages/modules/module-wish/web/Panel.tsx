@@ -433,7 +433,6 @@ export function ModuleWishPanel({ draft, setDraft, toast, go, reload }) {
                       aria-label={`${item.title} 脚本代码`}
                       style={{
                         width: '100%',
-                        fontFamily: 'var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace)',
                         fontSize: 12,
                         lineHeight: 1.5,
                         resize: 'vertical',

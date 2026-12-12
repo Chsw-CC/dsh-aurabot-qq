@@ -182,7 +182,6 @@ const ANY = [
 ]
 const BROADCAST = new Set([
   'remountAll',
-  'resetPersonChat',
   'refreshFriends',
   'setOutboundGuard',
   'setOutboundEngineResolver',
@@ -256,6 +255,7 @@ export function createChatEngines({ registry, create, log, ownerChat = () => '' 
     'chatLogOf',
     'chatLogDays',
     'ensureChatLog',
+    'resetPersonChat',
   ]
   const names = () => [
     ...new Set([
@@ -319,6 +319,15 @@ export function createChatEngines({ registry, create, log, ownerChat = () => '' 
           return async (...args) => {
             const hub = ofRoom(ownerChat())
             return hub ? hub[name](...args) : { ok: false, message: '请选择已接入的主人机器人' }
+          }
+        if (name === 'memoryResetAt')
+          return (id, account) => (ofRoom(ownerChat()) || any())?.memoryResetAt(id, account) || 0
+        if (name === 'resetPersonChat')
+          return (id, account) => {
+            const hub = account
+              ? ofRoom(roomKey({ ...account, type: 'private', id: String(id) }))
+              : ofRoom(ownerChat()) || any()
+            return hub?.resetPersonChat(id) ?? { ok: false, message: '没有可用的聊天引擎' }
           }
         if (name === 'resetSessions')
           return (account) => {
@@ -397,12 +406,12 @@ export function createChatEngines({ registry, create, log, ownerChat = () => '' 
   }
   const timeline = {
     enabled: () => true,
-    read(target, selfId, persona) {
+    read(target, selfId, _persona) {
       const room = roomKey(target)
       const hub = ofRoom(room)
       if (!hub) return { room, busy: false, revision: 0, messages: [] }
       const rows = [1, 0]
-        .flatMap((n) => hub.chatLogOf(day(n), persona || undefined))
+        .flatMap((n) => hub.chatLogOf(day(n)))
         .filter(
           (row) =>
             row.chatId === room &&

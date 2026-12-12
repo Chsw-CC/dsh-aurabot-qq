@@ -3,7 +3,7 @@ import { tempV2Dir } from '../helpers/v2-data.js'
 
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startMockOneBot } from '../helpers/mock-onebot.js'
@@ -110,13 +110,7 @@ const repliesTo = (qq) =>
     (c) => c.action === 'send_private_msg' && String(c.params.user_id) === String(qq),
   ).length
 const xiaoxingDir = (...parts) => dataPath('persona-data', 'xiaoxing', ...parts)
-const sessionsOf = (dir) =>
-  JSON.parse(
-    readFileSync(
-      dir === dataDir ? dataPath('sessions.json') : xiaoxingDir('sessions.json'),
-      'utf8',
-    ),
-  ).chats
+const sessionsOf = () => JSON.parse(readFileSync(dataPath('sessions.json'), 'utf8')).chats
 const use = async (id) => {
   const r = await fake.call('/persona/use', { id })
   assert.equal(r.json().ok, true, r.raw())
@@ -129,14 +123,10 @@ async function say(qq, t) {
 }
 const memories = async () => (await fake.call('/memories')).json().items
 
-test('全新安装：启动时把当前人格认领为根目录人格', () => {
-  assert.equal(api.getConfig().persona.dataOwner, 'dafeiyu')
-})
-
 let rootSession
-test('根目录人格的会话和流水仍在老路径，标题使用平台前缀', async () => {
+test('账号会话和流水仍在老路径，标题使用平台前缀', async () => {
   await say(OWNER, '你好呀')
-  const entry = sessionsOf(dataDir)[`private:${OWNER}#qq/adapter-onebot`]
+  const entry = sessionsOf()[`private:${OWNER}#qq/adapter-onebot`]
   assert.ok(entry?.sessionId)
   assert.equal(entry.title, 'qq · 主人私聊')
   rootSession = entry.sessionId
@@ -144,21 +134,21 @@ test('根目录人格的会话和流水仍在老路径，标题使用平台前�
   assert.equal(existsSync(xiaoxingDir('sessions.json')), false)
 })
 
-let xiaoxingSession
-test('切到小星：新开会话，会话表和流水在 persona-data/xiaoxing，标题带人格名', async () => {
+test('切到小星继续同一个会话，流水保留每条消息当时的人格', async () => {
   await use('xiaoxing')
   await say(OWNER, '小星在吗')
-  const entry = sessionsOf(xiaoxingDir())[`private:${OWNER}#qq/adapter-onebot`]
-  assert.ok(entry?.sessionId)
-  assert.notEqual(entry.sessionId, rootSession)
-  assert.match(entry.title, /小星/)
-  xiaoxingSession = entry.sessionId
-  assert.ok(rowsOf(xiaoxingDir()).some((r) => r.text === '小星在吗'))
-  assert.ok(!rowsOfRoot(dataDir).some((r) => r.text === '小星在吗'), '小星的聊天不能写进根目录流水')
+  const entry = sessionsOf()[`private:${OWNER}#qq/adapter-onebot`]
+  assert.equal(entry.sessionId, rootSession)
+  assert.equal(entry.personas.live.id, 'xiaoxing')
+  assert.equal(entry.personas.live.name, '小星')
+  assert.match(fake.turns.at(-1).userText, /dafeiyu/)
+  const rows = rowsOfRoot(dataDir)
+  assert.ok(rows.some((r) => r.text === '你好呀' && r.personaId === 'dafeiyu'))
+  assert.ok(rows.some((r) => r.text === '小星在吗' && r.personaId === 'xiaoxing'))
   assert.ok(
-    rowsOf(xiaoxingDir()).some((r) => r.who === 'bot'),
-    '小星的回复记在小星的流水里',
+    rows.some((r) => r.who === 'bot' && r.personaId === 'xiaoxing' && r.personaName === '小星'),
   )
+  assert.equal(existsSync(xiaoxingDir('sessions.json')), false)
 })
 
 test('记忆按机器人（platform + botId）隔离：不同机器人互不可见，同机器人切人格仍保留', async () => {
@@ -185,11 +175,8 @@ test('记忆按机器人（platform + botId）隔离：不同机器人互不可�
 test('切回大肥鱼继续原来的会话', async () => {
   await use('dafeiyu')
   await say(OWNER, '回来啦')
-  assert.equal(sessionsOf(dataDir)[`private:${OWNER}#qq/adapter-onebot`].sessionId, rootSession)
-  assert.equal(
-    sessionsOf(xiaoxingDir())[`private:${OWNER}#qq/adapter-onebot`].sessionId,
-    xiaoxingSession,
-  )
+  assert.equal(sessionsOf()[`private:${OWNER}#qq/adapter-onebot`].sessionId, rootSession)
+  assert.match(fake.turns.at(-1).userText, /小星/)
 })
 
 test('她正在回复时拒绝切换人格', async () => {
@@ -241,14 +228,15 @@ test('会话事件在调用方异步链之外到达时，回复记到会话所�
   )
   assert.ok(!rowsOf(xiaoxingDir()).some((r) => r.text.includes('窗口回复测试')))
   assert.equal(api.hub.personaOf(rootSession), 'dafeiyu')
-  assert.equal(api.hub.personaOf(xiaoxingSession), 'xiaoxing')
+  assert.ok(
+    rowsOfRoot(dataDir).some((r) => r.text.includes('窗口回复测试') && r.personaId === 'dafeiyu'),
+  )
 })
 
 test('人设图与外貌按会话人格读取，提示词遵循异步上下文人格', async () => {
   const { personaScope } = await import('../../src/persona/personas.ts')
-  const { deleteLook, saveAppearance, saveLookImage } = await import(
-    '../../src/persona/persona-look.ts'
-  )
+  const { deleteLook, saveAppearance, saveLookImage } =
+    await import('../../src/persona/persona-look.ts')
   const png = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), Buffer.alloc(64)])
   const other = Buffer.concat([png, Buffer.from([1])])
   deleteLook('dafeiyu')
@@ -261,8 +249,9 @@ test('人设图与外貌按会话人格读取，提示词遵循异步上下文�
   await use('xiaoxing')
   assert.equal(personas.look(rootSession).appearance, '蓝色短发')
   assert.deepEqual(personas.look(rootSession).image, png)
-  assert.equal(personas.look(xiaoxingSession).appearance, '银色长发')
-  assert.deepEqual(personas.look(xiaoxingSession).image, other)
+  await say(OWNER, '看看人设')
+  assert.equal(personas.look(rootSession).appearance, '银色长发')
+  assert.deepEqual(personas.look(rootSession).image, other)
   assert.equal(personas.look().appearance, '银色长发')
   personaScope.run('dafeiyu', () => {
     assert.equal(personas.look().appearance, '蓝色短发')
@@ -302,7 +291,7 @@ test('QQ 里说「忘掉…」：所有人格一起忘', async () => {
   assert.equal(live(await memories()).length, 0, '小星也忘了')
 })
 
-test('面板「清理某人的记忆」只清当前人格：截止时间记在这个人格的会话表里', async () => {
+test('面板「清理某人的记忆」按账号保存截止时间，切换人格不会恢复旧消息', async () => {
   await use('xiaoxing')
   const r = await fake.call(
     '/persona/person/reset',
@@ -310,17 +299,13 @@ test('面板「清理某人的记忆」只清当前人格：截止时间记在�
     { 'content-type': 'application/json' },
   )
   assert.equal(r.json().ok, true, r.raw())
-  assert.ok(
-    JSON.parse(readFileSync(xiaoxingDir('sessions.json'), 'utf8')).memoryCutoffs?.[FRIEND] > 0,
-  )
-  assert.equal(
-    JSON.parse(readFileSync(dataPath('sessions.json'), 'utf8')).memoryCutoffs?.[FRIEND],
-    undefined,
-    '大肥鱼的不动',
-  )
-  assert.ok(api.hub.memoryResetAt(FRIEND) > 0)
+  const key = `private:${FRIEND}#qq/adapter-onebot`
+  const at = JSON.parse(readFileSync(dataPath('sessions.json'), 'utf8')).memoryCutoffs[key]
+  assert.ok(at > 0)
+  assert.equal(api.hub.memoryResetAt(FRIEND), at)
+  assert.equal(api.hub.memoryResetAt(FRIEND, { platform: 'sandbox', botId: 'sandbox-bot' }), 0)
   await use('dafeiyu')
-  assert.equal(api.hub.memoryResetAt(FRIEND), 0)
+  assert.equal(api.hub.memoryResetAt(FRIEND), at)
 })
 
 test('后台任务跨过人格切换：剩下的后台轮次作废，不用旧人格的会话做事', async () => {
@@ -338,10 +323,7 @@ test('重新开始所有 QQ 会话：所有人格的会话表都清空', async (
   assert.equal(missing.json().ok, false)
   const r = await fake.call('/sessions/reset', { platform: 'qq', botId: 'adapter-onebot' })
   assert.equal(r.json().ok, true, r.raw())
-  assert.deepEqual(sessionsOf(xiaoxingDir()), {})
-  assert.deepEqual(
-    sessionsOf(dataDir),
-    {},
-    '不是当前人格的会话表也要清空，否则切回去会解归档旧会话',
-  )
+  assert.deepEqual(sessionsOf(), {})
+  await use('dafeiyu')
+  assert.deepEqual(sessionsOf(), {})
 })

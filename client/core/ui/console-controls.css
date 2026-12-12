@@ -99,8 +99,8 @@
 @container ab-content (min-width:680px){
   .ab-row:where(:has(>.ab-label + .ab-ctl)){display:grid;grid-template-columns:var(--ab-setting-columns)}
 }
-.ab-row:has(>.ab-ctl>:is(.ab-switch,.ab-range):only-child),
-.ab-row:has(>.ab-ctl>.ab-setting-actions:only-child>:is(.ab-switch,.ab-range):first-child){--ab-setting-columns:minmax(0,1fr) fit-content(50%)}
+.ab-row:has(>.ab-ctl>.ab-switch:only-child),
+.ab-row:has(>.ab-ctl>.ab-setting-actions:only-child>.ab-switch:first-child){--ab-setting-columns:minmax(0,1fr) fit-content(50%)}
 .ab-root .ab-row>.ab-label{min-width:0;text-align:left;align-self:start;padding-top:0;white-space:normal;overflow-wrap:anywhere}
 .ab-root .ab-row>.ab-label>small{max-width:none;white-space:normal;overflow-wrap:anywhere}
 .ab-root .ab-row>.ab-ctl{justify-content:flex-end;align-self:center;max-width:100%;box-sizing:border-box}
@@ -126,12 +126,17 @@
 
 /* A setting has one reading column and one control edge. Compact switches
    reserve only their actual width, even inside a narrow desktop host. */
-.ab-root{--ab-field-width:20rem}
+.ab-root{
+  --ab-field-width:20rem;
+  --ab-field-more-size:30px;
+  --ab-field-gap:6px;
+  --ab-field-tools:calc(var(--ab-field-gap) + var(--ab-field-more-size));
+  --ab-field-column:calc(var(--ab-field-width) + var(--ab-field-tools));
+}
 .ab-root .ab-directory>.ab-pinned{margin-bottom:-5px}
 .ab-link-field{display:flex;align-items:center;gap:5px;min-width:0;flex:1}
 .ab-root .ab-link-field>.ab-input{flex:1;min-width:0;width:100%}
 .ab-link-field a{color:var(--ab-sea);padding:4px;text-decoration:none}
-.ab-root .ab-ctl>.ab-setting-actions:has(>.ab-link-field){width:min(100%,calc(var(--ab-field-width) + 2rem));gap:6px}
 .ab-root .ab-account-name small{overflow-wrap:anywhere;white-space:normal}
 .ab-root .ab-proactive-timing .ab-row>.ab-ctl{justify-content:flex-end}
 
@@ -145,19 +150,51 @@
 .ab-root .ab-card .ab-row>.ab-ctl:has(>.ab-setting-actions:only-child>.ab-switch:first-child){
   justify-self:end;width:auto;align-self:center
 }
-.ab-root .ab-card .ab-ctl>.ab-setting-actions:has(>.ab-switch:first-child){width:auto;justify-content:flex-end;gap:6px}
-/* In mixed forms, reserve the same control column whatever the label length.
-   Keep the existing 65% reading column, 14px grid gap and scalar field cap. */
-:where(.ab-card:has(.ab-schema-path)) .ab-row:has(>.ab-ctl>.ab-setting-actions:only-child>:is(input.ab-input:not([type=number]):not([type=time]),.ab-schema-path):first-child){
-  --ab-setting-columns:minmax(0,1fr) min(calc(35% - 14px),calc(var(--ab-field-width) + 2rem))
+.ab-root .ab-card .ab-ctl>.ab-setting-actions:has(>.ab-switch:first-child){width:auto;justify-content:flex-end;gap:var(--ab-field-gap)}
+.ab-root .ab-card .ab-row>.ab-ctl:has(>.ab-switch:only-child){padding-inline-end:var(--ab-field-tools)}
+/* 独立数字和时间控件使用短输入框，带单位或多个输入框的组合沿用组件布局。 */
+.ab-row:has(>.ab-ctl>input:is([type=number],[type=time]):only-child),
+.ab-row:has(>.ab-ctl>.ab-setting-actions:only-child>input:is([type=number],[type=time])){
+  --ab-short-field:8rem;
+  --ab-setting-columns:minmax(0,1fr) min(50%,calc(var(--ab-short-field) + var(--ab-field-tools)));
 }
-.ab-root .ab-row>.ab-ctl>.ab-setting-actions:only-child:has(>:is(input.ab-input:not([type=number]):not([type=time]),.ab-sel,.ab-link-field,.ab-schema-dynamic,.ab-schema-path,.ab-secret-control,.ab-textarea):first-child){
-  display:flex;width:min(100%,calc(var(--ab-field-width) + 2rem));max-width:100%;gap:6px
+.ab-root .ab-card .ab-row>.ab-ctl:has(>input:is([type=number],[type=time]):only-child){
+  justify-content:flex-end;padding-inline-end:var(--ab-field-tools);
+  & > input{flex:0 1 var(--ab-short-field);min-width:0;margin:0}
 }
-.ab-root .ab-row>.ab-ctl>.ab-setting-actions:only-child>:is(input.ab-input:not([type=number]):not([type=time]),.ab-sel,.ab-link-field,.ab-schema-dynamic,.ab-schema-path,.ab-secret-control,.ab-textarea):first-child{
-  width:var(--ab-field-width);min-width:0;flex:1 1 auto
+.ab-root .ab-card .ab-row>.ab-ctl:has(>.ab-setting-actions:only-child>input:is([type=number],[type=time])){
+  justify-content:flex-end;
+  & > .ab-setting-actions{
+    flex:0 1 calc(var(--ab-short-field) + var(--ab-field-tools));gap:var(--ab-field-gap);min-width:0;
+  }
+  & > .ab-setting-actions > input{flex:1 1 0%;min-width:0;margin:0}
 }
-.ab-root .ab-row>.ab-ctl>:is(.ab-sel,input.ab-input:not([type=number]):not([type=time])):only-child{width:min(100%,var(--ab-field-width))}
+/* 单字段和可选操作按钮共用一列，嵌套表格、列表和多字段组合自行布局。 */
+.ab-root .ab-card .ab-row:has(
+  > .ab-ctl > .ab-setting-actions:first-child > :is(.ab-input:not(.sm,[type=number],[type=time]),.ab-textarea,.ab-sel:not(.ab-sel-compact),.ab-link-field,.ab-secret-control,.ab-schema-dynamic,.ab-schema-path,.ab-range):first-child,
+  > .ab-ctl > :is(.ab-input:not(.sm,[type=number],[type=time]),.ab-textarea,.ab-sel:not(.ab-sel-compact),.ab-secret-control,.ab-range):first-child
+):not(:has(> .ab-ctl > :not(:first-child,.ab-btn))){
+  --ab-setting-columns:minmax(0,1fr) min(52%,var(--ab-field-column));
+  display:grid;
+  grid-template-columns:var(--ab-setting-columns);
+  gap:8px 14px;
+  & > .ab-label{width:auto;min-width:0}
+  & > .ab-ctl{width:100%;min-width:0;flex-wrap:wrap}
+  & > .ab-ctl > :first-child{flex:0 0 100%;min-width:0;max-width:100%}
+  & > .ab-ctl > .ab-setting-actions{
+    display:flex;gap:var(--ab-field-gap);
+  }
+  & > .ab-ctl > .ab-setting-actions > :first-child{
+    flex:1 1 0%;min-width:0;max-width:100%;
+  }
+  /* 没有更多菜单的输入框也保留菜单槽。 */
+  & > .ab-ctl:not(:has(> .ab-setting-actions)){
+    padding-inline-end:var(--ab-field-tools);
+  }
+  @container ab-content (max-width:679px){
+    --ab-setting-columns:minmax(0,1fr);
+  }
+}
 .ab-root .ab-setting-actions>.ab-field-reset{flex:none}
 .ab-root :where(.ab-card:not(.ab-sticker-preferences)) .ab-choices{grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr))}
 .ab-root .ab-choice{min-width:0;overflow-wrap:anywhere}
@@ -190,15 +227,7 @@
 .ab-root .ab-plugin-more{position:relative}
 .ab-root .ab-plugin-more>summary{box-sizing:border-box;height:100%;min-height:38px;margin:0;border:1px solid var(--ab-hair-2);background:var(--ab-card);color:var(--ab-sub)}
 .ab-root .ab-plugin-more>.ab-reset-options{width:max-content;min-width:8rem;margin-top:4px}
-.ab-root .ab-path-settings>.ab-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:8px 18px}
-.ab-root .ab-path-settings>.ab-row>.ab-ctl,.ab-root .ab-path-settings .ab-ctl>.ab-flex,.ab-root .ab-path-settings .ab-ctl>.ab-setting-actions:only-child{width:100%}
-.ab-root .ab-path-settings .ab-ctl .ab-input{flex:1;min-width:0}
-.ab-root .ab-path-settings .ab-ctl button{flex:none}
 .ab-root .ab-path-settings .ab-muted{overflow-wrap:anywhere}
-@container ab-content (max-width:640px){
- .ab-root .ab-path-settings>.ab-row{grid-template-columns:minmax(0,1fr)}
- .ab-root .ab-path-settings .ab-ctl>.ab-flex{display:grid;grid-template-columns:minmax(0,1fr) auto}
-}
 .ab-root .ab-people-query,.ab-root .ab-people-add{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
 .ab-root .ab-people-query>.ab-input{width:100%;grid-column:1/-1}
 .ab-root .ab-people-add{border-top:1px solid var(--ab-line);padding-top:12px;margin-top:12px;grid-template-columns:minmax(0,1fr) auto auto}
@@ -217,7 +246,6 @@
 .ab-root .ab-view .ab-row>.ab-ctl>.ab-setting-actions:only-child:has(>textarea.wide){width:100%;max-width:none}
 .ab-root .ab-view .ab-row .ab-ctl textarea.wide{width:100%;min-height:5.2em}
 @container ab-content (max-width:640px){.ab-root .ab-view .ab-row:has(>.ab-ctl textarea.wide){grid-template-columns:minmax(0,1fr)}.ab-root .ab-view .ab-row:has(textarea.wide)>.ab-ctl{width:100%}}
-.ab-voice-service .ab-row:has(a[href*=volcengine]) .ab-ctl{display:grid;justify-items:end;gap:6px}
 .ab-voice-service .ab-row:has(textarea) textarea{width:100%;max-width:100%;box-sizing:border-box}
 .ab-root .ab-quantity{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;color:var(--ab-sub)}
 .ab-root .ab-quantity .ab-input{width:4.5rem}
@@ -225,7 +253,7 @@
 .ab-root .ab-range input[type=range]{min-width:0;flex:1}
 .ab-root .ab-range output,.ab-root .ab-range .val{white-space:nowrap}
 .ab-root .ab-timeline-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:8px;margin:8px 0 14px}
-.ab-root .ab-timeline-filters .ab-select{width:100%;min-width:0}
+.ab-root .ab-timeline-filters .ab-sel{width:100%;min-width:0}
 .ab-root .ab-sel-btn:has(.ab-selected-identity){height:auto;min-height:44px}
 .ab-root .ab-selected-identity{display:grid;gap:3px;min-width:0;text-align:start;white-space:normal;overflow-wrap:anywhere}
 .ab-selected-identity small{color:var(--ab-sub);font-variant-numeric:tabular-nums}
@@ -298,8 +326,6 @@
 @container ab-content (min-width:680px){
   .ab-root .ab-card.ab-schema-form>.ab-row:has(>.ab-ctl):where(:not(:has(.ab-schema-list,.ab-schema-table,.ab-schema-object))){display:grid;grid-template-columns:var(--ab-setting-columns);align-items:center;gap:14px}
   .ab-root .ab-card.ab-schema-form>.ab-row>.ab-ctl{width:100%;justify-self:stretch!important;justify-content:flex-end!important}
-  .ab-root .ab-card.ab-schema-form .ab-ctl>.ab-setting-actions:has(>input:is([type=time],[type=number])){width:auto;justify-content:flex-start;margin-inline-start:0}
-  .ab-root .ab-card.ab-schema-form .ab-setting-actions>input[type=number]{width:8rem;margin:0}
 }
 .ab-root .ab-schema-form .ab-setting-actions>input[type=time]{width:7rem;max-width:100%;flex:0 1 auto}
 .ab-root .ab-note.ab-service-ready{border-color:color-mix(in srgb,var(--ab-ok) 36%,transparent);background:color-mix(in srgb,var(--ab-ok) 8%,var(--ab-card))}
@@ -315,11 +341,6 @@
 .ab-root :is(a,button,input,textarea,select,summary):focus-visible{outline:2px solid var(--ab-sea);outline-offset:2px}
 .ab-root .ab-label small{font-size:max(12px,.85em);line-height:1.6}
 .ab-root .ab-sel-btn .chev{justify-self:end}
-@container ab-content (min-width:481px) and (max-width:679px){
-  .ab-root .ab-card.ab-schema-form>.ab-row:has(>.ab-ctl){grid-template-columns:minmax(0,1fr)!important;gap:6px}
-  .ab-root .ab-card.ab-schema-form>.ab-row>.ab-label{display:block;grid-column:1;grid-row:auto}
-  .ab-root .ab-card.ab-schema-form>.ab-row>.ab-ctl{justify-self:start!important;justify-content:flex-start!important;grid-column:1!important;grid-row:auto!important}
-}
 /* Built-in settings share a reading column and an aligned control column. */
 @container ab-content (min-width:680px){
  .ab-root .ab-form-layout .ab-card .ab-row:has(>.ab-ctl):where(:not(:has(>.ab-ctl>.ab-setting-actions>:is(.ab-schema-list,.ab-schema-table,.ab-schema-object)))){display:grid;grid-template-columns:var(--ab-setting-columns);gap:10px 14px}
@@ -331,26 +352,21 @@
 .ab-release-version{font-size: .85rem;color:var(--ab-sub);margin:6px 0 12px;font-variant-numeric:tabular-nums}
 .ab-root .ab-tool-entry > summary {
   display: grid;
-  grid-template-columns: .75rem minmax(9rem, 26%) minmax(0, 1fr);
-  align-items: baseline;
-  column-gap: .75rem;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .25rem .75rem;
   list-style: none;
 }
 .ab-tool-entry > summary::-webkit-details-marker { display: none; }
-.ab-tool-entry > summary::after { grid-area: 1 / 1; }
-.ab-tool-entry > summary > strong { grid-area: 1 / 2; }
-.ab-tool-description { grid-area: 1 / 3; font-weight: 400; color: var(--ab-sub); line-height: 1.55; }
-@container ab-content (max-width: 600px) {
-  .ab-root .ab-tool-entry > summary { grid-template-columns: .75rem minmax(0, 1fr); row-gap: .25rem; }
-  .ab-tool-description { grid-area: 2 / 2; }
+.ab-tool-entry > summary::after { grid-area: 1 / 2; }
+.ab-tool-entry > summary > strong {
+  grid-area: 1 / 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
 }
-@container ab-content (min-width:481px){
- .ab-root .ab-form-layout .ab-card .ab-row.ab-media-preference:has(>.ab-ctl){grid-template-columns:var(--ab-setting-columns);gap:4px 14px}
- .ab-root .ab-media-preference>.ab-label{display:contents}
- .ab-media-preference>.ab-label>b{grid-area:1/1;align-self:center}
- .ab-root .ab-media-preference>.ab-label>small{grid-area:2/1/auto/-1;max-width:none}
- .ab-root .ab-card .ab-media-preference>.ab-ctl{grid-area:1/2;justify-self:start!important;justify-content:flex-start!important}
-}
+.ab-tool-description { grid-area: 2 / 1 / 3 / -1; font-weight: 400; color: var(--ab-sub); line-height: 1.55; }
 .ab-root .ab-form-layout .ab-row .ab-switch.on,.ab-root .ab-schema-form .ab-row .ab-switch.on{background:color-mix(in srgb,var(--ab-sea) 72%,var(--ab-sub))}
 .ab-face-map{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,9.25rem),1fr));gap:6px;max-height:260px;overflow:auto;padding-inline-end:4px}.ab-root .ab-face-map button{min-width:0}.ab-root .ab-sticker-preferences .ab-label small{max-width:none;text-wrap:pretty}
 @container ab-content (min-width:481px) and (max-width:679px){.ab-root .ab-form-layout .ab-proactive-timing .ab-row{grid-template-columns:minmax(8rem,12rem) minmax(0,1fr);gap:12px}.ab-root .ab-form-layout .ab-proactive-timing .ab-ctl{justify-content:flex-start}}
@@ -358,7 +374,6 @@
 .ab-root .ab-mod .acts{align-items:flex-start;gap:8px}.ab-root .ab-mod .acts>.ab-btn,.ab-root .ab-mod .acts>.ab-module-actions>summary{display:inline-flex;align-items:center;min-height:32px;height:auto;margin:0;padding:5px 10px;box-sizing:border-box;font-size:var(--ab-font-sm,13px);line-height:20px}
 .ab-root .ab-schema-form .ab-ctl>.ab-setting-actions:has(>.ab-radio-options){width:100%}
 @container ab-content (max-width:420px){.ab-root .ab-radio-options:has(>:nth-child(3):last-child){grid-template-columns:1fr}}
-.ab-root .ab-card.ab-schema-form .ab-row>.ab-ctl>.ab-setting-actions:has(>textarea){flex:1 1 auto;max-width:none;width:100%}
 .ab-root .ab-command-name{display:inline-block;white-space:nowrap;font-size:inherit;color:inherit}
 .ab-root .ab-card.ab-schema-form .ab-row>.ab-ctl>.ab-setting-actions:has(>.ab-sel-compact){flex:0 1 12rem;max-width:12rem;width:100%}
 @container ab-content (max-width:480px){
@@ -366,7 +381,6 @@
  .ab-root .ab-card.ab-schema-form>.ab-row:has(.ab-sel-compact)>.ab-ctl{grid-column:2!important;grid-row:1!important;width:100%}
 }
 .ab-palette-swatch{background:var(--ab-accent-wash)}.ab-palette-swatch b{background:var(--ab-sea)}.ab-palettes button[aria-pressed=true] .ab-palette-swatch{position:relative}.ab-palettes button[aria-pressed=true] .ab-palette-swatch::after{content:"✓";position:absolute;right:6px;color:var(--ab-sea);font-weight:700}
-.ab-root .ab-path-settings .ab-row .ab-ctl .ab-flex input.ab-workspace-destination{flex:0 1 32rem;width:min(100%,32rem);max-width:32rem}
 
 .ab-database,.ab-database .ab-card{min-width:0}
 
@@ -439,7 +453,7 @@
 /* 配置项右侧常驻 ⋯ 菜单与编辑 JSON 弹窗 */
 .ab-field-more-wrap{position:relative;flex:none;display:inline-flex;align-items:center}
 .ab-field-more{
-  cursor:pointer;display:grid;place-items:center;width:30px;height:30px;padding:0;
+  cursor:pointer;display:grid;place-items:center;width:var(--ab-field-more-size);height:var(--ab-field-more-size);padding:0;
   border:1px solid var(--t-line,var(--ab-hair));border-radius:8px;
   background:transparent;color:var(--sub,var(--ab-sub));
   transition:border-color 120ms,background-color 120ms,color 120ms;

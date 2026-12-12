@@ -7,7 +7,7 @@ import {
 } from '../../../src/chat/inbound/filter/global-access.ts'
 import { isAccountEnabled } from '../../core/ui/bot-account.ts'
 import { useState } from '../../core/ui/react.ts'
-import { Btn, Card, Switch } from '../../core/ui/ui.ts'
+import { Btn, Card, Select, Switch } from '../../core/ui/ui.ts'
 
 type ListKey = 'groups' | 'privateUsers' | 'blockedUsers' | 'blockedGroups'
 interface Account {
@@ -55,20 +55,18 @@ function RuleList({ rules, setRules, accounts, platform, target }) {
       >
         <label>
           机器人
-          <select
-            className="ab-input"
-            aria-label="机器人"
+          <Select
+            ariaLabel="机器人"
             value={accountKey}
-            onChange={(e) => setAccountKey(e.target.value)}
-            data-empty={(accountKey ?? '') === '' || undefined}
-          >
-            <option value="">所有账号</option>
-            {available.map((a) => (
-              <option key={keyFor(a)} value={keyFor(a)}>
-                {[a.nickname, a.platform, a.appId || a.selfId || a.id].filter(Boolean).join(' · ')}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: '', label: '所有账号' },
+              ...available.map((a) => ({
+                value: keyFor(a),
+                label: [a.nickname, a.platform, a.appId || a.selfId || a.id].filter(Boolean).join(' · '),
+              })),
+            ]}
+            onChange={setAccountKey}
+          />
         </label>
         <label>
           {target}
@@ -217,20 +215,15 @@ export function InboundAccessPage({ st, draft, setDraft, blacklist }) {
         {blacklist && (
           <label className="ab-flex">
             配置范围
-            <select
-              className="ab-input"
-              aria-label="配置范围"
+            <Select
+              ariaLabel="配置范围"
               value={platform}
-              onChange={(e) => setPlatform(e.target.value)}
-              data-empty={(platform ?? '') === '' || undefined}
-            >
-              <option value="*">所有平台</option>
-              {platforms.map((p) => (
-                <option key={p} value={p}>
-                  {p === 'sandbox' ? '沙盒' : p}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: '*', label: '所有平台' },
+                ...platforms.map((p) => ({ value: p, label: p === 'sandbox' ? '沙盒' : p })),
+              ]}
+              onChange={setPlatform}
+            />
           </label>
         )}
       </Card>

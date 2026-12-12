@@ -1,25 +1,46 @@
 .ab-tool-entry {
-  border-top: 1px solid var(--ab-line);
   padding: 12px 0;
   min-width: 0;
 }
-.ab-tool-entry > summary {
-  cursor: pointer;
+.ab-root .ab-tool-entry > summary {
+  padding: 0;
   overflow-wrap: anywhere;
+}
+.ab-root .ab-tool-entry > summary::after {
+  margin-inline-end: 17px;
 }
 
 .ab-tool-line {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   border-top: 1px solid var(--ab-line);
 }
-.ab-tool-line > .ab-tool-entry {
-  border-top: 0;
+/* 只在按钮所在行留位，展开的参数可以用满整行。 */
+.ab-tool-line > .ab-tool-entry,
+.ab-tool-line > .ab-btn {
+  grid-area: 1 / 1;
+}
+.ab-tool-entry > summary > strong {
+  margin-inline-end: calc(3em + 24px);
+  line-height: 1.8;
 }
 .ab-tool-line > .ab-btn {
-  margin-top: 10px;
+  justify-self: end;
+  margin-top: 11px;
+  margin-inline-end: 40px;
+}
+@container ab-content (max-width: 480px) {
+  .ab-tool-entry > summary > strong {
+    margin-inline-end: 0;
+  }
+  .ab-tool-description {
+    margin-inline-end: calc(3em + 24px);
+  }
+  .ab-tool-line > .ab-btn {
+    margin-top: calc(12px + 2.2em);
+    margin-inline-end: 0;
+  }
 }
 .ab-tool-line .ab-tool-entry:not([open]) .ab-tool-description {
   display: -webkit-box;
@@ -30,6 +51,62 @@
 .ab-root .ab-tool-search {
   width: 100%;
   margin-bottom: 12px;
+}
+.ab-tool-schema {
+  margin-top: 8px;
+  border: 1px solid var(--ab-line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.ab-root .ab-content .ab-tool-schema > summary {
+  margin: 0;
+  box-sizing: border-box;
+  border-radius: 0;
+  background: var(--t-tint);
+  font-size: .9em;
+}
+.ab-tool-schema > summary span {
+  margin-inline-start: auto;
+  color: var(--ab-sub);
+  font: 600 .85em ui-monospace, Consolas, monospace;
+  letter-spacing: .06em;
+}
+.ab-tool-schema pre {
+  margin: 0;
+  padding: 14px 16px;
+  border-top: 1px solid var(--ab-line);
+  max-height: min(50vh, 32rem);
+  overflow: auto;
+  white-space: pre;
+  background: var(--t-field);
+  font: .9em/1.65 ui-monospace, Consolas, monospace;
+  color: var(--ab-ink);
+}
+.ab-tool-schema pre:focus-visible {
+  outline: 2px solid var(--ab-sea);
+  outline-offset: -2px;
+}
+.ab-view[data-page^="tool-debug:"] .ab-view-title {
+  min-width: 0;
+}
+.ab-debug-name {
+  white-space: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: bottom;
+}
+@container ab-content (max-width: 600px) {
+  .ab-debug-name {
+    display: block;
+    margin-top: 6px;
+    font-size: .58em;
+    color: var(--ab-sub);
+  }
+  .ab-debug-separator {
+    display: none;
+  }
 }
 .ab-tool-debug {
   min-width: 0;
@@ -60,9 +137,8 @@
 }
 .ab-tool-debug textarea.ab-input,
 .ab-debug-result {
-  font:
-    0.9rem/1.6 ui-monospace,
-    monospace;
+  font-size: 0.9rem;
+  line-height: 1.6;
   white-space: pre-wrap;
   word-break: break-word;
   resize: vertical;

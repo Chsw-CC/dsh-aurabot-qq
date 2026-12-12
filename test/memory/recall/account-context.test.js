@@ -59,7 +59,8 @@ test('同号用户与多机器人分别校验主人，见闻只来自同一机�
   for (const hint of read(first)) {
     assert.match(hint, /本账号群聊记录/)
     assert.match(hint, /同号频道独立记录/)
-    assert.doesNotMatch(hint, /其他账号|第二位主人|旧登录数据|其他人格数据|旧流水数据|未授权群数据/)
+    assert.match(hint, /其他人格数据/)
+    assert.doesNotMatch(hint, /其他账号|第二位主人|旧登录数据|旧流水数据|未授权群数据/)
   }
   for (const hint of read(second)) {
     assert.match(hint, /第二位主人的记录/)

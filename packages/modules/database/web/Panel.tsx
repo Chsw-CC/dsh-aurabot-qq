@@ -175,6 +175,29 @@ export function DatabasePage({ toast }: { toast(message: string, kind?: string):
         toast('字段值格式不正确', 'err')
       }
     }
+    if (authority)
+      return (
+        <div
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget)) setEdit(null)
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setEdit(null)
+          }}
+        >
+          <Select
+            autoFocus
+            ariaLabel={'编辑 ' + column}
+            width="100%"
+            value={edit.value}
+            options={rank.slice(0, table === 'user' && !row.botId ? 1 : 6).map((name, i) => ({
+              value: String(i),
+              label: i + ' · ' + name,
+            }))}
+            onChange={(value) => void save(value)}
+          />
+        </div>
+      )
     const editor = {
       autoFocus: true,
       'aria-busy': busy,
@@ -183,32 +206,18 @@ export function DatabasePage({ toast }: { toast(message: string, kind?: string):
       'aria-label': '编辑 ' + column,
       value: edit.value,
       'data-empty': !edit.value || undefined,
-      onKeyDown: (e: React.KeyboardEvent<HTMLInputElement | HTMLSelectElement>) => {
+      onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => {
         if (e.key === 'Escape') {
           e.preventDefault()
           cancelBlur.current = true
           setEdit(null)
         }
-        if (e.key === 'Enter' && !authority && !e.nativeEvent.isComposing) {
+        if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
           e.preventDefault()
           void save(edit.value)
         }
       },
     }
-    if (authority)
-      return (
-        <select
-          {...editor}
-          onBlur={() => setEdit(null)}
-          onChange={(e) => void save(e.target.value)}
-        >
-          {rank.slice(0, table === 'user' && !row.botId ? 1 : 6).map((r, i) => (
-            <option key={i} value={String(i)}>
-              {i + ' · ' + r}
-            </option>
-          ))}
-        </select>
-      )
     return (
       <input
         {...editor}

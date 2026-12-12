@@ -1,5 +1,4 @@
 import { authorizedGroup, receivesGroupMemory } from '../../../../src/chat/memory-sharing.ts'
-import { personaNow } from '../../../../src/persona/personas.ts'
 import { isOwnerRoom, ownersForRoom } from '../../../../src/core/config/owners.ts'
 import { isPrivateRoom, isSharedRoom, roomOf } from '../../../../src/core/bot/room.ts'
 import { join } from 'node:path'
@@ -224,8 +223,9 @@ export function createRecall(deps: Record<string, any>) {
         receivesShared &&
         source &&
         item.scope === 'group' &&
-        item.personaId &&
-        item.personaId === personaNow(cfg) &&
+        room &&
+        source.platform === room.platform &&
+        source.botId === room.botId &&
         item.selfId &&
         item.selfId === deps.accountSelfId?.(source.botId, source.platform) &&
         authorizedGroup(cfg, source.platform, source.botId, source.id)

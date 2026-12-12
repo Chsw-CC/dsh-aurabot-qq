@@ -15,9 +15,9 @@ import { createConversationArchive } from '../recall.ts'
 import { createChatLog } from './chatlog.ts'
 import { bindDatabaseStore } from '../../../../src/core/store/database-binding.ts'
 import { openEvidenceStore } from '../../../../src/core/store/evidence.ts'
-import { journalSnapshot, messageLogOf } from '../../../../src/core/store/messages.ts'
+import { accountJournal, messageLogOf } from '../../../../src/core/store/messages.ts'
 
-import { personaNow } from '../../../../src/persona/personas.ts'
+import { personaDataRoots, listPersonas } from '../../../../src/persona/personas.ts'
 
 let forgetRevision = 0
 
@@ -35,18 +35,18 @@ export function createTimeline({
 }) {
   const { isBeforeMemoryReset, memoryCutoffs, chatDir, chatMemoryCutoff } = store
 
-  const ownerOf = (pid?: string) =>
-    chatDir(pid) === dataDir('chatlog') ? '' : (pid ?? personaNow(getConfig()))
-  function openLog(pid?: string) {
+  async function openLog() {
     const db = database()
     if (!db) throw Error('数据库服务未启用')
-    const directory = chatDir(pid)
-    const owner = ownerOf(pid)
-    return messageLogOf(db, owner, directory)
+    await messageLogOf(db, '', chatDir())
+    return accountJournal(db)!
   }
   const archives = new Map<string, ReturnType<typeof createConversationArchive>>()
   const evidence = bindDatabaseStore(database, (db) =>
-    openEvidenceStore(db, dataDir('conversation-context')),
+    openEvidenceStore(db, dataDir('conversation-context'), () => [
+      ...personaDataRoots(getConfig()).map(({ id }) => id),
+      ...listPersonas().map(({ id }) => id),
+    ]),
   )
   let closed = false
 
@@ -89,7 +89,7 @@ export function createTimeline({
         (!r.query || matchesMemoryKeyword(message.text, r.query)),
     )
 
-  const conversationArchive = (namespace = String(getConfig().persona?.current || 'default')) => {
+  const conversationArchive = (namespace = 'account:' + (logIdentity?.()?.selfId || '')) => {
     if (closed) throw Error('Conversation timeline closed')
     if (!archives.has(namespace))
       archives.set(
@@ -100,7 +100,7 @@ export function createTimeline({
           store: evidence,
           visible: conversationVisible,
           visibleKey: () =>
-            conversationRules().length + '|' + JSON.stringify(memoryCutoffs(namespace)),
+            conversationRules().length + '|' + JSON.stringify(memoryCutoffs()),
         }),
       )
     return archives.get(namespace)
@@ -125,7 +125,7 @@ export function createTimeline({
             (isSharedRoom(row.chatId) && row.uid === rule.qq)) &&
           (!rule.query || matchesMemoryKeyword(row.text, rule.query)),
       )?.at,
-    snapshot: (pid) => journalSnapshot(database(), ownerOf(pid)),
+    snapshot: () => accountJournal(database()),
     logIdentity,
     getConfig,
     log,
@@ -133,7 +133,6 @@ export function createTimeline({
     saidElsewhere,
     proactiveLogAt,
     isBeforeMemoryReset,
-    chatDir,
     chatMemoryCutoff,
     cleaningFor,
   })

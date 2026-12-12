@@ -1,6 +1,6 @@
 :root { --fg:var(--ab-ink); --dim:var(--ab-sub); --bg:var(--ab-bg); --card:var(--ab-card); --line:var(--ab-hair); --accent:var(--ab-sea) }
 * { box-sizing:border-box }
-body { margin:0; height:100vh; height:100dvh; display:flex; flex-direction:column; font:14px/1.55 system-ui,"Segoe UI","Microsoft YaHei UI",sans-serif; background:var(--bg); color:var(--fg) }
+body { margin:0; height:100vh; height:100dvh; display:flex; flex-direction:column; font-size:14px; line-height:1.55; background:var(--bg); color:var(--fg) }
 .im-shell { flex:1; min-height:0; display:grid; grid-template-columns:240px minmax(0,1fr); height:100%; overflow:hidden }
 .im-sidebar { display:flex; flex-direction:column; min-height:0; border-right:1px solid var(--line); background:var(--card) }
 .im-sidebar-head { flex:none; display:flex; align-items:baseline; justify-content:space-between; gap:8px; padding:14px 14px 12px; border-bottom:1px solid var(--line) }

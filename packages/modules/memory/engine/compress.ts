@@ -459,8 +459,13 @@ export function createCompression(deps: Record<string, any>) {
       tags: ['长期印象'],
       importance: 0.85,
       source: 'abstract',
-      ...(group && live[0]?.selfId && live[0]?.personaId
-        ? { selfId: live[0].selfId, personaId: live[0].personaId }
+      ...(group && live[0]?.selfId
+        ? {
+            selfId: live[0].selfId,
+            personaId: live.every((m) => m.personaId === live[0].personaId)
+              ? live[0].personaId
+              : undefined,
+          }
         : {}),
       chatId: String(cluster.chatId || ''),
       at: now,

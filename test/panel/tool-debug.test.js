@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { loadPanel, find, text } from '../helpers/panel-render.js'
+import { loadPanel, find, findAll, text } from '../helpers/panel-render.js'
 import { toolInputError } from '../../src/tools/input-check.ts'
 
 const input = {
@@ -45,6 +45,26 @@ test('概览工具目录可搜索并进入指定实例，读取目录不执行�
   await button(tree, '调试').props.onClick()
   assert.equal(dest, 'tool-debug:overview:weather@copy:aura-tool-forecast')
   assert.ok(p.calls.every((c) => c.method === 'GET'))
+})
+
+test('概览只预览五项，查看全部跳转到管理功能的 AI 工具标签', async () => {
+  const p = loadPanel(['ManageTools'])
+  const tools = Array.from({ length: 7 }, (_, i) => ({ ...tool, name: 'forecast-' + i }))
+  p.setReply({ ok: true, tools })
+  const routes = []
+  const render = (origin = 'overview') =>
+    p.render('ManageTools', { st: {}, mods: [], origin, go: (...args) => routes.push(args) }).tree
+  const rows = (tree) => findAll(tree, (n) => n.props?.className === 'ab-tool-line')
+  render()
+  await tick()
+  const preview = render()
+  assert.equal(rows(preview).length, 5)
+  button(preview, '查看全部 7 个工具').props.onClick()
+  assert.deepEqual(routes, [['manage', 'ab-manage-tools']])
+  assert.equal(rows(render()).length, 5)
+  const full = render('manage')
+  assert.equal(rows(full).length, 7)
+  assert.equal(button(full, '查看全部 7 个工具'), null)
 })
 
 test('调试页按会话判断可用性并能返回来源', async () => {

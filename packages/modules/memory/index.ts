@@ -149,6 +149,29 @@ export async function apply(ctx, config) {
           `${scopedBot.platform}-${scopedBot.botId}`.replace(/[^a-zA-Z0-9._-]+/g, '_'),
         )
       : join(baseRoot, 'person-cards')
+    // 聊天流水由所有引擎共享，整理、回忆和主动遗忘都只能操作本账号的数据。
+    const account = () => ({
+      ...scopedBot,
+      selfId: ctx.bots?.get?.(scopedBot.botId, scopedBot.platform)?.selfId,
+    })
+    const accountHub =
+      scopedBot && hub
+        ? Object.create(hub, {
+            chatLogOf: { value: (day) => hub.chatLogOf?.(day, account()) || [] },
+            chatLogDays: { value: () => hub.chatLogDays?.(account()) || [] },
+            deleteChatLog: { value: (day) => hub.deleteChatLog(day, account()) },
+            forgetChatLog: {
+              value: (id, query, room) =>
+                hub.forgetChatLog?.(
+                  id,
+                  query,
+                  room || roomKey({ ...scopedBot, type: 'private', id: String(id) }),
+                ),
+            },
+            memoryResetAt: { value: (id) => hub.memoryResetAt?.(id, scopedBot) || 0 },
+            resetPersonChat: { value: (id) => hub.resetPersonChat(id, scopedBot) },
+          })
+        : hub
     const engine = createMemoryStore({
       storage,
       dsh: ctx.harness,
@@ -157,7 +180,7 @@ export async function apply(ctx, config) {
         ...ctx.root.config,
         memory: { ...ctx.root.config.memory, ...readMemConfig() },
       }),
-      hub,
+      hub: accountHub,
       log: ctx.logger,
       fetchImpl: undefined,
       setConfig: ctx.root.update,
@@ -296,6 +319,7 @@ export async function apply(ctx, config) {
       key,
       platform,
       botId,
+      isDefault: resolveBotRef(defaultBotRef())?.key === key,
       stats: storeFor({ platform, botId }).stats(),
     }))
   }
@@ -307,9 +331,6 @@ export async function apply(ctx, config) {
     return storeFor(bot ?? options?.bot).setNoMemory(qq, enabled, options)
   }
 
-  async function closePersona(pid) {
-    await supervisor.forgetPersona(pid)
-  }
   async function closeBot(bot: BotRef, { purge = false }: { purge?: boolean } = {}) {
     const ref = resolveBotRef(bot)
     if (!ref) return
@@ -354,7 +375,6 @@ export async function apply(ctx, config) {
     tick: tickAll,
     handleCommand,
     setNoMemory,
-    closePersona,
     closeBot,
   }
   const memory: MemoryStore = new Proxy({} as MemoryStore, {

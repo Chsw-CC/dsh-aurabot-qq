@@ -81,6 +81,7 @@ export function createTurnEvents({
     turnState.set(key, st)
     function recordReceipt(id: string) {
       const namespace = st.archiveNamespace
+      const persona = st.archivePersona
       const contextAt = st.archiveContextAt
       const enabled =
         namespace &&
@@ -93,6 +94,8 @@ export function createTurnEvents({
           try {
             await conversationArchive(namespace).append(chatId, {
               role: 'assistant',
+              personaId: persona?.id,
+              personaName: persona?.name,
               text: receipt.sent,
               id: key + ':' + id,
               contextAt,
@@ -361,6 +364,8 @@ export function createTurnEvents({
       const recordFinal = recordReceipt('turn:' + d.turn)
       if (st.pendingArchiveNamespace) {
         st.archiveNamespace = st.pendingArchiveNamespace
+        st.archivePersona = st.pendingArchivePersona
+        st.pendingArchivePersona = undefined
         st.pendingArchiveNamespace = ''
         st.archiveContextAt = st.pendingArchiveContextAt
         st.pendingArchiveContextAt = 0

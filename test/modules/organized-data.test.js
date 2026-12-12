@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os'
 import { cleanupDir } from '../helpers/cleanup.js'
 import { prepareStorage } from '../../src/core/store/layout.ts'
 import { readSettings, writeSettings } from '../../src/core/config/state/files.ts'
+import { commitConfig, configRevision, loadConfig } from '../../src/core/config/state/persist.ts'
 import {
   createBackup,
   stageRestore,
@@ -29,6 +30,31 @@ test('七条连发只进入当前轮；此前同文的独立消息仍可补看',
   const ids = new Set(current.map((m) => m.id))
   assert.deepEqual(historyBeforeTurn(current, ids), [])
   assert.deepEqual(historyBeforeTurn([...current].reverse().concat(old), ids), [old])
+})
+
+test('首次保存默认配置保留对象和版本，后续修改只拒绝真实的同字段冲突', (t) => {
+  const previous = process.env.AURABOT_DATA_DIR
+  process.env.AURABOT_DATA_DIR = tempV2Dir(join(tmpdir(), 'aurabot-first-save-'))
+  t.after(() => {
+    if (previous === undefined) delete process.env.AURABOT_DATA_DIR
+    else process.env.AURABOT_DATA_DIR = previous
+  })
+  prepareStorage()
+  const initial = loadConfig()
+  const revision = configRevision()
+  const saved = commitConfig({ ...initial }, initial)
+  assert.equal(saved, initial)
+  assert.equal(configRevision(), revision)
+  assert.equal(readSettings().ownerName, initial.ownerName)
+
+  const other = loadConfig()
+  const updated = commitConfig({ ...saved, ownerName: '脚本' }, saved)
+  assert.equal(configRevision(), revision + 1)
+  assert.equal(readSettings().ownerName, '脚本')
+  assert.throws(() => commitConfig({ ...other, ownerName: '另一位' }, other), /刷新/)
+  const merged = commitConfig({ ...other, bridge: { ...other.bridge, http: true } }, other)
+  assert.equal(merged.ownerName, updated.ownerName)
+  assert.equal(readSettings().bridge.http, true)
 })
 
 test('旧目录迁移、独立插件写入、并发编辑和备份恢复', async (t) => {

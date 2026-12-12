@@ -15,7 +15,7 @@
 .ab-welcome-appearance .ab-migrate { display: grid; gap: 16px; padding: 8px 20px; line-height: 1.6; overflow-wrap: anywhere; }
 .ab-migrate p { margin: 4px 0; }
 .ab-migrate small { font-size: 13px; color: var(--ab-sub); }
-.ab-migrate select.ab-input { display: block; width: 100%; margin-top: 4px; }
+.ab-migrate .ab-sel { display: block; min-width: 0; width: 100%; margin-top: 4px; }
 .ab-v1 .ab-migrate { gap: 10px; display: flex; flex-direction: column; min-height: 0; }
 .ab-v1 .ab-migrate > * { flex: none; }
 .ab-v1 .ab-v1-choice { font: inherit; color: inherit; background: transparent; border: 1px solid var(--hair2); border-radius: 12px; padding: 11px 14px; text-align: left; cursor: pointer; }

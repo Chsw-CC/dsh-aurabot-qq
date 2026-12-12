@@ -3,7 +3,6 @@ import { dirname, join } from 'node:path'
 import { dataDir, ensureDir } from '../../../../src/core/store/index.ts'
 import { organized, storageRoot } from '../../../../src/core/store/layout.ts'
 import { scopeOfRoom } from '../../../../src/core/bot/room.ts'
-import { personaDataRoots } from '../../../../src/persona/personas.ts'
 import { sessionKey } from '../context/context.ts'
 import { createSessionStore } from '../store/sessions.ts'
 
@@ -61,46 +60,44 @@ export async function migrateSessionTitles(dsh, getConfig, log) {
     }
   }
   const store = createSessionStore({ getConfig })
-  for (const { id } of personaDataRoots(getConfig())) {
-    for (const [chatId, entry] of Object.entries(store.map(id).chats)) {
-      const platform = entry.account?.platform || scopeOfRoom(chatId)?.platform
-      if (!/^QQ(?= [私群·])/.test(entry.title || '')) continue
-      const prefix = platform || (chatId.startsWith('system:') ? '后台' : '')
-      if (!prefix || prefix === 'QQ') continue
-      const title = entry.title.replace(/^QQ/, () => prefix)
-      try {
-        for (const sid of mappedIds(entry)) {
-          const registered = visible.get(sessionKey(sid))
-          if (!registered) continue
-          const titleService = dsh.get('sessionTitle')
-          if (titleService?.get && controller.resolveAgent) {
-            const { agent } = await controller.resolveAgent(registered)
-            const current = agent?.session && titleService.get(agent.session)?.title
-            if (
-              current &&
-              current.replace(/（调试）$/, '') !== entry.title.replace(/（调试）$/, '')
-            )
-              continue
-          }
-          const base = title.replace(/（调试）$/, '')
-          const debug =
-            entry.sessions?.debug === sid || (sid === entry.sessionId && entry.mode === 'debug')
-          await controller.rename({
-            sessionId: registered,
-            title: base + (debug ? '（调试）' : ''),
-          })
+  for (const [chatId, entry] of Object.entries(store.map().chats)) {
+    const platform = entry.account?.platform || scopeOfRoom(chatId)?.platform
+    if (!/^QQ(?= [私群·])/.test(entry.title || '')) continue
+    const prefix = platform || (chatId.startsWith('system:') ? '后台' : '')
+    if (!prefix || prefix === 'QQ') continue
+    const title = entry.title.replace(/^QQ/, () => prefix)
+    try {
+      for (const sid of mappedIds(entry)) {
+        const registered = visible.get(sessionKey(sid))
+        if (!registered) continue
+        const titleService = dsh.get('sessionTitle')
+        if (titleService?.get && controller.resolveAgent) {
+          const { agent } = await controller.resolveAgent(registered)
+          const current = agent?.session && titleService.get(agent.session)?.title
+          if (
+            current &&
+            current.replace(/（调试）$/, '') !== entry.title.replace(/（调试）$/, '')
+          )
+            continue
         }
-        const latest = store.map(id)
-        if (
-          latest.chats[chatId]?.sessionId === entry.sessionId &&
-          latest.chats[chatId]?.title === entry.title
-        ) {
-          latest.chats[chatId].title = title
-          store.saveMap(latest, id)
-        }
-      } catch (error) {
-        log.warn('迁移 Harness 会话标题失败：' + error.message)
+        const base = title.replace(/（调试）$/, '')
+        const debug =
+          entry.sessions?.debug === sid || (sid === entry.sessionId && entry.mode === 'debug')
+        await controller.rename({
+          sessionId: registered,
+          title: base + (debug ? '（调试）' : ''),
+        })
       }
+      const latest = store.map()
+      if (
+        latest.chats[chatId]?.sessionId === entry.sessionId &&
+        latest.chats[chatId]?.title === entry.title
+      ) {
+        latest.chats[chatId].title = title
+        store.saveMap(latest)
+      }
+    } catch (error) {
+      log.warn('迁移 Harness 会话标题失败：' + error.message)
     }
   }
 }

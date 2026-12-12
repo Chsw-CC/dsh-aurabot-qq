@@ -848,7 +848,7 @@ test('面板一键清理按 QQ 隔离，旧流水不再读入，下一条私聊�
     )
     const cutoff = api.hub.memoryResetAt(ALICE)
     assert.equal(
-      JSON.parse(readFileSync(dataPath('sessions.json'), 'utf8')).memoryCutoffs[ALICE],
+      JSON.parse(readFileSync(dataPath('sessions.json'), 'utf8')).memoryCutoffs[chatId],
       cutoff,
     )
     await api.hub.logChat(chatId, '用户', '清理后新消息', ALICE, { at: cutoff + 1000 })

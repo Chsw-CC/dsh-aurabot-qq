@@ -39,17 +39,21 @@ export function roomMemory(
     })
     return db
   })
+  // room 包含平台和机器人账号。旧表中的 persona 仅记录写入来源。
+  const scope = ({ room, user }: Where) => ({ room, user })
   async function recall(w: Where, query: string, limit: number) {
     if (closed || !enabled() || limit <= 0) return []
     const db = await store()
     if (!db) return []
-    const facts = await db.get('room_fact', w, {
+    const facts = await db.get('room_fact', scope(w), {
       sort: { changed: 'desc' },
       limit: 250,
       fields: ['id', 'text', 'changed'],
     })
     const words = new Set(tokenize(query))
-    const scores = facts.map((fact) => {
+    const unique = new Map<string, Fact>()
+    for (const fact of facts) if (!unique.has(fact.id)) unique.set(fact.id, fact)
+    const scores = [...unique.values()].map((fact) => {
       const tokens = new Set(tokenize(fact.text))
       const overlap = [...words].filter((t) => tokens.has(t)).length
       return { fact, score: overlap / Math.sqrt(Math.max(1, tokens.size * words.size)) }
@@ -67,14 +71,14 @@ export function roomMemory(
     const db = await store()
     if (!db) throw Error('数据库服务未启用')
     await db.withTransaction(async (tx) => {
+      await tx.remove('room_fact', { ...scope(w), id })
       await tx.upsert('room_fact', [{ ...w, id, text: value, changed: Date.now() }])
-      const excess = await tx.get('room_fact', w, {
+      const saved = await tx.get('room_fact', scope(w), {
         sort: { changed: 'desc', id: 'asc' },
-        offset: 250,
-        limit: 2147483647,
         fields: ['id'],
       })
-      if (excess.length) await tx.remove('room_fact', { ...w, id: excess.map((row) => row.id) })
+      const excess = [...new Set(saved.map((row) => row.id))].slice(250)
+      if (excess.length) await tx.remove('room_fact', { ...scope(w), id: excess })
     })
     return { ok: true, id }
   }
@@ -84,7 +88,7 @@ export function roomMemory(
       {
         name: 'memory_remember',
         description:
-          '在当前人物和聊天中记住用户明确表达的长期事实或偏好。不要存密码、猜测和临时请求。',
+          '在当前机器人账号的本次聊天中记住用户明确表达的长期事实或偏好。不要存密码、猜测和临时请求。',
         parameters: {
           type: 'object',
           properties: { text: { type: 'string' } },
@@ -94,7 +98,7 @@ export function roomMemory(
       },
       {
         name: 'memory_recall',
-        description: '按关键词回忆当前用户在本聊天与这个人格留下的事实。',
+        description: '按关键词回忆当前用户在本聊天中留下的事实。',
         parameters: {
           type: 'object',
           properties: { query: { type: 'string' } },
@@ -109,8 +113,8 @@ export function roomMemory(
         execute: async ({ id }) => {
           const db = !closed && enabled() && (await store())
           if (!db) throw Error('数据库服务未启用')
-          const result = await db.remove('room_fact', { ...w, id: String(id) })
-          return { removed: result.removed === 1 }
+          const result = await db.remove('room_fact', { ...scope(w), id: String(id) })
+          return { removed: result.removed > 0 }
         },
       },
     ]

@@ -363,7 +363,6 @@ function Song({ st, draft: rootDraft, setDraft: saveDraft, toast, go }) {
             >
               <Select
                 value={draft.song.pypiMirror || 'auto'}
-                width={220}
                 onChange={(v) => setDraft(setPath(draft, 'song.pypiMirror', v))}
                 options={[
                   { value: 'auto', label: '自动（推荐）' },

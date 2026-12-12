@@ -14,8 +14,7 @@ export interface SessionQueryDeps {
   isBusy: (chatId: string) => boolean
   running: any
   systemStarting: any
-  map: (persona?: string) => any
-  personaDataRoots: (cfg: any) => Array<{ id: string }>
+  map: () => any
   scope?: { platform: string; botId: string }
   bot?: () => { selfId?: string }
 }
@@ -34,7 +33,6 @@ export function createSessionQuery(deps: SessionQueryDeps) {
     running,
     systemStarting,
     map,
-    personaDataRoots,
     scope,
   } = deps
 
@@ -53,15 +51,16 @@ export function createSessionQuery(deps: SessionQueryDeps) {
   }
 
   function findSession(key: string): { chatId: string; persona: string } | null {
-    for (const { id } of personaDataRoots(getConfig())) {
-      try {
-        for (const [chatId, entry] of Object.entries(map(id).chats || {})) {
-          if (!ownRoom(chatId, entry) || !mappedIds(entry).some((sid) => sessionKey(sid) === key))
-            continue
-          sessionPersona.set(key, id)
-          return { chatId, persona: id }
-        }
-      } catch {}
+    for (const [chatId, entry] of Object.entries<any>(map().chats || {})) {
+      if (!ownRoom(chatId, entry) || !mappedIds(entry).some((sid) => sessionKey(sid) === key))
+        continue
+      const mode = Object.keys(entry.sessions || {}).find(
+        (m) => sessionKey(entry.sessions[m]) === key,
+      )
+      const persona =
+        entry.personas?.[mode]?.id || entry.personaId || getConfig().persona?.current || ''
+      sessionPersona.set(key, persona)
+      return { chatId, persona }
     }
     return null
   }
@@ -105,8 +104,8 @@ export function createSessionQuery(deps: SessionQueryDeps) {
     const uid = String(st?.directRequester?.uid || '')
     return Boolean(
       uid &&
-        st?.senders.has(uid) &&
-        isOwner(getConfig(), uid, { chatId: chatOfSession(sessionId) }),
+      st?.senders.has(uid) &&
+      isOwner(getConfig(), uid, { chatId: chatOfSession(sessionId) }),
     )
   }
 

@@ -32,29 +32,27 @@ function Connect({ st, draft, setDraft, toast, reload }) {
           label="把现有文件搬过去"
           hint="选一个空文件夹。原路径会链接到新位置，会话可以继续使用。聊天记录和记忆保存在 .dsh 中。请等正在运行的命令结束后再搬移。"
         >
-          <div className="ab-flex">
-            <input
-              className="ab-input ab-workspace-destination"
-              value={moveTo}
-              placeholder="D:\Aurabot\chats"
-              onChange={(e) => setMoveTo(e.target.value)}
-              data-empty={(moveTo ?? '') === '' || undefined}
-            />
-            <Btn
-              small
-              disabled={!moveTo.trim()}
-              onClick={async () => {
-                const r = await post('/workspace/move', { to: moveTo.trim() })
-                toast(r.message, r.ok ? 'ok' : 'err')
-                if (r.ok) {
-                  setMoveTo('')
-                  reload()
-                }
-              }}
-            >
-              搬过去
-            </Btn>
-          </div>
+          <input
+            className="ab-input"
+            value={moveTo}
+            placeholder="D:\Aurabot\chats"
+            onChange={(e) => setMoveTo(e.target.value)}
+            data-empty={(moveTo ?? '') === '' || undefined}
+          />
+          <Btn
+            small
+            disabled={!moveTo.trim()}
+            onClick={async () => {
+              const r = await post('/workspace/move', { to: moveTo.trim() })
+              toast(r.message, r.ok ? 'ok' : 'err')
+              if (r.ok) {
+                setMoveTo('')
+                reload()
+              }
+            }}
+          >
+            搬过去
+          </Btn>
         </Row>
       </Card>
     </div>

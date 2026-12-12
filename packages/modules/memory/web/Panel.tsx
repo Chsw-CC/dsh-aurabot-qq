@@ -2,7 +2,7 @@ import styles from './panel.css'
 import React from '../../../../client/core/ui/react.ts'
 import { confirmAction } from '../../../../client/core/ui/dialog.ts'
 import { useState, useEffect, useRef, Fragment } from '../../../../client/core/ui/react.ts'
-import { usePersonApi } from './person-api.ts'
+import { MemoryAccounts, usePersonApi } from './person-api.ts'
 import { setPath, timeAgo } from '../../../../client/core/ui/format.ts'
 import {
   MEMORY_PAGE_SIZE,
@@ -44,7 +44,7 @@ function MemoryTab({ memoryView, setMemoryView, st, draft, setDraft, toast }) {
       {view === 'sharing' ? (
         <Card
           title="跨会话记忆"
-          desc="同一个机器人账号和人格可以回忆最近 24 小时的授权群消息。每个聊天仍保留独立的会话记录。"
+          desc="同一个机器人账号可以回忆最近 24 小时的授权群消息。每个聊天仍保留独立的会话记录。"
         >
           <Row label="共享范围">
             {f.choices('memory.sharing', [
@@ -83,6 +83,7 @@ function MemoryTab({ memoryView, setMemoryView, st, draft, setDraft, toast }) {
 }
 
 function MemoryPage({ st, draft, setDraft, toast }) {
+  const accounts = React.useContext(MemoryAccounts)
   const { get, post } = usePersonApi()
   const f = useField(draft, setDraft)
   const [mem, setMem] = useState(null)
@@ -219,14 +220,9 @@ function MemoryPage({ st, draft, setDraft, toast }) {
         right={f.sw('memory.enabled')}
         desc="长期记忆：ta聊天时自己记的、每天从聊天里整理出来的、写过的空间日记、你手动加的。每一轮回复前，ta会按对方正在说的话翻出最相关的几条。"
       >
-        {st.persona && !st.persona.claimPending ? (
-          <p className="ab-muted ab-small" style={{ marginTop: 0 }}>
-            {'这里是「' +
-              (((st.personas || []).find((p) => p.id === st.persona.current) || {}).name ||
-                st.persona.current) +
-              '」的记忆。每个人格的记忆分开存，切换人格后这里显示新人格的。'}
-          </p>
-        ) : null}
+        <p className="ab-muted ab-small" style={{ marginTop: 0 }}>
+          记忆和会话记录跟随机器人账号。切换或删除人格后，原来的聊天仍能继续。
+        </p>
         <div className="ab-grid ab-memory-stats" style={{ marginBottom: 12 }}>
           <div className="ab-card ab-stat">
             <div className="n">{stats ? stats.count : '–'}</div>
@@ -598,7 +594,6 @@ function MemoryPage({ st, draft, setDraft, toast }) {
                       { value: 'ollama', label: '本地 Ollama' },
                       { value: 'custom', label: '其他兼容服务' },
                     ],
-                    { width: 220 },
                   )}
                   <Btn
                     small
@@ -928,7 +923,7 @@ function MemoryPage({ st, draft, setDraft, toast }) {
       </Fold>
       <RecallLog />
       <MemoryImport toast={toast} onDone={() => load()} />
-      <MemoryInherit st={st} toast={toast} onDone={() => load()} />
+      <MemoryInherit accounts={accounts} toast={toast} onDone={() => load()} />
     </div>
   )
 }
@@ -1043,15 +1038,15 @@ function MemoryImport({ toast, onDone }) {
 
 const INHERIT_OPS = { keep: '原样', rewrite: '改写', drop: '丢掉', missing: '模型没处理' }
 
-function MemoryInherit({ st, toast, onDone }) {
+function MemoryInherit({ toast, onDone, accounts }) {
   const { post } = usePersonApi()
-  const current = st.persona?.current || st.config?.persona?.current
-  const others = (st.personas || []).filter((p) => p.id !== current)
-  const [from, setFrom] = useState(others[0]?.id || '')
+  const { bots, current } = accounts
+  const others = bots.filter((b) => b.key !== current)
+  const [from, setFrom] = useState(others[0]?.key || '')
   const [busy, setBusy] = useState(false)
   const [job, setJob] = useState(null)
   const [preview, setPreview] = useState(null)
-  if (!others.length || st.persona?.claimPending) return null
+  if (!others.length || !current) return null
   const run = async (plan, start, acc, token) => {
     for (let i = start; i < plan.batches.length; i++) {
       const b = plan.batches[i]
@@ -1074,7 +1069,7 @@ function MemoryInherit({ st, toast, onDone }) {
   }
   const start = async () => {
     setBusy(true)
-    const plan = await post('/memory/inherit/plan', { from })
+    const plan = await post('/memory/inherit/plan', { from, to: current })
     setBusy(false)
     if (!plan.ok) return toast(plan.message, 'err')
     const cost = plan.calls
@@ -1127,23 +1122,17 @@ function MemoryInherit({ st, toast, onDone }) {
   }
   return (
     <Card
-      title="从其他人格导入"
-      desc="把另一个人格的记忆继承过来，当成现在这个人格自己的经历、关系和约定。模型会逐条把指代旧人格的说法改成现在这个人格自己，丢掉旧人格自己的设定（名字、口癖这些）；你勾选以后再存进记忆库。旧人格的记忆不会被改动。"
+      title="从其他机器人导入"
+      desc="将另一个机器人账号的记忆导入当前账号。预览后再勾选保存，来源账号的记忆保持不变。"
     >
       <div className="ab-flex">
-        <select
-          className="ab-select"
-          aria-label="从哪个人格导入"
+        <Select
+          ariaLabel="从哪个机器人导入"
           value={from}
           disabled={!!job}
-          onChange={(e) => setFrom(e.target.value)}
-        >
-          {others.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
+          options={others.map((b) => ({ value: b.key, label: b.platform + ' · ' + b.botId }))}
+          onChange={setFrom}
+        />
         <Btn small kind="primary" disabled={busy || !!job || !from} onClick={start}>
           {busy ? (
             <Fragment>
@@ -1151,7 +1140,7 @@ function MemoryInherit({ st, toast, onDone }) {
               {' 正在计算…'}
             </Fragment>
           ) : (
-            '从这个人格导入'
+            '从这个机器人导入'
           )}
         </Btn>
       </div>

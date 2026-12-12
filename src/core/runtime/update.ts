@@ -26,8 +26,7 @@ export function compareVersions(a: string, b: string) {
   return x.length - y.length
 }
 
-export const wantsUnstable = (choice: unknown, version: string) =>
-  typeof choice === 'boolean' ? choice : version.split('+')[0].includes('-')
+const isPrerelease = (version: string) => version.split('+')[0].includes('-')
 
 interface Options {
   pkg: { name: string; version: string }
@@ -50,7 +49,7 @@ export function createUpdateChecker({
   pkg,
   log,
   fetchImpl = fetch,
-  unstable = () => null,
+  unstable,
 }: Options) {
   const cache = new Map<boolean, { until: number; value: Promise<Release> }>()
   async function lookup(preview: boolean): Promise<Release> {
@@ -84,7 +83,7 @@ export function createUpdateChecker({
       if (!version) return { ...result, ok: true, message: 'GitHub 暂无可用版本' }
       let latest = version
       // v2 可能已在开发下一个预览版，正式渠道只接受已发布的 V2 正式标签。
-      if (!preview && wantsUnstable(null, version)) {
+      if (!preview && isPrerelease(version)) {
         const response = await fetchImpl(
           'https://api.github.com/repos/' + repo + '/releases?per_page=100',
           { signal, headers: { 'Cache-Control': 'no-cache' } },
@@ -140,7 +139,7 @@ export function createUpdateChecker({
     }
   }
   return async function check({ force = false } = {}) {
-    const preview = wantsUnstable(unstable(), pkg.version)
+    const preview = unstable?.() === true
     const old = cache.get(preview)
     if (old && (old.until === Infinity || (!force && old.until > Date.now()))) return old.value
     const entry = { until: Infinity, value: lookup(preview) }

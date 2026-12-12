@@ -139,14 +139,14 @@ export function filesOf(dir, base = dir, out = []) {
   return out
 }
 
-export function stampOf(dir) {
+export function stampOf(dir, files?: Map<string, string>) {
   const hash = createHash('sha256')
   for (const f of filesOf(dir).sort()) {
     try {
       const stat = statSync(join(dir, f), { bigint: true })
-      hash.update(
-        JSON.stringify([f, String(stat.mtimeNs), String(stat.ctimeNs), String(stat.size)]),
-      )
+      const value = JSON.stringify([f, String(stat.mtimeNs), String(stat.ctimeNs), String(stat.size)])
+      hash.update(value)
+      files?.set(join(dir, f), value)
     } catch {
       hash.update(JSON.stringify([f, null]))
     }
@@ -154,16 +154,18 @@ export function stampOf(dir) {
   return hash.digest('hex')
 }
 
-export function stampOfTarget(u) {
+export function stampOfTarget(u, files?: Map<string, string>) {
   if (!u) return ''
   if (u.single) {
     try {
-      return String(statSync(u.file, { bigint: true }).ctimeNs)
+      const stamp = String(statSync(u.file, { bigint: true }).ctimeNs)
+      files?.set(u.file, stamp)
+      return stamp
     } catch {
       return ''
     }
   }
-  return stampOf(u.dir)
+  return stampOf(u.dir, files)
 }
 
 export const entryOf = (dir) => entryOfManifest(dir)

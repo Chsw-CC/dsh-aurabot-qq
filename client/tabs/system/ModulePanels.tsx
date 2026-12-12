@@ -303,8 +303,8 @@ function Market(props) {
   const [section, setSection] = useState('modules')
   const tabs = [
     { value: 'modules', label: '插件市场' },
-    { value: 'personas', label: '人格市场' },
     { value: 'scripts', label: '脚本市场' },
+    { value: 'personas', label: '人格市场' },
   ]
   return (
     <div className="ab-grid">

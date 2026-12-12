@@ -187,6 +187,8 @@ export function createConversationArchive({
       text,
       id = randomUUID(),
       speakerId = '',
+      personaId,
+      personaName,
       at = now(),
       contextAt = at,
     }: Pick<Evidence, 'role' | 'text'> & Partial<Evidence>,
@@ -200,6 +202,7 @@ export function createConversationArchive({
       role,
       text: body,
       speakerId: String(speakerId),
+      ...(personaId && { personaId, personaName: personaName || personaId }),
       at: timestamp,
       contextAt: Number(contextAt) || timestamp,
     })

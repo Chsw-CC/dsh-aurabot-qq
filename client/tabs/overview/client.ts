@@ -1,1 +1,1 @@
-export { Overview, UpdateNotes, ClaimBanner, RecentLogs } from './Panel.tsx'
+export { Overview, UpdateNotes, RecentLogs } from './Panel.tsx'

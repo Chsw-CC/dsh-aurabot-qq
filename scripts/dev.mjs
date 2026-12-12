@@ -11,6 +11,7 @@ import {
 import { spawn } from 'node:child_process'
 import { join, dirname } from 'node:path'
 import { storageRoot } from '../src/core/store/version-root.ts'
+import { reloadLine } from '../src/core/support/log/dev-reload.ts'
 import { importPreviousV2 } from '../src/core/store/import-version.ts'
 import { fileURLToPath } from 'node:url'
 
@@ -103,8 +104,9 @@ try {
 
 let context
 try {
-  context = await watchClient(OUT_FILE, (size) => {
-    console.log(`[dev] dist/client.js 已更新（${size} 字节）`)
+  context = await watchClient(OUT_FILE, (files) => {
+    if (!files) return console.log('[dev] 前端首次构建完成')
+    console.log(reloadLine('前端重新打包', files.join(', ') || 'dist/client.js'))
   })
 } catch (error) {
   releaseLock()
@@ -117,38 +119,46 @@ releaseLock()
 console.log('[dev] 已启动后台编译：src/packages -> lib（tsc）、client -> dist（esbuild）')
 
 let building = false
-let again = false
+const pending = new Set()
+const queued = new Set()
 let rebuildTimer = null
+function schedule() {
+  clearTimeout(rebuildTimer)
+  rebuildTimer = setTimeout(() => {
+    // DSH 直接加载源码。上一轮 tsc 尚未结束时也要及时报告本次保存。
+    console.log(reloadLine('后端源码变更', [...pending].join(', ')))
+    for (const file of pending) queued.add(file)
+    pending.clear()
+    rebuild()
+  }, 250)
+  rebuildTimer.unref?.()
+}
 function rebuild() {
-  if (building) {
-    again = true
-    return
-  }
+  if (building || !queued.size) return
+  const paths = [...queued].join(', ')
+  queued.clear()
   building = true
   const proc = spawn(
     process.execPath,
     [join(ROOT, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', 'tsconfig.json'],
     { cwd: ROOT, stdio: 'inherit', windowsHide: true },
   )
-  proc.on('exit', (code) => {
+  proc.on('error', (error) => console.error('[dev] 后端编译器启动失败：' + error.message))
+  proc.once('close', (code) => {
     building = false
-    if (code) console.error(`[dev] 后端编译失败（退出码 ${code}），看上面的类型错误`)
-    else console.log('[dev] lib 已更新')
-    if (again) {
-      again = false
-      setTimeout(rebuild, 200)
-    }
+    if (code !== 0) console.error(reloadLine('后端编译失败', paths, { failed: true }))
+    rebuild()
   })
 }
 const backendWatchers = []
 for (const dir of ['src', 'packages']) {
   try {
     const w = watch(join(ROOT, dir), { recursive: true }, (_event, file) => {
-      if (!file || !String(file).endsWith('.ts')) return
-      if (String(file).includes('.aurabot-cache')) return
-      clearTimeout(rebuildTimer)
-      rebuildTimer = setTimeout(rebuild, 250)
-      rebuildTimer.unref?.()
+      if (!file || !file.endsWith('.ts') || file.endsWith('.d.ts')) return
+      if (file.split(/[\\/]/).some((part) => part === '.aurabot-cache' || part === 'node_modules')) return
+      if (dir === 'packages' && /^[^\\/]+[\\/][^\\/]+[\\/]web[\\/]/.test(file)) return
+      pending.add(join(dir, file))
+      schedule()
     })
     w.on?.('error', (error) => console.error('[dev] 后端监听出错：' + error.message))
     backendWatchers.push(w)

@@ -1,6 +1,6 @@
 import { isOwnerRoom } from '../../../src/core/config/owners.ts'
 import { randomUUID } from 'node:crypto'
-import { dataOwner, safeId } from '../../../src/persona/personas.ts'
+import { safeId } from '../../../src/persona/personas.ts'
 import { confirmedChatDelivery } from '../../../src/chat/receipts.ts'
 
 import { PERSONA_MEMORY_MODULE } from '../../../src/core/module/privileged.ts'
@@ -19,7 +19,7 @@ export function createPersonaMemoryRuntime({ getConfig, selfIdOf }) {
     const cfg = getConfig()
     const personaId = safeId(cfg.persona?.current)
     const selfId = String(selfIdOf(chatId) || '')
-    if (cfg.safeMode || cfg.debug || !dataOwner(cfg) || !personaId || !isOwnerRoom(cfg, chatId))
+    if (cfg.safeMode || cfg.debug || !personaId || !isOwnerRoom(cfg, chatId))
       return null
     return { chatId, personaId, selfId }
   }

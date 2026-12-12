@@ -1,5 +1,5 @@
 import React from '../../core/ui/react.ts'
-import { CommandList } from '../chat/access.ts'
+import { CommandList } from './Commands.tsx'
 import { pluginSettingsTab } from '../../core/nav.ts'
 import { useState, useEffect } from '../../core/ui/react.ts'
 import { get } from '../../core/api/api.ts'
@@ -11,7 +11,7 @@ const manageTabs = [
 ]
 
 function Manage(props) {
-  const [view, setView] = usePersisted('manageTab', 'commands')
+  const [view, setView] = usePersisted('manageTab', 'commands', props.initialManageTab)
   function onTabKey(event, index) {
     const count = manageTabs.length
     const keys = {
@@ -28,7 +28,6 @@ function Manage(props) {
   }
   return (
     <div className="ab-grid">
-      <style>{styles}</style>
       <div className="ab-flex">
         <div className="ab-seg" role="tablist" aria-label="管理功能">
           {manageTabs.map(({ id, label }, index) => (
@@ -51,7 +50,7 @@ function Manage(props) {
       </div>
       <div id="ab-manage-panel" role="tabpanel" aria-labelledby={'ab-manage-' + view}>
         {view === 'commands' ? (
-          <CommandList st={props.st} go={props.go} />
+          <CommandList st={props.st} go={props.go} onSelectCommand={props.onSelectCommand} />
         ) : (
           <ManageTools mods={props.st.modules || []} go={props.go} st={props.st} />
         )}
@@ -60,10 +59,11 @@ function Manage(props) {
   )
 }
 
+const overviewToolLimit = 5
+
 export function ManageTools({ mods, st, go, origin = 'manage' }) {
   const [data, setData] = useState(null)
-  const [filter, setFilter] = useState({ search: '', expanded: false })
-  const { search = '', expanded = false } = filter
+  const [search, setSearch] = useState('')
   const [refresh, setRefresh] = useState(0)
   const version = JSON.stringify(
     mods.map((m) => [
@@ -75,10 +75,11 @@ export function ManageTools({ mods, st, go, origin = 'manage' }) {
     ]),
   )
   const query = search.trim().toLowerCase()
-  const tools = (data?.tools || []).filter((t) =>
+  const catalog = data?.tools || []
+  const tools = catalog.filter((t) =>
     [t.name, t.plugin, t.instance, t.description].some((v) => v?.toLowerCase().includes(query)),
   )
-  const compact = origin === 'overview' && !expanded && tools.length > 5
+  const preview = origin === 'overview' && catalog.length > overviewToolLimit
   useEffect(() => {
     let active = true
     get('/modules/tool-catalog')
@@ -109,7 +110,7 @@ export function ManageTools({ mods, st, go, origin = 'manage' }) {
           placeholder="搜索工具名、插件或描述"
           aria-label="搜索 AI 工具"
           value={search}
-          onChange={(e) => setFilter({ search: e.target.value, expanded: false })}
+          onChange={(e) => setSearch(e.target.value)}
         />
       )}
       {!data ? (
@@ -121,11 +122,11 @@ export function ManageTools({ mods, st, go, origin = 'manage' }) {
       ) : !tools.length ? (
         <p className="ab-muted">没有匹配的工具。</p>
       ) : (
-        (compact ? tools.slice(0, 5) : tools).map((tool) => (
+        (preview ? tools.slice(0, overviewToolLimit) : tools).map((tool) => (
           <div className="ab-tool-line" key={tool.instance + '/' + tool.name}>
             <details className="ab-tool-entry">
               <summary>
-                <strong>{tool.name}</strong>
+                <strong title={tool.name}>{tool.name}</strong>
                 <span className="ab-tool-description">
                   {tool.description || '此工具将在匹配会话中提供详细定义。'}
                 </span>
@@ -160,9 +161,9 @@ export function ManageTools({ mods, st, go, origin = 'manage' }) {
           </div>
         ))
       )}
-      {origin === 'overview' && tools.length > 5 && (
-        <Btn kind="ghost" small onClick={() => setFilter({ search, expanded: !expanded })}>
-          {expanded ? '收起列表' : '查看全部 ' + tools.length + ' 个工具'}
+      {preview && (
+        <Btn kind="ghost" small onClick={() => go('manage', 'ab-manage-tools')}>
+          {'查看全部 ' + catalog.length + ' 个工具'}
         </Btn>
       )}
     </Card>
@@ -201,9 +202,14 @@ export function ToolParameters({ title, schema }) {
         </p>
       )}
       {schema && (
-        <details>
-          <summary>查看完整结构</summary>
-          <pre>{JSON.stringify(schema, null, 2)}</pre>
+        <details className="ab-tool-schema">
+          <summary>
+            查看完整结构
+            <span>JSON</span>
+          </summary>
+          <pre tabIndex={0} aria-label={title + ' JSON'}>
+            <code>{JSON.stringify(schema, null, 2)}</code>
+          </pre>
         </details>
       )}
     </section>

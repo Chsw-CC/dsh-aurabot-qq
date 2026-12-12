@@ -67,14 +67,11 @@ export function apply(ctx, config) {
         )
           return false
         const source = parseRoom(row.chatId)
-        const persona = hub.personaOf(sessionId)
         return (
           source &&
           source.kind !== 'private' &&
           source.platform === target.platform &&
           source.botId === target.botId &&
-          persona &&
-          row.personaId === persona &&
           authorizedGroup(ctx.root.config, source.platform, source.botId, source.id)
         )
       }

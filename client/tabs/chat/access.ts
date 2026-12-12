@@ -6,4 +6,3 @@ export {
   usePermissionSave,
   GroupOverrides,
 } from '../access/client.ts'
-export { CommandList } from '../manage/Commands.tsx'

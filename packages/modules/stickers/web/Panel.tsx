@@ -133,7 +133,6 @@ function Stickers({ st, draft, setDraft, toast }) {
         >
           <Select
             value={cmKey}
-            width={320}
             options={[
               {
                 value: '',

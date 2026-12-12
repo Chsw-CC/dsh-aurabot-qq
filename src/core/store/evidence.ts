@@ -5,6 +5,8 @@ import type { Database } from 'minato'
 import { importLegacyTables } from './migrations/sqlite.ts'
 
 export interface Evidence {
+  personaId?: string
+  personaName?: string
   id: string
   role: 'user' | 'assistant'
   text: string
@@ -36,7 +38,11 @@ declare module 'minato' {
   }
 }
 
-export async function openEvidenceStore(db: Database, directory: string) {
+export async function openEvidenceStore(
+  db: Database,
+  directory: string,
+  legacyPersonas?: () => string[],
+) {
   db.extend(
     'chat_evidence',
     {
@@ -47,6 +53,8 @@ export async function openEvidenceStore(db: Database, directory: string) {
       role: 'string',
       text: 'text',
       speakerId: 'string',
+      personaId: 'string',
+      personaName: 'string',
       at: 'double',
       contextAt: 'double',
     },
@@ -75,37 +83,71 @@ export async function openEvidenceStore(db: Database, directory: string) {
     await tx.create('chat_evidence', { ...row, ...key, seq: 1 + (await length(tx, key)) })
     return true
   }
-  return {
-    async migrate(scope: string, room: string) {
-      const key = { scope, room }
-      if ((await db.get('chat_imported_room', key)).length) return
-      await db.withTransaction(async (tx) => {
-        if ((await tx.get('chat_imported_room', key)).length) return
-        const hash = createHash('sha256')
-          .update(scope + '\0' + room)
-          .digest('hex')
-        const journal = join(directory, hash + '.jsonl')
-        if (existsSync(journal)) {
-          const lines = readFileSync(journal, 'utf8').split('\n')
-          for (const [i, line] of lines.entries()) {
-            if (!line.trim()) continue
-            try {
-              if (!(await append(tx, key, legacyEvidence(line))))
-                throw Error('Duplicate evidence ID')
-            } catch (cause) {
-              const reason =
-                cause instanceof SyntaxError && i === lines.length - 1
-                  ? 'incomplete tail'
-                  : 'corrupt record'
-              throw Error(`Conversation journal ${reason} at line ${i + 1}; preserving source`, {
-                cause,
-              })
-            }
+  function journalFile(scope: string, room: string) {
+    const hash = createHash('sha256')
+      .update(scope + '\0' + room)
+      .digest('hex')
+    return join(directory, hash + '.jsonl')
+  }
+  async function migrate(scope: string, room: string) {
+    const key = { scope, room }
+    if ((await db.get('chat_imported_room', key)).length) return
+    const account = scope.startsWith('account:') && legacyPersonas
+    if (account) {
+      // 旧 JSONL 以人格和房间的组合哈希命名。先走原来的幂等导入，再按房间合并。
+      for (const id of new Set(legacyPersonas()))
+        if (id && !id.includes(':') && existsSync(journalFile(id, room))) await migrate(id, room)
+    }
+    await db.withTransaction(async (tx) => {
+      if ((await tx.get('chat_imported_room', key)).length) return
+      const journal = journalFile(scope, room)
+      if (existsSync(journal)) {
+        const lines = readFileSync(journal, 'utf8').split('\n')
+        for (const [i, line] of lines.entries()) {
+          if (!line.trim()) continue
+          try {
+            if (!(await append(tx, key, legacyEvidence(line)))) throw Error('Duplicate evidence ID')
+          } catch (cause) {
+            const reason =
+              cause instanceof SyntaxError && i === lines.length - 1
+                ? 'incomplete tail'
+                : 'corrupt record'
+            throw Error(`Conversation journal ${reason} at line ${i + 1}; preserving source`, {
+              cause,
+            })
           }
         }
-        await tx.create('chat_imported_room', key)
-      })
-    },
+      }
+      if (account) {
+        const self = scope.slice('account:'.length)
+        const rows = await tx.get('chat_evidence', { room }, { sort: { at: 'asc', seq: 'asc' } })
+        const old = rows.filter((row) => !row.scope.startsWith('account:'))
+        // 有其他登录身份的分区不能混入。没有身份信息的旧消息只能由一个账号接续。
+        const blocked = new Set(
+          old
+            .filter((row) => row.role === 'assistant' && row.speakerId && row.speakerId !== self)
+            .map((row) => row.scope),
+        )
+        const ids = new Set(
+          rows.filter((row) => row.scope.startsWith('account:')).map((row) => row.id),
+        )
+        let seq = await length(tx, key)
+        for (const row of old) {
+          if (blocked.has(row.scope) || ids.has(row.id)) continue
+          ids.add(row.id)
+          await tx.create('chat_evidence', {
+            ...row,
+            ...key,
+            seq: ++seq,
+            personaId: row.personaId || row.scope,
+          })
+        }
+      }
+      await tx.create('chat_imported_room', key)
+    })
+  }
+  return {
+    migrate,
     async append(scope: string, room: string, row: Evidence) {
       let inserted = false
       await db.withTransaction(async (tx) => {
@@ -118,7 +160,19 @@ export async function openEvidenceStore(db: Database, directory: string) {
       db.get(
         'chat_evidence',
         { scope, room, seq: { $gt: after, $lte: through } },
-        { sort: { seq: 'asc' }, fields: ['id', 'role', 'text', 'speakerId', 'at', 'contextAt'] },
+        {
+          sort: { seq: 'asc' },
+          fields: [
+            'id',
+            'role',
+            'text',
+            'speakerId',
+            'at',
+            'contextAt',
+            'personaId',
+            'personaName',
+          ],
+        },
       ),
   }
 }

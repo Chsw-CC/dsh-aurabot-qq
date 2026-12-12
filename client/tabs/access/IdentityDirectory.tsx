@@ -1,7 +1,7 @@
 import React from '../../core/ui/react.ts'
 import { useEffect, useState } from '../../core/ui/react.ts'
 import { get, post } from '../../core/api/api.ts'
-import { Btn, Card, Row, Seg } from '../../core/ui/ui.ts'
+import { Btn, Card, Row, Seg, Select } from '../../core/ui/ui.ts'
 
 type Kind = 'user' | 'group' | 'channel' | 'private'
 interface Entry {
@@ -56,18 +56,13 @@ function Editor({ initial, existing, onClose, onSave }) {
   return (
     <Card title={existing ? '编辑权限' : '添加权限'}>
       <Row label="对象">
-        <select
+        <Select
+          ariaLabel="对象"
           value={value.kind}
           disabled={existing}
-          onChange={(e) => set('kind', e.target.value)}
-          data-empty={(value.kind ?? '') === '' || undefined}
-        >
-          {Object.entries(kinds).map(([key, name]) => (
-            <option key={key} value={key}>
-              {name}
-            </option>
-          ))}
-        </select>
+          options={Object.entries(kinds).map(([value, label]) => ({ value, label }))}
+          onChange={(kind) => set('kind', kind)}
+        />
       </Row>
       {field('平台', 'platform', true)}
       {field('机器人实例', 'botId', true)}
@@ -81,24 +76,21 @@ function Editor({ initial, existing, onClose, onSave }) {
             : '0 为关闭频道，1 至 5 为最低用户等级。'
         }
       >
-        <select
-          aria-label="等级"
-          value={value.level ?? ''}
+        <Select
+          ariaLabel="等级"
+          value={String(value.level ?? '')}
           disabled={value.owner}
-          onChange={(e) => set('level', e.target.value === '' ? null : Number(e.target.value))}
-          data-empty={(value.level ?? '') === '' || undefined}
-        >
-          <option value="">
-            {value.owner ? (value.effective === 4 ? '管理员 · 4' : '拥有者 · 5') : '默认'}
-          </option>
-          {(value.kind !== 'user' ? [0, 1, 2, 3, 4, 5] : value.botId ? [0, 1, 2, 3] : [0]).map(
-            (n) => (
-              <option key={n} value={n}>
-                {String(n)}
-              </option>
+          options={[
+            {
+              value: '',
+              label: value.owner ? (value.effective === 4 ? '管理员 · 4' : '拥有者 · 5') : '默认',
+            },
+            ...(value.kind !== 'user' ? [0, 1, 2, 3, 4, 5] : value.botId ? [0, 1, 2, 3] : [0]).map(
+              (n) => ({ value: String(n), label: String(n) }),
             ),
-          )}
-        </select>
+          ]}
+          onChange={(level) => set('level', level === '' ? null : Number(level))}
+        />
       </Row>
       {error ? <p role="alert">{error}</p> : null}
       <div className="ab-flex">

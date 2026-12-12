@@ -11,8 +11,7 @@ import {
 } from '../context/context.ts'
 import { mkdirSync } from 'node:fs'
 import { grantOwner } from '../../../../src/core/runtime/workspace-move.ts'
-import { personaDataDir, selfName, personaScope } from '../../../../src/persona/personas.ts'
-import { dataDir } from '../../../../src/core/store/index.ts'
+import { selfName, personaScope } from '../../../../src/persona/personas.ts'
 import { presetFor, levelFor } from '../../../../src/chat/policy/rules/access.ts'
 import { SESSION_BACKOFF } from '../../../../src/chat/session-backoff.ts'
 import { createSessionModels } from './models.ts'
@@ -80,17 +79,15 @@ export function createSessionManager({
     const { platform } = accountFor(chat)
     const owner = getConfig().ownerName || '主人'
 
-    const who =
-      personaDataDir(getConfig(), pnow()) === dataDir() ? '' : `${selfName(getConfig())} · `
     if (chat.kind === 'system') {
       const t = String(chat.title || '后台')
-      return `${platform} · ${who}${t.startsWith('QQ · ') ? t.slice(5) : t}`
+      return `${platform} · ${t.startsWith('QQ · ') ? t.slice(5) : t}`
     }
     if (chat.kind === 'group')
-      return `${platform} 群 · ${who}${groupNames.get(chat.groupId) || chat.groupId}`
+      return `${platform} 群 · ${groupNames.get(chat.groupId) || chat.groupId}`
     return isOwnerRoom(getConfig(), chat.chatId)
-      ? `${platform} · ${who}${owner}私聊`
-      : `${platform} 私聊 · ${who}${chat.nickname || chat.userId}`
+      ? `${platform} · ${owner}私聊`
+      : `${platform} 私聊 · ${chat.nickname || chat.userId}`
   }
 
   function presetForChat(chat, level) {
@@ -198,7 +195,7 @@ export function createSessionManager({
     const failure = sessionFailure(chat.chatId)
     if (failure && Date.now() < failure.until) throw backoffError(chat.chatId, failure)
 
-    const key = pnow() + '|' + chat.chatId + ':' + (getConfig().debug ? 'debug' : 'live')
+    const key = chat.chatId + ':' + (getConfig().debug ? 'debug' : 'live')
     if (sessionCreating.has(key)) return sessionCreating.get(key)
     const task = Promise.resolve().then(() => createSessionNow(chat, level, turnToken))
     sessionCreating.set(key, task)
@@ -338,14 +335,19 @@ export function createSessionManager({
     const account = accountFor(chat)
     const sameLevel = Boolean(
       entry &&
-        (!entry.account || sameLogin(entry.account, account)) &&
-        entry.preset === preset &&
-        entry.level === level,
+      (!entry.account || sameLogin(entry.account, account)) &&
+      entry.preset === preset &&
+      entry.level === level,
     )
     const prevMode = (entry && entry.mode) || 'live'
     const remembered = sameLevel
       ? (entry.sessions && entry.sessions[mode]) || (prevMode === mode ? entry.sessionId : '')
       : ''
+    const previousPersona = remembered
+      ? entry.personas?.[mode] ||
+        (entry.personaId && { id: entry.personaId, name: entry.personaName })
+      : undefined
+    const persona = { id: pnow(), name: selfName(cfg) }
     let sid = remembered || ''
     let agent = null
     if (sid) {
@@ -391,6 +393,9 @@ export function createSessionManager({
       mm.chats[chat.chatId] = {
         ...rec,
         account,
+        updatedAt: Date.now(),
+        personaId: persona.id,
+        personas: { ...rec.personas, [mode]: persona },
         sessionId: sid,
         mode,
         sessions: { ...(rec.sessions || {}), [mode]: sid },
@@ -421,7 +426,7 @@ export function createSessionManager({
     sessionPersona.set(sessionKey(sid), pnow())
     mount(agent, chat, level)
     sessionFailures.delete(chat.chatId)
-    return { agent, sessionId: sid, level }
+    return { agent, sessionId: sid, level, previousPersona, persona }
   }
 
   const { targetModel, resolveTarget, keyOf, applyModel } = createSessionModels({
@@ -438,7 +443,7 @@ export function createSessionManager({
       .map((chatId) => ({ chatId, ...sessionFailure(chatId) }))
       .filter((row) => row.message)
   const isCreating = (chatId) =>
-    ['live', 'debug'].some((mode) => sessionCreating.has(pnow() + '|' + chatId + ':' + mode))
+    ['live', 'debug'].some((mode) => sessionCreating.has(chatId + ':' + mode))
   const dispose = () => {
     sessionFailures.clear()
     sessionCreating.clear()

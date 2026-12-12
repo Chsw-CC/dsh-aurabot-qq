@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
+import { typographyCss } from '../../../../src/core/config/typography.ts'
 
 const asset = (name: string) => readFileSync(new URL('./login/' + name, import.meta.url), 'utf8')
 const formTemplate = asset('index.html')
-  .replace('{{style}}', () => asset('login.css'))
+  .replace('{{style}}', () => asset('login.css') + typographyCss(':root'))
   .replace('{{script}}', () => asset('login.mjs'))
 
 function loginForm(nonce: string) {

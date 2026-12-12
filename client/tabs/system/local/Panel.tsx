@@ -57,16 +57,14 @@ function LocalApi({ draft, setDraft, toast }) {
               : '留空时使用 PATH 中的 ffmpeg'
           }
         >
-          <div className="ab-flex">
-            {f.text('local.ffmpegPath', { id: 'ab-ffmpeg-path' })}
-            <Btn
-              small
-              disabled={!draft.local.ffmpegPath && !st?.ffmpeg}
-              onClick={() => copy(draft.local.ffmpegPath || st.ffmpeg, toast)}
-            >
-              复制路径
-            </Btn>
-          </div>
+          {f.text('local.ffmpegPath', { id: 'ab-ffmpeg-path' })}
+          <Btn
+            small
+            disabled={!draft.local.ffmpegPath && !st?.ffmpeg}
+            onClick={() => copy(draft.local.ffmpegPath || st.ffmpeg, toast)}
+          >
+            复制路径
+          </Btn>
         </Row>
       </Card>
       {!st ? (

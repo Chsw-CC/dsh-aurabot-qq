@@ -23,7 +23,6 @@
   border-radius: 8px;
   background: var(--ab-bg);
   color: var(--ab-ink);
-  font-family: var(--ab-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
   font-size: 11.5px;
   line-height: 1.5;
   white-space: pre-wrap;

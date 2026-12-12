@@ -1,9 +1,10 @@
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
+import { tempV2Dir } from '../helpers/v2-data.js'
 
 const OWNER = '10000001'
 
@@ -12,7 +13,7 @@ let api
 let dataDir
 
 before(async () => {
-  dataDir = mkdtempSync(join(tmpdir(), 'aurabot-csrf-'))
+  dataDir = tempV2Dir(join(tmpdir(), 'aurabot-csrf-'))
   process.env.AURABOT_DATA_DIR = dataDir
   process.env.AURABOT_WORKSPACE = join(dataDir, 'ws')
   mkdirSync(join(dataDir, 'ws'), { recursive: true })
@@ -32,7 +33,8 @@ before(async () => {
   fake.ctx.webServer.port = 5099
   const host = await import('../../packages/app/index.ts')
   api = host.apply(fake.ctx)
-  await api.ready.catch(() => {})
+  await api.ready
+  assert.ok(api.getConfig().owners.some((owner) => owner.userId === OWNER), '已加载测试配置')
 })
 
 after(async () => {
@@ -86,6 +88,7 @@ test('CSRF：同源请求照常放行（本机面板不被误伤）', async () =
     '127.0.0.1',
   )
   assert.equal(r.status, 200, '同源写请求放行')
+  assert.equal(r.json().ok, true, '同源写请求应保存成功')
 })
 
 test('CSRF：无 Origin/Sec-Fetch-Site 的客户端（curl 等）不受 CSRF 闸影响', async () => {
@@ -96,6 +99,8 @@ test('CSRF：无 Origin/Sec-Fetch-Site 的客户端（curl 等）不受 CSRF 闸
     '127.0.0.1',
   )
   assert.equal(r.status, 200, '无浏览器头的写请求不被 CSRF 误拦')
+  assert.equal(r.json().ok, true, '无浏览器头的写请求应保存成功')
+  assert.equal(api.getConfig().ownerName, '脚本')
 })
 
 test('CSRF：/open/* 带正确密钥跨机放行（复审 P1-2 回归：上轮被面板闸误拦）', async () => {

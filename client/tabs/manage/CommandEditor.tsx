@@ -89,7 +89,7 @@ export function CommandEditor({
       <div className="ab-cmd-editor">
         <style>{styles}</style>
         <div className="ab-cmd-nav">
-          <Btn small kind="ghost" onClick={() => go(returnTab || 'commands')}>
+          <Btn small kind="ghost" onClick={() => go(returnTab || 'manage')}>
             ‹ 返回
           </Btn>
         </div>
@@ -155,7 +155,7 @@ export function CommandEditor({
   }
 
   const ownerMod = (st.modules || []).find((m) => m.id === info.module)
-  const pluginTarget = ownerMod ? pluginSettingsTab(ownerMod.id, ownerMod.kind, st) : 'commands'
+  const pluginTarget = ownerMod ? pluginSettingsTab(ownerMod.id, ownerMod.kind, st) : 'manage'
   const declaredAliases: string[] = Array.isArray(info.declaredAliases) ? info.declaredAliases : []
   const allNames: Array<{ name: string; kind: 'primary' | 'declared' | 'custom' }> = [
     { name: info.name, kind: 'primary' },
@@ -208,7 +208,7 @@ export function CommandEditor({
     <div className="ab-cmd-editor">
       <style>{styles}</style>
       <div className="ab-cmd-nav">
-        <Btn small kind="ghost" onClick={() => go(returnTab || 'commands')}>
+        <Btn small kind="ghost" onClick={() => go(returnTab || 'manage')}>
           ‹ 返回
         </Btn>
         {ownerMod && (

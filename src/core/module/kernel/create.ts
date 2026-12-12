@@ -1,4 +1,5 @@
 import { sandboxAdapterId } from '../../bot/sandbox.ts'
+import { changedInputs, reloadLine } from '../../support/log/dev-reload.ts'
 import { dependencyEntries } from '../dependency-declaration.ts'
 import { applicationServices, bindApplication, linkServices } from '../context/application.ts'
 import { Context as RuntimeContext } from '../context/runtime.ts'
@@ -995,10 +996,29 @@ export function createModules({
 
       if (hasModule(id)) stopModule(id, { quiet: true })
       clearInstanceSeen(id)
-      if (seen && changed) log.info(`模块「${id}」文件改了，重新加载`)
+      if (seen && changed && !devDir) log.info(`模块「${id}」文件改了，重新加载`)
       const revision = revisions.get(id) || 0
       const ok = await startUser(u)
       if (disposed) return
+      const current = userSeen.get(id)
+      if (devDir && current && current !== seen && (revisions.get(id) || 0) === revision) {
+        // 手动同步和延迟到达的 watch 事件可能交错。只报告两个加载版本间确实变化的文件。
+        const files = new Map<string, string>()
+        importer.stamp(u, files)
+        current.files = files
+        if (seen && changed) {
+          const paths = seen.files ? changedInputs(seen.files, files) : []
+          if (!paths.length) paths.push(u.file)
+          const root = u.developmentRoot || userDir()
+          const line = reloadLine(
+            `插件 ${id} 热重载${ok ? '完成' : '失败'}`,
+            paths.map((file) => relative(root, file)).join(', '),
+            { failed: !ok },
+          )
+          if (ok) console.log(line)
+          else console.error(line)
+        }
+      }
 
       if (resyncRequested) continue
       if ((revisions.get(id) || 0) !== revision) {

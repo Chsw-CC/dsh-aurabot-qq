@@ -105,17 +105,10 @@ export function createSuperAgent(
     })
     if (at - state.sweep >= 3600000) state.sweep = at
   }
-  async function recall(chatId: string, selfId: string, persona: string, query: string) {
+  async function recall(chatId: string, selfId: string, _persona: string, query: string) {
     const cfg = config()
     const room = roomOf(chatId)
-    if (
-      !enabled(cfg) ||
-      !query?.trim() ||
-      !room ||
-      !selfId ||
-      !persona ||
-      !receivesGroupMemory(cfg, chatId)
-    )
+    if (!enabled(cfg) || !query?.trim() || !room || !selfId || !receivesGroupMemory(cfg, chatId))
       return ''
     const { platform, botId } = room
     const state = !closed && (await store())
@@ -124,7 +117,6 @@ export function createSuperAgent(
       platform,
       bot: botId,
       account: selfId,
-      persona,
       delivered: { $gt: now() - day },
     }
     const sources = await state.db.select('memory_group_reply', filter).groupBy('channel').execute()
@@ -138,7 +130,11 @@ export function createSuperAgent(
     const observations = await state.db.get(
       'memory_group_reply',
       { ...filter, channel: channels },
-      { sort: { delivered: 'desc' }, limit: 100, fields: ['channel', 'body', 'delivered'] },
+      {
+        sort: { delivered: 'desc' },
+        limit: 100,
+        fields: ['channel', 'body', 'delivered', 'persona'],
+      },
     )
     const words = new Set(tokenize(query))
     const followUp =
@@ -154,6 +150,7 @@ export function createSuperAgent(
       .slice(0, 4)
       .map(({ row }) => ({
         群: row.channel,
+        当时的人格: row.persona,
         时间: formatLocalTimestamp(row.delivered),
         发言: row.body,
       }))
@@ -178,11 +175,6 @@ export function createSuperAgent(
     remember,
     recall,
     invalidate,
-    async forgetPersona(id: string) {
-      const state = await store()
-      if (!state) throw Error('请启用数据库服务后再清除人格记忆')
-      await state.db.remove('memory_group_reply', { persona: id })
-    },
     close() {
       closed = true
     },

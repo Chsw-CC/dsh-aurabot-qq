@@ -14,12 +14,9 @@ import {
   readPersona,
   listPersonas,
   parsePersona,
-  dataOwner,
-  claimPending,
   savePersona,
   safeId,
   deletePersona,
-  personaDataDir,
   personaDir,
 } from '../../../../src/persona/personas.ts'
 import {
@@ -28,7 +25,6 @@ import {
   personaHeader,
 } from '../../../../src/persona/frontmatter.ts'
 import { bindingKey, type PersonaTarget } from '../../../../src/persona/bindings.ts'
-import { dataDir } from '../../../../src/core/store/index.ts'
 import { linkSync, mkdirSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
@@ -39,7 +35,6 @@ export function registerPersonaRoutes({
   generate,
   getConfig,
   bridge,
-  use,
   hub,
   setConfig,
   log,
@@ -213,8 +208,6 @@ export function registerPersonaRoutes({
     ok: true,
     list: listPersonas(),
     current: getConfig().persona.current,
-    dataOwner: dataOwner(getConfig()),
-    claimPending: claimPending(getConfig()),
   }))
   route('/personas/open', async () => {
     if (typeof openFolder !== 'function')
@@ -312,30 +305,17 @@ export function registerPersonaRoutes({
     setConfig({ ...cfg, persona: { ...cfg.persona, bindings } })
     return { ok: true }
   })
-  route('/persona/delete', async (req) => {
-    const b = await readBody(req)
-    const id = safeId(b.id)
+  route('/persona/delete', async (req, res) => {
+    if (!personaPost(req, res)) return
+    const { id } = await readBody(req)
+    if (typeof id !== 'string' || !id || safeId(id) !== id || !readPersona(id))
+      return { ok: false, message: '没有这个人格' }
     if (id === safeId(getConfig().persona.current))
       return { ok: false, message: '正在用的人格不能删' }
     if (getConfig().persona.bindings?.some((row) => row.persona === id))
       return { ok: false, message: '先在人格页的「配置单个会话的人格卡」中解除这张卡的绑定' }
 
-    const dir = personaDataDir(getConfig(), id)
-    if (b.withData && id && dir !== dataDir()) {
-      const database = use('database')
-      if (!database?.deletePersonaJournal) throw Error('请启用数据库后再删除人格数据')
-      await database.deletePersonaJournal(id)
-      await use('memory')?.closePersona?.(id)
-      try {
-        rmSync(dir, { recursive: true, force: true })
-      } catch (error) {
-        return {
-          ok: false,
-          list: listPersonas(),
-          message: '人格数据未能完整清除：' + error.message,
-        }
-      }
-    }
+    // 旧客户端即使仍传 withData，也只移除卡片和附属素材。
     deletePersona(id)
     return { ok: true, list: listPersonas() }
   })
@@ -349,17 +329,6 @@ export function registerPersonaRoutes({
     setConfig({ ...getConfig(), persona: { ...getConfig().persona, current: id } })
     log.info(`切换人格 → ${id}`)
     return { ok: true, current: id, message: '切换好了，下一轮回复起生效' }
-  })
-
-  route('/persona/data-owner', async (req) => {
-    const b = await readBody(req)
-    const id = safeId(b.id)
-    if (dataOwner(getConfig())) return { ok: false, message: '根目录的数据已经认领过了' }
-    if (!readPersona(id)) return { ok: false, message: '没有这个人格' }
-    if (hub.busy()) return { ok: false, message: '她正在回复或在忙后台的事，等这一轮结束再认领' }
-    setConfig({ ...getConfig(), persona: { ...getConfig().persona, dataOwner: id } })
-    log.info(`根目录的记忆和会话归给人格 ${id}`)
-    return { ok: true, dataOwner: id, message: '认领好了，其他人格从下一轮起用自己的记忆和会话' }
   })
 
   route('/persona/polish', async (req) => {

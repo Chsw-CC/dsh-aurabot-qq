@@ -54,6 +54,7 @@ function makeMockReact() {
       if (!(i in refs)) refs[i] = { current: init }
       return refs[i]
     },
+    useLayoutEffect() {},
     useEffect(fn, deps) {
       effects.push({ fn, deps })
     },
@@ -515,9 +516,12 @@ test('概览页与心情页共用 bot 心情数据源：概览每 bot 一行、�
     ['88 / 100', '41 / 100', '62 / 100'],
   )
 
-  const ownerSelect = findAll(rows[0], (n) => n.type === 'select')[0]
+  const ownerSelect = findAll(
+    rows[0],
+    (n) => n.props?.role === 'combobox' && n.props['aria-label']?.includes('联系的主人'),
+  )[0]
   assert.ok(ownerSelect, '多主人时应显示行内选择器')
-  assert.equal(ownerSelect.props.value, 'qq/bot-a/owner-main', '多主人时默认选中主主人')
+  assert.match(text(ownerSelect), /主主人|owner-main/, '多主人时默认选中主主人')
 
   const fireBtnA = findAll(rows[0], (n) => n.type === 'button' && text(n) === '让他现在来找你')[0]
   assert.ok(fireBtnA && !fireBtnA.props.disabled)

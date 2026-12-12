@@ -200,7 +200,7 @@ export function normalize(raw: RawConfig | null | undefined): AurabotConfig {
   c.browser.executablePath = String(c.browser.executablePath || '').trim()
   c.browser.idleMinutes = num(c.browser.idleMinutes, 10, 1, 1440)
   c.browser.enableSearchTools = bool(c.browser.enableSearchTools, true)
-  c.update = { unstable: typeof c.update?.unstable === 'boolean' ? c.update.unstable : null }
+  c.update = { unstable: c.update?.unstable === true }
   c.files.enabled = bool(c.files.enabled, true)
   const legacyDownloadLimit = isObj(raw?.security) ? raw.security.downloadMaxMB : undefined
   const configuredLimit = isObj(raw?.files) ? raw.files.maxMB : undefined

@@ -12,6 +12,17 @@ test('新建 TS 插件可使用指令，修改相对导入的子文件触发热�
   const dir = tempV2Dir(join(tmpdir(), 'aurabot-ts-plugin-'))
   const previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
+  const env = { AURABOT_DEV: '1', AURABOT_DEV_PLUGINS: join(dir, 'plugins'), AURABOT_DEV_REPOSITORY: '' }
+  for (const [key, value] of Object.entries(env)) {
+    const old = process.env[key]
+    process.env[key] = value
+    t.after(() => {
+      if (old === undefined) delete process.env[key]
+      else process.env[key] = old
+    })
+  }
+  const lines = []
+  t.mock.method(console, 'log', (line) => lines.push(line))
   const handlers = new Map()
   const pipeline = {
     command(name, fn) {
@@ -61,6 +72,7 @@ test('新建 TS 插件可使用指令，修改相对导入的子文件触发热�
   for (let count = 0; count < 50 && mods.use('tools/greet')?.value !== 'two'; count++)
     await wait(50)
   assert.equal(mods.use('tools/greet').value, 'two')
+  assert.ok(lines.some((line) => line.includes('插件 tools/greet 热重载完成') && line.endsWith('/format.ts')), lines.join('\n'))
   const common = join(dir, 'modules', 'wrong-format')
   mkdirSync(common)
   writeFileSync(join(common, 'package.json'), JSON.stringify({ main: 'entry.cjs' }))

@@ -195,30 +195,19 @@ export function personaNow(cfg) {
   return safeId(personaScope.getStore() || cfg?.persona?.current || 'dafeiyu')
 }
 
-const ROOT_DATA = [
-  'memory.sqlite',
-  'memories.json',
-  'memory-json-fallback.json',
-  'sessions.json',
-  'chatlog',
-]
-
-export const hasRootData = () => ROOT_DATA.some((n) => existsSync(dataDir(n)))
-
 export const dataOwner = (cfg) => safeId(cfg?.persona?.dataOwner)
 
-export const claimPending = (cfg) => !dataOwner(cfg) && hasRootData()
-
 export function personaDataDir(cfg, id, ...parts) {
-  const owner = dataOwner(cfg)
+  // 目的、日程等仍有独立人格状态，旧版未设置目录时沿用内置人格目录。
+  const owner = dataOwner(cfg) || 'dafeiyu'
   const sid = safeId(id)
-  return !owner || !sid || sid === owner
+  return !sid || sid === owner
     ? dataDir(...parts)
     : dataDir('persona-data', sid, ...parts)
 }
 
 export function personaDataRoots(cfg) {
-  const owner = dataOwner(cfg) || safeId(cfg?.persona?.current)
+  const owner = dataOwner(cfg)
   const ids = new Set<string>()
   const roots = [dataDir('persona-data')]
   if (organized())
@@ -226,7 +215,7 @@ export function personaDataRoots(cfg) {
   for (const root of roots) {
     if (!existsSync(root)) continue
     for (const entry of readdirSync(root, { withFileTypes: true })) {
-      if (entry.isDirectory() && safeId(entry.name) === entry.name && entry.name !== owner)
+      if (entry.isDirectory() && safeId(entry.name) === entry.name)
         ids.add(entry.name)
     }
   }

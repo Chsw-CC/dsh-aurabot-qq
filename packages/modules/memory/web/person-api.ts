@@ -1,6 +1,7 @@
 import React from '../../../../client/core/ui/react.ts'
 import { get, getCached, post } from '../../../../client/core/api/api.ts'
 
+export const MemoryAccounts = React.createContext({ bots: [], current: '' })
 export const PersonBot = React.createContext(null)
 
 // 人物墙、详情及其编辑操作必须使用同一个机器人，缓存键也包含作用域。

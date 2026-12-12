@@ -63,7 +63,8 @@ export function createChatFacade(core: Record<string, any>): ChatFacade {
     stats: () => hub().stats?.() ?? {},
     chatLogRevision: () => hub().chatLogRevision?.() ?? 0,
     lastPrivateAt: (userId: string) => Number(hub().lastPrivateAt?.(userId)) || 0,
-    memoryResetAt: (userId: string) => Number(hub().memoryResetAt?.(userId)) || 0,
+    memoryResetAt: (userId: string, account?: { platform: string; botId: string }) =>
+      Number(hub().memoryResetAt?.(userId, account)) || 0,
     chatCooldown: (room: string) => hub().chatCooldown?.(room) ?? null,
     systemSessionCooldown: (key: string, options?: Record<string, unknown>) =>
       hub().systemSessionCooldown?.(key, options) ?? null,

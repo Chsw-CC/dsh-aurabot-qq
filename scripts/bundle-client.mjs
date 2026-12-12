@@ -1,5 +1,7 @@
 import { build, buildSync, context } from 'esbuild'
-import { dirname, join } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
+import { statSync } from 'node:fs'
+import { changedInputs } from '../src/core/support/log/dev-reload.ts'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -52,8 +54,12 @@ export function bundleClientSync() {
 }
 
 export async function watchClient(outFile, onBuild) {
+  let previous
   const ctx = await context({
     ...baseOptions,
+    absWorkingDir: ROOT,
+    metafile: true,
+    logLevel: 'warning',
     outfile: outFile,
     plugins: [
       {
@@ -66,7 +72,16 @@ export async function watchClient(outFile, onBuild) {
             const { writeFile, mkdir } = await import('node:fs/promises')
             await mkdir(dirname(outFile), { recursive: true })
             await writeFile(outFile, wrap(text), 'utf8')
-            onBuild?.(text.length)
+            // 只比较实际参与本次打包的输入，包括 packages 下的面板和 CSS。
+            const inputs = new Map()
+            for (const name of Object.keys(result.metafile.inputs)) {
+              if (name.split('/').includes('node_modules')) continue
+              const file = resolve(ROOT, name)
+              const stat = statSync(file, { bigint: true, throwIfNoEntry: false })
+              if (stat) inputs.set(relative(ROOT, file), `${stat.mtimeNs}:${stat.ctimeNs}:${stat.size}`)
+            }
+            onBuild?.(previous ? changedInputs(previous, inputs) : null)
+            previous = inputs
           })
         },
       },

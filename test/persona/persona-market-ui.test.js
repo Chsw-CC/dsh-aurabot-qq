@@ -231,7 +231,7 @@ test('Spec 65 & 64：顶部大标题切换无重复标题，详情页结构化�
   const tablist = findAll(tree, (n) => n.props?.role === 'tablist')[0]
   assert.ok(tablist, '应存在 role="tablist"')
   const tabs = findAll(tablist, (n) => n.props?.role === 'tab')
-  assert.deepEqual(tabs.map(text), ['插件市场', '人格市场', '脚本市场'])
+  assert.deepEqual(tabs.map(text), ['插件市场', '脚本市场', '人格市场'])
   assert.equal(tabs[0].props['aria-selected'], true)
   assert.equal(tabs[1].props['aria-selected'], false)
   assert.equal(text(tree).includes('模块市场地址'), false, '插件市场不应再展示模块市场地址选择卡片')
@@ -241,9 +241,18 @@ test('Spec 65 & 64：顶部大标题切换无重复标题，详情页结构化�
   tree = ui.render()
   await flush()
   tree = ui.render()
+  const scriptTabs = findAll(tree, (n) => n.props?.role === 'tab')
+  assert.equal(scriptTabs[1].props['aria-selected'], true)
+  assert.match(text(tree), /当前市场源还没有收录单文件脚本/)
+
+  scriptTabs[2].props.onClick()
+  tree = ui.render()
+  await flush()
+  tree = ui.render()
   const tabsAfter = findAll(tree, (n) => n.props?.role === 'tab')
   assert.equal(tabsAfter[0].props['aria-selected'], false)
-  assert.equal(tabsAfter[1].props['aria-selected'], true)
+  assert.equal(tabsAfter[1].props['aria-selected'], false)
+  assert.equal(tabsAfter[2].props['aria-selected'], true)
   assert.match(text(tree), /此数据最后更新于/, '人格市场应展示最后更新时间')
 
   const duplicateHeadings = findAll(tree, (n) => n.type === 'h2' && text(n).trim() === '人格市场')

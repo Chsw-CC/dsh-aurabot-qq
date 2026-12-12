@@ -86,7 +86,6 @@ const drives = (dir, need) => {
 }
 
 test('心情按机器人（platform + botId）隔离：不同机器人的心情与存储文件互不串扰', async () => {
-  assert.equal(api.getConfig().persona.dataOwner, 'dafeiyu')
   const botA = { platform: 'qq', botId: 'adapter-onebot' }
   const botB = { platform: 'qq', botId: 'bot-shoko' }
   api.mood.nudge(20, '主人夸她可爱', '', botA)

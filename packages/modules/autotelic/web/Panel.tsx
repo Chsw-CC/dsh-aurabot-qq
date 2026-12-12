@@ -582,7 +582,6 @@ function Autotelic({ st, draft, setDraft, toast }) {
         <Row label="筛选" hint="只看某一类任务；点行看这条的流水账">
           <Select
             value={tFilter}
-            width={130}
             onChange={(v) => {
               setTFilter(v)
               setTPage(0)
@@ -627,7 +626,6 @@ function Autotelic({ st, draft, setDraft, toast }) {
         >
           <Select
             value={preset}
-            width={220}
             onChange={applyPreset}
             options={[
               { value: '', label: '选一套预设…' },

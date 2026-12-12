@@ -28,7 +28,7 @@
 .ab-usage-arc[data-slice=output]{stroke:var(--u-output)}
 .ab-usage-arc[data-slice=cached]{stroke:var(--u-cached)}
 .ab-usage-donut figcaption{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:1px;pointer-events:none}
-.ab-usage-donut strong{color:var(--ink);font:700 20px/1.1 var(--t-display,inherit);font-variant-numeric:tabular-nums;letter-spacing:-.03em}
+.ab-usage-donut strong{color:var(--ink);font:700 20px/1.1 var(--ab-font);font-variant-numeric:tabular-nums;letter-spacing:-.03em}
 .ab-usage-donut figcaption span{color:var(--sub);font-size:11px}
 .ab-usage-side{flex:1;min-width:0}
 .ab-usage-legend{display:grid;margin:0;padding:0;list-style:none}

@@ -539,7 +539,7 @@ export function createMemoryStore({
             m.meta?.title === meta?.title)) &&
         String(m.about || '') === String(about || '') &&
         (m.scope === 'group') === (scope === 'group') &&
-        (scope !== 'group' || (m.selfId === selfId && m.personaId === personaId)) &&
+        (scope !== 'group' || m.selfId === selfId) &&
         String(m.chatId || '') === String(chatId || '') &&
         (source !== 'said' || m.source === 'said') &&
         (m.status || 'fact') === (status || 'fact') &&
@@ -587,7 +587,7 @@ export function createMemoryStore({
       saidAt: spokenAt,
       hits: 0,
     }
-    if (scope === 'group' && selfId && personaId) Object.assign(item, { selfId, personaId })
+    if (scope === 'group' && selfId) Object.assign(item, { selfId, personaId })
     item.validFrom = from
     if (end !== undefined) item.validUntil = end
     if (kind === 'seen' && source === 'event') {

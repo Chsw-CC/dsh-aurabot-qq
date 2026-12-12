@@ -102,7 +102,6 @@ function Voice({ st, draft, setDraft, toast, reload, go, extensions = [] }) {
           >
             <Select
               ariaLabel="选择供应商"
-              width={300}
               value={activeValue}
               options={providerOptions}
               onChange={(v) => {

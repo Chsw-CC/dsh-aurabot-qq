@@ -110,7 +110,7 @@ export const DEFAULTS = {
     idleMinutes: 10,
     enableSearchTools: true,
   },
-  update: { unstable: null as boolean | null },
+  update: { unstable: false },
   modelConfirmed: false,
   setupGuideDismissed: false,
   model: { provider: '', model: '', reasoningEffort: 'low' },

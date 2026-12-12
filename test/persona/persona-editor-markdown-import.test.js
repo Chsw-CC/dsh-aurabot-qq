@@ -38,7 +38,7 @@ const flush = async () => {
   for (let i = 0; i < 12; i++) await Promise.resolve()
 }
 
-function mountPersonaPanel(props, respond) {
+function mountPersonaPanel(props, respond, confirm = () => true) {
   let loader
   const instances = new Map()
   let active = null
@@ -113,7 +113,7 @@ function mountPersonaPanel(props, respond) {
       const reply = await respond(call)
       return { json: async () => reply }
     },
-    document: dialogDocument(() => true),
+    document: dialogDocument(confirm),
     setTimeout,
     clearTimeout,
   })
@@ -315,6 +315,7 @@ test('人格编辑器：唤醒词与草稿恢复、导入完整/无头/冲突/�
       body: '你是大肥鱼。\n\n【性格】\n- 活泼。',
     },
   }
+  let confirms = 0
   const ui = mountPersonaPanel(
     {
       st: {
@@ -378,8 +379,9 @@ test('人格编辑器：唤醒词与草稿恢复、导入完整/无头/冲突/�
           message: '人格已保存',
         }
       }
-      return { ok: true }
+      return { ok: true, list: [personas.dafeiyu] }
     },
+    () => ++confirms > 1,
   )
 
   ui.render()
@@ -463,6 +465,22 @@ test('人格编辑器：唤醒词与草稿恢复、导入完整/无头/冲突/�
   assert.equal(personas.dafeiyu.name, '大肥鱼', '原有人格未被覆盖')
   assert.equal(personas['dafeiyu-import'].name, '导入版大肥鱼')
 
+  tree = ui.render()
+  const remove = findAll(tree, (n) => n.type === 'button' && text(n) === '删除')[0]
+  assert.ok(remove)
+  await remove.props.onClick()
+  assert.equal(confirms, 1)
+  assert.equal(
+    ui.calls.some((c) => c.path === '/persona/delete'),
+    false,
+  )
+  await remove.props.onClick()
+  assert.equal(confirms, 2)
+  assert.deepEqual(
+    ui.calls.filter((c) => c.path === '/persona/delete').map((c) => c.body),
+    [{ id: 'dafeiyu-import' }],
+  )
+  await flush()
   tree = ui.render()
   const fileInput2 = findAll(tree, (n) => n.type === 'input' && n.props.type === 'file')[0]
   await fileInput2.props.onChange({

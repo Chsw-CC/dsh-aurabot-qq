@@ -182,8 +182,10 @@ test('usePanelSubview：子视图持久化与回退行为正常', () => {
 test('Manage：保留命令和工具两个标签，工具折叠摘要包含名称和描述', async () => {
   const p = loadPanel()
   const props = { st: { modules: [] }, go() {} }
-  const { tree } = p.render('Manage', props)
+  // 先只渲染标签栏，避免模拟器把命令列表的 Hook 状态复用给工具列表。
+  const tree = p.panelTest.Manage(props)
   const tabs = findAll(tree, (n) => n.props?.role === 'tab')
+  assert.equal(tabs[0].props['aria-selected'], true)
   assert.deepEqual(tabs.map(text), ['聊天命令', 'AI 工具'])
   p.setReply({
     ok: true,
@@ -206,6 +208,12 @@ test('Manage：保留命令和工具两个标签，工具折叠摘要包含名�
   assert.equal(entry.props.open, undefined)
   assert.equal(text(find(entry, (n) => n.type === 'summary')), 'lookup查询成员')
   assert.match(text(entry), /输入参数.*id.*必填.*输出参数.*boolean/s)
+  const blocks = findAll(entry, (n) => n.type === 'pre')
+  assert.deepEqual(blocks.map((n) => n.props['aria-label']), ['输入参数 JSON', '输出参数 JSON'])
+  assert.deepEqual(blocks.map((n) => JSON.parse(text(find(n, (child) => child.type === 'code')))), [
+    { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+    { type: 'boolean' },
+  ])
 })
 
 test('语音发送频率卡默认展开，低频参数归在同一张可折叠卡', () => {

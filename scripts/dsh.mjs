@@ -12,6 +12,8 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { createRequire } from 'node:module'
+import { createInterface } from 'node:readline'
+import { colorReloadLine } from '../src/core/support/log/dev-reload.ts'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
@@ -37,11 +39,25 @@ const logFile = (name) => createWriteStream(join(logDir, name), { flags: 'a', mo
 const outLog = dev ? logFile('dev.out.log') : null
 const errLog = dev ? logFile('dev.err.log') : null
 
+function forwardStream(source, output, file) {
+  const color = process.env.FORCE_COLOR
+  const useColor = color != null
+    ? color !== '0' && color !== 'false'
+    : output.isTTY && !process.env.NO_COLOR && process.env.TERM !== 'dumb'
+  if (file) source.pipe(file, { end: false })
+  if (dev && useColor) {
+    // 管道可能在中文字符或一行日志中间分块。
+    createInterface({ input: source, crlfDelay: Infinity }).on('line', (line) => {
+      output.write(colorReloadLine(line) + '\n')
+    })
+  } else {
+    source.pipe(output, { end: false })
+  }
+}
+
 function forward(child) {
-  child.stdout.pipe(process.stdout, { end: false })
-  child.stderr.pipe(process.stderr, { end: false })
-  if (outLog) child.stdout.pipe(outLog, { end: false })
-  if (errLog) child.stderr.pipe(errLog, { end: false })
+  forwardStream(child.stdout, process.stdout, outLog)
+  forwardStream(child.stderr, process.stderr, errLog)
   children.push(child)
 }
 

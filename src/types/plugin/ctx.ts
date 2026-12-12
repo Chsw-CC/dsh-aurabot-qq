@@ -174,7 +174,7 @@ export interface ChatFacade {
   readonly lastOwnerChatAt: number
   readonly lastBotToOwner: { at: number; text: string }
   lastPrivateAt(userId: string): number
-  memoryResetAt(userId: string): number
+  memoryResetAt(userId: string, account?: { platform: string; botId: string }): number
   logChat(
     room: string,
     who: string,
@@ -182,13 +182,13 @@ export interface ChatFacade {
     userId?: string,
     options?: { via?: string; at?: number },
   ): Promise<boolean>
-  deleteChatLog(day: string): Promise<void>
+  deleteChatLog(day: string, account?: { platform: string; botId: string; selfId?: string }): Promise<void>
   forgetChatLog(userId: string, query?: string, room?: string): Promise<number | undefined>
   chatLogRevision(): number
-  chatLogDays(): string[]
+  chatLogDays(account?: { platform: string; botId: string; selfId?: string }): string[]
   chatLogOf(
     day: string,
-    persona?: string,
+    account?: { platform: string; botId: string; selfId?: string },
   ): Array<{
     t: number
     chatId: string
@@ -198,9 +198,10 @@ export interface ChatFacade {
     mid?: string
     selfId?: string
     personaId?: string
+    personaName?: string
     forgottenAt?: number
   }>
-  resetPersonChat(userId: string): any
+  resetPersonChat(userId: string, account?: { platform: string; botId: string }): any
   resetChat(room: string): unknown
   joinTopic(room: string): void
   leaveTopic(room: string): void

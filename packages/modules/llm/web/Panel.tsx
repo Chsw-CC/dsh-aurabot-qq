@@ -121,7 +121,6 @@ function ChatModels({ draft, setDraft, list, connections = [] }) {
             >
               <Select
                 value={val(cm.bots?.[id])}
-                width={280}
                 options={optsFor(val(cm.bots?.[id]))}
                 onChange={(v) => {
                   const bots = { ...cm.bots }
@@ -137,7 +136,6 @@ function ChatModels({ draft, setDraft, list, connections = [] }) {
         <Select
           ariaLabel="私聊默认模型"
           value={val(cm.privateDefault)}
-          width={280}
           options={optsFor(val(cm.privateDefault))}
           onChange={(v) => setCm({ privateDefault: toSel(v) })}
         />
@@ -146,7 +144,6 @@ function ChatModels({ draft, setDraft, list, connections = [] }) {
         <Select
           ariaLabel="群聊默认模型"
           value={val(cm.groupDefault)}
-          width={280}
           options={optsFor(val(cm.groupDefault))}
           onChange={(v) => setCm({ groupDefault: toSel(v) })}
         />
@@ -276,7 +273,6 @@ export function GlobalModel({ st, draft, setDraft, toast, save, go }) {
         <Row label="模型" dirty={cur !== savedCur}>
           <Select
             value={cur}
-            width={280}
             options={[
               {
                 value: '',

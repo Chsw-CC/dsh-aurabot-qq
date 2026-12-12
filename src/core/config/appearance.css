@@ -52,3 +52,43 @@
   --ab-warn: var(--warn);
   --ab-err: var(--err);
 }
+
+/* Native single-selects in plugins, inline editors and the sandbox. */
+@supports (appearance: base-select) and selector(select::picker(select)) {
+  .ab-root select:not([multiple]):is(:not([size]),[size="0"],[size="1"]) {
+    appearance: base-select;
+    &::picker(select) {
+      appearance: base-select;
+      box-sizing: border-box;
+      min-inline-size: min(anchor-size(width), calc(100vw - 16px));
+      max-inline-size: calc(100vw - 16px);
+      max-block-size: min(320px, 50dvh);
+      overflow: auto;
+      margin-block: 4px;
+      padding: 5px;
+      border: 1px solid var(--ab-line-2);
+      border-radius: 12px;
+      background: var(--ab-card);
+      color: var(--ab-ink);
+      box-shadow: 0 12px 32px rgb(0 0 0 / 16%);
+      font: inherit;
+    }
+    &::picker-icon { color: var(--ab-dim); }
+    &:open::picker-icon { transform: rotate(180deg); }
+    & option {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 36px;
+      padding: 7px 10px;
+      border-radius: 8px;
+      overflow-wrap: anywhere;
+      white-space: normal;
+      cursor: pointer;
+    }
+    & option::checkmark { color: var(--ab-sea); width: 14px; }
+    & option:enabled:is(:hover,:focus-visible) { background: var(--ab-foam-2); }
+    & option:checked { background: var(--ab-foam); color: var(--ab-deep); font-weight: 560; }
+    & option:disabled { opacity: .55; cursor: not-allowed; }
+  }
+}

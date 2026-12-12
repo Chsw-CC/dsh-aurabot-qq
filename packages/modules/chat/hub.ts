@@ -1,3 +1,4 @@
+import { selfName } from '../../../src/persona/personas.ts'
 import { createGroupScenes } from '../../../src/chat/policy/rules/group-scene.ts'
 import { chatSettingsScope } from './context/settings.ts'
 import { roomSettings } from '../../../src/chat/policy/room-settings.ts'
@@ -37,7 +38,6 @@ import {
 import { guardOutgoing } from '../../../src/chat/inbound/hooks/guard.ts'
 import { currentPromptSources } from '../../../src/security/leak-guard.ts'
 import { noticeText } from '../../../src/chat/reply/notices/index.ts'
-import { personaDataRoots } from '../../../src/persona/personas.ts'
 
 export * from './context/context.ts'
 
@@ -97,7 +97,7 @@ export function createHub({
       delay: 1,
       chatty: 1,
     }
-  const store = createSessionStore({ getConfig })
+  const store = createSessionStore({ getConfig, scope })
   const { pnow, map, sessionPersona, memoryResetAt, filterHistory } = store
 
   const sessionToChat = new Map()
@@ -229,7 +229,11 @@ export function createHub({
     createTimeline({
       database: () => services?.('database'),
       scope,
-      logIdentity: () => ({ selfId: botOf()?.selfId, personaId: pnow() }),
+      logIdentity: (includeName = false) => ({
+        selfId: botOf()?.selfId,
+        personaId: pnow(),
+        ...(includeName && { personaName: selfName(getConfig()) }),
+      }),
       getConfig,
       log,
       store,
@@ -613,7 +617,6 @@ export function createHub({
     running,
     systemStarting,
     map,
-    personaDataRoots,
     scope,
   })
 
@@ -691,7 +694,6 @@ export function createHub({
   } = createSessionReset({
     scope,
     dsh,
-    getConfig,
     log,
     store,
     chatLog,

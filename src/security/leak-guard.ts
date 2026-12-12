@@ -203,7 +203,7 @@ export function memoryPromptRanges(text, { toEndOfText = false }: MemoryPromptRa
     ranges.push({ start: m.index, end: m.index + m[0].length })
   }
   for (const m of text.matchAll(
-    /【同一人格、同一聊天的对话资料[^】]*】[\s\S]*?【对话资料结束】/g,
+    /【人格切换记录】[^\n]*|【同一(?:人格|机器人账号)、同一聊天的对话资料[^】]*】[\s\S]*?【对话资料结束】/g,
   )) {
     ranges.push({ start: m.index, end: m.index + m[0].length })
   }
@@ -283,7 +283,7 @@ export function promptFingerprint(sources = [], userText = '') {
     let text = String(source || '')
 
     const quoted = memoryPromptRanges(text).filter((r) =>
-      /^(?:[（(](?:这个聊天里之前的原话|说话方式|下面是你最近在几个群里|你最近在别的聊天里说过的话)|【你刚上线，先补看最近|【同一人格、同一聊天的对话资料)/.test(
+      /^(?:[（(](?:这个聊天里之前的原话|说话方式|下面是你最近在几个群里|你最近在别的聊天里说过的话)|【你刚上线，先补看最近|【人格切换记录】|【同一(?:人格|机器人账号)、同一聊天的对话资料)/.test(
         text.slice(r.start, r.end),
       ),
     )

@@ -8,10 +8,10 @@ const about = readClientFile('tabs/about/Panel.tsx')
 test('面板源码契约：「关于」在独立侧栏底部，全局设置固定，组件表与搜索索引都接上了', () => {
   assert.ok(src.includes("{ id: 'about', label: '关于' }"), '缺「关于」页签')
   assert.ok(src.includes("const footer = ['appearance', 'about']"), '底部入口固定为外观、关于')
-  assert.ok(src.includes("const PINNED = ['global', 'commands', 'archive', ...footer]"), '固定入口不能重复进入分组')
+  assert.ok(src.includes("const PINNED = ['global', 'archive', ...footer]"), '固定入口不能重复进入分组')
   assert.match(src, /className="v2-foot-actions">\s*\{item\('appearance'\)\}\s*\{item\('about'\)\}/)
   assert.ok(
-    src.includes("const primaryWorkbench = ['overview', 'global', 'commands', 'archive']"),
+    src.includes("const primaryWorkbench = ['overview', 'global', 'archive']"),
   )
   assert.ok(src.includes("const moreWorkbench = ['page:/sandbox', 'database', 'logs', ...pages]"))
   assert.match(about, /<BrandMark\s+size=\{160\}\s+interactive\s*\/>/)

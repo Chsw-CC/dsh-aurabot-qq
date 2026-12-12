@@ -1,5 +1,7 @@
 import { existsSync, readFileSync, watch } from 'node:fs'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { reloadLine } from '../../src/core/support/log/dev-reload.ts'
 import { spawn } from 'node:child_process'
 import net from 'node:net'
 import { ROOT } from '../../src/core/support/util/root.ts'
@@ -10,10 +12,26 @@ export function underTest() {
   return process.argv.some((arg) => arg === '--test')
 }
 
-export function ensureDevBuild(log) {
+export function ensureDevBuild(log, ctx) {
   if (process.env.AURABOT_DEV !== '1' || process.env.AURABOT_DEV_WATCH === '0') return
 
   if (underTest()) return
+  // 以宿主的完成事件为准。tsc 输出 lib 与 DSH 直接重载源码是两条独立路径。
+  ctx.on('hmr/reload', (reloads) => {
+    for (const { filename } of reloads.values()) {
+      if (!filename?.startsWith('file:')) continue
+      const path = relative(ROOT, fileURLToPath(filename))
+      if (path === 'dev.mjs' || /^packages[\\/]app[\\/]index\.ts$/.test(path))
+        console.log(reloadLine('后端热重载完成', path))
+    }
+  })
+  const clients = ctx.get?.('clientModules', false)
+  if (clients?.onRebuilt) {
+    const { name } = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
+    ctx.effect(() => clients.onRebuilt((id) => {
+      if (id === name) console.log(reloadLine('前端已通知更新', 'dist/client.js'))
+    }), 'aurabot: 前端热更新日志')
+  }
   try {
     const devScript = join(ROOT, 'scripts', 'dev.mjs')
     const esbuildPkg = join(ROOT, 'node_modules', 'esbuild', 'package.json')

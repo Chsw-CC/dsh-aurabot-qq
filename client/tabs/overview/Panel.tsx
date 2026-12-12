@@ -20,7 +20,7 @@ import { get, post } from '../../core/api/api.ts'
 import { timeAgo } from '../../core/ui/format.ts'
 import { modOn } from '../../core/nav.ts'
 import { LogLine } from '../../core/log.ts'
-import { Btn, Card, Empty, Switch } from '../../core/ui/ui.ts'
+import { Btn, Card, Empty, Select, Switch } from '../../core/ui/ui.ts'
 import { avatarSrc } from '../workspace/client.ts'
 import { ManageTools } from '../manage/Panel.tsx'
 import { UsageSummary } from './usage.ts'
@@ -91,53 +91,6 @@ function UpdateNotes({ st }) {
         </div>
       ) : null}
     </Fragment>
-  )
-}
-
-function ClaimBanner({ st, toast }) {
-  const [id, setId] = useState(() =>
-    (st.personas || []).some((p) => p.id === 'dafeiyu')
-      ? 'dafeiyu'
-      : (st.personas || [])[0]?.id || '',
-  )
-  const [done, setDone] = useState(false)
-  if (done || !st.persona?.claimPending) return null
-  const claim = async () => {
-    const name = ((st.personas || []).find((p) => p.id === id) || {}).name || id
-    if (
-      !(await confirmAction(
-        '把升级前的记忆和会话认领给「' +
-          name +
-          '」？之后其他人格从下一轮起用自己的记忆和会话（一开始是空的）。只能认领一次。',
-      ))
-    )
-      return
-    const r = await post('/persona/data-owner', { id })
-    toast(r.message || (r.ok ? '认领好了' : '没认领成功'), r.ok ? 'ok' : 'err')
-    if (r.ok) setDone(true)
-  }
-  return (
-    <div className="ab-note warn">
-      现在每个人格可以有自己的记忆和会话了。升级前攒下的记忆和会话属于哪个人格？认领之前，所有人格照旧共用这一份。
-      <div className="ab-flex" style={{ marginTop: 6, alignItems: 'center' }}>
-        <select
-          className="ab-select"
-          aria-label="认领给哪个人格"
-          value={id}
-          onChange={(e) => setId(e.target.value)}
-          data-empty={(id ?? '') === '' || undefined}
-        >
-          {(st.personas || []).map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-        <Btn small kind="primary" onClick={claim}>
-          认领
-        </Btn>
-      </div>
-    </div>
   )
 }
 
@@ -217,7 +170,6 @@ function Overview({ st, boot, toast, go, reload, lastSyncAt, onAddBot, runState,
         toggleRuntime={toggleRuntime}
       />
       <UpdateNotes st={st} />
-      <ClaimBanner st={st} toast={toast} />
       {!cfg.enabled ? (
         <div className="ab-note warn">机器人总开关已关闭。平台账号已断开，聊天沙盒仍可使用。</div>
       ) : null}
@@ -346,9 +298,8 @@ function Overview({ st, boot, toast, go, reload, lastSyncAt, onAddBot, runState,
                             </span>
                           </span>
                           <small>
-                            {[row.platformText, row.displayId, '人格：' + row.personaName]
-                              .filter(Boolean)
-                              .join(' · ')}
+                            <span>{[row.platformText, row.displayId].filter(Boolean).join(' · ')}</span>
+                            <span>人格：{row.personaName}</span>
                           </small>
                         </span>
                       </button>
@@ -380,21 +331,14 @@ function Overview({ st, boot, toast, go, reload, lastSyncAt, onAddBot, runState,
                       </button>
                       <div className="ab-ov-bot-actions">
                         {owners.length > 1 ? (
-                          <select
-                            className="ab-select ab-ov-owner-select"
-                            aria-label={`选择 ${row.displayName} 联系的主人`}
+                          <Select
+                            ariaLabel={'选择 ' + row.displayName + ' 联系的主人'}
                             value={selectedOwner?.key || ''}
                             disabled={Boolean(busyKey)}
-                            onChange={(e) =>
-                              setSelectedOwners((prev) => ({ ...prev, [row.key]: e.target.value }))
-                            }
-                          >
-                            {owners.map((owner) => (
-                              <option key={owner.key} value={owner.key}>
-                                {owner.label}
-                              </option>
-                            ))}
-                          </select>
+                            width="100%"
+                            options={owners.map((owner) => ({ value: owner.key, label: owner.label }))}
+                            onChange={(key) => setSelectedOwners((prev) => ({ ...prev, [row.key]: key }))}
+                          />
                         ) : null}
                         <div className="ab-ov-bot-btns">
                           <Btn
@@ -845,4 +789,4 @@ function RecentLogs({ go }) {
   )
 }
 
-export { Overview, UpdateNotes, ClaimBanner, RecentLogs }
+export { Overview, UpdateNotes, RecentLogs }

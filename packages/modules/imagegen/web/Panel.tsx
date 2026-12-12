@@ -157,7 +157,6 @@ function ImageGen({ st, draft, setDraft, toast, reload, go }) {
         </div>
         {supported && testButton('')}
         <Row
-          className="ab-media-preference"
           label="生图失败自动切换"
           hint="接口出错时依次尝试备用服务，并发送提示词和参考图。下载图片失败时停止。"
         >
@@ -228,7 +227,6 @@ function ImageGen({ st, draft, setDraft, toast, reload, go }) {
           ＋ 添加备用接口 / 模型
         </Btn>
         <Row
-          className="ab-media-preference"
           label="默认构图"
           hint="聊天时可另选构图。请选择服务支持的尺寸，自定义接口需填写尺寸占位符。"
         >
@@ -241,7 +239,6 @@ function ImageGen({ st, draft, setDraft, toast, reload, go }) {
               { value: 'landscape', label: '横图 3:2（1536 × 1024）' },
               { value: 'wide', label: '宽幅 16:9（1536 × 864）' },
             ],
-            { width: 260 },
           )}
         </Row>
         {!c.shape || c.shape === 'her' ? (
@@ -263,7 +260,6 @@ function ImageGen({ st, draft, setDraft, toast, reload, go }) {
                 { value: '2048x2048', label: '2K · 2048 × 2048', desc: '2K 方图' },
                 { value: '4096x4096', label: '4K · 4096 × 4096', desc: '4K 方图' },
               ],
-              { width: 230 },
             )}
           </Row>
         ) : null}

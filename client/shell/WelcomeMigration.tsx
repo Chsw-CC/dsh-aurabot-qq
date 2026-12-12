@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from '../core/ui/react.ts'
-import { Btn } from '../core/ui/ui.ts'
+import { Btn, Select } from '../core/ui/ui.ts'
 import { get, post } from '../core/api/api.ts'
 import styles from './welcome-appearance.css'
 
@@ -322,34 +322,29 @@ export function WelcomeMigration({ visible, next, refresh }) {
               <div className="ab-v1-selects">
                 <label>
                   记忆来源人格
-                  <select
-                    className="ab-input"
+                  <Select
+                    ariaLabel="记忆来源人格"
                     value={persona}
                     disabled={busy}
-                    onChange={(e) => setPersona(e.target.value)}
-                  >
-                    {preview.memories.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name}（{m.id}）{m.id === preview.current ? ' · 当前' : ''}
-                      </option>
-                    ))}
-                  </select>
+                    options={preview.memories.map((m) => ({
+                      value: m.id,
+                      label: m.name + '（' + m.id + '）' + (m.id === preview.current ? ' · 当前' : ''),
+                    }))}
+                    onChange={setPersona}
+                  />
                 </label>
                 <label>
                   目标 QQ 机器人
-                  <select
-                    className="ab-input"
-                    disabled={busy || !needBot}
+                  <Select
+                    ariaLabel="目标 QQ 机器人"
                     value={botId}
-                    onChange={(e) => setBotId(e.target.value)}
-                  >
-                    <option value="">请选择机器人</option>
-                    {preview.bots.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.label}
-                      </option>
-                    ))}
-                  </select>
+                    disabled={busy || !needBot}
+                    options={[
+                      { value: '', label: '请选择机器人' },
+                      ...preview.bots.map((b) => ({ value: b.id, label: b.label })),
+                    ]}
+                    onChange={setBotId}
+                  />
                 </label>
               </div>
             )}

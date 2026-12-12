@@ -64,7 +64,6 @@ import { memoryPages } from '../../packages/modules/memory/web/client.ts'
 import { modelPages } from '../../packages/modules/llm/web/client.ts'
 import { PluginUsage } from '../tabs/system/plugin-usage.ts'
 import { PluginFilterCard } from '../tabs/system/PluginFilterCard.tsx'
-import { CommandList } from '../tabs/manage/Commands.tsx'
 import { ToolDebug } from '../tabs/manage/ToolDebug.tsx'
 import { CommandEditor } from '../tabs/manage/CommandEditor.tsx'
 import { ExtPage, Market, Modules } from '../tabs/system/modules.ts'
@@ -109,7 +108,6 @@ function usePanelSubview(key: string, fallback: string, alternatives: string[]) 
 
 const nativePages = {
   global: GlobalAccess,
-  commands: CommandList,
   archive: ArchiveBox,
   overview: Overview,
   manage: Manage,
@@ -814,6 +812,7 @@ function AurabotPage() {
     setTimeout(run, inView ? 20 : 150)
   }, [])
   const routeIndex = useRef(window.history?.state?.aurabotRoute?.index ?? 0)
+  const manageEntry = useRef(tab === 'commands' ? 'commands' : undefined)
   const pageTransition = useRef(null)
   const go = async (id, focusId = '', fromHistory = false) => {
     if (id === tab) return true
@@ -838,6 +837,14 @@ function AurabotPage() {
       } finally {
         navigating.current = false
       }
+    }
+    if (id === 'manage' || id === 'commands') {
+      manageEntry.current =
+        id === 'commands' || tab.startsWith('cmd:')
+          ? 'commands'
+          : focusId === 'ab-manage-tools' || tab.startsWith('tool-debug:')
+            ? 'tools'
+            : undefined
     }
     focusAfterNavigation.current = focusId
     if (!fromHistory && window.history) {
@@ -889,7 +896,7 @@ function AurabotPage() {
   useEffect(() => {
     if (!window.history) return
     const url = new URL(location.href)
-    url.searchParams.set('aurabotTab', tab)
+    url.searchParams.set('aurabotTab', tab === 'commands' ? 'manage' : tab)
     history.replaceState(
       {
         ...history.state,
@@ -1096,6 +1103,10 @@ function AurabotPage() {
 
   const [guide, setGuide] = useState('auto')
   const [tourStep, setTourStep] = useState(0)
+  // 详情保留独立路由，侧栏只选中所属页面，不把详情加入导航和搜索。
+  const commandEditName = String(tab).startsWith('cmd:') ? tab.slice(4) : ''
+  const debugRoute = /^tool-debug:(overview|manage):([^:]+):(.+)$/.exec(String(tab))
+  const navTabId = commandEditName || tab === 'commands' || debugRoute ? 'manage' : tab
 
   if (!ready || !st || !draft) {
     const hintMap = {
@@ -1109,7 +1120,7 @@ function AurabotPage() {
     const hint = bootErr ? hintMap[bootErr.code] || bootErr.message || '暂时连不上插件' : ''
     const canRetry = Boolean(bootErr && bootErr.code !== 'AUTH' && retryRef.current)
     const shellTabs = TABS
-    const shellCur = shellTabs.find((t) => t.id === tab) || shellTabs[0]
+    const shellCur = shellTabs.find((t) => t.id === navTabId) || shellTabs[0]
     return (
       <div
         className="ab-root"
@@ -1525,17 +1536,6 @@ function AurabotPage() {
     String(tab).startsWith('new-bot:') &&
     mods.find((m) => m.id === tab.slice(8) && m.kind === 'adapter')
   if (newAdapter) tabs.push({ id: tab, label: newAdapter.name, navGroup: 'adapters' })
-  const debugRoute = /^tool-debug:(overview|manage):([^:]+):(.+)$/.exec(String(tab))
-  if (debugRoute)
-    tabs.push({ id: tab, label: '工具调试 · ' + debugRoute[3], navGroup: 'workbench' })
-  const commandEditName = String(tab).startsWith('cmd:') ? tab.slice(4) : ''
-  if (commandEditName) {
-    tabs.push({
-      id: tab,
-      label: '指令管理 · ' + commandEditName,
-      navGroup: 'workbench',
-    })
-  }
   const pageTabs = (boot.pages || [])
     .filter((p) =>
       mods.some(
@@ -1554,7 +1554,8 @@ function AurabotPage() {
     0,
     ...pageTabs,
   )
-  const curTab = tabs.find((t) => t.id === tab) || tabs[0]
+  const curTab = tabs.find((t) => t.id === navTabId) || tabs[0]
+  const pageId = commandEditName || debugRoute ? tab : curTab.id
   const pageMod = mods.find(
     (m) => m.id === (curTab.page?.moduleId || curTab.ext || pagePlugin(curTab.id)),
   )
@@ -1696,12 +1697,15 @@ function AurabotPage() {
     }
   })
   const selected = navTabs.find((t) => t.id === curTab.id)!
-  const pageTitle = selected.pageTitle
+  const pageTitle = commandEditName
+    ? '指令管理 · ' + commandEditName
+    : debugRoute
+      ? '工具调试 · ' + debugRoute[3]
+      : selected.pageTitle
+  const showCrumbTitle = curTab.page || ['overview', 'market'].includes(pageId)
   const group =
     selected.page ||
-    debugRoute ||
-    commandEditName ||
-    ['overview', 'global', 'commands', 'archive', 'logs', 'database'].includes(selected.id)
+    ['overview', 'global', 'archive', 'logs', 'database'].includes(selected.id)
       ? { label: '工作台' }
       : navGroupOf(selected)
   const voiceExtensions =
@@ -1766,14 +1770,7 @@ function AurabotPage() {
         normDraft.botOverrides?.[pluginId!] || {},
         normBase.botOverrides?.[pluginId!] || {},
       )
-    if (id.startsWith('cmd:')) {
-      const cmdName = id.slice(4)
-      return !settingsEqual(
-        normDraft.commands?.[cmdName] || null,
-        normBase.commands?.[cmdName] || null,
-      )
-    }
-    if (id === 'commands') {
+    if (id === 'manage') {
       return !settingsEqual(normDraft.commands || {}, normBase.commands || {})
     }
     if (id === 'meme-wiki' || id === 'module-wish' || id.startsWith('ext:')) {
@@ -1810,7 +1807,7 @@ function AurabotPage() {
   const showAppearance = guide === 'appearance' || (guide === 'auto' && !cfg.setupGuideDismissed)
   const checkMigration = showAppearance || guide === 'tour' || guide === 'migration'
   const showTour = guide === 'tour'
-  const accountCards = curTab.id === 'overview' && (
+  const accountCards = pageId === 'overview' && (
     <AccountCards
       rows={enabledAccounts}
       onAdd={() =>
@@ -1951,6 +1948,9 @@ function AurabotPage() {
             mods={mods}
             rename={rename}
             toast={toast}
+            onlineLabel={
+              rows.length ? online.length + ' / ' + rows.length + ' 个实例在线' : '暂无启用的实例'
+            }
             runtimeStatus={<RuntimeStatus rows={rows} />}
             mood={!cfg.enabled ? 'sleep' : !conn ? 'worried' : ''}
             remove={async (m) => {
@@ -2001,9 +2001,9 @@ function AurabotPage() {
         <div className="ab-topbar">
           <nav className="ab-crumbs" aria-label="位置">
             {group && <span>{group.label}</span>}
-            {group && curTab.page && <span aria-hidden>›</span>}
+            {group && showCrumbTitle && <span aria-hidden>›</span>}
 
-            <b aria-current="page" className={curTab.page ? undefined : 'v2-sr'}>
+            <b aria-current="page" className={showCrumbTitle ? undefined : 'v2-sr'}>
               {pageTitle}
             </b>
           </nav>
@@ -2034,8 +2034,8 @@ function AurabotPage() {
           </div>
         ) : null}
         <section
-          key={curTab.id}
-          data-page={curTab.id}
+          key={pageId}
+          data-page={pageId}
           className={cx(
             'ab-view',
             [
@@ -2062,7 +2062,16 @@ function AurabotPage() {
           )}
           {!curTab.page && curTab.id !== 'market' && (
             <div className="ab-view-heading">
-              <h2 className="ab-view-title">{pageTitle}</h2>
+              <h2 className="ab-view-title">
+                {debugRoute ? (
+                  <>
+                    工具调试<span className="ab-debug-separator"> · </span>
+                    <span className="ab-debug-name">{debugRoute[3]}</span>
+                  </>
+                ) : (
+                  pageTitle
+                )}
+              </h2>
               {pageMod && (
                 <PluginControls
                   key={pageMod.id}
@@ -2078,7 +2087,7 @@ function AurabotPage() {
               )}
             </div>
           )}
-          {!curTab.page && !commandEditName && (
+          {!curTab.page && !commandEditName && !debugRoute && (
             <div className="ab-capabilities">
               <CapabilityNotice
                 title="已注册指令"
@@ -2219,6 +2228,7 @@ function AurabotPage() {
                   debugRoute={debugRoute}
                   name={commandEditName || undefined}
                   returnTab={commandReturnTab || undefined}
+                  initialManageTab={manageEntry.current}
                   onSelectCommand={(cmdName) => {
                     setCommandReturnTab(curTab.id)
                     go('cmd:' + cmdName)

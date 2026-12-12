@@ -1,7 +1,6 @@
 import { showBirthday } from './birthday.ts'
 import { isOwnerRoom, ownersForRoom } from '../../../../src/core/config/owners.ts'
 import { authorizedGroup, receivesGroupMemory } from '../../../../src/chat/memory-sharing.ts'
-import { personaNow } from '../../../../src/persona/personas.ts'
 import {
   roomOf,
   roomId,
@@ -68,8 +67,6 @@ export function createContextBuilder(deps: ContextDeps) {
     return (
       room &&
       row.selfId &&
-      row.personaId &&
-      row.personaId === personaNow(cfg) &&
       row.selfId === deps.accountSelfId?.(room.botId, room.platform) &&
       authorizedGroup(cfg, room.platform, room.botId, room.id)
     )

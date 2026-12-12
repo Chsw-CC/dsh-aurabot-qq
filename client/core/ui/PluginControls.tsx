@@ -2,7 +2,7 @@ import React from './react.ts'
 import { confirmRemoval } from './dialog.ts'
 import { pluginEnabled, pluginTab } from '../nav.ts'
 import { useState } from './react.ts'
-import { Btn, Switch } from './ui.ts'
+import { Btn, Select, Switch } from './ui.ts'
 import { ScriptTakeover, scriptSlots, useLocalScripts } from './script-takeover.ts'
 import { post } from '../api/api.ts'
 import type { BotScopeOption } from '../../tabs/system/BotScopeBar.tsx'
@@ -134,23 +134,22 @@ export function PluginControls({
     <div className="ab-plugin-controls">
       <ConflictNotice mod={mod} go={go} />
       {mod.serviceState && mod.running && mod.id === 'stickers' && accounts.length > 1 && (
-        <select
-          className="ab-input"
-          aria-label="测试表情的账号"
+        <Select
+          ariaLabel="测试表情的账号"
           value={account}
-          onChange={(e) => setAccount(e.target.value)}
-          data-empty={(account ?? '') === '' || undefined}
-        >
-          <option value="">选择测试账号</option>
-          {accounts.map((row) => (
-            <option key={accountKey(row)} value={accountKey(row)}>
-              {row.platform +
+          options={[
+            { value: '', label: '选择测试账号' },
+            ...accounts.map((row) => ({
+              value: accountKey(row),
+              label:
+                row.platform +
                 ' · ' +
                 (row.nickname || row.appId || row.selfId) +
-                (row.appId ? '' : ' · ' + row.id)}
-            </option>
-          ))}
-        </select>
+                (row.appId ? '' : ' · ' + row.id),
+            })),
+          ]}
+          onChange={setAccount}
+        />
       )}
       {service?.serviceState && (
         <Btn

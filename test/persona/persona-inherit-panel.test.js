@@ -58,17 +58,17 @@ function loadPanel(routes) {
   const { panelTest } = loader.factory(() => React)
   const toasts = []
   let done = 0
-  const st = {
-    personas: [
-      { id: 'dafeiyu', name: '大肥鱼' },
-      { id: 'xiaoxing', name: '小星' },
+  const accounts = {
+    bots: [
+      { key: 'qq/source', platform: 'qq', botId: 'source' },
+      { key: 'qq/target', platform: 'qq', botId: 'target' },
     ],
-    persona: { current: 'xiaoxing', dataOwner: 'dafeiyu', claimPending: false },
+    current: 'qq/target',
   }
   const render = (over = {}) => {
     hook = 0
     return panelTest.MemoryInherit({
-      st: { ...st, ...over },
+      accounts: { ...accounts, ...over },
       toast: (msg, kind) => toasts.push({ msg, kind }),
       onDone: () => {
         done++
@@ -112,8 +112,8 @@ const button = (tree, label) => find(tree, (n) => n.type?.name === 'Btn' && text
 
 const PLAN = {
   ok: true,
-  from: 'dafeiyu',
-  to: 'xiaoxing',
+  from: 'qq/source',
+  to: 'qq/target',
   fromName: '大肥鱼',
   toName: '小星',
   records: 3,
@@ -157,10 +157,10 @@ const BATCH1 = {
   ],
 }
 
-test('只有一个人格或者根目录还没认领时不显示', () => {
-  const p = loadPanel(() => ({ ok: true }))
-  assert.equal(p.render({ personas: [{ id: 'xiaoxing', name: '小星' }] }), null)
-  assert.equal(p.render({ persona: { current: 'xiaoxing', claimPending: true } }), null)
+test('只有一个账号或者尚未选中账号时不显示', () => {
+  const p = loadPanel(() => ({}))
+  assert.equal(p.render({ bots: [{ key: 'qq/target' }] }), null)
+  assert.equal(p.render({ current: '' }), null)
 })
 
 test('确认框写清会消耗 token；点了取消就不整理', async () => {
@@ -168,7 +168,7 @@ test('确认框写清会消耗 token；点了取消就不整理', async () => {
     path === '/memory/inherit/plan' ? PLAN : { ok: true, results: [] },
   )
   p.env.answer = false
-  await button(p.render(), '从这个人格导入').props.onClick()
+  await button(p.render(), '从这个机器人导入').props.onClick()
   assert.match(p.env.asked[0], /把「大肥鱼」的 3 条记忆导入给「小星」/)
   assert.match(p.env.asked[0], /会消耗 token：要调用模型 2 次，粗估约 3k tokens/)
   assert.match(p.env.asked[0], /还没变成记忆，不会被继承/)
@@ -190,7 +190,7 @@ test('一批批整理：失败停在那一批，重试只重做那一批；预�
     if (path === '/memory/inherit/commit') return { ok: true, message: '继承了 2 条' }
     return { ok: false }
   })
-  await button(p.render(), '从这个人格导入').props.onClick()
+  await button(p.render(), '从这个机器人导入').props.onClick()
   let tree = p.render()
   assert.match(text(tree), /人物档案：人物档案这一批没整理成：等太久了/)
   assert.ok(button(tree, '重试这一批'))
@@ -201,9 +201,9 @@ test('一批批整理：失败停在那一批，重试只重做那一批；预�
   assert.deepEqual(
     batches,
     [
-      [0, 'dafeiyu', 'xiaoxing'],
-      [1, 'dafeiyu', 'xiaoxing'],
-      [1, 'dafeiyu', 'xiaoxing'],
+      [0, 'qq/source', 'qq/target'],
+      [1, 'qq/source', 'qq/target'],
+      [1, 'qq/source', 'qq/target'],
     ],
     '失败后只重试第二批',
   )
@@ -228,8 +228,8 @@ test('一批批整理：失败停在那一批，重试只重做那一批；预�
   await button(tree, '存进记忆库').props.onClick()
   const commit = p.calls.find((c) => /inherit\/commit$/.test(c.url)).body
   assert.deepEqual(commit, {
-    from: 'dafeiyu',
-    to: 'xiaoxing',
+    from: 'qq/source',
+    to: 'qq/target',
     items: [
       { id: 'm:a', text: '我答应过主人每天六点播报比赛' },
       { id: 'p:1:text', text: '小王，我的主人' },
@@ -250,7 +250,7 @@ test('整理中点取消：后面的批次不再请求', async () => {
       })
     return { ok: true }
   })
-  const running = button(p.render(), '从这个人格导入').props.onClick()
+  const running = button(p.render(), '从这个机器人导入').props.onClick()
   await new Promise((r) => setTimeout(r, 0))
   const tree = p.render()
   assert.match(text(tree), /整理中 记忆（1 \/ 2）/)

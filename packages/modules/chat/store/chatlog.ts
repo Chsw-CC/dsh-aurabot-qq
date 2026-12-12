@@ -1,4 +1,4 @@
-import { isPrivateRoom } from '../../../../src/core/bot/room.ts'
+import { isPrivateRoom, roomOf } from '../../../../src/core/bot/room.ts'
 
 import type { MessageLog } from '../../../../src/core/store/messages.ts'
 import { redact } from '../../../../src/core/support/log/redact.ts'
@@ -6,6 +6,20 @@ import { parseMemoryCommand } from '../../../../src/chat/memory-text.ts'
 import { cleanOutboundText } from '../../../../src/chat/reply/index.ts'
 import { simulationStore } from '../context/context.ts'
 import { chatImageRefs } from '../context/context.ts'
+
+type LogAccount = { platform: string; botId: string; selfId?: string }
+function matchesAccount(account?: LogAccount) {
+  if (!account) return undefined
+  return (row) => {
+    const room = roomOf(row.chatId)
+    return (
+      room &&
+      room.platform === account.platform &&
+      room.botId === account.botId &&
+      (!account.selfId || !row.selfId || row.selfId === account.selfId)
+    )
+  }
+}
 
 export interface LogChatOptions {
   via?: string
@@ -25,7 +39,11 @@ export interface NoteProactiveOptions {
 }
 
 export interface ChatLogDeps {
-  logIdentity?: () => { selfId?: string; personaId?: string }
+  logIdentity?: (includeName?: boolean) => {
+    selfId?: string
+    personaId?: string
+    personaName?: string
+  }
   getConfig: () => any
   log: any
   hooks?: any
@@ -35,9 +53,8 @@ export interface ChatLogDeps {
   proactiveLogAt: Map<string, number>
   isBeforeMemoryReset: (chatId: string, uid?: string, at?: number) => boolean
   forgottenAt?: (row: Record<string, any>) => number
-  openLog: (persona?: string) => Promise<MessageLog>
-  snapshot: (pid?: string) => MessageLog | undefined
-  chatDir: (pid?: string) => string
+  openLog: () => Promise<MessageLog>
+  snapshot: () => MessageLog | undefined
   chatMemoryCutoff: (chatId: string, uid?: string) => number
   cleaningFor: (chatId: string) => any
 }
@@ -51,14 +68,13 @@ export function createChatLog(deps: ChatLogDeps) {
     proactiveLogAt,
     isBeforeMemoryReset,
     openLog,
-    chatDir,
     chatMemoryCutoff,
     cleaningFor,
   } = deps
   let revision = 0
   const deliveries = new Map<string, Record<string, any>>()
   const deliveryKey = (room: string, identity = deps.logIdentity?.()) =>
-    JSON.stringify([room, identity?.selfId || '', identity?.personaId || ''])
+    JSON.stringify([room, identity?.selfId || ''])
   function deliveryCorrection(room: string) {
     const key = deliveryKey(room)
     const row = deliveries.get(key)
@@ -121,7 +137,7 @@ export function createChatLog(deps: ChatLogDeps) {
         t: timestamp,
         chatId,
         who,
-        ...deps.logIdentity?.(),
+        ...deps.logIdentity?.(who === 'bot'),
         ...(uid ? { uid: String(uid) } : {}),
         text: redact(String(text).slice(0, 500)),
         ...(mid ? { mid: String(mid) } : {}),
@@ -188,21 +204,21 @@ export function createChatLog(deps: ChatLogDeps) {
     )
   }
 
-  function chatLogDays(pid?: string) {
-    return deps.snapshot(pid)?.snapshotDays() ?? []
+  function chatLogDays(account?: LogAccount) {
+    return deps.snapshot()?.snapshotDays(matchesAccount(account)) ?? []
   }
 
-  async function ensureChatLog(pid?: string) {
+  async function ensureChatLog() {
     try {
-      await openLog(pid)
+      await openLog()
       return true
     } catch {
       return false
     }
   }
 
-  async function deleteChatLog(day: string, pid?: string) {
-    await (await openLog(pid)).remove(day)
+  async function deleteChatLog(day: string, account?: LogAccount) {
+    await (await openLog()).remove(day, matchesAccount(account))
     deliveries.clear()
     revision++
   }
@@ -225,11 +241,13 @@ export function createChatLog(deps: ChatLogDeps) {
       return []
     }
   }
-  function chatLogOf(day: string, pid?: string) {
-    return visibleRows(deps.snapshot(pid)?.snapshot(day) ?? [])
+  function chatLogOf(day: string, account?: LogAccount) {
+    const rows = deps.snapshot()?.snapshot(day) ?? []
+    return visibleRows(account ? rows.filter(matchesAccount(account)) : rows)
   }
-  async function readChatLog(day: string, pid?: string) {
-    return visibleRows(await (await openLog(pid)).read(day))
+  async function readChatLog(day: string, account?: LogAccount) {
+    const rows = await (await openLog()).read(day)
+    return visibleRows(account ? rows.filter(matchesAccount(account)) : rows)
   }
 
   const proactiveQueried = new Set<string>()

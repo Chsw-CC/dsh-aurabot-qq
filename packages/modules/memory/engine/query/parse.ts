@@ -153,7 +153,7 @@ export function compressionClusters(
     const group = m.scope === 'group'
     const chatId = String(m.chatId || '')
     const about = String(m.about || '')
-    const key = JSON.stringify([group, chatId, about, group && m.selfId, group && m.personaId])
+    const key = JSON.stringify([group, chatId, about, group && m.selfId])
     if (!by.has(key))
       by.set(key, { key, chatId, scope: group ? 'group' : '', about, aboutName: '', items: [] })
     const c = by.get(key)

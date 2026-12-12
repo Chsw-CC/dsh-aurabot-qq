@@ -89,10 +89,6 @@ import {
   resolvePersonaId,
   rulesText,
   seedPersonas,
-  safeId,
-  dataOwner,
-  claimPending,
-  hasRootData,
   personaNow,
 } from '../../src/persona/personas.ts'
 import { readLook, lookReferences, appearanceBlock } from '../../src/persona/persona-look.ts'
@@ -176,7 +172,7 @@ function startAuraBot(ctx) {
           ? '（当前数据已自动备份至 ' + rolledBack.archivedCurrent + '）'
           : ''),
     )
-  ensureDevBuild(log)
+  ensureDevBuild(log, ctx)
   const bootId = randomUUID()
 
   let panelCoreReady = false
@@ -201,19 +197,6 @@ function startAuraBot(ctx) {
     }
   }
 
-  if (!dataOwner(cfg) && !hasRootData()) {
-    try {
-      cfg = commitConfig(
-        {
-          ...cfg,
-          persona: { ...cfg.persona, dataOwner: safeId(cfg.persona.current) || 'dafeiyu' },
-        },
-        cfg,
-      )
-    } catch {
-      log.warn('记录数据归属人格失败，本次启动所有人格共用根目录')
-    }
-  }
   let mods = null
   let bridge = null
 
@@ -954,8 +937,6 @@ function startAuraBot(ctx) {
       personas: listPersonas(),
       persona: {
         current: cfg.persona.current,
-        dataOwner: dataOwner(cfg),
-        claimPending: claimPending(cfg),
       },
       modules: mods.status(),
       bridge: {
@@ -1174,7 +1155,6 @@ function startAuraBot(ctx) {
     generate,
     getConfig,
     bridge,
-    use,
     hub,
     setConfig,
     log,

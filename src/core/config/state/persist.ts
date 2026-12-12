@@ -68,8 +68,12 @@ export function configRevision() {
 export function commitConfig(cfg, previous = loadConfig()) {
   const c = saveConfig(cfg, previous)
 
-  if (previous && JSON.stringify(withVectorMode(c)) === JSON.stringify(withVectorMode(previous)))
+  if (previous && JSON.stringify(withVectorMode(c)) === JSON.stringify(withVectorMode(previous))) {
+    // 首次落盘可能补齐默认值。复用配置对象时也要保留本次写入后的原始快照。
+    const saved = snapshots.get(c)
+    if (saved) snapshots.set(previous, saved)
     return previous
+  }
   configRevisionCounter++
   return c
 }

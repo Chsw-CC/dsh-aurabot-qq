@@ -107,7 +107,6 @@ export function VoiceKeyPool({ id, draft, setDraft }) {
       <Row label="分配方式">
         <Select
           ariaLabel="分配方式"
-          width={230}
           value={pool.strategy || 'balanced'}
           onChange={(v) => update('strategy', v)}
           options={[
@@ -402,7 +401,6 @@ export function VoiceServiceFields({ id, st, draft, setDraft, toast, reload, go 
               group: '方言',
             },
           ],
-          { width: 220 },
         )}
       </Row>,
       <Row key="r" label="语速">
@@ -415,7 +413,6 @@ export function VoiceServiceFields({ id, st, draft, setDraft, toast, reload, go 
             { value: '+10%', label: '稍快' },
             { value: '+20%', label: '快一点' },
           ],
-          { width: 140 },
         )}
       </Row>,
       <Row key="p" label="音调" hint="只调整微软在线声音的高低。">
@@ -444,7 +441,6 @@ export function VoiceServiceFields({ id, st, draft, setDraft, toast, reload, go 
             { value: 'sft', label: '预置音色（sft）' },
             { value: 'instruct', label: '带语气指令（instruct）' },
           ],
-          { width: 220 },
         )}
       </Row>,
       <Row key="s" label="音色 ID" hint="例如 中文女、中文男">
@@ -462,7 +458,6 @@ export function VoiceServiceFields({ id, st, draft, setDraft, toast, reload, go 
             { value: 22050, label: '22050 Hz' },
             { value: 24000, label: '24000 Hz' },
           ],
-          { width: 160 },
         )}
       </Row>,
     ]
@@ -556,7 +551,6 @@ export function VoiceServiceFields({ id, st, draft, setDraft, toast, reload, go 
       })(),
       <Row key="mode" label="模式" hint="云端走 BreezeBlue 官方接口；本地走自己跑的 breeze_infer">
         <Select
-          width={240}
           value={draft.voice.breeze?.mode || 'cloud'}
           options={[
             { value: 'cloud', label: '云端（BreezeBlue）' },
@@ -707,7 +701,6 @@ export function VoiceServiceFields({ id, st, draft, setDraft, toast, reload, go 
               { value: 'speech-2.6-turbo', label: '2.6 Turbo（没有语气词）' },
               { value: 'speech-2.6-hd', label: '2.6 HD（没有语气词）' },
             ],
-            { width: 220 },
           )}
         </Row>
         <Row key="e" label="情绪" hint="选「自动」会按文字判断。">
@@ -723,7 +716,6 @@ export function VoiceServiceFields({ id, st, draft, setDraft, toast, reload, go 
               { value: 'surprised', label: '惊讶' },
               { value: 'calm', label: '平静' },
             ],
-            { width: 160 },
           )}
         </Row>
         <Row key="s" label="语速">

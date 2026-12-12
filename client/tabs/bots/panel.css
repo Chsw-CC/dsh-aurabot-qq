@@ -68,7 +68,7 @@
 
 .ab-bot-list-avatar > b {
   color: var(--acc-ink, var(--ab-deep));
-  font: 700 18px/1 var(--t-display, inherit);
+  font: 700 18px/1 var(--ab-font);
 }
 
 .ab-bot-list-avatar > img {

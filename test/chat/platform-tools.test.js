@@ -10,7 +10,7 @@ import { runToolTurn } from '../../src/core/llm/tool-turn.ts'
 import { createSessionBindings } from '../../packages/modules/chat/session/bindings.ts'
 import { cleanupDir } from '../helpers/cleanup.js'
 
-test('平台记忆重启后保留，读取和遗忘均按会话、人格和发言人隔离', async (t) => {
+test('平台记忆重启后保留，读取和遗忘均按机器人、会话和发言人隔离，切换人格可续用', async (t) => {
   const storage = await testDatabase(t)
   const root = mkdtempSync(join(tmpdir(), 'rooms-'))
   const open = () =>
@@ -30,7 +30,7 @@ test('平台记忆重启后保留，读取和遗忘均按会话、人格和发�
   service.close()
   service = open()
   for (const other of [
-    { ...w, persona: '晴' },
+    { ...w, room: '["matrix","other","group","88"]' },
     { ...w, user: '77' },
     { ...w, room: '["discord","work","group","88"]' },
   ]) {
@@ -38,7 +38,12 @@ test('平台记忆重启后保留，读取和遗忘均按会话、人格和发�
     assert.equal((await tool(other, 'forget').execute({ id })).removed, false)
   }
   assert.equal((await service.recall(w, '山城', 3))[0].id, id)
+  const otherPersona = { ...w, persona: '晴' }
+  assert.equal((await service.recall(otherPersona, '山城', 3))[0].id, id)
+  await tool(otherPersona, 'remember').execute({ text: '我喜欢山城的雾' })
+  assert.equal((await service.recall(w, '山城', 3)).length, 1)
   assert.equal((await tool(w, 'forget').execute({ id })).removed, true)
+  assert.deepEqual(await service.recall(otherPersona, '山城', 3), [])
 })
 
 test('同一长会话的角色变化会更新同名工具参数，移除权限会注销工具', () => {

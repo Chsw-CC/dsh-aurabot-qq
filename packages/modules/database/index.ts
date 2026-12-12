@@ -1,5 +1,5 @@
 import { messageLogOf } from '../../../src/core/store/messages.ts'
-import { personaDataRoots, personaDataDir } from '../../../src/persona/personas.ts'
+import { personaDataRoots, safeId } from '../../../src/persona/personas.ts'
 import { drainUsage } from '../../../src/core/llm/usage/usage.ts'
 import { openDatabase } from './transfer.ts'
 import { dataDir } from '../../../src/core/store/index.ts'
@@ -33,12 +33,17 @@ export async function apply(ctx: PluginContext) {
     await close()
   })
   const database = await openIdentityGroups(service, dataDir('identity.sqlite'))
-  for (const { id } of personaDataRoots(ctx.root.config)) {
-    const directory = personaDataDir(ctx.root.config, id, 'chatlog')
+  await messageLogOf(service, '', dataDir('chatlog'))
+  // 已删除的卡片可能只留下数据库里的旧流水，不能只枚举仍然存在的人格目录。
+  const scopes = new Set(personaDataRoots(ctx.root.config).slice(1).map(({ id }) => id))
+  for (const { scope } of await service.select('chat_journal').groupBy('scope').execute()) {
+    if (scope && safeId(scope) === scope) scopes.add(scope)
+  }
+  for (const id of scopes) {
     try {
-      await messageLogOf(service, directory === dataDir('chatlog') ? '' : id, directory)
+      await messageLogOf(service, id, dataDir('persona-data', id, 'chatlog'))
     } catch (error) {
-      ctx.logger.warn('无法读取人格聊天流水', id, error)
+      ctx.logger.warn('无法读取旧版聊天流水', id, error)
     }
   }
   ctx.provide('database', service)
@@ -214,12 +219,6 @@ export async function apply(ctx: PluginContext) {
   )
   return {
     migrate,
-    async deletePersonaJournal(id: string) {
-      const directory = personaDataDir(ctx.root.config, id, 'chatlog')
-      if (!id || directory === dataDir('chatlog')) throw Error('不能删除共享聊天流水')
-      await (await messageLogOf(service, id, directory)).clear()
-      if (service.tables.persona_memory) await service.remove('persona_memory', { scope: id })
-    },
     async testService() {
       await service.get('user' as never, {}, { limit: 1 })
       return { ok: true, message: '身份表查询成功' }

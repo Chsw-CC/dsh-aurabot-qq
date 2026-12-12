@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createSuperAgent } from '../../packages/modules/memory/super-agent.ts'
 
-test('group replies follow the confirmed bot account and persona under each sharing mode', async (t) => {
+test('group replies follow the confirmed bot account across personas under each sharing mode', async (t) => {
   const platform = 'qq',
     botId = 'sandbox-bot',
     selfId = 'account-1',
@@ -50,7 +50,8 @@ test('group replies follow the confirmed bot account and persona under each shar
     assert.equal(await hint('group:B'), '')
     cfg.memory.sharing = 'groups'
     assert.equal(await hint(undefined, 'account-2'), '')
-    assert.equal(await hint(undefined, selfId, 'other'), '')
+    assert.match(await hint(undefined, selfId, 'other'), /下午三点/)
+    assert.match(await hint(undefined, selfId, 'other'), /fish/)
     cfg.group.ownerBrief.groups = ['B']
     assert.equal(await hint(), '')
     cfg.group.ownerBrief.groups = []

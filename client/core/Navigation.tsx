@@ -36,7 +36,6 @@ type TabDef = {
 const TABS: TabDef[] = [
   { id: 'overview', label: '概览' },
   { id: 'global', label: '全局设置' },
-  { id: 'commands', label: '指令管理' },
   { id: 'archive', label: '收纳箱' },
   { id: 'manage', label: '管理功能' },
   { id: 'bots', label: '机器人' },
@@ -219,7 +218,7 @@ const navGroupById = (id) => NAV_GROUPS.find((group) => group.id === id)
 
 export const internalFeatures = new Set(['chat-tools', 'image-recovery', sandboxAdapterId])
 const footer = ['appearance', 'about']
-const PINNED = ['global', 'commands', 'archive', ...footer]
+const PINNED = ['global', 'archive', ...footer]
 const navGroupOf = (t) =>
   PINNED.includes(t.id)
     ? undefined
@@ -248,10 +247,9 @@ const navOrder = (g, t) => {
 const NAV_ALIAS = {
   appearance: '外观 主题 配色',
   global: '主人 称呼 指令前缀 指令处理后继续执行中间件 全局设置',
-  commands: '指令管理 命令 别名 权限 冷却 禁用',
   archive: '收纳箱 归档 隐藏 插件 移出',
   overview: '首页 状态',
-  manage: '管理功能 开关 启用 停用 可选功能',
+  manage: '管理功能 功能管理 聊天命令 指令管理 指令配置 别名 权限 冷却 禁用 AI 工具 调试',
   bots: '机器人 适配器 平台 在线 多平台 接入 连接 重连 诊断 主人',
   connect: '工作区 会话 文件夹',
   character: '人设 性格 设定 头像',
@@ -282,7 +280,7 @@ const NAV_ALIAS = {
 }
 
 const readFolded = (): string[] => {
-  const defaults = NAV_GROUPS.filter((group) => group.id !== 'home').map((group) => group.id)
+  const defaults = ['self']
   try {
     const saved = JSON.parse(localStorage.getItem('aurabot.nav-folded') || 'null')
     return Array.isArray(saved) ? saved : defaults
@@ -298,6 +296,7 @@ function NavBar({
   go,
   mark,
   runtimeStatus = null,
+  onlineLabel,
   mods = [],
   rename,
   add,
@@ -388,6 +387,9 @@ function NavBar({
       } catch {}
       return next
     })
+  useEffect(() => {
+    if (cur.id === 'manage') openGroup('self')
+  }, [cur.id])
   const select = (t) => {
     go(t.id)
     drawer.current?.close()
@@ -409,15 +411,17 @@ function NavBar({
   const byId = new Map<string, any>(tabs.map((t) => [t.id, t] as const))
   const groups = [...SETTINGS_GROUP_NAMES]
   const pages = tabs.filter((t) => t.page && t.id !== 'page:/sandbox').map((t) => t.id)
-  const primaryWorkbench = ['overview', 'global', 'commands', 'archive']
+  const primaryWorkbench = ['overview', 'global', 'archive']
   const moreWorkbench = ['page:/sandbox', 'database', 'logs', ...pages]
   const workbench = [...primaryWorkbench, ...moreWorkbench].filter((id) => byId.has(id))
   const defaults: Record<string, string[]> = { groups, workbench }
   groups.forEach((g) => (defaults[g] = []))
+  let archivedTotal = 0
   for (const t of tabs) {
     if (defaults.workbench.includes(t.id) || footer.includes(t.id)) continue
     const group = settingsGroupOfTab(t)
     defaults[group].push(t.id)
+    if (archivedSet.has(t.id)) archivedTotal++
   }
   const services = defaults['服务']
   if (services.includes('song') && services.includes('ext:asr')) {
@@ -428,15 +432,11 @@ function NavBar({
   const archiveEntry = (id: string) => {
     updateArchived((prev) => (prev.includes(id) ? prev : [...prev, id]))
   }
-  const archivedByGroup = groups
-    .map((group) => ({
-      group,
-      ids: ordered(sorting.order, group, defaults[group]).filter(
-        (id) => archivedSet.has(id) && byId.has(id),
-      ),
-    }))
-    .filter((entry) => entry.ids.length > 0)
-  const archivedTotal = archivedByGroup.reduce((sum, entry) => sum + entry.ids.length, 0)
+  const arrange = (scope) => ordered(sorting.order, scope, defaults[scope])
+  // 只隐藏空分组，保留排序和折叠偏好，恢复入口后分组自动回到原位。
+  const visibleGroups = arrange('groups')
+    .map((group) => ({ group, ids: arrange(group).filter((id) => !archivedSet.has(id)) }))
+    .filter(({ ids }) => ids.length > 0)
   const openPalette = () => {
     setQuery('')
     palette.current?.showModal()
@@ -503,8 +503,6 @@ function NavBar({
     about: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v5.5M12 7.6v.1',
     overview: overviewIcon,
     global: settingsIcon,
-    commands:
-      'M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM7.5 10l2.5 2.5-2.5 2.5M12 15h4.5',
     archive:
       'M3.5 4h17a.5.5 0 0 1 .5.5v3H3v-3a.5.5 0 0 1 .5-.5zM4.5 7.5h15l-1 11.5a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19L4.5 7.5zM9.5 12h5',
     group: chatIcon,
@@ -512,7 +510,7 @@ function NavBar({
     database: databaseIcon,
   }
   const isEntry = (id) =>
-    Boolean(byId.get(id)?.page) || ['commands', 'database', 'logs', 'archive'].includes(id)
+    Boolean(byId.get(id)?.page) || ['database', 'logs', 'archive'].includes(id)
   const grip = (
     <span className="v2-grip" aria-hidden>
       ⠿
@@ -590,7 +588,6 @@ function NavBar({
       </div>
     )
   }
-  const arrange = (scope) => ordered(sorting.order, scope, defaults[scope])
   const orderedApps = arrange('workbench')
   const topWorkbenchIds = primaryWorkbench.filter((id) => byId.has(id))
   const moreItems = orderedApps.filter((id) => !topWorkbenchIds.includes(id))
@@ -635,7 +632,10 @@ function NavBar({
         >
           <LivingEyes size={34} mood={mood} />
         </button>
-        <b>AuraBot</b>
+        <b>
+          AuraBot
+          {onlineLabel && <small>{onlineLabel}</small>}
+        </b>
         {!narrow && (
           <button
             type="button"
@@ -659,7 +659,7 @@ function NavBar({
         onClick={openPalette}
       >
         {navIcon('M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM20 20l-4.8-4.8')}
-        <span>查找页面或设置</span>
+        <span>查找页面或插件</span>
         <kbd>Ctrl K</kbd>
       </button>
       <div className="v2-nav-scroll">
@@ -679,10 +679,10 @@ function NavBar({
             </MoreApps>
           )}
         </section>
-        <section data-region="settings">
+        <section data-region="settings" hidden={!visibleGroups.length}>
           {indicator('settings')}
           <h3>设置</h3>
-          {arrange('groups').map((g) => {
+          {visibleGroups.map(({ group: g, ids }) => {
             const key = {
               内置插件: 'builtin',
               插件: 'plugins',
@@ -691,7 +691,6 @@ function NavBar({
               服务: 'services',
             }[g]
             const open = !folded.includes(key)
-            const ids = arrange(g).filter((id) => !archivedSet.has(id))
             return (
               <section
                 key={g}

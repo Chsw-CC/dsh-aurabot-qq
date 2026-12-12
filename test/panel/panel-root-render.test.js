@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { setImmediate as flush } from 'node:timers/promises'
 import { normalize } from '../../src/core/config/index.ts'
 import { clientBundleText, injectExports, PanelScript } from '../helpers/client-bundle.js'
+import { find, findAll } from '../helpers/panel-render.js'
 
 const CLIENT = () =>
   injectExports(clientBundleText(), '{ panelTest: { AurabotPage, TABS, nativePages } }')
@@ -62,10 +63,11 @@ function makeReact() {
   }
 }
 
-function loadPanel(tab = 'overview') {
+function loadPanel(tab = 'overview', archived = []) {
   const source = CLIENT()
   const script = new PanelScript(source, { filename: 'dist/client.js' })
   const store = new Map([['aurabot.tab', tab]])
+  store.set('aurabot.nav-archived', JSON.stringify(archived))
   const calls = []
   const intervals = []
   const timeouts = []
@@ -320,8 +322,8 @@ test('AurabotPage 首帧（!ready 骨架）：不抛异常、返回元素树、�
   assert.match(text(tree), /正在读取面板/, '骨架帧要有加载占位文案')
 })
 
-async function readyPanel(tab) {
-  const panel = loadPanel(tab)
+async function readyPanel(tab, archived = []) {
+  const panel = loadPanel(tab, archived)
   panel.render()
   await flush()
   for (const endpoint of ['/panel/bootstrap', '/panel/state', '/panel/config']) {
@@ -339,6 +341,59 @@ test('AurabotPage 就绪后展示概览账号与总开关', async () => {
   assert.doesNotMatch(content, /正在读取面板/)
   assert.match(content, /机器人账号/)
   assert.match(content, /机器人总开关/)
+})
+
+test('侧栏收纳最后一个入口后隐藏空分组，移出后恢复原位置', async () => {
+  const groups = (tree) => findAll(tree, (n) => n.props?.['data-group'])
+  const names = (tree) => groups(tree).map((n) => n.props['data-group'])
+  const original = await readyPanel('overview')
+  const platform = groups(original).find((n) => n.props['data-group'] === '平台')
+  const ids = findAll(platform, (n) => n.props?.['data-tab']).map((n) => n.props['data-tab'])
+  assert.ok(ids.length > 0)
+  const hidden = await readyPanel('overview', ids)
+  assert.deepEqual(names(hidden), names(original).filter((name) => name !== '平台'))
+  const count = find(hidden, (n) => n.props?.className === 'v2-archive-count')
+  assert.equal(text(count), String(ids.length))
+  assert.deepEqual(names(await readyPanel('overview', ids.slice(1))), names(original))
+})
+
+test('指令详情和旧指令链接共用控制台的管理功能入口，保留独立编辑页和两个管理标签', async () => {
+  const name = '将此群添加至白名单'
+  const panel = loadPanel('cmd:' + name)
+  const entries = (tree) => findAll(tree, (n) => n.props?.['data-tab'])
+  const ids = (tree) => entries(tree).map((n) => n.props['data-tab'])
+  const current = (tree) =>
+    entries(tree)
+      .filter((n) => n.props['aria-current'] === 'page')
+      .map((n) => n.props['data-tab'])
+  assert.deepEqual(current(panel.render().tree), ['manage'])
+  await flush()
+  const detail = panel.render().tree
+  const list = await readyPanel('commands')
+  assert.ok(!ids(list).includes('commands'))
+  assert.equal(ids(list).filter((id) => id === 'manage').length, 1)
+  assert.deepEqual(current(list), ['manage'])
+  assert.ok(find(list, (n) => n.props?.['data-page'] === 'manage'))
+  assert.deepEqual(findAll(list, (n) => n.props?.role === 'tab').map(text), ['聊天命令', 'AI 工具'])
+  assert.deepEqual(ids(detail), ids(list))
+  assert.deepEqual(current(detail), ['manage'])
+  const page = find(detail, (n) => n.props?.['data-page'] === 'cmd:' + name)
+  assert.equal(page?.props['aria-label'], '指令管理 · ' + name)
+  assert.match(text(page), /正在加载指令配置/)
+  find(detail, (n) => n.props?.['data-tab'] === 'manage').props.onClick()
+  assert.ok(find(panel.render().tree, (n) => n.props?.['data-page'] === 'manage'))
+})
+
+test('从管理功能或概览进入工具调试均选中管理功能，不在侧栏新增工具项', async () => {
+  for (const origin of ['manage', 'overview']) {
+    const route = 'tool-debug:' + origin + ':weather@copy:aura-tool-forecast'
+    const tree = await readyPanel(route)
+    const active = find(tree, (n) => n.props?.['data-tab'] && n.props['aria-current'] === 'page')
+    assert.equal(active?.props['data-tab'], 'manage')
+    assert.ok(!find(tree, (n) => n.props?.['data-tab'] === route))
+    const page = find(tree, (n) => n.props?.['data-page'] === route)
+    assert.equal(page?.props['aria-label'], '工具调试 · aura-tool-forecast')
+  }
 })
 
 test('关键页面在外壳内渲染各自的正文', async () => {

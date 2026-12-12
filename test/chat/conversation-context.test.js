@@ -75,7 +75,7 @@ test('长会话中间的事实在重启后可检索，原话角色和证据ID保
   assert.ok(found.characters <= 4000)
 })
 
-test('不同聊天、群聊和不同人格互相不能召回；重复结束事件不重复入库', async (t) => {
+test('不同聊天、群聊和不同账号互相不能召回；重复结束事件不重复入库', async (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'aurabot-isolation-'))
   const evidence = await openEvidenceStore(await testDatabase(t), directory)
   const store = () => Promise.resolve(evidence)
@@ -90,6 +90,77 @@ test('不同聊天、群聊和不同人格互相不能召回；重复结束事�
     assert.equal((await a.recall(chat, 'Coffee', { recentMessages: [] })).text, '')
   const b = createConversationArchive({ store, directory, namespace: 'b' })
   assert.equal((await b.recall('private:owner', 'Coffee', { recentMessages: [] })).text, '')
+})
+
+test('旧人格档案按时间接续，去重并排除其他登录账号，重启不重复导入', async (t) => {
+  const db = await testDatabase(t)
+  const directory = mkdtempSync(join(tmpdir(), 'aurabot-history-'))
+  const legacy = await openEvidenceStore(db, directory)
+  const room = 'private:friend#qq/work'
+  for (const [scope, id, at, speakerId] of [
+    ['fish', 'a', 1, 'bot'],
+    ['star', 'b', 2, 'bot'],
+    ['fish', 'c', 3, 'bot'],
+    ['star', 'a', 4, 'bot'],
+    ['deleted', 'd', 5, 'previous-bot'],
+  ]) {
+    await legacy.append(scope, room, {
+      role: 'assistant',
+      id,
+      at,
+      contextAt: at,
+      speakerId,
+      text: id,
+    })
+  }
+  const read = async (login) => {
+    const evidence = await openEvidenceStore(db, directory, () => ['fish', 'star'])
+    const archive = createConversationArchive({
+      store: async () => evidence,
+      directory,
+      namespace: 'account:' + login,
+    })
+    return (await archive.recent(room)).map((m) => [m.id, m.personaId])
+  }
+  const merged = [
+    ['a', 'fish'],
+    ['b', 'star'],
+    ['c', 'fish'],
+  ]
+  assert.deepEqual(await read('bot'), merged)
+  assert.deepEqual(await read('bot'), merged)
+  assert.deepEqual(await read('previous-bot'), [['d', 'deleted']])
+  assert.equal(await legacy.length('fish', room), 2)
+})
+
+test('旧流水和新流水统一按机器人读取、按账号清理，不影响另一台机器人', async (t) => {
+  const { messageLogOf, accountJournal } = await import('../../src/core/store/messages.ts')
+  const { createChatLog } = await import('../../packages/modules/chat/store/chatlog.ts')
+  const db = await testDatabase(t)
+  const directory = mkdtempSync(join(tmpdir(), 'aurabot-journal-'))
+  const day = '2026-01-01'
+  const primary = await messageLogOf(db, '', directory)
+  const legacy = await messageLogOf(db, 'deleted', join(directory, 'deleted'))
+  const room = 'private:friend#qq/work'
+  await primary.append(day, { t: 2, chatId: room, text: '新消息' })
+  await legacy.append(day, { t: 1, chatId: room, text: '旧消息' })
+  await legacy.append(day, { t: 3, chatId: 'private:friend#qq/other', text: '另一个账号' })
+  const log = createChatLog({
+    openLog: async () => accountJournal(db),
+    snapshot: () => accountJournal(db),
+    chatMemoryCutoff: () => 0,
+  })
+  const account = { platform: 'qq', botId: 'work' }
+  assert.deepEqual(
+    log.chatLogOf(day, account).map((m) => m.text),
+    ['旧消息', '新消息'],
+  )
+  await log.deleteChatLog(day, account)
+  assert.deepEqual(log.chatLogDays(account), [])
+  assert.deepEqual(
+    (await log.readChatLog(day)).map((m) => m.text),
+    ['另一个账号'],
+  )
 })
 
 test('机器人生成的经历保持assistant来源，不会转换成用户事实', async (t) => {

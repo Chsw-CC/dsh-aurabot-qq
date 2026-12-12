@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from '../../core/ui/react.ts'
+import { Select } from '../../core/ui/ui.ts'
 import { get, panelGet, post } from '../../core/api/api.ts'
 import { confirmRemoval } from '../../core/ui/dialog.ts'
 import { pluginSettingsTab } from '../../core/nav.ts'
@@ -118,17 +119,15 @@ export function ScriptMarket({ st, toast, reload, go }) {
                 onChange={(e) => setSearch(e.target.value)}
               />
               {tags.length > 0 && (
-                <select
-                  className="ps-select"
-                  aria-label="按标签筛选"
+                <Select
+                  ariaLabel="按标签筛选"
                   value={tag}
-                  onChange={(e) => setTag(e.target.value)}
-                >
-                  <option value="">全部标签</option>
-                  {tags.map((value) => (
-                    <option key={value}>{value}</option>
-                  ))}
-                </select>
+                  options={[
+                    { value: '', label: '全部标签' },
+                    ...tags.map((value) => ({ value, label: value })),
+                  ]}
+                  onChange={setTag}
+                />
               )}
             </div>
           )}
