@@ -523,6 +523,8 @@ function Stage({ st, version, go, runState, toggleRuntime }) {
   const look = slideState(cfg, row, runState)
 
   const ownPortrait = !row?.avatar && (slide.persona === cfg.persona?.current || !slide.persona)
+  const fallback = '/aurabot/api/avatar?default=1'
+  const portrait = row?.avatar || (ownPortrait ? avatarSrc(st) : fallback)
   const rows = slides.map((item) => item.row).filter(Boolean)
   const online = rows.filter((item) => item.stage === 'connected').length
   return (
@@ -577,19 +579,18 @@ function Stage({ st, version, go, runState, toggleRuntime }) {
             >
               <span>
                 <b aria-hidden>{Array.from(String(name))[0]}</b>
-                {row?.avatar ? (
-                  <img
-                    src={row.avatar}
-                    alt=""
-                    draggable={false}
-                    referrerPolicy="no-referrer"
-                    onError={(e) => {
-                      e.currentTarget.hidden = true
-                    }}
-                  />
-                ) : ownPortrait ? (
-                  <img src={avatarSrc(st)} alt="" draggable={false} />
-                ) : null}
+                <img
+                  key={portrait}
+                  src={portrait}
+                  alt=""
+                  draggable={false}
+                  referrerPolicy="no-referrer"
+                  onError={(e) => {
+                    const img = e.currentTarget
+                    if (img.getAttribute('src') !== fallback) img.src = fallback
+                    else img.style.display = 'none'
+                  }}
+                />
               </span>
               <i data-presence={look.presence} aria-hidden />
             </button>

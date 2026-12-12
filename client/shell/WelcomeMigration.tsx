@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from '../core/ui/react.ts'
 import { Btn, Select } from '../core/ui/ui.ts'
-import { get, post } from '../core/api/api.ts'
+import { get, post, panelGet } from '../core/api/api.ts'
 import styles from './welcome-appearance.css'
 
 const choices = [
@@ -56,6 +56,45 @@ function options(data, source) {
   return rows
 }
 
+export function openV1(boot) {
+  if (!boot?.ok || !boot.bootId || !/^1\./.test(boot.version)) return false
+  const url = new URL(location.href)
+  if (url.searchParams.get('aurabotBoot') === boot.bootId) return false
+  url.searchParams.set('aurabotBoot', boot.bootId)
+  url.searchParams.set('aurabotTab', 'overview')
+  try { localStorage.setItem('aurabot.tab', 'overview') } catch {}
+  location.replace(url.href)
+  return true
+}
+
+function RollbackProgress({ task }) {
+  const stages = ['核对安装', '下载 V1', '安装依赖', '校验文件', '重载插件']
+  const step = ['check', 'download', 'install', 'verify', 'reload'].indexOf(task.phase)
+  const fraction = step === 1 && task.total ? task.received / task.total : null
+  const mib = (bytes) => (bytes / 1048576).toFixed(1)
+  const detail = fraction !== null
+    ? mib(task.received) + ' / ' + mib(task.total) + ' MiB'
+    : step === 4 ? '等待 V1 启动后自动打开概览' : '正在' + stages[step]
+  return (
+    <div className="ab-rollback">
+      <div className="ab-v1-line">
+        <strong>{detail}</strong>
+        <small>{fraction !== null ? Math.floor(fraction * 100) + '%' : '第 ' + (step + 1) + ' / 5 步'}</small>
+      </div>
+      <div className="ab-rollback-track" role="progressbar" aria-label="回退到 V1"
+        aria-valuetext={detail} aria-valuenow={fraction === null ? undefined : Math.floor(fraction * 100)}>
+        {stages.map((stage, i) => (
+          <div key={stage} aria-current={i === step ? 'step' : undefined}>
+            <span><i className={i === step && fraction === null ? 'pending' : ''}
+              style={{ width: (i < step ? 100 : i > step ? 0 : (fraction ?? 0.4) * 100) + '%' }} /></span>
+            {stage}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export function WelcomeMigration({ visible, next, refresh }) {
   const dialog = useRef(null)
   const [preview, setPreview] = useState(null)
@@ -69,6 +108,38 @@ export function WelcomeMigration({ visible, next, refresh }) {
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState(null)
   const [attempt, setAttempt] = useState(0)
+  const [rollback, setRollback] = useState(null)
+  const follow = (task) => {
+    setMode('rollback')
+    setRollback(task)
+    setBusy(task.busy)
+    if (task.restart) setResult(task)
+    if (task.message) setError(task.message)
+  }
+  const watching = !!rollback?.busy
+  useEffect(() => {
+    if (!watching) return
+    let stopped = false, timer, waitingSince
+    const poll = async () => {
+      const { rollback: task } = await panelGet('/panel/v1/rollback', {})
+      if (stopped) return
+      if (task && !task.busy) return follow(task)
+      if (task) setRollback(task)
+      if (!task || task.phase === 'reload') {
+        waitingSince ??= Date.now()
+        const boot = await panelGet('/panel/bootstrap', {})
+        if (stopped || (boot.version === '1.3.2' && openV1(boot))) return
+        if (!task && boot.code === 'BOOTSTRAPPING') setRollback({ busy: true, phase: 'reload' })
+        if (Date.now() - waitingSince >= 60000) {
+          follow({ busy: false, message: '无法确认 V1 已启动，请检查 DSH 插件版本。若已安装 V1，请重启 DSH。' })
+          return
+        }
+      } else waitingSince = undefined
+      timer = setTimeout(poll, 450)
+    }
+    void poll()
+    return () => { stopped = true; clearTimeout(timer) }
+  }, [watching])
   useEffect(() => {
     let alive = true
     get('/panel/v1/preview').then((data) => {
@@ -77,6 +148,10 @@ export function WelcomeMigration({ visible, next, refresh }) {
       setPersona((data.memories.find((m) => m.id === data.current) || data.memories[0])?.id || '')
       setBotId(data.bots.length === 1 ? data.bots[0].id : '')
       setPreview(data)
+      if (data.rollback?.busy || data.rollback?.restart) {
+        setVerify('yes')
+        follow(data.rollback)
+      }
     })
     return () => {
       alive = false
@@ -131,6 +206,7 @@ export function WelcomeMigration({ visible, next, refresh }) {
       botId,
       activate: useCurrent && activate,
     })
+    if (data.ok && rolling && data.rollback) return follow(data.rollback)
     if (data.ok) {
       setResult(data)
       if (selecting) await refresh().catch(() => setError('请刷新控制台查看导入结果。'))
@@ -143,7 +219,7 @@ export function WelcomeMigration({ visible, next, refresh }) {
       : clearing
         ? 'V1 数据已清除'
         : rolling
-          ? 'V1 已安装'
+          ? 'V1 已安装，等待重启'
           : '迁移完成'
     : !preview
       ? '检测 V1 数据'
@@ -194,7 +270,7 @@ export function WelcomeMigration({ visible, next, refresh }) {
               <p>已清除 {result.cleared} 个 V1 文件。V2 设置和独立备份均已保留。</p>
             ) : rolling ? (
               <p>
-                V1 数据已保留。{result.restart ? '请重启 DSH 以加载 V1。' : '请刷新页面使用 V1。'}
+                已保留两个版本的数据。当前宿主无法自动切换，请重启 DeepSeek Harness 以加载 V1。
               </p>
             ) : (
               <>
@@ -291,10 +367,9 @@ export function WelcomeMigration({ visible, next, refresh }) {
             ) : (
               <>
                 <p>
-                  取消本次迁移，保留两个版本的数据。DSH 将从 GitHub
-                  安装固定版本，可能需要重启。源码启动时请关闭 V2，改用原 V1 启动方式。
+                  保留两个版本的数据。通过 GitHub 镜像下载并校验 V1.3.2，安装后自动重载插件并打开 V1 概览。
                 </p>
-                <code>{preview.v1Spec}</code>
+                {watching ? <RollbackProgress task={rollback} /> : <code>{preview.v1Spec}</code>}
                 <label>
                   <input
                     type="checkbox"
@@ -413,9 +488,8 @@ export function WelcomeMigration({ visible, next, refresh }) {
       </section>
       <footer>
         {result ? (
-          <Btn kind="primary" onClick={rolling ? () => window.location.reload() : next}>
-            {rolling ? '刷新页面' : '进入控制台'}
-          </Btn>
+          rolling ? <strong>请重启 DSH，网页刷新无法切换插件版本。</strong> :
+            <Btn kind="primary" onClick={next}>进入控制台</Btn>
         ) : (
           <>
             <Btn kind="ghost" disabled={busy} onClick={mode ? () => change('') : next}>

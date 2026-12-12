@@ -14,7 +14,7 @@ import { watchServiceHealth } from './service-health.ts'
 import { askDialog, confirmAction } from '../core/ui/dialog.ts'
 import { useState, useEffect, useRef, useCallback, useMemo, Fragment } from '../core/ui/react.ts'
 import { WelcomeAppearance } from './WelcomeAppearance.tsx'
-import { WelcomeMigration } from './WelcomeMigration.tsx'
+import { WelcomeMigration, openV1 } from './WelcomeMigration.tsx'
 import { LayoutTour, tourSection } from './LayoutTour.tsx'
 import { RuntimeStatus } from './runtime-status.ts'
 import { LivingEyes } from '../core/ui/brand-mark.ts'
@@ -603,6 +603,10 @@ function AurabotPage() {
         if ((r && r.code) === 'AUTH') return
         timer = setTimeout(attempt, delay)
         delay = Math.min(delay * 2, 4000)
+        return
+      }
+      if (r.bootId && /^1\./.test(r.version)) {
+        if (!openV1(r)) setBootErr({ code: 'STALE', message: 'V1 已启动，请强制刷新以加载旧版界面。' })
         return
       }
       bootRef.current = r

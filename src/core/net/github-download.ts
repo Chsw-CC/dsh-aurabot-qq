@@ -4,6 +4,7 @@ export type DownloadFetch = (url: string, init: RequestInit) => Promise<Response
 export interface DownloadTransport {
   fetcher: DownloadFetch
   mirrors: GithubMirrorOptions
+  mirrorOnly?: boolean
 }
 
 function publicFile(url: URL, init: RequestInit) {
@@ -47,7 +48,7 @@ function publicFile(url: URL, init: RequestInit) {
 }
 
 export async function githubDownload<T>(
-  { fetcher, mirrors }: DownloadTransport,
+  { fetcher, mirrors, mirrorOnly }: DownloadTransport,
   url: string,
   init: RequestInit,
   accept: (response: Response, mirrored: boolean, racing: boolean) => Promise<T>,
@@ -56,8 +57,10 @@ export async function githubDownload<T>(
   const selected = proxyOptions(mirrors)
   const target = new URL(url)
   init.signal?.throwIfAborted()
-  if (!selected.proxyEnabled || !selected.proxies.length || !publicFile(target, init))
+  if (!selected.proxyEnabled || !selected.proxies.length || !publicFile(target, init)) {
+    if (mirrorOnly) throw Error('回退需要 GitHub 镜像，请在全局设置中启用至少一条线路。')
     return accept(await fetcher(directUrl, init), false, false)
+  }
 
   target.hash = ''
   const stops: AbortController[] = []
@@ -75,7 +78,7 @@ export async function githubDownload<T>(
       throw error
     }
   }
-  const tasks = [attempt(directUrl, init, false)]
+  const tasks = mirrorOnly ? [] : [attempt(directUrl, init, false)]
   for (const mirror of GITHUB_MIRRORS.filter((row) => selected.proxies.includes(row.id))) {
     const headers = new Headers(init.headers)
     if (mirror.id === 'apifox') {
