@@ -64,7 +64,7 @@ function loadPanel() {
   const source = CLIENT()
   const marker = '    exports.apply = apply'
   assert.ok(source.includes(marker), 'client.js 的导出锚点变了，测试要跟着改')
-  const inject = '    exports.panelTest = { AurabotPage, Overview, MoreSettings, RecentLogs, TABS, pollPanel, ReplyDraftStatus, DisconnectNotice, Connect, Platforms, Wizard }\n' + marker
+  const inject = '    exports.panelTest = { AurabotPage, Overview, MoreSettings, RecentLogs, TABS, pollPanel, ReplyDraftStatus, DisconnectNotice, Connect, Platforms, Wizard, Model }\n' + marker
   const script = new Script(source.replace(marker, inject), { filename: 'client/client.js' })
   const store = new Map()
   const calls = []
@@ -78,6 +78,7 @@ function loadPanel() {
   const keydownListeners = new Set()
   const React = makeReact()
   const env = {
+    URL,
     console: { info: (...args) => consoleEntries.push(args) },
     localStorage: {
       getItem: (k) => (store.has(k) ? store.get(k) : null),
@@ -397,6 +398,78 @@ function findNode(node, type) {
     return findNode(node.children, type)
   }
 }
+
+test('可用的模型在现有行按服务商和模型 ID 标记视频能力', async () => {
+  const panel = loadPanel()
+  const mediaCalls = []
+  panel.env.fetch = async (url, opts) => {
+    if (url === '/aurabot/api/model/test-media') {
+      const body = JSON.parse(opts.body)
+      mediaCalls.push(body)
+      return { json: async () => body.media === 'video'
+        ? { ok: true, ms: 1000, expected: '6842 3057', answer: '6842 3057' }
+        : { ok: false, ms: 500, expected: '4729', answer: '4728', message: '画面数字校验未通过' } }
+    }
+    assert.equal(url, '/aurabot/api/models')
+    return { json: async () => ({
+      ok: true,
+      list: [
+        { provider: 'video-gateway', model: 'shared-id', name: '多模态', vision: false, video: true },
+        { provider: 'image-gateway', model: 'shared-id', name: '同名识图', vision: true, video: false },
+      ],
+    }) }
+  }
+  const settings = {
+    nativeEnabled: true, nativeApiKeySet: true,
+    nativeBaseUrl: 'https://api.knorvia.xyz/v1/chat/completions/',
+    nativeModel: 'opencode-zen-free/mimo-v2.6-flash-free',
+  }
+  const st = { config: { ext: { 'video-understand': settings } }, modules: [{ id: 'video-understand', running: 'builtin' }] }
+  let edited
+  const props = { st, draft: { ...minimalDraft, model: { provider: 'image-gateway', model: 'shared-id' },
+    ext: { 'video-understand': { nativeEnabled: true, maxDurationSec: 0 } } },
+    setDraft: (value) => { edited = value }, toast: () => {} }
+  panel.render('Model', props, { shallow: true })
+  await new Promise(setImmediate)
+  const { tree } = panel.render('Model', props, { shallow: true })
+  const rows = findNode(tree, 'tbody').children.flat()
+  assert.equal(rows.length, 2)
+  const [video, image] = rows
+  const rendered = text(panel.expand(tree))
+  assert.doesNotMatch(rendered, /原生视频接口|knorvia/)
+  assert.match(rendered, /识图模型.*看视频模型/)
+  const modelsCard = tree.children[0]
+  const videoSelect = modelsCard.children.find((row) => row?.props.label === '看视频模型').children[0]
+  assert.equal(videoSelect.props.value, '')
+  assert.equal(videoSelect.props.options[0].label, '跟随聊天模型')
+  videoSelect.props.onChange('video-gateway::shared-id')
+  assert.equal(edited.model.provider, 'image-gateway')
+  assert.equal(edited.model.videoUnderstandingModel.provider, 'video-gateway')
+  assert.equal(edited.model.videoUnderstandingModel.model, 'shared-id')
+  assert.match(text(video), /多模态能看视频video-gateway/)
+  assert.doesNotMatch(text(video), /纯文本/)
+  assert.match(text(image), /同名识图 · 能看图image-gateway/)
+  assert.doesNotMatch(text(image), /能看视频/)
+  assert.match(rendered, /启用整段视频理解/)
+  assert.match(rendered, /时长上限（秒）/)
+  const duration = findNode(tree, 'input')
+  assert.equal(duration.props.value, 0)
+  duration.props.onChange({ target: { value: '90' } })
+  assert.equal(edited.ext['video-understand'].maxDurationSec, 90)
+  assert.equal(edited.ext['video-understand'].nativeEnabled, true)
+
+  const action = (row, label) => row.children.at(-1).children[0].children
+    .find((button) => text(button) === label).props.onClick()
+  await Promise.all([action(video, '测看视频'), action(image, '测看图')])
+  assert.deepEqual(mediaCalls, [
+    { provider: 'video-gateway', model: 'shared-id', media: 'video' },
+    { provider: 'image-gateway', model: 'shared-id', media: 'image' },
+  ])
+  const updatedRows = findNode(panel.render('Model', props, { shallow: true }).tree, 'tbody').children.flat()
+  assert.match(text(updatedRows[0]), /看视频实测通过/)
+  assert.match(text(updatedRows[1]), /看图本次未通过.*应为 4729，返回 4728/)
+  assert.doesNotMatch(text(updatedRows[1]), /看视频实测通过/)
+})
 
 async function panelWithPendingDetails(setupDone = true, overviewSummary = true, snowluma) {
   const p = loadPanel()

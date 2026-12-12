@@ -9,6 +9,7 @@ import { UA } from './api.js'
 import { askModel, canUnderstandImages } from '../core/llm.js'
 import { findFfmpeg, findFfmpegForConfig } from '../core/img.js'
 import { assertPublicUrl } from '../core/net.js'
+import { nativeVideoDigest } from './native-vision.js'
 
 // ffmpeg 的查找已经抽到 core/img.js（生图那边也要用），这里保留导出，老的引用不受影响
 export { findFfmpeg }
@@ -132,7 +133,7 @@ export function windowAt(windows, sec) {
  * 返回 { text, frames }：text 是画面描述（不可用时为空串），frames 是 [{sec, buf}] 抽到的帧
  * （调用方可以存下来当截图用；关掉看画面时两个都为空）。
  */
-export async function lookWithVision({ dsh, api, info, getConfig, log, deps = {} }) {
+export async function lookWithVision({ dsh, api, info, getConfig, log, useVideoUnderstand, deps = {} }) {
   const empty = { text: '', frames: [] }
   const full = getConfig()
   const c = (full && full.bili) || {}
@@ -146,8 +147,11 @@ export async function lookWithVision({ dsh, api, info, getConfig, log, deps = {}
   const assertUrl = deps.assertPublicUrl || assertPublicUrl
   const frames = []
   try {
-    if (await (deps.canSeeImages || canUnderstandImages)(dsh, full) === false) {
-      log?.debug('看画面跳过：没有能看图的模型')
+    const videoUnderstand = typeof useVideoUnderstand === 'function' ? useVideoUnderstand() : null
+    const nativeReady = typeof videoUnderstand?.understand === 'function' && await videoUnderstand.canWatchNative?.(info.duration)
+    const imageReady = await (deps.canSeeImages || canUnderstandImages)(dsh, full)
+    if (!nativeReady && imageReady === false) {
+      log?.debug('看画面跳过：没有能看图或看整段视频的模型')
       return empty
     }
     const pu = await api.playurl({ bvid: info.bvid, aid: info.aid, cid: info.cid })
@@ -158,6 +162,23 @@ export async function lookWithVision({ dsh, api, info, getConfig, log, deps = {}
     else if (windows.length) await assertUrl(windows[0].url)
     else {
       log?.debug('看画面跳过：拿不到可抽帧的流地址')
+      return empty
+    }
+    // 分段 durl 不能把第一段当整片；此时退回按时间定位抽帧。
+    if (nativeReady && (stream || windows.length === 1)) {
+      const nat = await (deps.nativeVideoDigest || nativeVideoDigest)({
+        info,
+        url: (stream && stream.baseUrl) || windows[0].url,
+        referer: 'https://www.bilibili.com/',
+        ffmpeg,
+        log,
+        useVideoUnderstand: () => videoUnderstand,
+      })
+      if (nat) return { text: nat, frames: [], source: 'native' }
+    }
+    // 兜底：没有能看图的模型就跳过原来的抽帧路线
+    if (imageReady === false) {
+      log?.debug('看画面跳过：没有能看图的模型')
       return empty
     }
     // durl 有时只覆盖前面一段（常见：一段 MP4 十几分钟），在这一段里均匀抽，别把时间点丢到没覆盖的地方。

@@ -12,6 +12,7 @@ import { createDanmaku, danmakuPanelRequest } from './danmaku.js'
 import { createQrLogin } from '../../bili/qr-login.js'
 import { dataDir } from '../../core/store.js'
 import { normalizeChatId } from '../../gateway/address.js'
+import { imageToolBlock } from '../../core/img.js'
 
 export const toolAliases = Object.freeze({
   qq_send_shot: 'bili_send_shot',
@@ -52,6 +53,7 @@ export default {
     const danmaku = createDanmaku(api)
     const bili = createBili({
       getConfig: api.config, hub, identity, routeOwner, resolveOwnerRoute, memory: api.lazy('memory'), log: api.log, dsh: api.dsh,
+      useVideoUnderstand: () => api.use('video-understand'),
       afterBrowse: danmaku.afterBrowse, groupShare,
     })
     const gatewayIdle = () => {
@@ -63,16 +65,43 @@ export default {
     }
     api.every(60_000, () => (gatewayIdle() ? undefined : bili.tick()), '刷B站')
 
+    // 看视频带画面：截到的帧登记成 DSH 附件块，随工具结果交给模型看（没登记成的丢掉，裸 base64 会把整轮请求搞挂）
+    const admitFrames = async (frames) => {
+      const out = []
+      for (const f of (Array.isArray(frames) ? frames : []).slice(0, 8)) {
+        try {
+          const b = f?.data ? await imageToolBlock(api.dsh, Buffer.from(f.data, 'base64'), { log: api.log }) : null
+          if (b) out.push(b)
+        } catch (error) { api.log.debug?.('截图登记成附件失败：', error.message) }
+      }
+      return out
+    }
+    const watchBlocks = (_args, value) => {
+      const text = value && value.ok === false ? '✗ ' + (value.message || '没成功') : (value && value.message) || '✓'
+      const blocks = [{ type: 'text', text }]
+      for (const img of (value && value.images) || []) if (img && img.attachment) blocks.push({ ...img, type: 'image' })
+      return blocks
+    }
+
     // 看视频谁发的链接都能看，评论要主人开口
     api.tool(({ chat, sessionId }) => {
       if (!api.config().bili.enabled || chat.kind === 'system') return []
       return [
         defineTool({
           name: 'bili_watch',
-          description: '打开一个 B 站视频看看：读标题、简介、字幕和热评，看完再跟大家聊。别人发来 B 站链接、BV 号或分享卡片时用。link 填链接或 BV 号。',
+          description: '打开 B 站视频，读取字幕和画面。整段视频理解可用时会返回画面描述，否则可附上截图。别人发来 B 站链接、BV 号或分享卡片时用。',
           properties: { link: str('B 站链接、b23.tv 短链或 BV 号') },
           required: ['link'],
-          execute: async ({ link }) => bili.watch(String(link || '')),
+          render: watchBlocks,
+          execute: async ({ link }) => {
+            const r = await bili.watch(String(link || ''))
+            if (r?.ok && Array.isArray(r.frames)) {
+              const images = await admitFrames(r.frames)
+              delete r.frames
+              if (images.length) r.images = images
+            }
+            return r
+          },
         }),
         defineTool({
           name: 'bili_comment',

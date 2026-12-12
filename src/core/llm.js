@@ -199,7 +199,7 @@ async function runStream (llm, params, onUsage) {
 
 /**
  * @param {object} dsh 宿主 ctx
- * @param {{system:string, text:string, images?:Array<{data:string, mediaType:string}>, maxTokens?:number, temperature?:number, reasoningEffort?:string, cfg?:object, model?:{provider:string, model:string}}} o
+ * @param {{system?:string, text:string, images?:Array<{data:string, mediaType:string}>, maxTokens?:number, temperature?:number, reasoningEffort?:string, cfg?:object, model?:{provider:string, model:string}, signal?:AbortSignal}} o
  * @returns {Promise<string>}
  */
 export async function askModel (dsh, o) {
@@ -234,6 +234,7 @@ export async function askModel (dsh, o) {
     // 空闲提炼」每分钟失败一次，聊天不受影响（聊天走的是真会话）。
     // 固定值即可：它只用来让上游把同一来源的请求归到一条路由上。
     sessionId: o.sessionId || 'aurabot-background',
+    ...(o.signal ? { signal: o.signal } : {}),
   }
   // 温度参数的落点按上游 #249：默认温度放进每轮的 params，模型明确拒绝时再去掉重试。
   let temperature = o.temperature ?? 0.3
@@ -248,6 +249,7 @@ export async function askModel (dsh, o) {
   // 记用量：模块名由调用方给（模块 API 会自动带上自己的 id），没给就算后台任务
   const onUsage = (usage) => recordUsage({ module: moduleLabel(o.module || 'background'), task: o.usageTask, provider: t.provider, model: t.model, usage })
   for (let attempt = 0; ; attempt++) {
+    o.signal?.throwIfAborted()
     const params = { ...base }
     if (temperature !== undefined && !temperatureUnsupported(t.provider, t.model)) params.temperature = temperature
     if (effort) params.reasoningEffort = effort

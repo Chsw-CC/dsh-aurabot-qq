@@ -1,5 +1,4 @@
-// video-understand 核心引擎：输入归一 → 路由（字幕 → ASR → 抽帧+VLM → 原生API）→ 缓存。
-// 复用 src/bili/{api,vision}.js、src/core/{llm,img,net}.js 与 channels.js 的双通道实现。
+// 视频理解引擎：输入归一、DSH 模型路由、字幕与画面降级和结果缓存。
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -7,13 +6,11 @@ import { isAbsolute, join } from 'node:path'
 import { createBiliApi, findVideoId, UA } from '../../bili/api.js'
 import { frameTimes, pickVideoStream, grabFrame } from '../../bili/vision.js'
 import { assertPublicUrl } from '../../core/net.js'
-import { findFfmpeg } from '../../core/img.js'
-import { canUnderstandImages } from '../../core/llm.js'
+import { findFfmpegForConfig } from '../../core/img.js'
+import { canUnderstandImages, defaultModel, visionModelOf } from '../../core/llm.js'
+import { describeVideo, resolveVideoModel, videoModelOf, videoRouteOf } from '../../core/video-models.js'
 import { cacheKey } from './cache.js'
-import {
-  classifyError, describeVisualDsh, describeVisualThird,
-  transcribeDsh, transcribeThird, nativeUnderstand,
-} from './channels.js'
+import { classifyError, describeVisualDsh, transcribeDsh } from './channels.js'
 
 /* ---------------- 输入归一 ---------------- */
 
@@ -73,24 +70,22 @@ function shortHash(s) {
 }
 
 /** 结果缓存 key：输入身份 + 影响结果的配置子集 + options。
- *  双通道换通道/换端点/换模型/换提示词必须命中不同 key，否则会返回旧配置的旧结果；
- *  apiKey 不进 key（baseUrl 已可区分端点）；baseUrl/prompt 走 hash 不落盘明文。 */
-export function resultCacheKey(identity, cfg = {}, options = {}) {
+ *  有效视频或识图模型变动、修改提示词和限额后重新理解。 */
+export function resultCacheKey(identity, cfg = {}, options = {}, models = {}) {
   return cacheKey([identity, {
     nv: options.needsVisual === true,
     sf: options.saveFrames === true, // 是否落盘帧文件影响返回的 frames 字段
     fc: cfg.frameCount,
     fw: cfg.frameWidth,
-    native: !!(cfg.nativeEnabled && options.native),
-    vc: cfg.visualChannel || 'dsh',
-    vdm: cfg.visualDshModel || '', // 通道A视觉模型覆盖
-    vurl: shortHash(cfg.visualBaseUrl), // 通道B视觉端点
-    vm: cfg.visualModel || '',
+    native: cfg.nativeEnabled === true && options.native === true,
+    chat: cfg.nativeEnabled === true && options.native === true ? models.video || models.chat : undefined,
+    vision: options.visual !== false ? models.vision : undefined,
+    duration: cfg.maxDurationSec,
+    size: cfg.maxSizeMB,
+    prompt: shortHash(options.prompt),
+    visual: options.visual !== false,
     vp: shortHash(cfg.visualPrompt),
     vmt: cfg.visualMaxTokens || 1000,
-    ac: cfg.asrChannel || 'dsh',
-    aurl: shortHash(cfg.asrBaseUrl), // 通道B ASR 端点
-    am: cfg.asrModel || '',
     al: cfg.asrLanguage || '',
     olv: options.language || '', // 调用方语言提示覆盖
     psub: options.preferSubtitle ?? cfg.preferSubtitle, // 字幕开关影响路线与结果
@@ -206,33 +201,25 @@ export function createEngine({ api, dsh, log = () => {}, cache }) {
   const full = () => api.config()          // 插件全局配置（bili.cookie / bili.ffmpegPath）
   let lastError = null
 
-  const ffmpegPath = () => findFfmpeg(full().bili?.ffmpegPath || '')
+  const ffmpegPath = () => findFfmpegForConfig(full())
+
+  function nativeDownloadLimit() {
+    const sizeMB = Number(s().maxSizeMB)
+    return (sizeMB > 0 ? Math.min(sizeMB, 1024) : 1024) * 1024 * 1024
+  }
 
   function biliApi() {
     return createBiliApi({ getCookie: () => full().bili?.cookie || '', log: (m) => log(`[video-understand] ${m}`) })
   }
 
-  // 'provider/model' → {provider, model}（第一个 / 分隔；空/不合法返回 null 跟随默认）
-  function parseDshModel(str) {
-    const v = String(str || '').trim()
-    if (!v) return null
-    const i = v.indexOf('/')
-    if (i <= 0 || i === v.length - 1) { log(`[video-understand] visualDshModel 格式应为 'provider/model'，忽略: ${v}`); return null }
-    return { provider: v.slice(0, i), model: v.slice(i + 1) }
+  function knownDurationWithinLimit(duration, limit) {
+    return !(Number(limit) > 0) || (Number(duration) > 0 && Number(duration) <= Number(limit))
   }
 
-  function channelOkVisual() {
+  async function canWatchNative(duration) {
     const c = s()
-    return c.visualChannel === 'third'
-      ? { ok: !!(c.visualBaseUrl && c.visualApiKey), reason: c.visualBaseUrl ? (c.visualApiKey ? '' : '缺 apiKey') : '缺 baseUrl' }
-      : { ok: true, reason: '' }
-  }
-
-  function channelOkAsr() {
-    const c = s()
-    return c.asrChannel === 'third'
-      ? { ok: !!(c.asrBaseUrl && c.asrApiKey), reason: c.asrBaseUrl ? (c.asrApiKey ? '' : '缺 apiKey') : '缺 baseUrl' }
-      : { ok: !!dsh.get('speechToText'), reason: dsh.get('speechToText') ? '' : 'DSH 未开启语音输入' }
+    return c.enabled !== false && c.nativeEnabled === true && knownDurationWithinLimit(duration, c.maxDurationSec)
+      && Boolean(await resolveVideoModel(dsh, full()))
   }
 
   /** 缓存身份：URL 归一化 / BV号 / 本地 mtime+size / messageId。 */
@@ -345,56 +332,24 @@ export function createEngine({ api, dsh, log = () => {}, cache }) {
     }
     const bufs = frames.filter((f) => f.buf).map((f) => f.buf)
     const info = { title: meta.title || inp.raw || '', author: meta.author || '', durationSec: meta.durationSec }
-    // 通道选择 + 通道间降级
-    const order = c.visualChannel === 'third' ? ['third', 'dsh'] : ['dsh', 'third']
-    let description = null
-    let usage = null
-    let usedModel = null
-    for (const ch of order) {
-      if (ch === 'dsh') {
-        if (!(await canUnderstandImages(dsh, full()).catch(() => false))) {
-          tried.push({ route: 'frames:dsh', ok: false, note: '没有能看图的模型' })
-          continue
-        }
-        try {
-          const r = await describeVisualDsh({
-            dsh, cfg: full(), info, frames: bufs,
-            model: parseDshModel(c.visualDshModel), prompt: c.visualPrompt || undefined, maxTokens: c.visualMaxTokens,
-          })
-          description = r.text; usage = r.usage; usedModel = r.model
-          break
-        } catch (e) {
-          tried.push({ route: 'frames:dsh', ok: false, note: classifyError(e).message })
-        }
-      } else {
-        // 降级尝试第三方视觉：只有配置齐全才试
-        if (!(c.visualBaseUrl && c.visualApiKey)) {
-          tried.push({ route: 'frames:third', ok: false, note: '第三方视觉通道未配置(baseUrl/apiKey)' })
-          continue
-        }
-        try {
-          const r = await describeVisualThird({ settings: c, info, frames: frames.filter((f) => f.buf), signal: options.signal, log: (m) => log(m) })
-          description = r.text; usage = r.usage; usedModel = r.model
-          break
-        } catch (e) {
-          tried.push({ route: 'frames:third', ok: false, note: classifyError(e).message })
-        }
-      }
-    }
-    const ok = !!description
-    tried.push({ route: 'frames', ok, note: ok ? undefined : '两个通道都没拿到画面描述', ms: Date.now() - t0 })
-    if (!ok) return null
-    chosen.add('frames')
-    const outFrames = options.saveFrames ? await saveFrameFiles(key8, frames) : []
-    return {
-      description,
-      frames: outFrames,
-      __cost: usage?.total_tokens ? { actualTokens: usage.total_tokens, note: `视觉模型 ${usedModel || '第三方'}` } : { actualTokens: null, note: '通道A不返回token用量' },
+    try {
+      const cfg = full()
+      if (!await canUnderstandImages(dsh, cfg)) throw new Error('没有能看图的 DSH 模型')
+      const { text } = await describeVisualDsh({
+        dsh, cfg, info, frames: bufs, prompt: c.visualPrompt || undefined, maxTokens: c.visualMaxTokens,
+      })
+      if (!text) throw new Error('DSH 模型未返回画面描述')
+      const outFrames = options.saveFrames ? await saveFrameFiles(key8, frames) : []
+      tried.push({ route: 'frames', ok: true, ms: Date.now() - t0 })
+      chosen.add('frames')
+      return { description: text, frames: outFrames }
+    } catch (e) {
+      tried.push({ route: 'frames', ok: false, note: classifyError(e).message, ms: Date.now() - t0 })
+      return null
     }
   }
 
-  async function runAsr({ inp, meta, options, tried, chosen }) {
-    const c = s()
+  async function runAsr({ inp, meta, tried, chosen }) {
     const ffmpeg = ffmpegPath()
     if (!ffmpeg) { tried.push({ route: 'asr', ok: false, note: '找不到 ffmpeg（config.bili.ffmpegPath 或 PATH）' }); return null }
     const t0 = Date.now()
@@ -419,44 +374,31 @@ export function createEngine({ api, dsh, log = () => {}, cache }) {
       tried.push({ route: 'asr', ok: false, note: e.message, ms: Date.now() - t0 })
       return null
     }
-    // 2) 双通道识别 + 降级
-    const order = c.asrChannel === 'third' ? ['third', 'dsh'] : ['dsh', 'third']
-    let text = null
-    let source = null
-    for (const ch of order) {
-      try {
-        if (ch === 'dsh') {
-          const r = await transcribeDsh({ dsh, wav })
-          text = r.text; source = 'asr:dsh'
-        } else {
-          // 降级尝试第三方 ASR：只有配置齐全才试
-          if (!(c.asrBaseUrl && c.asrApiKey)) {
-            tried.push({ route: 'asr:third', ok: false, note: '第三方 ASR 通道未配置(baseUrl/apiKey)' })
-            continue
-          }
-          const r = await transcribeThird({ settings: c, wav, language: options.language || c.asrLanguage || undefined, signal: options.signal, log: (m) => log(m) })
-          text = r.text; source = 'asr:third'
-        }
-        if (text) break
-      } catch (e) {
-        tried.push({ route: `asr:${ch}`, ok: false, note: classifyError(e).message })
-      }
+    try {
+      const { text } = await transcribeDsh({ dsh, wav })
+      if (!text) throw new Error('DSH 语音输入未返回文字')
+      tried.push({ route: 'asr', ok: true, ms: Date.now() - t0 })
+      chosen.add('asr')
+      return { text }
+    } catch (e) {
+      tried.push({ route: 'asr', ok: false, note: classifyError(e).message, ms: Date.now() - t0 })
+      return null
     }
-    const ok = !!text
-    tried.push({ route: 'asr', ok, note: ok ? undefined : '两个通道都没识别出文字', ms: Date.now() - t0 })
-    if (!ok) return null
-    chosen.add('asr')
-    return { text, source }
   }
 
-  async function runNative({ inp, meta, options, tried, chosen }) {
-    const c = s()
-    if (!c.nativeEnabled) { tried.push({ route: 'native', ok: false, note: 'nativeEnabled 未开启（默认关）' }); return null }
-    if (!options.native) { tried.push({ route: 'native', ok: false, note: '本次调用未显式传 options.native=true（按调用付费，需逐次确认）' }); return null }
-    if (!(c.nativeBaseUrl && c.nativeApiKey)) { tried.push({ route: 'native', ok: false, note: '原生 API 未配置 baseUrl/apiKey' }); return null }
+  async function runNative({ inp, meta, options, tried, chosen, maxDurationSec, chat, video, ffmpeg }) {
+    if (!knownDurationWithinLimit(meta.durationSec, maxDurationSec)) {
+      tried.push({ route: 'native', ok: false, note: '无法确认视频在时长上限内' })
+      return null
+    }
+    const model = await videoRouteOf(dsh, video || chat, { requireDeclaration: !video })
+    if (!model) {
+      tried.push({ route: 'native', ok: false, note: '找不到可用的 DSH 视频线路' })
+      return null
+    }
     const t0 = Date.now()
     try {
-      // B站视频没有可直接外链的完整视频 URL（DASH 分轨），原生 API 只支持 URL 输入或小体积本地文件
+      // B 站等平台由调用方先准备本地视频，普通公网视频也可以直接用 URL。
       let sourceUrl = null
       let localPath = null
       if (inp.kind === 'url') {
@@ -468,8 +410,9 @@ export function createEngine({ api, dsh, log = () => {}, cache }) {
         tried.push({ route: 'native', ok: false, note: '该输入类型暂不支持原生视频 API（需 URL 或本地文件）', ms: Date.now() - t0 })
         return null
       }
-      const sizeOk = localPath ? statSync(localPath).size <= 60 * 1024 * 1024 : false
-      const r = await nativeUnderstand({ settings: c, prompt: options.prompt, sourceUrl, localPath, sizeOk, signal: options.signal, log: (m) => log(m) })
+      const r = await describeVideo(dsh, model, {
+        prompt: options.prompt, sourceUrl, localPath, ffmpeg, durationSec: meta.durationSec, signal: options.signal,
+      })
       tried.push({ route: 'native', ok: true, ms: Date.now() - t0 })
       chosen.add('native')
       return {
@@ -512,7 +455,10 @@ export function createEngine({ api, dsh, log = () => {}, cache }) {
     try {
       // 缓存（options 与通道/模型配置里影响结果的子集参与 key，见 resultCacheKey）
       const identity = await cacheIdentity(inp)
-      const key8 = resultCacheKey(identity, c, options)
+      const cfg = full()
+      const chat = defaultModel(dsh, cfg)
+      const video = videoModelOf(cfg)
+      const key8 = resultCacheKey(identity, c, options, { chat, video, vision: visionModelOf(cfg) || chat })
       if (c.cacheEnabled !== false) {
         const hit = cache.get(key8, (c.cacheTtlHours || 0) * 3600)
         if (hit) return hit
@@ -561,7 +507,7 @@ export function createEngine({ api, dsh, log = () => {}, cache }) {
         if (r) { transcript = { text: r.text, source: 'asr', language: null, segments: [] } }
       } else {
         // 1) 字幕（仅 B站，核心版范围）
-        if (inp.kind === 'bilibili' && c.preferSubtitle !== false) {
+        if (inp.kind === 'bilibili' && options.preferSubtitle !== false && c.preferSubtitle !== false) {
           const t0 = Date.now()
           try {
             const text = await biliApi().subtitle({ bvid: meta.__info.bvid, aid: meta.__info.aid, cid: meta.__info.cid })
@@ -576,32 +522,28 @@ export function createEngine({ api, dsh, log = () => {}, cache }) {
             tried.push({ route: 'subtitle', ok: false, note: classifyError(e).message, ms: Date.now() - t0 })
           }
         }
-        // 2) ASR（无字幕时；字幕命中则跳过，省一份转写开销）
-        if (!transcript.text && c.preferAsr !== false) {
-          const r = await runAsr({ inp, meta, options, tried, chosen })
-          if (r) transcript = { text: r.text, source: 'asr', language: options.language || c.asrLanguage || null, segments: [] }
-        }
-        // 3) 原生视频 API（默认关；显式 opt-in）
-        if (c.nativeEnabled && options.native) {
-          const r = await runNative({ inp, meta, options, tried, chosen })
+        // 调用方显式请求整段视频时，先试所选 DSH 视频模型，再考虑语音转写。
+        if (c.enabled !== false && c.nativeEnabled === true && options.native === true) {
+          const r = await runNative({ inp, meta, options, tried, chosen, maxDurationSec: c.maxDurationSec, chat, video, ffmpeg })
           if (r) {
             transcript = { text: r.text, source: 'native', language: null, segments: [] }
             cost.actualTokens = r.__cost.actualTokens
             cost.note = r.__cost.note
           }
         }
-        // 4) 抽帧+VLM：显式 needsVisual / 关键词命中 / 全无文字兜底
-        const wantVisual = options.needsVisual === true
+        // 3) ASR（无字幕、原生也没拿到文字时；字幕命中则跳过，省一份转写开销）
+        if (!transcript.text && options.preferAsr !== false && c.preferAsr !== false) {
+          const r = await runAsr({ inp, meta, tried, chosen })
+          if (r) transcript = { text: r.text, source: 'asr', language: options.language || c.asrLanguage || null, segments: [] }
+        }
+        // 4) 抽帧+VLM：显式 needsVisual / 关键词命中 / 全无文字兜底；options.visual === false 显式跳过（调用方自带截图兜底）
+        const wantVisual = options.visual !== false && (options.needsVisual === true
           || keywordHit(`${meta.title || ''} ${meta.author || ''}`)
-          || (!transcript.text && c.autoVisual !== false)
+          || (!transcript.text && c.autoVisual !== false))
         if (wantVisual) {
           const r = await runVisual({ inp, meta, key8, options, tried, chosen })
           if (r) {
             visual = { description: r.description, frames: r.frames }
-            if (!cost.actualTokens && r.__cost.actualTokens) {
-              cost.actualTokens = r.__cost.actualTokens
-              cost.note = r.__cost.note
-            }
           }
         }
       }
@@ -652,8 +594,9 @@ export function createEngine({ api, dsh, log = () => {}, cache }) {
       routes.push({ route: 'subtitle', ok: isBili && c.preferSubtitle !== false, reason: isBili ? '' : '仅 B站视频有字幕路线' })
       routes.push({ route: 'asr', ok: ff && c.preferAsr !== false, reason: ff ? '' : '找不到 ffmpeg' })
       routes.push({ route: 'frames', ok: ff, reason: ff ? '' : '找不到 ffmpeg' })
-      const nat = c.nativeEnabled && c.nativeBaseUrl && c.nativeApiKey
-      routes.push({ route: 'native', ok: !!nat, reason: nat ? '默认关，需 nativeEnabled + options.native' : 'nativeEnabled 未开启或未配置' })
+      const nativeInput = inp.kind === 'url' || inp.kind === 'local'
+      routes.push({ route: 'native', ok: nativeInput && c.enabled !== false && c.nativeEnabled === true && !!defaultModel(dsh, full()),
+        reason: nativeInput ? '需启用整段视频理解、当前 DSH 模型支持视频且传入 options.native' : '需视频直链或本地文件' })
     }
     return { input: { kind: inp.kind === 'bilibili-short' ? 'bilibili' : inp.kind, raw: inp.raw }, routes }
   }
@@ -712,16 +655,19 @@ export function createEngine({ api, dsh, log = () => {}, cache }) {
   /** status() → 运行状态（同步）。 */
   function status() {
     const c = s()
-    const snap = typeof dsh.get('speechToText')?.snapshot === 'function' ? dsh.get('speechToText').snapshot() : null
+    const stt = dsh.get('speechToText')
+    const snap = stt?.snapshot?.()
+    const cfg = full()
+    const model = defaultModel(dsh, cfg)
     const phase = snap?.providers?.find((p) => p.id === snap?.selection?.providerId)?.preparation?.phase || null
     return {
       enabled: c.enabled !== false,
       ffmpeg: ffmpegPath() || null,
       cache: { entries: cache.count(), ...cache.stats },
       channels: {
-        visual: { channel: c.visualChannel, ready: channelOkVisual().ok, reason: channelOkVisual().reason },
-        asr: { channel: c.asrChannel, ready: channelOkAsr().ok, reason: channelOkAsr().reason, phase },
-        native: { enabled: !!c.nativeEnabled, configured: !!(c.nativeBaseUrl && c.nativeApiKey) },
+        visual: { channel: 'dsh', ready: !!(visionModelOf(cfg) || model) },
+        asr: { channel: 'dsh', ready: !!stt, reason: stt ? '' : 'DSH 未开启语音输入', phase },
+        native: { channel: 'dsh', enabled: c.nativeEnabled === true, target: videoModelOf(cfg) || model },
       },
       lastError,
     }
@@ -737,5 +683,5 @@ export function createEngine({ api, dsh, log = () => {}, cache }) {
     return { ok: true }
   }
 
-  return { understand, supports, estimate, status, clearCache }
+  return { understand, canWatchNative, nativeDownloadLimit, supports, estimate, status, clearCache }
 }

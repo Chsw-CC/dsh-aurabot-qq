@@ -18,7 +18,7 @@ import { spawn } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 import { isDeepStrictEqual } from 'node:util'
 import net from 'node:net'
-import { loadConfig, saveConfig, commitConfig, configRevision, normalize, publicConfig, mergeFromPanel, authOwnerKey, ownerAuthorizationRevision, normalizeFallbackOrderList, PLATFORM_SECRET_KEYS, readRawConfig, writeRawConfigAtomic, qqOwnershipConfigSnapshot } from './core/config.js'
+import { loadConfig, saveConfig, commitConfig, configRevision, normalize, publicConfig, mergeFromPanel, authOwnerKey, ownerAuthorizationRevision, normalizeFallbackOrderList, PLATFORM_SECRET_KEYS, readRawConfig, writeRawConfigAtomic, qqOwnershipConfigSnapshot, migrateRetiredVideoSettings } from './core/config.js'
 import { applyCompactionConfig, normalizeRatios } from './core/compaction-tune.js'
 import { quietWindowOf } from './core/time-window.js'
 import { createLogger } from './core/logger.js'
@@ -39,6 +39,8 @@ import { createLocal, fileOf, toImageBuffer } from './local/local.js'
 import { findFfmpegForConfig } from './core/img.js'
 import { createGroupRoles } from './chat/group-roles.js'
 import { defaultModel, askModel, modelReasoning, modelVision, clearReasoningCache, clearVisionCache } from './core/llm.js'
+import { providerVideoModels } from './core/video-models.js'
+import { testModelMedia } from './core/model-test.js'
 import { mimeOf } from './chat/inbound.js'
 import { createMediaAccess } from './core/media.js'
 import { buildFaceIndex } from './chat/faces.js'
@@ -680,6 +682,7 @@ export function apply(ctx, opts = {}) {
     }
     }
   }
+  try { migrateRetiredVideoSettings() } catch (error) { log.warn('清理旧版视频接口设置失败：', error?.code || '配置无法写入') }
   let cfg = loadConfig(), startupNewClaimedQq = false
   // 启动迁移（I4/I3 就地升级点）：有旧记忆文件先成组备份并升级迁移身份表，再补认领旧配置 ownerQQ
   try {
@@ -3057,22 +3060,29 @@ export function apply(ctx, opts = {}) {
   const mutes = createMutes()
 
   /**
-   * DSH 里能用的所有模型：[{provider, model, name, reasoning}]。
+   * DSH 里能用的所有模型：[{provider, model, name, reasoning, vision, video}]。
    * reasoning 是 {efforts:[...], default} 或 null（null = 这个模型不支持思考强度，
    * 面板据此把「思考强度」置灰，免得选了之后整轮报错）。
    */
-  async function listModels() {
+  async function listModels({ includeVideo = false, refresh = false } = {}) {
     const llm = ctx.llm || ctx.get('llm')
-    const out = []
-    for (const p of llm.listProviders() || []) {
+    const groups = await Promise.all((llm.listProviders() || []).map(async (p) => {
       const provider = typeof p === 'string' ? p : p.provider || p.id || p.name
       try {
-        for (const m of (await llm.listModels(provider)) || []) {
+        const models = (await llm.listModels(provider)) || []
+        const videoIds = includeVideo ? await providerVideoModels(ctx, provider, models, { refresh }) : null
+        return await Promise.all(models.map(async (m) => {
           const model = m.id || m.model
-          out.push({ provider, model, name: m.name || model, reasoning: await modelReasoning(ctx, provider, model), vision: await modelVision(ctx, provider, model) })
-        }
-      } catch (error) {}
-    }
+          return {
+            provider, model, name: m.name || model,
+            reasoning: await modelReasoning(ctx, provider, model),
+            vision: await modelVision(ctx, provider, model),
+            ...(videoIds ? { video: videoIds.has(model) } : {}),
+          }
+        }))
+      } catch { return [] }
+    }))
+    const out = groups.flat()
     if (out.length) modelCache = out
     return out
   }
@@ -7552,8 +7562,9 @@ export function apply(ctx, opts = {}) {
   // 模型：列出 DSH 里可用的模型，测一下哪个回得快
   route('/models', async (req) => {
     try {
-      if (new URL(req.url, 'http://x').searchParams.get('refresh') === '1') { clearReasoningCache(); clearVisionCache() }
-      return { ok: true, list: await listModels() }
+      const refresh = new URL(req.url, 'http://x').searchParams.get('refresh') === '1'
+      if (refresh) { clearReasoningCache(); clearVisionCache() }
+      return { ok: true, list: await listModels({ includeVideo: true, refresh }) }
     } catch (error) {
       return { ok: false, message: error.message, list: [] }
     }
@@ -7567,6 +7578,14 @@ export function apply(ctx, opts = {}) {
     } catch (error) {
       return { ok: false, ms: Date.now() - t, message: error.message }
     }
+  })
+
+  route('/model/test-media', async (req, res) => {
+    if (req.method !== 'POST') return send(res, 405, { ok: false, message: '请使用 POST' })
+    let body
+    try { body = JSON.parse((await readRaw(req, 8192)).toString('utf8')) }
+    catch { return send(res, 400, { ok: false, message: '测试参数无效' }) }
+    return testModelMedia(ctx, body)
   })
 
   // 形象图
