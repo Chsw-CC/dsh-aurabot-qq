@@ -230,7 +230,7 @@ export function createTurnSubmission({
 
     const requestSource = requestIdentity(
       getConfig(),
-      [senderId, ...(opts.extraSenders || [])],
+      opts.authoritySenders || [senderId, ...(opts.extraSenders || [])],
       chat.chatId,
     )
     content = cleanContent(content)
@@ -252,6 +252,7 @@ export function createTurnSubmission({
     assertActive()
     opts.assertAuthorized?.()
     assertMemoryCurrent()
+    if (turnToken && chat.kind === 'group') checkTurn(chat.chatId, turnToken)
     startTyping(key, chat)
     if (chat.kind !== 'system' && getConfig().conversationContext?.enabled === true) {
       try {
@@ -268,6 +269,7 @@ export function createTurnSubmission({
     assertActive()
     opts.assertAuthorized?.()
     assertMemoryCurrent()
+    if (turnToken && chat.kind === 'group') checkTurn(chat.chatId, turnToken)
     const message = {
       id: randomUUID(),
       role: 'user',
@@ -297,6 +299,10 @@ export function createTurnSubmission({
     }
     if (senderId) addSender(senderId)
     for (const s of opts.extraSenders || []) addSender(s)
+    if (!opts.steer) {
+      if (queuedNextTurn) st.pendingAuthoritySenders = opts.authoritySenders
+      else st.authoritySenders = opts.authoritySenders
+    }
 
     if (!opts.steer) {
       if (queuedNextTurn) st.pendingDirectRequester = opts.directRequester || null

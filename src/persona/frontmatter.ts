@@ -6,7 +6,6 @@ export interface PersonaFrontMatter {
   wakeWords: string[]
   interests: string[]
   referenceImages: string[]
-  minRelevance?: number
   minRecentMessages?: number
   activeWindowSec?: number
   body: string
@@ -20,7 +19,6 @@ export interface SerializePersonaInput {
   wakeWords?: readonly string[] | string
   interests?: readonly string[] | string
   referenceImages?: readonly string[] | string
-  minRelevance?: number | string
   minRecentMessages?: number | string
   activeWindowSec?: number | string
   body: string
@@ -36,7 +34,6 @@ export type ImportPersonaResult =
       wakeWords: string[]
       interests: string[]
       referenceImages: string[]
-      minRelevance?: number
       minRecentMessages?: number
       activeWindowSec?: number
       body: string
@@ -127,17 +124,6 @@ export function normalizeReferenceImages(raw: unknown): string[] {
   return out
 }
 
-export function normalizeMinRelevance(raw: unknown): number | undefined {
-  if (raw === undefined || raw === null || raw === '') return undefined
-  const text = typeof raw === 'string' ? stripQuotes(raw) : String(raw)
-  if (!text) return undefined
-  const isPercent = text.endsWith('%')
-  const num = Number(isPercent ? text.slice(0, -1).trim() : text)
-  if (!Number.isFinite(num)) return undefined
-  const ratio = isPercent ? num / 100 : num
-  return Math.round(Math.max(0, Math.min(1, ratio)) * 100) / 100
-}
-
 export function normalizeMinRecentMessages(raw: unknown): number | undefined {
   if (raw === undefined || raw === null || raw === '') return undefined
   const text = typeof raw === 'string' ? stripQuotes(raw) : String(raw)
@@ -209,9 +195,6 @@ export function parsePersonaFrontMatter(id: string, raw: string): PersonaFrontMa
               ? normalizeReferenceImages(trimmed)
               : normalizePersonaList(trimmed)
         }
-      } else if (key === 'minRelevance') {
-        const parsed = normalizeMinRelevance(rawValue)
-        if (parsed !== undefined) meta.minRelevance = parsed
       } else if (key === 'minRecentMessages') {
         const parsed = normalizeMinRecentMessages(rawValue)
         if (parsed !== undefined) meta.minRecentMessages = parsed
@@ -237,7 +220,6 @@ export function serializePersonaFrontMatter({
   wakeWords,
   interests,
   referenceImages,
-  minRelevance,
   minRecentMessages,
   activeWindowSec,
   body,
@@ -253,7 +235,6 @@ export function serializePersonaFrontMatter({
   const cleanWakeWords = normalizePersonaList(wakeWords)
   const cleanInterests = normalizePersonaList(interests)
   const cleanReferenceImages = normalizeReferenceImages(referenceImages)
-  const cleanMinRelevance = normalizeMinRelevance(minRelevance)
   const cleanMinRecentMessages = normalizeMinRecentMessages(minRecentMessages)
   const cleanActiveWindowSec = normalizeActiveWindowSec(activeWindowSec)
   const lines = [`name: ${safeName}`]
@@ -261,7 +242,6 @@ export function serializePersonaFrontMatter({
   lines.push(`tags: [${cleanTags.join(', ')}]`)
   if (cleanWakeWords.length) lines.push(`wakeWords: [${cleanWakeWords.join(', ')}]`)
   if (cleanInterests.length) lines.push(`interests: [${cleanInterests.join(', ')}]`)
-  if (cleanMinRelevance !== undefined) lines.push(`minRelevance: ${cleanMinRelevance}`)
   if (cleanMinRecentMessages !== undefined)
     lines.push(`minRecentMessages: ${cleanMinRecentMessages}`)
   if (cleanActiveWindowSec !== undefined) lines.push(`activeWindowSec: ${cleanActiveWindowSec}`)
@@ -358,9 +338,6 @@ export function parseImportedPersonaMarkdown(
     wakeWords: hasFrontMatter ? parsed.wakeWords : [],
     interests: hasFrontMatter ? parsed.interests : [],
     referenceImages: hasFrontMatter ? parsed.referenceImages : [],
-    ...(hasFrontMatter && parsed.minRelevance !== undefined
-      ? { minRelevance: parsed.minRelevance }
-      : {}),
     ...(hasFrontMatter && parsed.minRecentMessages !== undefined
       ? { minRecentMessages: parsed.minRecentMessages }
       : {}),

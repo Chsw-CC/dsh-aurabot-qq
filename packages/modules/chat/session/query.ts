@@ -95,7 +95,7 @@ export function createSessionQuery(deps: SessionQueryDeps) {
   function turnSendersAllOwner(sessionId: string, state?: any): boolean {
     const st = state || turnState.get(sessionKey(sessionId))
     if (!st?.senders.size) return Boolean(st?.directOwner) || ownerPrivateChat(sessionId)
-    return [...st.senders].every((u: string) =>
+    return [...st.senders, ...(st.authoritySenders || [])].every((u: string) =>
       isOwner(getConfig(), u, { chatId: chatOfSession(sessionId) }),
     )
   }

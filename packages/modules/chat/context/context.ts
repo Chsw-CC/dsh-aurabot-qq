@@ -47,6 +47,8 @@ export interface OutputScope {
   }
   sent: number
   bubbles?: string[]
+  messageIds?: string[]
+  receipts?: { mid: string; text: string }[]
   textChanged?: boolean
   sentTypes: Set<string>
   queuedTypes: Set<string>

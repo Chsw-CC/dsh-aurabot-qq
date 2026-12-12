@@ -1,3 +1,4 @@
+import { groupScene } from '../helpers/group-scene.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -5,7 +6,7 @@ import {
   planGroupSettings,
 } from '../../packages/modules/chat-tools/group-settings.ts'
 import { normalize } from '../../src/core/config/index.ts'
-import { decideGroupReply, policyFor } from '../../src/chat/policy/rules/group.ts'
+import { DEFAULT_GROUP_POLICY, decideGroupReply, policyFor } from '../../src/chat/policy/rules/group.ts'
 import { chatSettingsKey, roomSettings } from '../../src/chat/policy/room-settings.ts'
 import { runBuiltin } from '../helpers/community-command-functions.js'
 import { hostCtx } from '../helpers/chat-facade.js'
@@ -167,9 +168,7 @@ test('群命令和工具使用同一份设置，quiet 后单独打开窗口立�
       policy,
       now: 10000,
       hour: 12,
-      text: '我也喜欢',
-      relevance: 1,
-      engagedUntil: 20000,
+      scene: groupScene({ text: '我也喜欢' }, ['甲']),
     }).mode,
     'engaged',
   )
@@ -183,7 +182,7 @@ test('开启主动插话时恢复零概率，并保留未指定的旧式窗口�
     const r = await call(s, { proactive: true })
     assert.equal(r.state.proactive, true)
     assert.equal(r.state.engaged, false)
-    assert.equal(r.state.interject_chance, globalChance || 0.28)
+    assert.equal(r.state.interject_chance, globalChance || DEFAULT_GROUP_POLICY.interjectChance)
     assert.equal(s.cfg().group.interjectChance, globalChance)
   }
   const s = setup({ group: { interjectChance: 0 } })

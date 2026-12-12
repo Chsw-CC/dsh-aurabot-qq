@@ -1,3 +1,4 @@
+import { groupScene } from '../helpers/group-scene.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
@@ -8,22 +9,11 @@ import {
 
 const at = (h, m = 0) => new Date(2026, 0, 1, h, m, 0, 0).getTime()
 
-function ask(over = {}) {
+function ask({ mentioned, repliedToBot, text, policy, ...over } = {}) {
   return decideGroupReply({
-    policy: { ...DEFAULT_GROUP_POLICY, ...(over.policy || {}) },
-    mentioned: false,
-    repliedToBot: false,
-    fromOwner: false,
-    lastIsBot: false,
-    atOthersAny: false,
-    text: '随便聊聊',
-    now: at(12, 0),
-    hour: 12,
-    recentTimes: [],
-    interjectTimes: [],
-    botReplyTimes: [],
-    mustTimes: [],
-    ...over,
+    policy: { ...DEFAULT_GROUP_POLICY, ...policy },
+    scene: groupScene({ text: text || '随便聊聊', called: mentioned, quotedBot: repliedToBot }),
+    now: at(12), hour: 12, ...over,
   })
 }
 
@@ -51,7 +41,7 @@ test('窗口内主人被 @ 照常叫得动', () => {
 
 test('窗口内叫名字、引用她的消息同样挡住', () => {
   const policy = { guestQuietFrom: '01:00', guestQuietTo: '08:00', wakeWords: ['大肥鱼'] }
-  const byName = ask({ policy, text: '大肥鱼在吗', now: at(3), hour: 3 })
+  const byName = ask({ policy, mentioned: true, text: '大肥鱼在吗', now: at(3), hour: 3 })
   assert.equal(byName.reply, false)
   const byQuote = ask({ policy, repliedToBot: true, now: at(3), hour: 3 })
   assert.equal(byQuote.reply, false)

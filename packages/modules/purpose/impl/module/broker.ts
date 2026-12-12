@@ -1,6 +1,7 @@
 import { roomId, roomKey } from '../../../../../src/core/bot/room.ts'
 type BrokerReviewOptions = Partial<Record<'to' | 'text' | 'moduleId' | 'itemId', any>>
 
+import { pendingSocialText } from './follow-up.ts'
 import { SILENCE, purposeConfig } from './config.ts'
 
 export function createBroker(deps: Record<string, any>) {
@@ -16,6 +17,16 @@ export function createBroker(deps: Record<string, any>) {
     const ownerKey = channel ? roomKey(channel.target) : chatIdOf(cfg)
 
     if (target !== ownerKey) return { ok: true, send: true, text, reviewed: false }
+    const pending = () =>
+      pendingSocialText(
+        channel?.recent() || [],
+        text,
+        0,
+        Date.now(),
+        channel ? 0 : hub.lastOwnerChatAt,
+      )
+    text = pending()
+    if (!text) return { ok: true, send: false, reviewed: false }
     const srcModule = String(moduleId || '模块')
     const ownerName = cfg.ownerName || '主人'
 
@@ -210,10 +221,13 @@ export function createBroker(deps: Record<string, any>) {
             noTools: true,
           })
       const verdict = String(raw ?? '').trim()
-      if (verdict !== '原样') return { ok: true, send: false, reviewed: true }
+      text = pending()
+      if (verdict !== '原样' || !text) return { ok: true, send: false, reviewed: true }
       return { ok: true, send: true, text: String(text || ''), reviewed: true }
     } catch (error) {
-      if (channel && !channel.available()) return { ok: true, send: false, reviewed: false }
+      text = pending()
+      if ((channel && !channel.available()) || !text)
+        return { ok: true, send: false, reviewed: false }
       log.warn?.('目的（代发决断）出错，按原文放行：', error?.message)
       return { ok: true, send: true, text: String(text || ''), reviewed: false }
     }

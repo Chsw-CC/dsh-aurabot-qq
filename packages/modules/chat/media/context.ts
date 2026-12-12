@@ -181,6 +181,7 @@ export function createMessageMedia({
 
   const { groupPrompt } = createGroupPromptBuilder({
     currentMedia,
+    scenes: groups.scenes,
     groupBuf,
     groupRefs,
     groupEngagedRun,

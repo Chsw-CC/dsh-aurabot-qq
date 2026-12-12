@@ -1,3 +1,4 @@
+import { groupScene } from '../helpers/group-scene.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -440,11 +441,11 @@ test('@ 了别人时不算叫她，但只在开关打开时生效（#143）', as
     '9',
   )
   assert.equal(m.atOthers, true)
-  const base = { policy: { wakeWords: ['大肥鱼'] }, text: m.text, relevance: 0, now: 0 }
-  const off = decideGroupReply(base)
-  const on = decideGroupReply({ ...base, atOthers: true })
-  assert.notEqual(on.reason, off.reason)
-  assert.match(String(off.reason), /叫到了/)
+  const atIds = m.atTargets.map((target) => target.qq)
+  const called = groupScene({ text: m.text, atIds, called: true })
+  const addressedElsewhere = groupScene({ text: m.text, atIds })
+  assert.equal(decideGroupReply({ scene: called }).mode, 'must')
+  assert.equal(decideGroupReply({ scene: addressedElsewhere }).reply, false)
 })
 
 const privateChat = { kind: 'private', userId: '7', chatId: 'private:7#qq/adapter-onebot' }

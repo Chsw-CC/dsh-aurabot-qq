@@ -1,3 +1,4 @@
+import { pendingSocialText } from './impl/module/follow-up.ts'
 import { accountSettings } from '../../../src/chat/proactive-settings.ts'
 import { roomKey } from '../../../src/core/bot/room.ts'
 import { boundPersona } from '../../../src/persona/bindings.ts'
@@ -106,17 +107,21 @@ export function openOwnerChannel(
     bot.selfId === self &&
     scheduledTargets(ctx).some((row) => targetKey(row) === key) &&
     friend === !ownerTargets(ctx).some((row) => targetKey(row) === key)
-  function prepare(prompt: string, fixed = false) {
+  let sentRevision = 0
+  let sendQueue = Promise.resolve()
+  function prepare(prompt: string, appointment = false) {
     if (!available()) return
     const source = timeline()
     const card = persona()
     const state = snapshot()
     const preparedAt = Date.now()
-    if (state.busy && !fixed) return
+    const revision = sentRevision
+    if (state.busy && !appointment) return
     const latestUser = (rows: ConversationLine[]) => rows.findLast((row) => row.role === 'user')
     const valid = (continuing = false) => {
       if (!available() || source !== timeline() || persona().id !== card.id) return false
-      if (fixed) return true
+      if (appointment) return true
+      if (!continuing && revision !== sentRevision) return false
       if (Date.now() - preparedAt > 120_000) return false
       const now = snapshot()
       if (now.busy || now.arrival !== state.arrival) return false
@@ -176,6 +181,67 @@ export function openOwnerChannel(
         ?.recall({ room, persona: persona().id, user: target.id }, query, 6) ?? []
     )
   }
+  async function sendDraft(
+    text: string,
+    literalReminder: boolean,
+    proactiveCause: string,
+    turn: object,
+  ) {
+    const expected = literalReminder ? prepare('', true) : drafts.get(turn)
+    if (!literalReminder) drafts.delete(turn)
+    if (!expected?.valid()) return false
+    if (!literalReminder) text = pendingSocialText(snapshot().messages, text)
+    if (!text) return false
+    const { card } = expected
+    const account = ctx.bots.get(target.botId, target.platform)
+    if (!account || account.selfId !== self) return false
+    let sent = false
+    const source = timeline()
+    for (const { body, framed } of literalReminder
+      ? [{ body: text, framed: false }]
+      : splitReplyMessages(text, true)) {
+      const content = framed ? spokenText(fromSatori(body)).trim() : body
+      if (!content) continue
+      if (!expected.valid(sent)) return sent
+      const before = source.read(target, self, card.id)
+      const receipt = await captureSentContent(account, target.id, () =>
+        account.sendPrivateMessage(target.id, h.text(content), {
+          proactive: true,
+          proactiveCause,
+        }),
+      ).catch((error) => {
+        if (!sent) throw error
+        ctx.logger.warn('主动私聊部分气泡已送达，停止重复投递', error)
+        return null
+      })
+      if (!receipt || !acknowledged(receipt.result)) return sent
+      const { elements } = receipt
+      const delivered = elements ? spokenText(elements) : content
+      sent = true
+      sentRevision++
+      try {
+        if (active() && ctx.get<RoomTimeline>('room-timeline') === source && source.enabled()) {
+          const after = source.read(target, self, card.id)
+          const last = after.messages.at(-1)
+          if (
+            before.revision === after.revision ||
+            last?.role !== 'assistant' ||
+            last.text !== delivered
+          ) {
+            await source.record(target, self, card.id, {
+              role: 'assistant',
+              speaker: card.name,
+              text: delivered,
+              at: Date.now(),
+            })
+          }
+        }
+      } catch (error) {
+        ctx.logger.warn('主动私聊已送达，补记聊天记录失败', error)
+      }
+    }
+    return sent
+  }
   return {
     friend,
     namespace,
@@ -199,53 +265,14 @@ export function openOwnerChannel(
       const answer = await turn.generate(false)
       return turn.valid() ? answer : ''
     },
-    async send(text, literalReminder = false, proactiveCause = 'purpose', turn = defaultTurn) {
-      const expected = literalReminder ? prepare('', true) : drafts.get(turn)
-      if (!literalReminder) drafts.delete(turn)
-      if (!expected?.valid()) return false
-      const { card } = expected
-      const account = ctx.bots.get(target.botId, target.platform)
-      if (!account || account.selfId !== self) return false
-      let sent = false
-      const source = timeline()
-      for (const { body, framed } of literalReminder
-        ? [{ body: text, framed: false }]
-        : splitReplyMessages(text, true)) {
-        const content = framed ? spokenText(fromSatori(body)).trim() : body
-        if (!content) continue
-        if (!expected.valid(sent)) return false
-        const before = source.read(target, self, card.id)
-        const { result, elements } = await captureSentContent(account, target.id, () =>
-          account.sendPrivateMessage(target.id, h.text(content), {
-            proactive: true,
-            proactiveCause,
-          }),
-        )
-        if (!acknowledged(result)) return false
-        const delivered = elements ? spokenText(elements) : content
-        sent = true
-        try {
-          if (active() && ctx.get<RoomTimeline>('room-timeline') === source && source.enabled()) {
-            const after = source.read(target, self, card.id)
-            const last = after.messages.at(-1)
-            if (
-              before.revision === after.revision ||
-              last?.role !== 'assistant' ||
-              last.text !== delivered
-            ) {
-              await source.record(target, self, card.id, {
-                role: 'assistant',
-                speaker: card.name,
-                text: delivered,
-                at: Date.now(),
-              })
-            }
-          }
-        } catch (error) {
-          ctx.logger.warn('主动私聊已送达，补记聊天记录失败', error)
-        }
-      }
-      return sent
+    send(text, literalReminder = false, proactiveCause = 'purpose', turn = defaultTurn) {
+      const deliver = () => sendDraft(text, literalReminder, proactiveCause, turn)
+      const result = sendQueue.then(deliver)
+      sendQueue = result.then(
+        () => {},
+        () => {},
+      )
+      return result
     },
   }
 }

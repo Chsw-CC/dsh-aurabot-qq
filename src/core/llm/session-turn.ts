@@ -18,6 +18,7 @@ interface Scope {
 }
 interface Where {
   actors: () => string[]
+  sourceMessage: (id: string) => { userId: string; text: string; authority: number } | undefined
   session: SessionLike
   images?: SessionPrompt['images']
   target: Target
@@ -76,6 +77,14 @@ export function createDialogue(options: Options): Dialogue {
               sessionId,
               session,
               actors: () => [session.userId],
+              sourceMessage: (id) => {
+                if (!live() || !active() || !id || id !== session.messageId) return
+                const text = session.elements
+                  .filter((el) => el.type === 'text')
+                  .map((el) => String(el.attrs.content ?? ''))
+                  .join('')
+                return { userId: session.userId, text, authority: owner() ? session.authority : 0 }
+              },
               target,
               images: prompt.images,
               level: owner() && session.isPrivate ? 'full' : 'social',

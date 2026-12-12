@@ -110,7 +110,7 @@ function makeGroupSession({
   }
 }
 
-test('front matter 解析、序列化与导入支持 interests / minRelevance / minRecentMessages / activeWindowSec', () => {
+test('front matter 解析、序列化与导入支持 interests / minRecentMessages / activeWindowSec', () => {
   const raw = [
     '---',
     'name: 咖啡猫',
@@ -130,7 +130,7 @@ test('front matter 解析、序列化与导入支持 interests / minRelevance / 
   ].join('\n')
   const parsed = parsePersonaFrontMatter('coffee-cat', raw)
   assert.deepEqual(parsed.interests, ['咖啡', '桌游'])
-  assert.equal(parsed.minRelevance, 0.35)
+  assert.equal(parsed.minRelevance, undefined)
   assert.equal(parsed.minRecentMessages, 2)
   assert.equal(parsed.activeWindowSec, 180)
   assert.equal(parsed.body, '你是咖啡猫。')
@@ -142,20 +142,19 @@ test('front matter 解析、序列化与导入支持 interests / minRelevance / 
     tags: parsed.tags,
     wakeWords: parsed.wakeWords,
     interests: parsed.interests,
-    minRelevance: parsed.minRelevance,
     minRecentMessages: parsed.minRecentMessages,
     activeWindowSec: parsed.activeWindowSec,
     body: parsed.body,
   })
   assert.match(serialized, /interests: \[咖啡, 桌游\]/)
-  assert.match(serialized, /minRelevance: 0\.35/)
+  assert.doesNotMatch(serialized, /minRelevance/)
   assert.match(serialized, /minRecentMessages: 2/)
   assert.match(serialized, /activeWindowSec: 180/)
 
   const imported = parseImportedPersonaMarkdown('coffee-cat.md', serialized)
   assert.equal(imported.ok, true)
   assert.deepEqual(imported.interests, ['咖啡', '桌游'])
-  assert.equal(imported.minRelevance, 0.35)
+  assert.equal(imported.minRelevance, undefined)
   assert.equal(imported.minRecentMessages, 2)
   assert.equal(imported.activeWindowSec, 180)
 })
@@ -176,21 +175,19 @@ test('全局配置 normalize 不再保留旧 group 话题与群活跃度字段�
   assert.equal(Object.hasOwn(cfg.group, 'activeWindowSec'), false)
 
   const dafeiyu = readPersona('dafeiyu')
-  const xiaohui = readPersona('xiaohui')
+  const gamer = savePersona('gamer', { name: '游戏群友', body: '陪群友打游戏。', interests: ['卡拉彼丘'] })
   assert.ok(dafeiyu?.interests.includes('白米饭'))
-  assert.equal(dafeiyu?.minRelevance, 0.15)
   assert.equal(dafeiyu?.minRecentMessages, 2)
   assert.equal(dafeiyu?.activeWindowSec, 300)
-  assert.ok(xiaohui?.interests.includes('卡拉彼丘'))
-  assert.ok(!xiaohui?.interests.includes('白米饭'))
+  assert.ok(gamer?.interests.includes('卡拉彼丘'))
+  assert.ok(!gamer?.interests.includes('白米饭'))
 })
 
-test('群聊运行时按当前/绑定人格 Markdown 中的话题与群活跃度决定是否插话', async (t) => {
+test('群聊按活跃度查看候选机会，兴趣仅供组织回复', async (t) => {
   withTempDataDir(t)
   savePersona('astronomer', {
     name: '观星者',
     interests: ['望远镜', '彗星'],
-    minRelevance: 0.25,
     minRecentMessages: 2,
     activeWindowSec: 300,
     body: '你是一名观星爱好者。',
@@ -198,7 +195,6 @@ test('群聊运行时按当前/绑定人格 Markdown 中的话题与群活跃度
   savePersona('chef', {
     name: '拉面师傅',
     interests: ['拉面', '豚骨'],
-    minRelevance: 0.25,
     minRecentMessages: 2,
     activeWindowSec: 300,
     body: '你是一名拉面师傅。',
@@ -219,7 +215,6 @@ test('群聊运行时按当前/绑定人格 Markdown 中的话题与群活跃度
 
   assert.deepEqual(personaGroupPolicy(cfg, 'astronomer'), {
     interests: ['望远镜', '彗星'],
-    minRelevance: 0.25,
     minRecentMessages: 2,
     activeWindowSec: 300,
   })
@@ -243,9 +238,6 @@ test('群聊运行时按当前/绑定人格 Markdown 中的话题与群活跃度
   const h2 = makeIncomingHarness(() => cfg)
   await h2.onMessage(makeGroupSession({ groupId: 'g2', text: '今天天气不错' }))
   await h2.onMessage(makeGroupSession({ groupId: 'g2', text: '听说望远镜打折了' }))
-  assert.equal(h2.enqueued.length, 0, '拉面师傅对望远镜不感兴趣，不应插话')
-
-  await h2.onMessage(makeGroupSession({ groupId: 'g2', text: '宵夜去吃豚骨拉面吧' }))
-  assert.equal(h2.enqueued.length, 1, '命中拉面师傅感兴趣的话题，应插话')
+  assert.equal(h2.enqueued.length, 1, '群聊活跃时，话题在兴趣之外也可以查看')
   assert.equal(h2.enqueued[0].mode, 'interject')
 })

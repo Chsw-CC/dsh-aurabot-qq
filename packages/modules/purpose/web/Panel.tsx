@@ -74,11 +74,22 @@ export function SpeakUp({ st, draft, setDraft, toast }) {
     }
   }, [key, st])
   const current = detail?.key === key ? detail.purpose : null
-  const reminders = (current?.reminders || []).filter(
-    (r) => !closedReminders.has(JSON.stringify([key, r.id])),
-  )
-  const closeReminder = async (id) => {
-    const r = await post('/purpose/reminder/close', { id, target }).catch(() => ({
+  const reminders = [
+    ...(current?.reminders || []).map((r) => ({
+      ...r,
+      category: '预约提醒',
+      closePath: '/purpose/reminder/close',
+    })),
+    ...(current?.intentions || []).map((r) => ({
+      ...r,
+      category: '待复看念头',
+      closePath: '/purpose/intention/close',
+    })),
+  ]
+    .sort((a, b) => a.at - b.at)
+    .filter((r) => !closedReminders.has(JSON.stringify([key, r.id])))
+  const closeReminder = async ({ id, closePath }) => {
+    const r = await post(closePath, { id, target }).catch(() => ({
       ok: false,
       message: '关闭失败',
     }))
@@ -205,11 +216,11 @@ export function SpeakUp({ st, draft, setDraft, toast }) {
         )}
         {target && (
           <Card
-            title="小闹钟与追问"
-            desc="她自己在对话里定的一次性提醒；到点会触发主动搭话，让她按当时说好的内容来找你。过期或触发成功后会自动消失。"
+            title="预约与自主计划"
+            desc="主人预约的提醒按时送达。角色自己惦记的事情会在复看时结合后续聊天决定是否开口。"
           >
             <Row
-              label="她的小闹钟"
+              label="启用预约与自主计划"
               hint="明确预约会在到点时直接发给你；机器人自己安排的跟进，可以到时再决定是否开口。"
             >
               {f.sw('speakUp.reminderEnabled')}
@@ -220,7 +231,7 @@ export function SpeakUp({ st, draft, setDraft, toast }) {
             >
               {f.sw('speakUp.nudge')}
             </Row>
-            <Row label="最多保留" hint="未过期、未关闭的提醒；最多 10 条">
+            <Row label="最多保留" hint="每类各自的待办上限，最多 10 条">
               {f.num('speakUp.reminderLimit', { min: 1, max: 10 })}
               <span className="ab-muted">条</span>
             </Row>
@@ -247,7 +258,7 @@ export function SpeakUp({ st, draft, setDraft, toast }) {
                     }}
                   >
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <b>{r.atText}</b> · {r.delivery === 'fixed' ? '预约提醒' : '自主跟进'}
+                      <b>{r.atText}</b> · {r.category}
                       <div
                         className="ab-small"
                         style={{ marginTop: 3, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}
@@ -255,7 +266,7 @@ export function SpeakUp({ st, draft, setDraft, toast }) {
                         {r.note}
                       </div>
                     </div>
-                    <Btn small kind="ghost" onClick={() => closeReminder(r.id)}>
+                    <Btn small kind="ghost" onClick={() => closeReminder(r)}>
                       关闭
                     </Btn>
                   </div>
@@ -263,7 +274,7 @@ export function SpeakUp({ st, draft, setDraft, toast }) {
               </div>
             ) : (
               <div className="ab-muted ab-small" style={{ marginTop: 10 }}>
-                还没有待触发的小闹钟。
+                当前没有预约或待复看的念头。
               </div>
             )}
           </Card>

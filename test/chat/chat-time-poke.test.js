@@ -375,10 +375,14 @@ test('群聊戳完后紧接着追问，无需 @ 也能越过刹车和关闭插�
   t.mock.timers.tick(15001)
   await until(() => s.fake.turns.length === 2 && s.sent().length === 2)
   assert.match(s.fake.turns[1].userText, /人呢/)
-  assert.match(s.fake.logs.join('\n'), /刚说完被追问/)
   await settle()
-  await s.hub.onMessage(event('group', '普通无关群消息'))
-  await s.hub.onMessage(event('group', '在吗'))
+  const other = '40000004'
+  const toOther = { type: 'at', data: { qq: other } }
+  await s.hub.onMessage(event('group', '普通无关群消息', [toOther]))
+  const answer = event('group', '在吗', [{ type: 'at', data: { qq: OWNER } }])
+  answer.user_id = Number(other)
+  answer.sender = { user_id: Number(other), nickname: '群友' }
+  await s.hub.onMessage(answer)
   t.mock.timers.tick(15001)
   await settle()
   assert.equal(s.fake.turns.length, 2, '群友互相追问不能误判成在叫她')

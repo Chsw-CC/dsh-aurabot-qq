@@ -30,6 +30,9 @@ export function createPurposeScheduler(ctx: PluginContext, deps: Dependencies) {
       preview: scope(engine.preview),
       reminders: scope(engine.reminders),
       addReminder: scope(engine.addReminder),
+      intentions: scope(engine.intentions),
+      addIntention: scope(engine.addIntention),
+      closeIntention: scope(engine.closeIntention),
       closeReminder: scope(engine.closeReminder),
       drivesRule: scope(engine.drivesRule),
       setEnginePolicySource: engine.setEnginePolicySource,
@@ -189,6 +192,9 @@ export function createPurposeScheduler(ctx: PluginContext, deps: Dependencies) {
       const selfId = target && ctx.bots.get(target.botId, target.platform)?.selfId
       if (!selfId || ('selfId' in target && target.selfId !== selfId)) return
       return accountSettings(ctx.root.config, { ...target, selfId })
+    },
+    closeIntention(id: string, target: Target) {
+      return select(target)?.closeIntention(id) ?? { ok: false, message: '该主人私聊连接已失效' }
     },
     closeReminder(id: string, target: Target) {
       return select(target)?.closeReminder(id) ?? { ok: false, message: '该主人私聊连接已失效' }

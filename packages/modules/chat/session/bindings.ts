@@ -49,6 +49,7 @@ export function createSessionBindings({
     /^recall_memory$/,
     /^aura-tool-recall_memory$/,
     /^aura-tool-lookup_meme$/,
+    /^aura-tool-persona_supplement$/,
     /^aura-tool-gif_to_grid$/,
     /^unlag_refresh$/,
     /^mcp_probe$/,

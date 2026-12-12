@@ -50,10 +50,6 @@ export function createOutbound(deps: OutboundDeps) {
     outputScope,
     outputSources,
     currentPromptSources,
-    groupEngaged,
-    groupEngagedRun,
-    groupInterjects,
-    groupThreads,
     groupChatAllowed,
     cleaningFor,
     membersOf,
@@ -230,9 +226,10 @@ export function createOutbound(deps: OutboundDeps) {
       )
       if (!acknowledged(r)) return settleOutboundFailed(verdict)
       message = elements ?? message
+      let rendered = ''
       if (scope?.chatId === chatId && !sensitive && scope.bubbles) {
         if (attempted !== textOf(message)) scope.textChanged = true
-        const rendered = message
+        rendered = message
           .map((part) => {
             if (part.type === 'text') return partText(part)
             if (part.type === 'voice') return opts.spoken || '[语音]'
@@ -253,6 +250,10 @@ export function createOutbound(deps: OutboundDeps) {
         r?.id ??
         (Array.isArray(r) ? r.find((x) => x?.message_id ?? x?.id)?.message_id : undefined)
       if (sentId !== undefined) {
+        if (scope?.chatId === chatId) {
+          scope.messageIds?.push(String(sentId))
+          if (rendered) scope.receipts?.push({ mid: String(sentId), text: rendered })
+        }
         sentIds.add(String(sentId))
         if (sentIds.size > 500) sentIds.delete(sentIds.values().next().value)
       }
@@ -712,12 +713,6 @@ export function createOutbound(deps: OutboundDeps) {
 
   function silenceTurn(chatId, reason = '她选择不说话') {
     log.info(`${chatId}：${reason}`)
-    if (isSharedRoom(chatId)) {
-      groupEngaged.delete(chatId)
-      groupEngagedRun.delete(chatId)
-      groupThreads?.delete(chatId)
-      groupInterjects.set(chatId, [...(groupInterjects.get(chatId) || []), Date.now()].slice(-60))
-    }
     return { silent: true }
   }
 

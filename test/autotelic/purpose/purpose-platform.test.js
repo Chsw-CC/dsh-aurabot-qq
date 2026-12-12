@@ -228,12 +228,7 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
   assert.equal(purpose.closeReminder(reminder.id, bob).ok, true)
   const due = purpose
     .select(bob)
-    .addReminder(
-      at.replace('12:00', '14:50'),
-      '下午 3 点面试，还有 10 分钟',
-      'fixed',
-      '明天下午有面试',
-    )
+    .addReminder(at.replace('12:00', '14:50'), '下午 3 点面试，还有 10 分钟', '明天下午有面试')
   services.set('upcoming-care', { suggest: careSuggestion })
   assert.equal(due.ok, true)
   const actualNow = Date.now
@@ -274,7 +269,6 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
     const second = engine.addReminder(
       at.replace('12:00', '14:50'),
       '资格复试',
-      'fixed',
       '第一次参加资格复试',
     )
     assert.equal(second.ok, true)

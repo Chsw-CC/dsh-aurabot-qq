@@ -1,6 +1,5 @@
 export const DEFAULT_GROUP_POLICY = {
   proactiveEnabled: true,
-  attentionMode: 'context',
   engagedEnabled: null,
   interjectChance: 0.22,
   cooldownSec: 60,
@@ -37,89 +36,11 @@ export const DEFAULT_GROUP_POLICY = {
     '奶茶',
     '甜品',
   ],
-  minRelevance: 0.18,
   engagedMax: 4,
   burstMax: 8,
   burstWindowSec: 120,
   ignoreAtOthers: false,
   mustMaxPerHour: 100,
-}
-
-export const GROUP_THREAD_TTL_MS = 120_000
-export const GROUP_THREAD_RELAY_DEBOUNCE_MS = 3_500
-
-export interface GroupThreadState {
-  participants: Set<string>
-  expiresAt: number
-  lastBotText: string
-  lastBotAt: number
-  relayPending: boolean
-}
-
-export function touchGroupThread(
-  threads: Map<string, GroupThreadState>,
-  chatId: string,
-  participantIds: Iterable<string>,
-  botText: string,
-  now = Date.now(),
-  ttlMs = GROUP_THREAD_TTL_MS,
-): GroupThreadState | null {
-  const cleanIds = [...participantIds].map((id) => String(id || '').trim()).filter(Boolean)
-  if (!cleanIds.length) return null
-  const prev = threads.get(chatId)
-  const participants = prev && now < prev.expiresAt ? new Set(prev.participants) : new Set<string>()
-  for (const id of cleanIds) participants.add(id)
-  const next: GroupThreadState = {
-    participants,
-    expiresAt: now + ttlMs,
-    lastBotText: String(botText || '')
-      .trim()
-      .slice(0, 300),
-    lastBotAt: now,
-    relayPending: false,
-  }
-  threads.set(chatId, next)
-  return next
-}
-
-export function relayGroupThread(
-  threads: Map<string, GroupThreadState>,
-  chatId: string,
-  targetIds: Iterable<string>,
-  selfId = '',
-  now = Date.now(),
-  ttlMs = GROUP_THREAD_TTL_MS,
-): GroupThreadState | null {
-  const current = threads.get(chatId)
-  if (!current || now >= current.expiresAt) {
-    threads.delete(chatId)
-    return null
-  }
-  for (const raw of targetIds) {
-    const id = String(raw || '').trim()
-    if (!id || id === 'all' || (selfId && id === String(selfId))) continue
-    current.participants.add(id)
-  }
-  current.expiresAt = now + ttlMs
-  current.relayPending = true
-  return current
-}
-
-export function parseRelayDecision(raw: unknown): 'yes' | 'no' | 'unknown' {
-  const text = String(raw ?? '')
-    .trim()
-    .toLowerCase()
-  if (!text) return 'unknown'
-  if (/^(y|yes|true|是|相关|有关|继续)/.test(text)) return 'yes'
-  if (/^(n|no|false|否|不相关|无关|不是)/.test(text)) return 'no'
-  return 'unknown'
-}
-
-export function topicRelevance(recentTexts, interests, memoryScore = 0) {
-  const txt = (recentTexts || []).join(' ')
-  let hits = 0
-  for (const w of interests || []) if (w && txt.includes(w)) hits++
-  return Math.min(1, hits * 0.3 + Math.max(0, Math.min(1, memoryScore)) * 0.5)
 }
 
 export function policyFor(global, overrides, groupId) {
@@ -151,97 +72,66 @@ export function inQuietHours(hour, quiet) {
   return a < b ? hour >= a && hour < b : hour >= a || hour < b
 }
 
+export function groupBudgetReason(
+  mode: string,
+  policy,
+  times: number[],
+  now: number,
+  exempt = false,
+) {
+  if (mode === 'must')
+    return !exempt && policy.mustMaxPerHour > 0 && times.length >= policy.mustMaxPerHour
+      ? '本小时被叫次数已达上限'
+      : ''
+  if (
+    mode === 'interject' &&
+    (times.length >= policy.maxPerHour || times.some((at) => now - at < policy.cooldownSec * 1000))
+  )
+    return '旁听预算或间隔'
+  return ''
+}
+
+export function groupBurstReached(policy, times: number[], now: number) {
+  return times.filter((at) => now - at < policy.burstWindowSec * 1000).length >= policy.burstMax
+}
+
 export function decideGroupReply(p) {
   const pol = p.policy || DEFAULT_GROUP_POLICY
-  const text = String(p.text || '')
-  const rand = p.rand || Math.random
-  const said = p.botReplyTimes || []
-  const burst = said.filter((t) => p.now - t < (pol.burstWindowSec ?? 120) * 1000).length
-
-  const atOther = !p.mentioned && p.atOthers === true
-  const hit = atOther ? undefined : (pol.wakeWords ?? []).find((w) => w && text.includes(w))
-
-  const shortAsk = Boolean(
-    burst > 0 &&
-      p.lastIsBot &&
-      !atOther &&
-      !p.atOthersAny &&
-      String(text).trim().length <= 12 &&
-      /[？?]|不说话了|人呢|跑了|去哪|怎么了|在吗|说话/.test(text),
-  )
-
-  const calling = Boolean(p.mentioned || p.repliedToBot || hit || shortAsk || p.continuation)
-
-  if (!p.fromOwner && guestQuietActive(p.now, pol.guestQuietFrom, pol.guestQuietTo)) {
-    return { reply: false, mode: 'none', reason: '对外静默窗口，只有主人叫得醒她' }
+  const scene = p.scene
+  const quiet = (reason: string) => ({ reply: false, mode: 'none', reason })
+  const accept = (mode: string) => ({ reply: true, mode, reason: scene.reason })
+  if (!p.fromOwner && guestQuietActive(p.now, pol.guestQuietFrom, pol.guestQuietTo))
+    return quiet('对外静默窗口')
+  const called = scene.kind === 'direct'
+  if (called) {
+    const times = (p.mustTimes || []).filter((t) => p.now - t < 3600_000)
+    const reason = groupBudgetReason('must', pol, times, p.now, p.fromOwner)
+    if (reason) return quiet(reason)
+    return accept('must')
   }
-  if (burst >= (pol.burstMax ?? 8) && !calling) {
-    return { reply: false, mode: 'none', reason: `刚说了太多（${burst} 次），歇一会儿` }
+  if (scene.kind === 'ambiguous' || scene.kind === 'background') return quiet(scene.reason)
+  if (p.continuing) return accept('engaged')
+  if (inQuietHours(p.hour, pol.quietHours)) return quiet('静默时段')
+  if (scene.directFollowup && pol.engagedEnabled !== false && pol.engagedMax > 0)
+    return accept('engaged')
+  if (groupBurstReached(pol, p.botReplyTimes || [], p.now)) return quiet('短时间发言已达上限')
+  if (scene.kind === 'continue') {
+    if (
+      !(pol.engagedEnabled ?? pol.interjectChance > 0) ||
+      (scene.engagedRun || 0) >= pol.engagedMax
+    )
+      return quiet('群聊续接关闭或已达连续次数上限')
+    return accept('engaged')
   }
-
-  const mustMax = Number(pol.mustMaxPerHour ?? 100)
-  const mustHour = (p.mustTimes || []).filter((t) => p.now - t < 3600_000).length
-  if (!p.fromOwner && mustMax > 0 && mustHour >= mustMax) {
-    return { reply: false, mode: 'none', reason: `这小时被叫了 ${mustHour} 次，回够了，歇一歇` }
-  }
-  if (p.mentioned) return { reply: true, mode: 'must', reason: '被 @' }
-  if (p.repliedToBot) return { reply: true, mode: 'must', reason: '引用了她的消息' }
-  if (hit) return { reply: true, mode: 'must', reason: `叫到了「${hit}」` }
-  if (p.threadReply === 'handoff')
-    return { reply: false, mode: 'none', reason: '参与者把问题交给别人回答，继续观察' }
-  if (p.addressedElsewhere && (pol.attentionMode || 'context') === 'context')
-    return { reply: false, mode: 'none', reason: '群友正在彼此对话' }
-  if (p.continuation) return { reply: true, mode: 'engaged', reason: '接着说同一轮的话' }
-  if (shortAsk) return { reply: true, mode: 'must', reason: '刚说完被追问' }
-  if (p.threadReply === 'direct') return { reply: true, mode: 'engaged', reason: '延续刚才的对话' }
-  if (p.threadReply === 'relay')
-    return { reply: true, mode: 'engaged', reason: '接力话题仍与刚才对话相关' }
-  const rel = typeof p.relevance === 'number' ? p.relevance : 1
-
-  const engagedEnabled =
-    typeof pol.engagedEnabled === 'boolean' ? pol.engagedEnabled : pol.interjectChance > 0
-  const proactiveEnabled = pol.proactiveEnabled !== false && pol.interjectChance > 0
-  if (!engagedEnabled && !proactiveEnabled)
-    return { reply: false, mode: 'none', reason: '插话关着' }
-  if (inQuietHours(p.hour, pol.quietHours))
-    return { reply: false, mode: 'none', reason: '静默时段' }
-  const minRel = Number(pol.minRelevance) || 0
-
-  if (
-    engagedEnabled &&
-    p.engagedUntil &&
-    p.now < p.engagedUntil &&
-    rel >= minRel &&
-    (p.engagedRun || 0) < (pol.engagedMax ?? 2)
-  ) {
-    return {
-      reply: true,
-      mode: 'engaged',
-      reason: `正聊得起劲，接着说（相关度 ${rel.toFixed(2)}）`,
-    }
-  }
-  if (!proactiveEnabled) return { reply: false, mode: 'none', reason: '主动加入话题关着' }
-  const times = p.interjectTimes || []
-  const lastHour = times.filter((t) => p.now - t < 3600_000).length
-  if (lastHour >= pol.maxPerHour) return { reply: false, mode: 'none', reason: '这小时插话够多了' }
-  const last = times.length ? Math.max(...times) : 0
-  if (p.now - last < pol.cooldownSec * 1000)
-    return { reply: false, mode: 'none', reason: '插话冷却中' }
-  if (p.opportunity) return { reply: true, mode: 'interject', reason: String(p.opportunity) }
-  const recent = (p.recentTimes || []).filter((t) => p.now - t < pol.activeWindowSec * 1000).length
-  if (recent < pol.minRecentMessages) return { reply: false, mode: 'none', reason: '群里没在聊' }
-
-  if (minRel > 0 && rel < minRel)
-    return { reply: false, mode: 'none', reason: `话题和她关系不大（相关度 ${rel.toFixed(2)}）` }
-  const chance =
-    minRel > 0 ? Math.min(0.8, pol.interjectChance * (1 + 4 * rel)) : pol.interjectChance
-  if (rand() < chance)
-    return {
-      reply: true,
-      mode: 'interject',
-      reason: `话题相关，插一句（相关度 ${rel.toFixed(2)}）`,
-    }
-  return { reply: false, mode: 'none', reason: '这次不插话' }
+  if (p.joined && (pol.engagedEnabled ?? true) && p.engagedRun < pol.engagedMax)
+    return accept('engaged')
+  if (!pol.proactiveEnabled || pol.interjectChance <= 0) return quiet('主动旁听关闭')
+  const times = (p.interjectTimes || []).filter((t) => p.now - t < 3600_000)
+  const reason = groupBudgetReason('interject', pol, times, p.now)
+  if (reason) return quiet(reason)
+  if (p.recentCount < pol.minRecentMessages && !scene.anchored) return quiet('等待更多群消息')
+  if (!scene.anchored && (p.rand || Math.random)() >= pol.interjectChance) return quiet('本次旁听')
+  return accept('interject')
 }
 
 export function pickAutoReply(fresh) {

@@ -64,6 +64,7 @@ function setup(t, { beforeDraw } = {}) {
     buildImage,
     draws = 0
   const snapshots = []
+  const turnActors = []
   const log = Object.fromEntries(
     ['info', 'debug', 'warn', 'error'].map((k) => [k, (...v) => fake.logs.push(v.join(' '))]),
   )
@@ -71,6 +72,7 @@ function setup(t, { beforeDraw } = {}) {
     brain: async ({ callTool }) => {
       const sid = [...fake.agents.keys()][0]
       await beforeDraw?.()
+      turnActors.push(hub.turnSenders(sid))
       snapshots.push({
         allOwner: hub.turnSendersAllOwner(sid),
         directOwner: Boolean(hub.turnDirectFromOwner?.(sid)),
@@ -136,6 +138,7 @@ function setup(t, { beforeDraw } = {}) {
     fake,
     cfg,
     snapshots,
+    turnActors,
     draws: () => draws,
     batch: async (...messages) => {
       const before = fake.turns.length
@@ -157,6 +160,7 @@ for (const direct of ['at', 'reply'])
     assert.match(result.message, /生图失败/)
     assert.equal(s.draws(), 1)
     assert.deepEqual(s.snapshots[0], { allOwner: false, directOwner: true })
+    if (direct === 'reply') assert.deepEqual(s.turnActors[0], [OWNER], '旁听者只限制授权，不变成请求人')
     assert.equal(
       s.fake.turns[0].source.speaker.role,
       'guest',
@@ -168,6 +172,10 @@ for (const [name, messages] of [
   ['群友单独 @ 请求', () => [event(OTHER, '请画图', { at: true })]],
   ['主人仅在旁边闲聊', () => [event(OWNER, '晚上好'), event(OTHER, '请画图')]],
   ['主人闲聊、群友 @ 请求', () => [event(OWNER, '晚上好'), event(OTHER, '请画图', { at: true })]],
+  [
+    '主人引用小绘时群友在另一段同时 @ 点图',
+    () => [event(OWNER, '请画图', { reply: true }), event(OTHER, '给我画另一个', { at: true })],
+  ],
   [
     '主人与群友同时 @ 请求',
     () => [event(OWNER, '请画图', { at: true }), event(OTHER, '也给我画图', { at: true })],

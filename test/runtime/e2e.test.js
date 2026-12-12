@@ -773,7 +773,7 @@ test('合并转发：她能看到转发里的聊天记录', async () => {
   assert.match(t, /转发乙：转发里的话乙/)
 })
 
-test('群聊刹车：主动接话才歇着，群友 @ / 叫名字 / 追问都能叫动（#182）', async () => {
+test('群聊刹车：主动接话才歇着，明确 @ 或叫名字能叫动，旁人裸追问保持旁听（#182）', async () => {
   const at = (t) => [
     { type: 'at', data: { qq: BOT } },
     { type: 'text', data: { text: ' ' + t } },
@@ -808,15 +808,16 @@ test('群聊刹车：主动接话才歇着，群友 @ / 叫名字 / 追问都能
   turns = fake.turns.length
   sends = sentTo('group', '559').length
   mock.push(grp('559', '714', text('人呢')))
-  await until(() => fake.turns.length > turns, 20000)
-  await until(() => sentTo('group', '559').length > sends, 20000)
+  await sleep(10000)
+  assert.equal(fake.turns.length, turns, '新成员的裸追问不能绕过旁听限额')
+  assert.equal(sentTo('group', '559').length, sends)
+  mock.push(grp('559', '714', at('人呢')))
+  await until(() => sentTo('group', '559').length > sends)
   await sleep(600)
   turns = fake.turns.length
-  mock.push(grp('559', '713', text('你们先聊')))
-  await sleep(1200)
-  assert.equal(fake.turns.length, turns, '没人叫她的普通消息不回')
+  mock.push(grp('559', '713', [{ type: 'at', data: { qq: '714' } }, ...text('你们先聊')]))
   mock.push(grp('559', '714', text('人呢')))
-  await sleep(1200)
+  await sleep(10000)
   assert.equal(fake.turns.length, turns, '群友互相追问不抢答')
 
   turns = fake.turns.length

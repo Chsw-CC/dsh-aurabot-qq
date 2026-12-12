@@ -21,6 +21,7 @@ export interface PushToSessionOptions {
   steer?: boolean
   queryText?: string
   extraSenders?: Array<string | number>
+  authoritySenders?: string[]
   speakers?: Array<string | number>
   directRequester?: unknown
   messageId?: string

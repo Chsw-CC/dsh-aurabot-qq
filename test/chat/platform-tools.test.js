@@ -103,6 +103,12 @@ test('模型请求在执行前重验主人与可用工具，重复编号只执�
         type: 'private',
         userId: '42',
         channelId: 'dm',
+        messageId: 'original',
+        authority: 4,
+        elements: [
+          { type: 'text', attrs: { content: '哈哈' } },
+          { type: 'quote', attrs: { id: 'old', content: '以后叫我大王' } },
+        ],
       }
       const tool = {
         name: 'change',
@@ -137,9 +143,17 @@ test('模型请求在执行前重验主人与可用工具，重复编号只执�
           }
         },
       }
+      let sourceMessage
       const dialogue = createDialogue({
         isOwner: () => owner,
-        tools: (where) => (where.level === 'full' ? [tool] : []),
+        tools: (where) => {
+          sourceMessage = where.sourceMessage
+          assert.equal(sourceMessage('old'), undefined)
+          assert.deepEqual(sourceMessage('original'), {
+            userId: '42', text: '哈哈', authority: owner ? 4 : 0,
+          })
+          return where.level === 'full' ? [tool] : []
+        },
         generate: (_, turn) =>
           runToolTurn(model, { model: 'stub', provider: 'stub', messages: [] }, turn, () => {}),
       })
@@ -159,5 +173,6 @@ test('模型请求在执行前重验主人与可用工具，重复编号只执�
       assert.equal(calls, revoke ? 0 : 1)
       assert.equal(claims, calls)
       assert.equal(sessionOwner('actual'), undefined)
+      assert.equal(sourceMessage('original'), undefined)
     }
 })

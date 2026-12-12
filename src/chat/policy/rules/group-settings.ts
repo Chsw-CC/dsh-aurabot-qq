@@ -66,7 +66,7 @@ export function readSettings(cfg, id, platform: string, pausedUntil?, botId = ''
     `群响应模式：${GROUP_RESPONSE_LABELS[state.response_mode]}；聊天白名单：${whitelisted ? '在' : '不在'}`,
     `被叫到时：${state.can_reply_by_settings ? '按原规则回复' : 'AI 不回复'}`,
     `主动加入话题：${on(state.proactive)}；基础概率 ${Math.round(state.interject_chance * 100)}%，每小时最多 ${policy.maxPerHour} 次，间隔至少 ${policy.cooldownSec} 秒`,
-    `窗口内接话：${on(state.engaged)}（最近 3 分钟说过话时，最多连续 ${policy.engagedMax} 次）`,
+    `窗口内接话：${on(state.engaged)}（沿同一段对话最多连续 ${policy.engagedMax} 次）`,
     `旁听名单：${listed ? '已加入' : '未加入'}；记忆开关：${on(state.memory_enabled)}`,
     `静默时段：${policy.quietHours[0] === policy.quietHours[1] ? '未设置' : policy.quietHours.map((h) => String(h).padStart(2, '0') + ':00').join('–')}`,
   ]

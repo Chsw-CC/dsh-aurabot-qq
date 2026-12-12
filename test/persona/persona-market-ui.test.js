@@ -59,6 +59,8 @@ function mountMarket(respond) {
   }
   const source = injectExports(clientBundleText(), '{ Market }')
   new Script(source).runInNewContext({
+    TextDecoder,
+    TextEncoder,
     window: {
       __ModuleLoader__: {
         load: (v) => {
@@ -226,7 +228,7 @@ test('Spec 65 & 64：顶部大标题切换无重复标题，详情页结构化�
   const tablist = findAll(tree, (n) => n.props?.role === 'tablist')[0]
   assert.ok(tablist, '应存在 role="tablist"')
   const tabs = findAll(tablist, (n) => n.props?.role === 'tab')
-  assert.deepEqual(tabs.map(text), ['插件市场', '人格市场'])
+  assert.deepEqual(tabs.map(text), ['插件市场', '人格市场', '脚本市场'])
   assert.equal(tabs[0].props['aria-selected'], true)
   assert.equal(tabs[1].props['aria-selected'], false)
   assert.equal(text(tree).includes('模块市场地址'), false, '插件市场不应再展示模块市场地址选择卡片')

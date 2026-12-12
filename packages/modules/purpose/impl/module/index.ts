@@ -1,4 +1,4 @@
-import { followUpStatus } from './follow-up.ts'
+import { followUpStatus, pendingSocialText } from './follow-up.ts'
 import { isOn } from '../../../../../src/core/config/state/switch.ts'
 import {
   ownerRoom,
@@ -117,7 +117,16 @@ export function createPurpose({
     purposeDir(...(!channel && friend ? ['friends', `${friend}.json`] : ['purpose-state.json']))
   const nudgeFile = () => purposeDir('nudge.json')
 
-  const { addReminder, closeReminder, reminderList, tickReminders, claimCare } = createReminders({
+  const {
+    addReminder,
+    addIntention,
+    closeReminder,
+    closeIntention,
+    reminderList,
+    intentionList,
+    tickReminders,
+    claimCare,
+  } = createReminders({
     getConfig,
     log,
     hub,
@@ -620,13 +629,31 @@ export function createPurpose({
       log.warn?.('目的：生成出错：', error?.message)
     }
     const memo = parsePurposeMemo(raw)
-    const text = cleanPurposeMessages(
+    const draft = cleanPurposeMessages(
       raw,
       { warn: (message) => log.warn?.(`目的：${message}`) },
       getConfig(),
     )
     let outcome
-    const topicClosed = text && channel && followUpStatus(channel.recent(), text, 0) === 'declined'
+    const recent = channel?.recent() || []
+    const text = pendingSocialText(
+      recent,
+      draft,
+      0,
+      Date.now(),
+      channel || friend ? 0 : hub.lastOwnerChatAt,
+    )
+    const topicClosed = Boolean(
+      draft &&
+        (!text ||
+          (channel &&
+            followUpStatus(
+              recent,
+              picked.purpose.evidence || picked.purpose.text,
+              picked.purpose.at || 0,
+              Date.now(),
+            ))),
+    )
     if (!text || topicClosed) {
       outcome = genError ? 'failed' : 'silent'
     } else {
@@ -876,6 +903,7 @@ export function createPurpose({
       lastPurpose: normalized.lastPurpose,
 
       reminders: reminderList(),
+      intentions: intentionList(),
     }
   }
 
@@ -989,6 +1017,9 @@ export function createPurpose({
     setEnginePolicySource,
     addReminder,
     closeReminder,
+    addIntention,
+    closeIntention,
+    intentions: intentionList,
     reminders: reminderList,
   }
 }

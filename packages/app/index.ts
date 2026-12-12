@@ -995,6 +995,7 @@ export function apply(ctx) {
       status: pu?.status?.(target) ?? null,
       count: state?.count ?? 0,
       reminders: state?.reminders ?? [],
+      intentions: state?.intentions ?? [],
       pacing: ['conservative', 'default', 'active'].includes(ext.pacing) ? ext.pacing : 'default',
       scoringModel:
         ext.scoringModel && ext.scoringModel.provider && ext.scoringModel.model

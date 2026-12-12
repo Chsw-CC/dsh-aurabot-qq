@@ -372,6 +372,8 @@ export function createTurnEvents({
 
       st.senders = st.pendingSenders || new Set()
       st.pendingSenders = new Set()
+      st.authoritySenders = st.pendingAuthoritySenders
+      st.pendingAuthoritySenders = undefined
       st.directRequester = st.pendingDirectRequester || null
       st.pendingDirectRequester = null
       st.directOwner = false

@@ -83,6 +83,8 @@ function mountPersonaPanel(props, respond) {
   }
   const source = injectExports(clientBundleText(), '{ panelTest: { Persona } }')
   new Script(source).runInNewContext({
+    TextDecoder,
+    TextEncoder,
     window: {
       __ModuleLoader__: {
         load: (value) => {

@@ -28,6 +28,7 @@ export function createSessionReset({
   noticesFor,
   saidElsewhere,
   currentMedia,
+  scenes = undefined,
   groupBuf,
 }) {
   const { map, saveMap, memoryCutoffs }: ReturnType<typeof createSessionStore> = store
@@ -35,6 +36,18 @@ export function createSessionReset({
   const { busy, busyTurns, busySessions, pending, running, isBusy } = turnGuard
 
   function resetChat(chatId, { memoryResetAt: cutoff = 0 }: { memoryResetAt?: number } = {}) {
+    scenes?.forgetRoom(chatId)
+    groupBuf?.delete(chatId)
+    const batch = pending.get(chatId)
+    if (batch) {
+      clearTimeout(batch.timer)
+      pending.delete(chatId)
+    }
+    const turn = busyTurns.get(chatId)
+    if (turn) {
+      turn.superseded = true
+      turn.delivery?.abort()
+    }
     const reg = dsh.workspaceRegistry || dsh.get('workspaceRegistry')
     const m = map()
     const entry = m.chats[chatId]
@@ -87,6 +100,7 @@ export function createSessionReset({
     if (isBusy(chatId) || running.has(chatId) || sendChain.has(chatId) || isCreating(chatId)) {
       return { ok: false, message: '该私聊正在回复，请等这轮结束后再清理' }
     }
+    scenes?.forgetPerson(String(qq))
     const cutoff = Date.now()
     resetChat(chatId, { memoryResetAt: cutoff })
     clearTimeout(pending.get(chatId)?.timer)
@@ -169,6 +183,8 @@ export function createSessionReset({
           }
         } else {
           outputSources.delete(chat)
+          scenes?.forgetRoom(chat)
+          groupBuf?.delete(chat)
           delete state.chats[chat]
         }
         changed = true

@@ -10,7 +10,6 @@ import {
   Btn,
   Card,
   Empty,
-  Range,
   Row,
   Seg,
   Select,
@@ -662,7 +661,6 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
       wakeWords: (r.persona.wakeWords || []).join('，'),
       interests: (r.persona.interests || []).join('\n'),
       referenceImages: Array.isArray(r.persona.referenceImages) ? r.persona.referenceImages : [],
-      minRelevance: r.persona.minRelevance ?? DEFAULT_GROUP_POLICY.minRelevance,
       minRecentMessages: r.persona.minRecentMessages ?? DEFAULT_GROUP_POLICY.minRecentMessages,
       activeWindowSec: r.persona.activeWindowSec ?? DEFAULT_GROUP_POLICY.activeWindowSec,
       secs: splitPersona(r.persona.body),
@@ -687,7 +685,6 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
             d.tags !== server.tags ||
             (d.wakeWords !== undefined && d.wakeWords !== server.wakeWords) ||
             (d.interests !== undefined && d.interests !== server.interests) ||
-            (d.minRelevance !== undefined && d.minRelevance !== server.minRelevance) ||
             (d.minRecentMessages !== undefined &&
               d.minRecentMessages !== server.minRecentMessages) ||
             (d.activeWindowSec !== undefined && d.activeWindowSec !== server.activeWindowSec) ||
@@ -726,7 +723,6 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
           tags: edit.tags,
           wakeWords: edit.wakeWords,
           interests: edit.interests,
-          minRelevance: edit.minRelevance,
           minRecentMessages: edit.minRecentMessages,
           activeWindowSec: edit.activeWindowSec,
           description: edit.description,
@@ -749,7 +745,6 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
       tags: restore.tags ?? edit.tags,
       wakeWords: restore.wakeWords ?? edit.wakeWords,
       interests: restore.interests ?? edit.interests,
-      minRelevance: restore.minRelevance ?? edit.minRelevance,
       minRecentMessages: restore.minRecentMessages ?? edit.minRecentMessages,
       activeWindowSec: restore.activeWindowSec ?? edit.activeWindowSec,
       secs: splitPersona(restore.body),
@@ -835,7 +830,6 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
       interests: normalizePersonaList(edit.interests),
       ...(Array.isArray(edit.referenceImages) ? { referenceImages: edit.referenceImages } : {}),
       ...(edit.importedFrom && edit.referenceImages?.length ? { importReferenceImages: true } : {}),
-      minRelevance: edit.minRelevance,
       minRecentMessages: edit.minRecentMessages,
       activeWindowSec: edit.activeWindowSec,
       body,
@@ -861,7 +855,6 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
           referenceImages: Array.isArray(r.persona?.referenceImages)
             ? r.persona.referenceImages
             : previous.referenceImages || [],
-          minRelevance: r.persona?.minRelevance ?? previous.minRelevance,
           minRecentMessages: r.persona?.minRecentMessages ?? previous.minRecentMessages,
           activeWindowSec: r.persona?.activeWindowSec ?? previous.activeWindowSec,
           supplement: r.persona?.supplement ?? previous.supplement ?? '',
@@ -927,7 +920,6 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
       wakeWords: parsed.wakeWords.join('，'),
       interests: (parsed.interests || []).join('\n'),
       referenceImages: parsed.referenceImages || [],
-      minRelevance: parsed.minRelevance ?? DEFAULT_GROUP_POLICY.minRelevance,
       minRecentMessages: parsed.minRecentMessages ?? DEFAULT_GROUP_POLICY.minRecentMessages,
       activeWindowSec: parsed.activeWindowSec ?? DEFAULT_GROUP_POLICY.activeWindowSec,
       appearance: '',
@@ -1076,7 +1068,6 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
               tags: '',
               wakeWords: '',
               interests: '',
-              minRelevance: DEFAULT_GROUP_POLICY.minRelevance,
               minRecentMessages: DEFAULT_GROUP_POLICY.minRecentMessages,
               activeWindowSec: DEFAULT_GROUP_POLICY.activeWindowSec,
               appearance: '',
@@ -1246,7 +1237,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
           </Row>
           <Row
             label="ta感兴趣的话题"
-            hint="群里在聊这些（或ta记得相关的事）时更容易插话；一行一个，保存在人格 Markdown 中"
+            hint="每行一个。回复时会读到这些兴趣，用作人格表达的素材。"
           >
             <textarea
               className="ab-textarea"
@@ -1257,17 +1248,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
               onChange={(e) => patch({ interests: e.target.value })}
             />
           </Row>
-          <Row label="话题相关度门槛" hint="和ta关系不大的话题就不插话；拉到 0 = 不看话题、纯随机">
-            <Range
-              value={edit.minRelevance ?? DEFAULT_GROUP_POLICY.minRelevance}
-              min={0}
-              max={1}
-              step={0.05}
-              fmt={(v) => (v === 0 ? '不看话题' : Math.round(v * 100) + '%')}
-              onChange={(v) => patch({ minRelevance: v })}
-            />
-          </Row>
-          <Row label="群冷清时不插话" hint="最近几分钟内消息少于这个数就不插">
+          <Row label="一般闲聊的查看频率" hint="最近这段时间里，群聊达到所设消息数时，可以看看是否有话可接">
             <span className="ab-quantity">
               <input
                 className="ab-input sm"
@@ -1375,13 +1356,13 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
               </span>
             </div>
             <p className="ab-muted ab-small" style={{ margin: '0 0 8px' }}>
-              追加在主设定下方的补充提示词，不改写原人设。你可在此直接编辑；权限等级 ≥ 5
-              的主人也可在对话中让模型通过工具读写此区域（普通成员仅可读）。
+              这里编辑整张人格卡通用的补全。主人或权限等级 ≥ 4 的发言者也能在聊天中直接教学。
+              明确说「只在这个群」的约定随当前群生效。
             </p>
             <textarea
               className="ab-textarea"
               style={{ minHeight: 140 }}
-              placeholder="例如：遇到群友发女装照时，悄悄存到图库的「群友女装照」分类里……"
+              placeholder="例如：熟人拿我开玩笑时，我可以笑着回敬一句。"
               value={edit.supplement || ''}
               onChange={(e) => patch({ supplement: e.target.value })}
             />

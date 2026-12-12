@@ -1,3 +1,4 @@
+import { groupScene } from '../helpers/group-scene.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { parseReply, stripMarkdown, bubbleDelay } from '../../src/chat/reply/index.ts'
@@ -79,165 +80,54 @@ test('回复按行拆成多条气泡；列表、代码、长文不拆；最多 5
   assert.equal(parseReply(seven).items[4].value, ['e', 'f', 'g'].join(NL))
 })
 
-const base = (o) => ({
-  policy: policyFor({ wakeWords: ['肥鱼'] }, {}, 1),
-  mentioned: false,
-  repliedToBot: false,
-  text: '今天吃什么',
-  now: 10_000_000,
-  hour: 15,
-  recentTimes: [9_990_000, 9_995_000, 9_999_000],
-  interjectTimes: [],
-  rand: () => 0.01,
-  ...o,
+const now = 10_000_000
+function policyDecision(scene, overrides = {}) {
+  return decideGroupReply({
+    policy: DEFAULT_GROUP_POLICY, scene, now, hour: 12, recentCount: 3, rand: () => 0.01,
+    ...overrides,
+  })
+}
+
+test('群聊：被叫到和引用优先于概率、普通静默时段与短时发言刹车', () => {
+  const burst = Array(8).fill(now - 1000)
+  for (const scene of [groupScene({ called: true }), groupScene({ replyId: 'reply', quotedBot: true }, ['甲'])]) {
+    assert.equal(policyDecision(scene, { hour: 3, botReplyTimes: burst, rand: () => 1 }).mode, 'must')
+  }
+  assert.equal(policyDecision(groupScene(), { botReplyTimes: burst }).reply, false)
 })
 
-test('群聊：@、引用、唤醒词必回', () => {
-  assert.equal(decideGroupReply(base({ mentioned: true, rand: () => 0.99 })).mode, 'must')
-  assert.equal(decideGroupReply(base({ repliedToBot: true, rand: () => 0.99 })).mode, 'must')
-  assert.equal(decideGroupReply(base({ text: '肥鱼在吗', rand: () => 0.99 })).mode, 'must')
-
-  assert.equal(decideGroupReply(base({ mentioned: true, hour: 3 })).reply, true)
+test('群聊：明确叫到仍受每小时限额约束、主人例外、过期计数排除', () => {
+  const scene = groupScene({ called: true })
+  const policy = policyFor({ mustMaxPerHour: 3 }, {}, 1)
+  const capped = { policy, mustTimes: [now - 1000, now - 2000, now - 3000] }
+  assert.equal(policyDecision(scene, capped).reply, false)
+  assert.equal(policyDecision(scene, { ...capped, fromOwner: true }).mode, 'must')
+  assert.equal(policyDecision(scene, { policy, mustTimes: [now - 3600_000] }).mode, 'must')
+  assert.equal(policyDecision(scene, { ...capped, policy: { ...policy, mustMaxPerHour: 0 } }).mode, 'must')
 })
 
-test('群聊：每小时 @/唤醒词必回上限，超过不回，主人除外', () => {
-  const cap = (o = {}) =>
-    base({
-      policy: policyFor({ mustMaxPerHour: 3 }, {}, 1),
-      mustTimes: [1, 2, 3].map((i) => 10_000_000 - 60_000 * i),
-      ...o,
-    })
-
-  assert.match(decideGroupReply(cap({ mentioned: true })).reason, /回够了/)
-  assert.match(decideGroupReply(cap({ repliedToBot: true })).reason, /回够了/)
-  assert.match(decideGroupReply(cap({ text: '肥鱼在吗' })).reason, /回够了/)
-
-  assert.equal(decideGroupReply(cap({ mentioned: true, fromOwner: true })).mode, 'must')
-
-  assert.equal(
-    decideGroupReply(
-      cap({ mentioned: true, mustTimes: [1, 2, 3].map((i) => 10_000_000 - 3_600_000 * i) }),
-    ).mode,
-    'must',
-  )
-
-  assert.equal(
-    decideGroupReply(cap({ mentioned: true, policy: policyFor({ mustMaxPerHour: 0 }, {}, 1) }))
-      .mode,
-    'must',
-  )
-
-  assert.equal(
-    decideGroupReply(cap({ mentioned: true, mustTimes: [10_000_000 - 60_000] })).mode,
-    'must',
-  )
+test('群聊：普通消息进入旁听预算，按概率、冷却、上限、静默和活跃度查看', () => {
+  const publicMessage = groupScene({ text: '没有兴趣词也可以开口' })
+  assert.equal(policyDecision(publicMessage).mode, 'interject')
+  for (const limited of [
+    { rand: () => 0.7 }, { interjectTimes: [now - 30000] },
+    { interjectTimes: Array(12).fill(now - 200000) }, { hour: 3 }, { recentCount: 1 },
+  ]) assert.equal(policyDecision(publicMessage, limited).reply, false)
 })
 
-test('群聊：插话受概率、冷却、上限、静默、冷群约束', () => {
-  assert.equal(decideGroupReply(base({})).mode, 'interject')
-  assert.equal(decideGroupReply(base({ rand: () => 0.7, relevance: 0.3 })).reply, false)
-  assert.equal(
-    decideGroupReply(base({ interjectTimes: [10_000_000 - 30_000] })).reason,
-    '插话冷却中',
-  )
-  const twelve = Array.from({ length: 12 }, (_, i) => 10_000_000 - 100_000 * (i + 1) - 200_000)
-  assert.equal(decideGroupReply(base({ interjectTimes: twelve })).reason, '这小时插话够多了')
-  assert.equal(decideGroupReply(base({ hour: 3 })).reason, '静默时段')
-  assert.equal(decideGroupReply(base({ recentTimes: [1] })).reason, '群里没在聊')
-})
-
-test('群聊：话题无关不插话，越相关越容易插，加入话题后接着聊', () => {
-  assert.match(decideGroupReply(base({ relevance: 0.1 })).reason, /关系不大/)
-  assert.equal(decideGroupReply(base({ relevance: 0.3, rand: () => 0.3 })).mode, 'interject')
-  assert.equal(decideGroupReply(base({ relevance: 0.3, rand: () => 0.7 })).reply, false)
-  assert.equal(decideGroupReply(base({ relevance: 0.9, rand: () => 0.65 })).mode, 'interject')
-
-  const six = [1, 2, 3, 4, 5, 6].map((i) => 10_000_000 - 10_000 * i)
-  assert.equal(
-    decideGroupReply(
-      base({ relevance: 0.5, engagedUntil: 10_100_000, interjectTimes: six, rand: () => 0.99 }),
-    ).mode,
-    'engaged',
-  )
-
-  assert.notEqual(
-    decideGroupReply(base({ relevance: 0.1, engagedUntil: 10_100_000 })).mode,
-    'engaged',
-  )
-})
-
-test('群聊安全刹车：短时间说太多就歇着，但明确被叫到的不拦（#182）', () => {
-  const now = 10_000_000
-  const eight = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => now - 10_000 * i)
-
-  assert.equal(decideGroupReply(base({ mentioned: true, botReplyTimes: eight })).mode, 'must')
-  assert.equal(decideGroupReply(base({ repliedToBot: true, botReplyTimes: eight })).mode, 'must')
-  assert.equal(
-    decideGroupReply(base({ text: '肥鱼 露馅你很自豪吗', botReplyTimes: eight, rand: () => 0.99 }))
-      .mode,
-    'must',
-  )
-  assert.equal(
-    decideGroupReply(base({ mentioned: true, fromOwner: true, botReplyTimes: eight })).mode,
-    'must',
-  )
-
-  assert.match(
-    decideGroupReply(base({ botReplyTimes: eight, rand: () => 0.99 })).reason,
-    /歇一会儿/,
-  )
-
-  assert.equal(
-    decideGroupReply(base({ mentioned: true, botReplyTimes: eight.slice(0, 7) })).mode,
-    'must',
-  )
-
-  const p = policyFor({ wakeWords: ['鱼'] }, {}, 1)
-  assert.equal(
-    decideGroupReply(base({ policy: p, text: '这鱼真大', rand: () => 0.99 })).mode,
-    'must',
-  )
-})
-
-test('群聊：刚说完被追问「人呢」也算叫她，但要防 A/B 聊天误判（#182）', () => {
-  const now = 10_000_000
-  const said = [now - 60_000, now - 30_000]
-  const ask = (o = {}) =>
-    decideGroupReply(
-      base({
-        policy: policyFor({}, {}, 1),
-        text: '人呢',
-        lastIsBot: true,
-        botReplyTimes: said,
-        now,
-        rand: () => 0.99,
-        ...o,
-      }),
-    )
-  assert.equal(ask().mode, 'must')
-  assert.equal(ask().reason, '刚说完被追问')
-
-  assert.notEqual(ask({ botReplyTimes: [] }).mode, 'must')
-
-  assert.notEqual(ask({ lastIsBot: false }).mode, 'must')
-
-  assert.notEqual(ask({ text: '你们谁知道这个东西到底要怎么弄啊？' }).mode, 'must')
-
-  assert.notEqual(ask({ atOthers: true }).mode, 'must')
-  assert.notEqual(ask({ atOthersAny: true }).mode, 'must')
-})
-
-test('topicRelevance', async () => {
-  const { topicRelevance } = await import('../../src/chat/policy/rules/group.ts')
-  assert.equal(topicRelevance(['今天天气不错', '中午吃啥'], ['白米饭', '天气']), 0.3)
-  assert.equal(topicRelevance(['量子力学'], ['白米饭']), 0)
-  assert.equal(topicRelevance(['量子力学'], ['白米饭'], 1), 0.5)
+test('冷群中紧随小绘的旁观评价可进入判断；明确在找别人时不抢答', () => {
+  const reply = groupScene({ uid: '乙', text: '竟然还是联网的' }, ['甲'])
+  assert.equal(reply.anchored, true)
+  assert.equal(policyDecision(reply, { rand: () => 1, recentCount: 1 }).reply, true)
+  const elsewhere = groupScene({ text: '人呢', atIds: ['丙'] }, ['甲'])
+  assert.equal(policyDecision(elsewhere).reply, false)
+  assert.equal(policyDecision(groupScene({ text: '人呢' }, ['甲'])).mode, 'engaged')
 })
 
 test('群聊：按群覆盖策略', () => {
-  const p = policyFor({ interjectChance: 0.05 }, { 123: { interjectChance: 0 } }, '123')
-  assert.equal(p.interjectChance, 0)
-  assert.equal(decideGroupReply(base({ policy: p })).reason, '插话关着')
+  const policy = policyFor({ interjectChance: 0.05 }, { 123: { interjectChance: 0 } }, '123')
+  assert.equal(policy.interjectChance, 0)
+  assert.equal(policyDecision(groupScene(), { policy }).reply, false)
   assert.equal(policyFor({}, {}, 1).cooldownSec, DEFAULT_GROUP_POLICY.cooldownSec)
 })
 
@@ -465,31 +355,11 @@ test('#32 工作区位置：面板填的绝对路径优先，相对路径 / 乱�
   assert.equal(normalize({ workspaceDir: '..\\x' }).workspaceDir, '')
 })
 
-test('群聊：没人叫她时接话有上限，叫她就重新开始', () => {
-  const six = Array.from({ length: 6 }, (_, i) => 9_000_000 + i)
-  const o = {
-    policy: DEFAULT_GROUP_POLICY,
-    text: '随便聊聊',
-    now: 10_000_000,
-    hour: 12,
-    relevance: 0.5,
-    engagedUntil: 10_100_000,
-    interjectTimes: six,
-    recentTimes: [],
-    botReplyTimes: [],
-    rand: () => 0,
-  }
-  assert.equal(decideGroupReply({ ...o, engagedRun: 5 }).mode, 'engaged')
-  assert.equal(
-    decideGroupReply({ ...o, engagedRun: 6 }).reply,
-    false,
-    '兜底：接满了就回到插话规则，这里冷却和上限都不过',
-  )
-  assert.equal(decideGroupReply({ ...o, engagedRun: 6, mentioned: true }).mode, 'must')
-  assert.equal(
-    decideGroupReply({ ...o, policy: { ...DEFAULT_GROUP_POLICY, engagedMax: 0 } }).reply,
-    false,
-  )
+test('群聊：未再次被叫时受连续回复上限限制，直接叫到仍然响应', () => {
+  const scene = groupScene({}, ['甲'])
+  const policy = { ...DEFAULT_GROUP_POLICY, engagedMax: 0 }
+  assert.equal(policyDecision(scene, { policy }).reply, false)
+  assert.equal(policyDecision(groupScene({ called: true }), { policy }).mode, 'must')
 })
 
 test('人设识图模型：旧配置、脏值、两半选择与面板合并', async () => {

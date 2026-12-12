@@ -24,7 +24,7 @@ function textOf(at) {
   const two = (n) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`
 }
-const remindersPath = () => join(process.env.AURABOT_DATA_DIR, 'purpose', 'reminders.json')
+const intentionsPath = () => join(process.env.AURABOT_DATA_DIR, 'purpose', 'intentions.json')
 
 function setup({ remind = {}, extPurpose = {}, onTurnEnd = () => ({ ok: true }) } = {}) {
   const cfg = normalize({
@@ -78,9 +78,9 @@ function setup({ remind = {}, extPurpose = {}, onTurnEnd = () => ({ ok: true }) 
   return { p, cfg, pushed, hub }
 }
 
-async function makeDue(p, note = '问主人晚饭吃了没', file = remindersPath()) {
+async function makeDue(p, note = '问主人晚饭吃了没', file = intentionsPath()) {
   const at = Date.now() + 3600_000
-  const r = p.addReminder(textOf(at), note, 'wake')
+  const r = p.addIntention(textOf(at), note, 'follow-up')
   assert.equal(r.ok, true)
   const list = JSON.parse(readFileSync(file, 'utf8'))
   const item = list.find((x) => x.id === r.id)
@@ -133,26 +133,26 @@ test('到点触发系统提醒（purpose.tick），成功后从列表删除', as
   assert.equal(pushed.length, 1)
   assert.match(pushed[0].text, /系统提醒/)
   assert.match(pushed[0].text, /问主人晚饭吃了没/)
-  assert.equal(p.state().reminders.length, 0)
+  assert.equal(p.state().intentions.length, 0)
 
-  assert.ok(existsSync(remindersPath()), '迁移后新写 purpose/reminders.json')
+  assert.ok(existsSync(intentionsPath()), '待复看念头独立保存到 intentions.json')
 })
 
 test('触发失败保留 15 分钟；重试开关关闭时直接丢弃', async () => {
   const { p, cfg } = setup({ onTurnEnd: () => ({ ok: false, error: '模型调用失败' }) })
   await makeDue(p)
   await p.tick()
-  const left = p.state().reminders
+  const left = p.state().intentions
   assert.equal(left.length, 1)
   assert.equal(left[0].attempts, 1)
   assert.ok(left[0].nextAt > Date.now())
 
   cfg.speakUp.reminderRetry = false
-  const list = JSON.parse(readFileSync(remindersPath(), 'utf8'))
+  const list = JSON.parse(readFileSync(intentionsPath(), 'utf8'))
   list[0].nextAt = Date.now() - 1
-  writeFileSync(remindersPath(), JSON.stringify(list))
+  writeFileSync(intentionsPath(), JSON.stringify(list))
   await p.tick()
-  assert.equal(p.state().reminders.length, 0)
+  assert.equal(p.state().intentions.length, 0)
 })
 
 test('可以手动关闭指定提醒', () => {
@@ -169,8 +169,8 @@ test('夜间计划的问候遇到当天聊天自动撤销，明确预约仍按�
   t.mock.method(Date, 'now', () => base)
   const { p, hub, pushed } = setup()
   const at = new Date(2026, 11, 11, 8).getTime()
-  assert.ok(p.addReminder(textOf(at), '给小学道早安', 'wake', '', 'greeting').ok)
-  assert.ok(p.addReminder(textOf(at), '八点打卡', 'fixed').ok)
+  assert.ok(p.addIntention(textOf(at), '给小学道早安', 'greeting').ok)
+  assert.ok(p.addReminder(textOf(at), '八点打卡').ok)
   hub.lastOwnerChatAt = at - 10 * 60_000
   Date.now.mock.mockImplementation(() => at)
   await p.tick()
@@ -178,5 +178,6 @@ test('夜间计划的问候遇到当天聊天自动撤销，明确预约仍按�
     pushed.map((row) => row.text),
     ['提醒你：八点打卡'],
   )
+  assert.equal(p.state().intentions.length, 0)
   assert.equal(p.state().reminders.length, 0)
 })

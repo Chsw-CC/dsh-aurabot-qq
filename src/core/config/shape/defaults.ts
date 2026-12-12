@@ -60,7 +60,6 @@ export interface NoticeWorkspace {
 
 const {
   interests: _personaInterests,
-  minRelevance: _personaMinRelevance,
   minRecentMessages: _personaMinRecentMessages,
   activeWindowSec: _personaActiveWindowSec,
   ...GROUP_CONFIG_DEFAULTS

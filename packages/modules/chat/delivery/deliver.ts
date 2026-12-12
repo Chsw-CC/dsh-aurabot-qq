@@ -19,7 +19,16 @@ import { replyMessageFrames } from '../../../../src/chat/reply/format/messages.t
 import { personaNow } from '../../../../src/persona/personas.ts'
 import { configForBot } from '../../../../src/core/config/bot-overrides.ts'
 import { failStore } from '../context/context.ts'
-import { touchGroupThread } from '../../../../src/chat/policy/rules/group.ts'
+function requestedFollowup(raw: string, participants: Set<string>) {
+  const end = raw.toLowerCase().lastIndexOf('</message>')
+  if (end < 0) return
+  const trailer = raw.slice(end + '</message>'.length)
+  const tag = trailer.match(/^\s*(<await-reply\b[^<>]*\/>)\s*(?:⟦\/REPLY⟧)?\s*$/i)?.[1]
+  const uid = tag?.match(/\buser=["']([^"'<>]+)["']/i)?.[1]
+  const kind = tag?.match(/\bkind=["'](image|message)["']/i)?.[1]
+  if (uid && participants.has(uid) && (kind === 'image' || kind === 'message'))
+    return { uid, kind } as const
+}
 
 type SendOptions = Record<string, any>
 type DeliverOptions = SendOptions
@@ -38,9 +47,7 @@ export function createDeliver(deps: DeliverDeps) {
     stickers,
     groupRefs,
     groupSaid,
-    groupEngaged,
-    groupThreads,
-    ENGAGE_MS,
+    scenes,
     saidElsewhere,
     askModel,
     outputScope,
@@ -171,6 +178,14 @@ export function createDeliver(deps: DeliverDeps) {
     if (isDisposed()) return
     const cfg = getConfig()
     const rawReply = String(opts.rawReply ?? text ?? '')
+    const token = opts.replyToken
+    const endScene =
+      opts.modelReply &&
+      !opts.interim &&
+      !opts.simulate &&
+      !token?.superseded &&
+      token?.sceneScope &&
+      /<\/message>\s*<end-dialogue\s*\/>\s*(?:⟦\/REPLY⟧)?\s*$/i.test(rawReply)
     if (opts.modelReply) {
       text = replyMessageFrames(text)
       if (!text) {
@@ -237,7 +252,10 @@ export function createDeliver(deps: DeliverDeps) {
       voice: opts.voice === true,
       modelReply: opts.modelReply,
     })
-    if (r.silent) return silenceTurn(chatId)
+    if (r.silent) {
+      if (endScene) scenes?.close(token.sceneScope, token.sceneId)
+      return silenceTurn(chatId)
+    }
     let items = r.items
 
     const interim = Boolean(opts.interim)
@@ -507,8 +525,7 @@ export function createDeliver(deps: DeliverDeps) {
       const said = (groupSaid.get(chatId) || []).filter((t) => Date.now() - t < 3600_000)
       said.push(Date.now())
       groupSaid.set(chatId, said)
-      groupEngaged.set(chatId, Date.now() + ENGAGE_MS)
-      if (groupThreads) {
+      if (scenes && token?.sceneScope) {
         const participants = new Set<string>()
         for (const uid of interacted) if (uid) participants.add(String(uid))
         if (opts.sourceUserId) participants.add(String(opts.sourceUserId))
@@ -516,7 +533,26 @@ export function createDeliver(deps: DeliverDeps) {
         if (opts.replyToken?.replySenders) {
           for (const uid of opts.replyToken.replySenders) if (uid) participants.add(String(uid))
         }
-        touchGroupThread(groupThreads, chatId, participants, sentTexts.join(' '))
+        scenes.deliver(token.sceneScope, {
+          mode: token.sceneMode,
+          sceneId: token.sceneId,
+          participants: [...participants],
+          sourceIds: token.sourceIds,
+          messageIds: outputScope.getStore().messageIds,
+          receipts: outputScope.getStore().receipts,
+          text: sentTexts.join(' '),
+          at: Date.now(),
+          expect:
+            !opts.interim &&
+            !failures.length &&
+            !token.superseded &&
+            !replyChanged &&
+            !outputScope.getStore().textChanged &&
+            sentTexts.length
+              ? requestedFollowup(rawReply, participants)
+              : undefined,
+        })
+        if (endScene && !failures.length) scenes.close(token.sceneScope, token.sceneId)
       }
     }
     if (sentTexts.length && typeof opts.onDelivered === 'function') {
@@ -605,6 +641,8 @@ export function createDeliver(deps: DeliverDeps) {
         replyToken: opts.replyToken,
         sent: 0,
         bubbles: [],
+        messageIds: [],
+        receipts: [],
         sentTypes: new Set(),
         queuedTypes: new Set(),
         blocked: false,

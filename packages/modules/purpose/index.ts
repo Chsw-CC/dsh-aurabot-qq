@@ -39,6 +39,14 @@ export function apply(ctx, config) {
           botId: target.botId,
         }) >= 4
       ) ||
+      !purpose
+        .targets()
+        .some(
+          (owner) =>
+            owner.platform === target.platform &&
+            owner.botId === target.botId &&
+            owner.id === target.id,
+        ) ||
       purpose.settings(target)?.enabled !== true
     )
       return
@@ -61,27 +69,47 @@ export function apply(ctx, config) {
         defineTool({
           name: 'purpose_set_reminder',
           description:
-            '预约 AuraBot 主人私聊小闹钟（与 DSH schedule_* 区分）。到点发 note；仅自行决定是否搭话时选 wake。',
+            '主人明确要求按时提醒时，预约一条到点原样投递的私聊提醒。主人只说了自己的安排时，使用 purpose_plan_intention 记录你想关心的事。',
           properties: {
             at: str('本地时间 yyyy-mm-dd HH:MM'),
-            note: str('到点发送的提醒正文'),
-            delivery: str('fixed 明确预约（默认）；wake 自主跟进'),
-            purpose: str(
-              'wake 的目的：greeting 表示在当天尚未聊过时问候；follow-up 表示跟进未解答的问题。',
-            ),
+            note: str('主人约定的提醒正文'),
             careTopic: str('可选：前一晚可顺口关心的事项，普通闹钟省略'),
           },
           required: ['at', 'note'],
-          execute: ({ at, note, delivery, careTopic, purpose }) => {
-            if (!authorized()) return { ok: false, message: '只有主人能用小闹钟' }
-            return engine.addReminder(
-              at,
-              note,
-              delivery === 'wake' ? 'wake' : 'fixed',
-              typeof careTopic === 'string' ? careTopic : '',
-              purpose === 'greeting' || purpose === 'follow-up' ? purpose : undefined,
-            )
+          execute: ({ at, note, careTopic }) =>
+            authorized()
+              ? engine.addReminder(at, note, typeof careTopic === 'string' ? careTopic : '')
+              : { ok: false, message: '只有主人能预约提醒' },
+        }),
+        defineTool({
+          name: 'purpose_plan_intention',
+          description:
+            '你想稍后关心主人时记一个待复看的念头。同日已经打过招呼、原话已有结果、已经问过或主人不愿再谈时，会结束这件事。',
+          properties: {
+            at: str('预计复看的本地时间 yyyy-mm-dd HH:MM'),
+            note: str('想关心的具体事项，保留主人原话里的事件和话题'),
+            completeWhen: str('可选：这件事在什么情况下算结束，例如主人已经说过饭局上的见闻'),
+            purpose: {
+              type: 'string',
+              enum: ['greeting', 'follow-up'],
+              description: '问候或跟进具体事情',
+            },
           },
+          required: ['at', 'note', 'purpose'],
+          execute: ({ at, note, purpose, completeWhen }) =>
+            authorized()
+              ? engine.addIntention(at, note, purpose, completeWhen)
+              : { ok: false, message: '仅当前主人私聊可记录念头' },
+        }),
+        defineTool({
+          name: 'purpose_close_intention',
+          description: '当前私聊自然聊完一件事、主人说出了结果或不再想谈时，结束对应的念头。',
+          properties: { id: str('念头 id') },
+          required: ['id'],
+          execute: ({ id }) =>
+            authorized()
+              ? engine.closeIntention(String(id))
+              : { ok: false, message: '当前私聊不可操作' },
         }),
         defineTool({
           name: 'purpose_list_reminders',
@@ -99,38 +127,50 @@ export function apply(ctx, config) {
           required: ['id'],
           execute: ({ id }) => {
             if (!authorized()) return { ok: false, message: '只有主人能用小闹钟' }
-            return engine.closeReminder(id)
+            return engine.closeReminder(String(id))
           },
         }),
       ]
     },
-    ['purpose_set_reminder', 'purpose_list_reminders', 'purpose_close_reminder'],
+    [
+      'purpose_set_reminder',
+      'purpose_plan_intention',
+      'purpose_close_intention',
+      'purpose_list_reminders',
+      'purpose_close_reminder',
+    ],
   )
   ;(ctx.reminder?.add ?? ctx.prompt)((where) => {
     const engine = ownerEngine(where)
     if (!engine || purpose.settings(where.target)?.reminderEnabled !== true) return ''
-    const list = engine.reminders()
-    if (!list.length) return ''
-    const pending = list
-      .map(
-        (r) =>
-          `- ${r.id}｜${r.atText}｜${r.delivery === 'fixed' ? '约定提醒' : '自主跟进'}｜${r.note}`,
-      )
-      .join('\n')
+    const records = [
+      ...engine.reminders().map((r) => `- 预约｜${r.id}｜${r.atText}｜${r.note}`),
+      ...engine
+        .intentions()
+        .map(
+          (r) =>
+            `- 念头｜${r.id}｜${r.atText}｜${r.note}${r.completeWhen ? '｜结束条件：' + r.completeWhen : ''}`,
+        ),
+    ]
+    if (!records.length) return ''
     return (
-      '【本次私聊待发提醒】\n' +
-      pending +
-      '\n以主人最新意愿为准。主人取消事项或明确要求某时段别提某话题时，调用 purpose_close_reminder 撤销范围内相关预约，保留其他提醒。' +
-      '如果只是表达紧张、心情不好，可以略去额外关心；不确定要不要取消约定提醒时，先体谅对方，再问是否保留。工具确认成功后才说已取消。'
+      '【当前私聊的预约与待复看念头】\n' +
+      records.join('\n') +
+      '\n主人明确取消预约时，调用 purpose_close_reminder 撤销范围内相关预约。不确定要不要取消约定提醒时，问是否保留。' +
+      '若主人自然说出了结果、已经聊完或不想再谈，请用 purpose_close_intention 划掉相关念头；对话中逐条核对原话与事项。'
     )
   })
-  ctx.server.post('/purpose/reminder/close', async (req) => {
-    const body = await ctx.server.body(req).catch(() => ({}))
-    if (!body?.target || body.target.type !== 'private')
-      return { ok: false, message: '请选择提醒所属的主人私聊' }
-    assertTarget(body.target)
-    return purpose.closeReminder(body.id, body.target)
-  })
+  for (const [path, close] of [
+    ['/purpose/reminder/close', purpose.closeReminder],
+    ['/purpose/intention/close', purpose.closeIntention],
+  ] as const) {
+    ctx.server.post(path, async (req) => {
+      const body = await ctx.server.body(req).catch(() => ({}))
+      if (body?.target?.type !== 'private') return { ok: false, message: '请选择所属的主人私聊' }
+      assertTarget(body.target)
+      return close(body.id, body.target)
+    })
+  }
   ctx.server.post('/purpose/fire', async (req) => {
     const body = await ctx.server.body(req)
     if (!body?.target?.selfId) return { ok: false, message: '请选择在线机器人和主人' }

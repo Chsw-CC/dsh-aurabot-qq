@@ -1,3 +1,4 @@
+import { groupScene } from '../helpers/group-scene.js'
 import { testDatabase } from '../helpers/database.js'
 import test from 'node:test'
 import { cleanupDir } from '../helpers/cleanup.js'
@@ -17,56 +18,38 @@ const G = '30000003',
   BOT = '20000002'
 const now = 5_000_000
 const input = {
-  text: '我也喜欢这个游戏',
-  now,
-  hour: 12,
-  relevance: 1,
-  recentTimes: [now, now, now],
-  rand: () => 0,
-  engagedUntil: now + 10000,
-  engagedRun: 0,
+  scene: groupScene({}, ['甲']), now, hour: 12, recentCount: 3, rand: () => 0,
 }
 const decide = (patch = {}, p = {}) =>
   decideGroupReply({ ...input, policy: policyFor(patch, {}, G), ...p })
 
-test('旧配置和零概率保持原有行为', () => {
+test('跟随默认续接，零概率时明确叫到仍可回复', () => {
   assert.equal(decide().mode, 'engaged')
   assert.equal(decide({ interjectChance: 0 }).reply, false)
-  assert.equal(decide({ interjectChance: 0 }, { mentioned: true }).mode, 'must')
+  assert.equal(decide({ interjectChance: 0 }, { scene: groupScene({ called: true }) }).mode, 'must')
   assert.equal(normalize({}).group.engagedEnabled, null)
 })
 
-test('可只在窗口内接话，概率为零也能明确开启；窗口结束不主动加入', () => {
+test('可在关闭主动插话时继续当前对话，其他未点名的发言不触发', () => {
   const p = { proactiveEnabled: false, engagedEnabled: true, interjectChance: 0 }
   assert.equal(decide(p).mode, 'engaged')
-  assert.equal(decide(p, { engagedUntil: now }).reply, false)
-  assert.equal(decide(p, { engagedUntil: 0 }).reply, false)
+  assert.equal(decide(p, { scene: groupScene() }).reply, false)
 })
 
-test('可以只主动加入而不窗口接话；两个都关闭不影响明确被叫到', () => {
-  assert.equal(decide({ engagedEnabled: false, proactiveEnabled: true }).mode, 'interject')
-  const off = { engagedEnabled: false, proactiveEnabled: false, wakeWords: ['大肥鱼'] }
+test('可只开启主动加入；关闭两种方式时仍可直接呼叫', () => {
+  const p = { engagedEnabled: false, proactiveEnabled: true }
+  assert.equal(decide(p, { scene: groupScene() }).mode, 'interject')
+  assert.equal(decide(p).reply, false)
+  const off = { ...p, proactiveEnabled: false }
   assert.equal(decide(off).reply, false)
-  for (const direct of [
-    { mentioned: true },
-    { repliedToBot: true },
-    { text: '大肥鱼在吗' },
-    { text: '人呢', lastIsBot: true, botReplyTimes: [now - 1000] },
-  ]) {
-    assert.equal(decide(off, direct).mode, 'must')
-  }
+  assert.equal(decide(off, { scene: groupScene({ called: true }) }).mode, 'must')
+  assert.equal(decide(off, { scene: groupScene({ quotedBot: true, replyId: 'reply' }, ['甲']) }).mode, 'must')
 })
 
-test('窗口接话仍遵守相关度、次数、静默时段和突发刹车', () => {
+test('已经参与的对话仍遵守静默时段和突发发言限制', () => {
   const p = { proactiveEnabled: false, engagedEnabled: true }
-  for (const extra of [
-    { relevance: 0 },
-    { engagedRun: 6 },
-    { hour: 2 },
-    { botReplyTimes: Array(8).fill(now) },
-  ]) {
+  for (const extra of [{ hour: 2 }, { botReplyTimes: Array(8).fill(now) }])
     assert.equal(decide(p, extra).reply, false)
-  }
 })
 
 test('单群独立覆盖，移除后跟随；不破坏其他单群设置', () => {

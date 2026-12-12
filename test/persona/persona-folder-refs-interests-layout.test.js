@@ -17,6 +17,7 @@ import {
   savePersona,
   deletePersona,
   aurabotSystemPrompt,
+  currentPersonaText,
 } from '../../src/persona/personas.ts'
 import {
   readLook,
@@ -206,7 +207,7 @@ test('#91: referenceImages Front Matter 解析、序列化与导入自动下载�
   }
 })
 
-test('#93: 人格插件提供 aura-tool-persona_edit_interests 允许模型编辑感兴趣的话题', async () => {
+test('#93: 人格兴趣进入回复提示，群聊长期规则通过普通人格补全维护', async () => {
   const root = mkdtempSync(join(tmpdir(), 'aurabot-persona-tool-'))
   const prev = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = root
@@ -222,25 +223,13 @@ test('#93: 人格插件提供 aura-tool-persona_edit_interests 允许模型编�
         registeredNames = names
       },
     })
-    assert.ok(registeredNames.includes('persona_edit_interests'))
+    assert.ok(registeredNames.includes('persona_supplement'))
     const tools = registeredFactory({
       target: { type: 'group', platform: 'qq', botId: 'b1', id: 'g1' },
     })
-    const matches = tools.filter((tool) => tool.name === 'aura-tool-persona_edit_interests')
-    assert.equal(matches.length, 1)
-    const [interestTool] = matches
-    const got = await interestTool.execute({ action: 'get' })
-    assert.deepEqual(got.interests, ['猫', '游戏'])
-    const added = await interestTool.execute({ action: 'add', topics: ['奶茶', '猫', '摄影'] })
-    assert.equal(added.ok, true)
-    assert.equal(added.changed, true)
-    assert.deepEqual(added.interests, ['猫', '游戏', '奶茶', '摄影'])
-    assert.deepEqual(readPersona('tester').interests, ['猫', '游戏', '奶茶', '摄影'])
-    const removed = await interestTool.execute({ action: 'remove', topics: ['游戏'] })
-    assert.deepEqual(removed.interests, ['猫', '奶茶', '摄影'])
-    const replaced = await interestTool.execute({ action: 'set', topics: ['动漫', '音乐'] })
-    assert.deepEqual(replaced.interests, ['动漫', '音乐'])
-    assert.deepEqual(readPersona('tester').interests, ['动漫', '音乐'])
+    assert.ok(tools.some((tool) => tool.name === 'aura-tool-persona_supplement'))
+    assert.ok(!tools.some((tool) => tool.name === 'aura-tool-persona_edit_interests'))
+    assert.match(currentPersonaText('tester'), /猫、游戏/)
   } finally {
     if (prev === undefined) delete process.env.AURABOT_DATA_DIR
     else process.env.AURABOT_DATA_DIR = prev

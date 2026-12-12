@@ -1,3 +1,4 @@
+import { createGroupScenes } from '../../../src/chat/policy/rules/group-scene.ts'
 import { chatSettingsScope } from './context/settings.ts'
 import { roomSettings } from '../../../src/chat/policy/room-settings.ts'
 import { faceService } from '../../../src/core/message/media/sticker.ts'
@@ -112,20 +113,10 @@ export function createHub({
     groupRefs: new Map(),
     groupEngaged: new Map(),
     groupEngagedRun: new Map(),
-    groupThreads: new Map(),
-    groupRelaySeq: new Map(),
+    scenes: createGroupScenes(),
     groupNames: new Map(),
   }
-  const {
-    groupBuf,
-    groupInterjects,
-    groupSaid,
-    groupRefs,
-    groupEngaged,
-    groupEngagedRun,
-    groupThreads,
-    groupNames,
-  } = groups
+  const { groupBuf, groupSaid, groupRefs, groupEngaged, scenes, groupNames } = groups
   const ENGAGE_MS = 3 * 60_000
   const { refreshFriends, isFriend, membersOf, userName } = createDirectory(botOf, log)
 
@@ -304,10 +295,6 @@ export function createHub({
     outputScope,
     outputSources,
     currentPromptSources,
-    groupEngaged,
-    groupEngagedRun,
-    groupInterjects,
-    groupThreads,
     groupChatAllowed,
     cleaningFor,
     membersOf,
@@ -346,12 +333,33 @@ export function createHub({
         get messageId() {
           return turnState.get(sessionKey(where.sessionId))?.messageId || ''
         },
+        sourceMessage(id: string) {
+          const state = turnState.get(sessionKey(where.sessionId))
+          const token = state?.turnToken
+          if (
+            !target ||
+            !token ||
+            token.superseded ||
+            state.system ||
+            state.directOwner ||
+            turnGuard.busyTurns.get(chat.chatId) !== token
+          )
+            return undefined
+          const source = token.sourceMessages?.get(id)
+          if (!source) return undefined
+          const current = services?.('session-authority')?.read(
+            { platform: target.platform, botId: target.botId },
+            { type: target.type, channelId: target.id, userId: source.userId },
+          )
+          return { ...source, authority: Math.min(source.authority, current ?? source.authority) }
+        },
         get platformTurn() {
           const state = turnState.get(sessionKey(where.sessionId))
           return Boolean(state?.turnToken && !state.directOwner && !state.system)
         },
         get authority() {
-          const senders = turnSenders(where.sessionId)
+          const state = turnState.get(sessionKey(where.sessionId))
+          const senders = [...turnSenders(where.sessionId), ...(state?.authoritySenders || [])]
           if (!target || !senders?.length) return 0
           const directory = services?.('session-authority')
           return Math.min(
@@ -451,9 +459,7 @@ export function createHub({
     outbox: injectedOutbox,
     groupRefs,
     groupSaid,
-    groupEngaged,
-    groupThreads,
-    ENGAGE_MS,
+    scenes,
     saidElsewhere,
     askModel,
     outputScope,
@@ -679,6 +685,7 @@ export function createHub({
     noticesFor,
     saidElsewhere,
     currentMedia,
+    scenes,
     groupBuf,
   })
   const background = createBackgroundTurns({
@@ -890,7 +897,10 @@ export function createHub({
       if (isSharedRoom(room)) groupEngaged.set(room, Date.now() + ENGAGE_MS)
     },
     leaveTopic: (room) => {
-      if (isSharedRoom(room)) groupEngaged.delete(room)
+      if (isSharedRoom(room)) {
+        groupEngaged.delete(room)
+        scenes.forgetRoom(room)
+      }
     },
     chatOfSession,
     personaOf,

@@ -57,7 +57,7 @@ export function createTurnState(deps: TurnStateDeps) {
     assertActive()
     if (
       token &&
-      (!groupChatAllowed(chatId) ||
+      (token.superseded || !groupChatAllowed(chatId) ||
         busyTurns.get(chatId) !== token ||
         token.signature !== turnSignature(chatId))
     ) {

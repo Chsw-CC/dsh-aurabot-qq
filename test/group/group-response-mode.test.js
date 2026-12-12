@@ -30,13 +30,14 @@ const deferred = () => {
 const settle = async () => {
   for (let i = 0; i < 30; i++) await new Promise(setImmediate)
 }
+let messageId = 0
 const event = (text, group = G, extra = []) => ({
   post_type: 'message',
   message_type: group ? 'group' : 'private',
   self_id: +BOT,
   user_id: +OWNER,
   ...(group ? { group_id: +group } : {}),
-  message_id: 1,
+  message_id: ++messageId,
   sender: { user_id: +OWNER, nickname: '测试' },
   message: [{ type: 'text', data: { text } }, ...extra],
 })

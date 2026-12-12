@@ -77,7 +77,7 @@ export function apply(ctx: PluginContext) {
     '【人格专属分类图库】你拥有按当前人格隔离的本地分类相册工具（aura-tool-gallery_save / gallery_list / gallery_send / gallery_manage）。\n' +
       '- 当对方要你看某类图或发某类图（如「发张泳装图」「看看群友女装照」）时，先查 aura-tool-gallery_list 或直接用 aura-tool-gallery_send 按分类/关键词发图。\n' +
       '- 收到带图消息时保持对画面内容的判断力：若主人当下要求存图，或你在「人格补全」里记着长期收图约定（如遇到特定类型照片就悄悄存进对应分类），请主动调用 aura-tool-gallery_save 分类保存并填写简短备注与标签；若约定要求「偷偷存 / 别声张」，保存完成后整轮回复 [沉默] 即可。\n' +
-      '- 若权限等级 ≥ 5 的主人交代了以后长期生效的收图约定，请同时用 aura-tool-persona_supplement 记录到「人格补全」中。',
+      '- 主人或权限等级 ≥ 4 的发言者交代长期收图约定时，用 aura-tool-persona_supplement 的 teach 引用提出要求的消息 ID；实际图库操作仍遵循图库权限。',
   )
 
   function storeFor(personaId: string) {

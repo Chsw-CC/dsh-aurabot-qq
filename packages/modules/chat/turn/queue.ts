@@ -1,9 +1,15 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { promptMessage, type PromptMessageRow } from '../format/prompt-message.ts'
 import type { Element } from '../../../../src/core/message/element/element.ts'
 import { completionScore, isConversationLeadIn } from './completeness.ts'
 import { mediaLimits } from '../../../../src/core/message/media/limits.ts'
 import { type ContentBlock } from '../context/context.ts'
 import { isSessionBackoff } from '../../../../src/chat/session-backoff.ts'
+import {
+  groupBudgetReason,
+  groupBurstReached,
+  policyFor,
+} from '../../../../src/chat/policy/rules/group.ts'
 import { isOwner } from '../../../../src/chat/policy/rules/access.ts'
 
 type PrivateMessage = { row: PromptMessageRow; body: Element[]; quote?: string }
@@ -45,6 +51,45 @@ export function createTurnQueue({
     busy,
   } = turnGuard
   const { groupRefs, groupEngagedRun, groupInterjects, groupMusts } = groups
+  const activeGroupBatches = new WeakMap<object, any>()
+
+  // Two scenes may reach the same model session in separate submissions. Record the
+  // overlap on both batches while both exist. These identities can restrict tools
+  // but must never become reply recipients or sources for an authorized teaching.
+  function groupAuthorization(batch, chatId) {
+    if (!batch.sceneScope) return {}
+    const pendingBatch = pending.get(chatId)
+    const neighbors = [pendingBatch, ...(pendingBatch?.following || [])].filter(
+      (other) =>
+        other &&
+        other !== batch &&
+        other.sceneScope === batch.sceneScope &&
+        !other.chat.replyTo &&
+        !batch.chat.replyTo &&
+        other.firstAt <= batch.readyAt &&
+        batch.firstAt <= other.readyAt,
+    )
+    const include = (target, source) => {
+      target.otherSenders ??= new Set<string>()
+      target.otherDirectSenders ??= new Set<string>()
+      for (const uid of source.senders) target.otherSenders.add(uid)
+      for (const row of source.groupEntries)
+        if (row.direct && row.uid) target.otherDirectSenders.add(String(row.uid))
+    }
+    for (const other of neighbors) {
+      include(batch, other)
+      include(other, batch)
+    }
+    const requester = batch.directRequester
+    const conflict =
+      requester && [...(batch.otherDirectSenders || [])].some((uid) => uid !== requester.uid)
+    return {
+      authoritySenders: [
+        ...new Set([...batch.senders, ...(batch.speakers || []), ...(batch.otherSenders || [])]),
+      ],
+      directRequester: conflict ? null : requester,
+    }
+  }
 
   function enqueue(
     chat,
@@ -53,6 +98,7 @@ export function createTurnQueue({
     wantVoice,
     mode = 'must',
     extra: {
+      source?: { userId: string; text: string; authority: number; verifiedBotQuote?: string }
       messageId?: string
       userText?: string
       forwardCaption?: string
@@ -62,6 +108,11 @@ export function createTurnQueue({
     } = {},
   ) {
     if (!groupChatAllowed(chat.chatId)) return
+    const sceneId = extra.groupEntry?.scene?.sceneId
+    const sceneScope = extra.groupEntry?.sceneScope
+    const sameScene = (batch) => batch?.sceneId === sceneId && batch?.sceneScope === sceneScope
+    let interruptedGroup
+    let submitted = false
     if (!chat.replyTo && isBusy(chat.chatId)) {
       const activeToken = busyTurns.get(chat.chatId)
       const canInterrupt =
@@ -69,9 +120,14 @@ export function createTurnQueue({
         activeToken.interruptible !== false &&
         !activeToken.superseded &&
         (chat.kind === 'private' ||
-          activeToken.replySenders?.has(String(senderId)) ||
-          mode === 'must')
+          (sceneId
+            ? sameScene(activeToken)
+            : activeToken.replySenders?.has(String(senderId)) || mode === 'must'))
       if (canInterrupt) {
+        if (sceneScope && sameScene(activeToken)) {
+          interruptedGroup = activeGroupBatches.get(activeToken)
+          submitted = busySessions.has(chat.chatId)
+        }
         activeToken.superseded = true
         activeToken.interrupted = true
         try {
@@ -82,7 +138,14 @@ export function createTurnQueue({
       }
     }
     const head = pending.get(chat.chatId)
-    const p = (!chat.replyTo && head) || {
+    const batches = head ? [head, ...(head.following || [])] : []
+    const existing =
+      !chat.replyTo && batches.find((batch) => !batch.chat.replyTo && sameScene(batch))
+    const p = existing || {
+      sceneId,
+      sceneScope,
+      sourceMessages: new Map(),
+      runInContext: AsyncLocalStorage.snapshot(),
       chat,
       texts: [],
       queryTexts: [],
@@ -98,7 +161,35 @@ export function createTurnQueue({
       mode,
       count: 0,
     }
+    if (interruptedGroup) {
+      // Once the harness has received a turn it may already have used tools or
+      // sent a bubble. Keep its pictures as context without replaying its request.
+      p.budgetCharged ||= interruptedGroup.budgetCharged
+      p.previousImages = interruptedGroup.previousImages
+      if (submitted) {
+        p.previousImages = interruptedGroup.preparedImages
+      } else {
+        const entries = [...interruptedGroup.groupEntries, ...p.groupEntries]
+        p.groupEntries = [...new Set(entries)].slice(-20)
+        p.replayEntries = new Set([...(p.replayEntries || []), ...interruptedGroup.groupEntries])
+        p.images = [...interruptedGroup.images, ...p.images].slice(
+          0,
+          mediaLimits(getConfig().media).maxImages,
+        )
+        for (const note of interruptedGroup.turnNotes)
+          if (!p.turnNotes.includes(note)) p.turnNotes.push(note)
+        for (const [mid, source] of interruptedGroup.sourceMessages)
+          p.sourceMessages.set(mid, source)
+        for (const mid of interruptedGroup.messageIds) p.messageIds.add(mid)
+        for (const uid of interruptedGroup.senders) p.senders.add(uid)
+        if ((RANK[interruptedGroup.mode] || 3) > (RANK[p.mode] || 3)) p.mode = interruptedGroup.mode
+        p.wantVoice ||= interruptedGroup.wantVoice
+        p.count += interruptedGroup.count
+      }
+    }
     if (extra.messageId && extra.messageId !== '0') p.messageIds.add(extra.messageId)
+    if (extra.messageId && extra.messageId !== '0' && extra.source?.text)
+      p.sourceMessages.set(extra.messageId, extra.source)
     if (extra.userText) p.queryTexts.push(extra.userText)
     for (const note of extra.turnNotes || []) {
       if (note && !p.turnNotes.includes(note)) p.turnNotes.push(note)
@@ -118,22 +209,36 @@ export function createTurnQueue({
     }
     if (senderId) p.senders.add(String(senderId))
     p.wantVoice = p.wantVoice || wantVoice
-    if (chat.replyTo && head) {
-      head.following ??= []
-      head.following.push(p)
-      p.waiting = true
-      if (!isBusy(chat.chatId))
-        void flush(chat.chatId).catch((error) => log.error('提交评论失败：', error.message))
-      return
-    }
-    pending.set(chat.chatId, p)
+    if (head && head !== p) {
+      if (!existing) {
+        // Background opportunities can wait for the next batch while this room is busy.
+        if (mode === 'interject' && head.following?.length >= 4) return
+        head.following ??= []
+        head.following.push(p)
+      }
+    } else pending.set(chat.chatId, p)
     p.waiting = false
     if (chat.replyTo) {
-      void flush(chat.chatId).catch((error) => log.error('提交评论失败：', error.message))
+      p.readyAt = Date.now()
+      if (!head)
+        void flush(chat.chatId).catch((error) => log.error('提交评论失败：', error.message))
       return
     }
     const received = Date.now()
     const latest = (extra.forwardCaption ?? extra.userText)?.trim() || ''
+    if (sceneId) {
+      const wait = extra.groupEntry.scene.waitMs
+      const limit = p.firstAt + getConfig().chat.maxInputWaitSec * 1000
+      const previous = p.utterances.get(senderId)
+      if (!previous || extra.groupEntry.t >= previous.at)
+        p.utterances.set(senderId, { at: extra.groupEntry.t, readyAt: extra.groupEntry.t + wait })
+      p.readyAt = Math.min(
+        limit,
+        Math.max(...Array.from(p.utterances.values(), (part: any) => part.readyAt)),
+      )
+      scheduleGroup(chat.chatId, pending.get(chat.chatId))
+      return
+    }
     const previous = p.utterances.get(senderId)
     const text = [previous?.text, latest].filter(Boolean).join('\n').slice(-240)
     const shortFragment = /^\p{Script=Han}{1,4}$/u.test(latest)
@@ -195,6 +300,34 @@ export function createTurnQueue({
     })()
   }
 
+  function scheduleGroup(chatId, head, flushReady = false) {
+    clearTimeout(head.timer)
+    let batch = head
+    // A separate thread with a shorter deadline need not wait for another person to finish typing.
+    if (!head.chat.replyTo && head.following?.length) {
+      const batches = [head, ...head.following]
+      batch = batches.reduce((first, next) => (next.readyAt < first.readyAt ? next : first))
+      if (batch !== head) {
+        delete head.following
+        batch.following = batches.filter((entry) => entry !== batch)
+        pending.set(chatId, batch)
+      }
+    }
+    const submit = () => {
+      if (pending.get(chatId) === batch && !isDisposed())
+        batch
+          .runInContext(() => flush(chatId))
+          .catch((error) => log.error('提交群聊失败：', error.message))
+    }
+    const wait = Math.max(0, batch.readyAt - Date.now())
+    if (flushReady && !wait) {
+      submit()
+      return
+    }
+    batch.timer = setTimeout(submit, wait)
+    batch.timer.unref?.()
+  }
+
   function retainSessionMessages(chatId, p, content) {
     if (p.chat.kind === 'group') {
       p.retryContent = content
@@ -204,15 +337,24 @@ export function createTurnQueue({
       p.retryRefs = groupRefs.get(p.chat.chatId) || {}
       p.images = []
     }
-    const next = pending.get(chatId)
-    if (next && p.chat.replyTo) {
-      clearTimeout(next.timer)
-      p.following = [next, ...(next.following ?? [])]
-      delete next.following
-    } else if (next) {
-      clearTimeout(next.timer)
+    const head = pending.get(chatId)
+    const batches = head ? [head, ...(head.following || [])] : []
+    if (head) {
+      clearTimeout(head.timer)
+      delete head.following
+    }
+    const next =
+      !p.chat.replyTo &&
+      batches.find(
+        (batch) =>
+          !batch.chat.replyTo && batch.sceneId === p.sceneId && batch.sceneScope === p.sceneScope,
+      )
+    p.following = batches.filter((batch) => batch !== next)
+    if (next) {
       p.texts.push(...next.texts)
       p.queryTexts.push(...next.queryTexts)
+      for (const [mid, source] of next.sourceMessages) p.sourceMessages.set(mid, source)
+      p.readyAt = next.readyAt
       p.groupEntries = [...p.groupEntries, ...next.groupEntries].slice(-20)
       for (const [id, state] of next.utterances) p.utterances.set(id, state)
       p.images = [...p.images, ...next.images].slice(0, mediaLimits(getConfig().media).maxImages)
@@ -253,6 +395,8 @@ export function createTurnQueue({
       const query = p.queryTexts.join('\n')
       const [first, ...rest] = [...p.senders]
       try {
+        const token = busyTurns.get(chatId)
+        for (const [mid, source] of p.sourceMessages) token?.sourceMessages?.set(mid, source)
         await pushToSession(p.chat, content, first, {
           wantVoice: p.wantVoice,
           extraSenders: rest,
@@ -282,6 +426,7 @@ export function createTurnQueue({
     if (following) {
       following.following = p.following
       pending.set(chatId, following)
+      following.waiting = true
     } else pending.delete(chatId)
     delete p.following
     if (p.count > 1) log.info(`${chatId}：合并了 ${p.count} 条消息一起交给她`)
@@ -290,32 +435,71 @@ export function createTurnQueue({
       signature: turnSignature(chatId),
       replyTo: p.chat.replyTo,
       replySenders: p.senders,
+      sceneScope: p.sceneScope,
+      sceneId: p.sceneId,
+      sceneMode: p.mode,
+      sourceIds: [...p.messageIds],
+      sourceMessages: p.sceneScope
+        ? new Map(
+            p.groupEntries
+              .filter((row) => p.sourceMessages.has(row.mid))
+              .map((row) => [row.mid, p.sourceMessages.get(row.mid)]),
+          )
+        : p.sourceMessages,
       superseded: false,
       interruptible: true,
       interrupted: false,
       delivery: new AbortController(),
     }
     busyTurns.set(chatId, turnToken)
+    if (p.sceneScope) activeGroupBatches.set(turnToken, p)
     busySessions.delete(chatId)
     clearRunning(chatId)
     busy.set(chatId, Date.now())
     try {
       if (p.chat.kind === 'group') {
+        const now = Date.now()
+        const cfg = getConfig()
+        const policy =
+          p.groupEntries.at(-1)?.budgetPolicy ??
+          policyFor(cfg.group, cfg.group?.overrides, p.chat.groupId)
+        const directFollowup = p.groupEntries.some((row) => row.scene?.directFollowup)
+        if (
+          p.sceneScope &&
+          p.mode !== 'must' &&
+          !directFollowup &&
+          !p.budgetCharged &&
+          groupBurstReached(policy, groups.groupSaid?.get(chatId) || [], now)
+        ) {
+          log.debug?.(`${chatId} 场景 ${p.sceneId} 跳过本轮：短时间发言已达上限`)
+          release(chatId, turnToken)
+          return
+        }
+        const budget =
+          p.mode === 'must' ? groupMusts : p.mode === 'interject' ? groupInterjects : null
+        if (budget && !p.budgetCharged) {
+          const times = (budget.get(chatId) || []).filter((at) => now - at < 3600_000)
+          const exempt =
+            p.mode === 'must' &&
+            (p.groupEntries.some((entry) => entry.authority >= 4) ||
+              [...p.senders].some((id) => isOwner(cfg, id, p.chat)))
+          const reason = groupBudgetReason(p.mode, policy, times, now, exempt)
+          if (reason) {
+            log.debug?.(`${chatId} 场景 ${p.sceneId} 跳过本轮：${reason}`)
+            release(chatId, turnToken)
+            return
+          }
+          if (!exempt) budget.set(chatId, [...times, now])
+          p.budgetCharged = true
+        }
         groupEngagedRun.set(
           chatId,
           p.mode === 'engaged' ? (groupEngagedRun.get(chatId) || 0) + 1 : 0,
         )
-        if (p.mode === 'interject') {
-          const arr = (groupInterjects.get(chatId) || []).filter((t) => Date.now() - t < 3600_000)
-          arr.push(Date.now())
-          groupInterjects.set(chatId, arr)
-        }
-
-        if (p.mode === 'must' && ![...p.senders].some((id) => isOwner(getConfig(), id, p.chat))) {
-          const arr = (groupMusts.get(chatId) || []).filter((t) => Date.now() - t < 3600_000)
-          arr.push(Date.now())
-          groupMusts.set(chatId, arr)
-        }
+        if (p.sceneId)
+          log.debug?.(
+            `${chatId} 提交场景 ${p.sceneId}，消息 ${[...p.messageIds].join(',')}，等候 ${Date.now() - p.firstAt}ms`,
+          )
         const refOffset = Math.max(0, ...Object.keys(p.retryRefs || {}).map(Number))
         const retainedImages = (p.retryContent || []).filter(
           (block) => block.type === 'image',
@@ -331,7 +515,12 @@ export function createTurnQueue({
           refOffset,
           p.groupEntries,
           (p.seenSenders ??= new Set<string>()),
+          {
+            replay: p.replayEntries,
+            current: () => !turnToken.superseded && busyTurns.get(chatId) === turnToken,
+          },
         )
+        p.replayEntries = undefined
         if (isDisposed() || busyTurns.get(chatId) !== turnToken) return
         if (gp.speakers.length) lastSpeaker.set(chatId, [...p.senders].pop() || gp.speakers.at(-1))
         const freshContent = [{ type: 'text', text: gp.text }, ...p.images, ...(gp.images || [])]
@@ -342,9 +531,26 @@ export function createTurnQueue({
         content = p.retryContent
           ? [...p.retryContent, ...(gp.freshCount ? freshContent : [])]
           : freshContent
+        // Backoff retains the complete input, including any earlier images.
+        if (p.previousImages?.length && !p.retryContent) {
+          const used = content.filter((block) => block.type === 'image').length
+          const images = p.previousImages.slice(
+            0,
+            Math.max(0, mediaLimits(getConfig().media).maxImages - used),
+          )
+          if (images.length)
+            content.push(
+              {
+                type: 'text',
+                text: '上一轮已经交给你的图片，供理解这次补充。已经回答或做过的事无需重复。',
+              },
+              ...images,
+            )
+        }
+        p.preparedImages = content.filter((block) => block.type === 'image')
         p.query = [p.retryQuery, gp.query].filter(Boolean).join('\n')
         p.speakers = [...new Set([...(p.retrySpeakers || []), ...gp.speakers])]
-        p.autoReply = gp.autoReply
+        if (!p.retryContent || gp.freshCount) p.autoReply = gp.autoReply
         p.archiveMessages = [
           ...(p.retryArchiveMessages || []),
           ...gp.archiveMessages.filter((message) => !retainedIds.has(message.id)),
@@ -352,7 +558,7 @@ export function createTurnQueue({
         for (const note of gp.turnNotes || []) {
           if (note && !p.turnNotes.includes(note)) p.turnNotes.push(note)
         }
-        p.directRequester = gp.directRequester
+        if (!p.retryContent || gp.freshCount) p.directRequester = gp.directRequester
       } else {
         content = [{ type: 'text', text: renderWindow(p.texts) }, ...p.images]
       }
@@ -376,10 +582,17 @@ export function createTurnQueue({
         turnToken,
         archiveMessages: p.archiveMessages,
         directRequester: p.directRequester,
+        ...groupAuthorization(p, chatId),
       })
     } catch (error) {
+      if (turnToken.superseded) {
+        release(chatId, turnToken)
+        return
+      }
       if (isSessionBackoff(error)) {
         retainSessionMessages(chatId, p, content)
+        busyTurns.delete(chatId)
+        busySessions.delete(chatId)
         busy.delete(chatId)
         clearRunning(chatId)
         return
@@ -402,7 +615,8 @@ export function createTurnQueue({
     const p = pending.get(chatId)
     if (p && p.waiting) {
       p.waiting = false
-      flush(chatId).catch(() => {})
+      if (p.sceneId || p.chat.replyTo) scheduleGroup(chatId, p, true)
+      else flush(chatId).catch(() => {})
     }
   }
 

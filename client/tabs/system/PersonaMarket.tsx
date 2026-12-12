@@ -81,7 +81,6 @@ export function PersonaMarket({ toast, reload }) {
     : preview?.wakeWords || []
   const previewInterests = previewMeta?.interests?.length ? previewMeta.interests : []
   const hasGroupStyle =
-    previewMeta?.minRelevance !== undefined ||
     previewMeta?.minRecentMessages !== undefined ||
     previewMeta?.activeWindowSec !== undefined
   const previewBody = previewMeta?.body ?? preview?.raw ?? ''
@@ -310,17 +309,7 @@ export function PersonaMarket({ toast, reload }) {
                 <div className="ps-meta-item">
                   <dt>群插话偏好</dt>
                   <dd>
-                    {[
-                      previewMeta?.minRelevance !== undefined
-                        ? `相关度门槛 ${previewMeta.minRelevance === 0 ? '不看话题' : Math.round(previewMeta.minRelevance * 100) + '%'}`
-                        : '',
-                      previewMeta?.minRecentMessages !== undefined ||
-                      previewMeta?.activeWindowSec !== undefined
-                        ? `活跃度 ${previewMeta?.minRecentMessages ?? 3} 条 / ${previewMeta?.activeWindowSec ?? 300} 秒`
-                        : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
+                    最近 {previewMeta?.activeWindowSec ?? 300} 秒内有 {previewMeta?.minRecentMessages ?? 3} 条消息时查看群聊
                   </dd>
                 </div>
               )}

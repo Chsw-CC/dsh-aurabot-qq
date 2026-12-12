@@ -160,7 +160,7 @@ function ChatSettingsForm({ draft, setDraft, perRoom = false }) {
               title: '没人叫时主动插话',
             })}
           </Row>
-          <Row label="聊起来后继续回应" hint="最近 3 分钟聊过，可以继续接相关话题，不必每次 @。">
+          <Row label="聊起来后继续回应" hint="根据参与者、引用和当前对话续接；等某人发图或回答时也会留意。">
             {f.sw('group.engagedEnabled', {
               on:
                 typeof draft.group.engagedEnabled === 'boolean'
@@ -169,14 +169,7 @@ function ChatSettingsForm({ draft, setDraft, perRoom = false }) {
               title: '聊起来后继续回应',
             })}
           </Row>
-          <Row label="群聊插话策略" hint="对照观察只记录新策略的判断，沿用原策略发言。">
-            {f.select('group.attentionMode', [
-              { value: 'context', label: '按话题和图片决定' },
-              { value: 'shadow', label: '对照观察' },
-              { value: 'legacy', label: '原有概率策略' },
-            ])}
-          </Row>
-          <Row label="主动插话概率" hint="话题越相关，实际概率可能越高；0 表示不主动插话。">
+          <Row label="旁听查看概率" hint="群里出现新的公开话题时，按此概率交给主模型决定是否参与。">
             {f.percent('group.interjectChance')}
           </Row>
           <Row
@@ -267,7 +260,7 @@ function ChatSettingsForm({ draft, setDraft, perRoom = false }) {
       </Card>
       <Card
         title="一条消息怎么变成回复"
-        desc="说完后停顿 5 秒接话；判断未说完或只发合并转发时，等 15 秒让对方补充。群里只判断准备接话的发言者。"
+        desc="群聊按参与者的连发节奏合并，其他话题不延长本轮等待。私聊仍按输入完整度等待。"
       >
         <div className="ab-grp-row">
           <Row label="整轮最长等待" hint="从本轮第一条消息开始计时，连续补充也不会超过这个上限。">
