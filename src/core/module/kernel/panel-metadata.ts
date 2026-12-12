@@ -38,6 +38,7 @@ const modifiers = new Set([
   'experimental',
   'deprecated',
   'visibleWhen',
+  'requiredUnless',
 ])
 
 function declarations(source: string) {

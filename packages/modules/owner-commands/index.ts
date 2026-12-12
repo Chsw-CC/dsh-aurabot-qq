@@ -8,7 +8,7 @@ import { BUILTIN, runBuiltin, type ChatRef } from './actions.ts'
 
 export const name = '主人命令'
 export const usage =
-  '5 级主人可在任意群或频道使用本插件已启用的指令。无需知道群号，直接 @机器人 发送「将此群添加至白名单」即可。查询指令需单独开启。'
+  '5 级主人可在任意群或频道使用本插件已启用的指令。无需知道群号，直接 @机器人 发送「将此群添加至白名单」即可。查询指令默认仅开启 inspect，其他指令可按需开启。'
 export const description =
   '5 级主人可在白名单外使用本插件的指令。管理员可在已放行的会话中调整接话频率、思考档位、会话和记忆。'
 export const reloadOnConfig = true
@@ -17,7 +17,7 @@ export const Config = Schema.object(
     BUILTIN.map((item) => [
       item.name,
       Schema.boolean()
-        .default(false)
+        .default(item.name === 'inspect')
         .description(item.name + ' · ' + item.description),
     ]),
   ),

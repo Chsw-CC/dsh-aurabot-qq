@@ -1321,6 +1321,20 @@ function ExtPage({
             savedFlags={activeBot ? savedBotOverride : effectiveSavedSettings}
             render={field}
           />
+          {m.id === 'gallery' && (
+            <div className="ab-flex" style={{ justifyContent: 'flex-end' }}>
+              <Btn
+                small
+                title="打开当前默认人格的图库目录"
+                onClick={async () => {
+                  const result = await post('/personas/gallery/open')
+                  toast(result.message, result.ok ? 'ok' : 'err')
+                }}
+              >
+                打开图库文件夹
+              </Btn>
+            </div>
+          )}
           {m.id === 'adapter-satori' && (
             <SatoriAccount settings={draftSettings} instance={m.id} change={setSettings} />
           )}

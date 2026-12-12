@@ -6,6 +6,7 @@ import { mimeOf } from '../../../../src/core/message/media/inspect.ts'
 
 export function createDirectTurns({
   getConfig,
+  contactName = (_chatId: string, id: string) => id,
   log,
   assertActive,
   turnGuard,
@@ -45,13 +46,12 @@ export function createDirectTurns({
     if (!tgt || tgt.kind !== 'private') return { ok: false, reason: 'unsupported-chat' }
 
     if (isBusy(id) || running.has(id)) return { ok: false, reason: 'busy' }
-    const cfg = getConfig()
     const chat = {
       chatId: id,
       kind: 'private',
       userId: tgt.id,
       groupId: '',
-      nickname: cfg.ownerName || '主人',
+      nickname: contactName(id, tgt.id),
     }
 
     const { agent } = await agentFor(chat)
@@ -170,7 +170,7 @@ export function createDirectTurns({
         kind: match.kind === 'private' ? 'private' : 'group',
         userId: match.kind === 'private' ? match.id : owner,
         groupId: match.kind === 'private' ? '' : match.id,
-        nickname: cfg.ownerName || '主人',
+        nickname: contactName(chatId, match.kind === 'private' ? match.id : owner),
       }
       if (!checkAllowed(cfg, chat).allowed || isMuted?.(chatId))
         throw Object.assign(new Error('这个聊天未开放或已暂停'), {

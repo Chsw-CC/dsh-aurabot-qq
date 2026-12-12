@@ -1,3 +1,4 @@
+import { personaGalleryDir } from '../../../modules/gallery/index.ts'
 import { readLocalFile } from '../local-file.ts'
 import {
   readLook,
@@ -19,6 +20,7 @@ import {
   safeId,
   deletePersona,
   personaDir,
+  personaNow,
 } from '../../../../src/persona/personas.ts'
 import {
   isValidPersonaId,
@@ -230,6 +232,12 @@ export function registerPersonaRoutes({
     list: listPersonas(),
     current: getConfig().persona.current,
   }))
+  route('/personas/gallery/open', async (req, res) => {
+    if (!personaPost(req, res)) return
+    if (typeof openFolder !== 'function')
+      return { ok: false, message: '当前环境不支持打开本地目录' }
+    return openFolder(personaGalleryDir(personaNow(getConfig())))
+  })
   route('/personas/open', async () => {
     if (typeof openFolder !== 'function')
       return { ok: false, message: '当前环境不支持打开本地目录' }

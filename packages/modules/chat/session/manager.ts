@@ -77,7 +77,7 @@ export function createSessionManager({
 
   function titleFor(chat) {
     const { platform } = accountFor(chat)
-    const owner = getConfig().ownerName || '主人'
+    const owner = chat.nickname || chat.userId || '主人'
 
     if (chat.kind === 'system') {
       const t = String(chat.title || '后台')

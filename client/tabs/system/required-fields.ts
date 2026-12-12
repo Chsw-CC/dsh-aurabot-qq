@@ -1,3 +1,5 @@
+import { alternativeConfigured } from '../../../src/core/config/shape/required.ts'
+
 export function fieldVisible(
   field: { when?: Record<string, unknown>; hidden?: boolean; visibleWhen?: string },
   siblings: object,
@@ -48,6 +50,7 @@ export function findMissingRequiredFields(
     type?: string
     item?: unknown
     required?: boolean
+    requiredUnless?: string[]
     hidden?: boolean
     visibleWhen?: string
     when?: Record<string, unknown>
@@ -58,6 +61,7 @@ export function findMissingRequiredFields(
   const missing: Array<{ key: string; label: string }> = []
   for (const field of fields) {
     if (!field.required || !fieldVisible(field, values)) continue
+    if (alternativeConfigured(field.requiredUnless, values, savedFlags ?? values)) continue
     const saved = Boolean(savedFlags?.[field.key + 'Set'] ?? values[field.key + 'Set'])
     if (isFieldValueEmpty(field, values[field.key], saved)) {
       missing.push({ key: field.key, label: field.label || field.key })

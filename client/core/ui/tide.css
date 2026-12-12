@@ -174,7 +174,7 @@
 .ab-root[data-scheme] .ab-card .ab-card{background:var(--t-field)}
 .ab-root[data-scheme] .ab-card h3{margin:0 0 4px;color:var(--ink);font-size:calc(15px * var(--ab-scale));font-weight:650;letter-spacing:-.01em}
 .ab-root[data-scheme] .ab-card .ab-desc,.ab-root[data-scheme] .ab-card>p.ab-desc{margin:2px 0 14px;color:var(--sub);font-size:calc(13px * var(--ab-scale));line-height:1.65}
-.ab-root[data-scheme] .ab-row{padding:14px 0;border-top-color:var(--t-line)}
+.ab-root[data-scheme] .ab-row{padding-block:14px;border-top-color:var(--t-line)}
 .ab-root[data-scheme] .ab-row .ab-label b{color:var(--ink);font-weight:560}
 .ab-root[data-scheme] .ab-row .ab-label small{color:var(--sub);font-size:calc(12px * var(--ab-scale));line-height:1.55;margin-top:3px}
 

@@ -278,6 +278,20 @@ export function createIdentityDirectory(
     publish,
     authority,
     level,
+    displayName(key: SubjectKey) {
+      const row = rows.get(keyOf(key))
+      return row?.nickname || row?.alias || row?.name || ''
+    },
+    labelsFor(ids: Set<string>, users: boolean) {
+      const found: Array<SubjectKey & { label: string }> = []
+      for (const row of rows.values()) {
+        if (!ids.has(row.id) || row.kind === 'private' || (row.kind === 'user') !== users) continue
+        const { platform, botId, kind, id } = row
+        const label = row.nickname || row.alias || row.name
+        if (label && label !== id) found.push({ platform, botId, kind, id, label })
+      }
+      return found
+    },
     nickname: (key: SubjectKey) => rows.get(keyOf(key))?.nickname || '',
     channelsOf: (key: Pick<SubjectKey, 'platform' | 'botId' | 'id'>) => [
       ...normalizeChannelIds(rows.get(keyOf({ ...key, kind: 'user' }))?.channelId),

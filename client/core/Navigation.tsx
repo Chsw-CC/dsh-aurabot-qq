@@ -705,6 +705,7 @@ function NavBar({
           {moreItems.length > 0 && (
             <MoreApps
               label="更多"
+              onExpand={collapsed ? () => dock(true) : undefined}
               icon={navIcon(moreIconPath)}
               active={moreItems.includes(cur.id)}
               route={cur.id}

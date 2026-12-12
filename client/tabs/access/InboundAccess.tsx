@@ -6,7 +6,8 @@ import {
   defaultInboundAccess,
 } from '../../../src/chat/inbound/filter/global-access.ts'
 import { isAccountEnabled } from '../../core/ui/bot-account.ts'
-import { useState } from '../../core/ui/react.ts'
+import { get } from '../../core/api/api.ts'
+import { useState, useEffect } from '../../core/ui/react.ts'
 import { Btn, Card, Select, Switch } from '../../core/ui/ui.ts'
 
 type ListKey = 'groups' | 'privateUsers' | 'blockedUsers' | 'blockedGroups'
@@ -24,7 +25,18 @@ const lists: { key: ListKey; title: string; target: string }[] = [
   { key: 'blockedUsers', title: '用户黑名单', target: '用户 ID' },
 ]
 
-function RuleList({ rules, setRules, accounts, platform, target }) {
+function RuleList({ rules, setRules, accounts, platform, target, names, users, botScopes }) {
+  const label = (rule: InboundRule) => {
+    const name = names[JSON.stringify([users, rule.platform, rule.botId || '', rule.id])]
+    return name ? name + ' · ' + rule.id : rule.id
+  }
+  const account = (rule: InboundRule) => {
+    const platform = rule.platform === '*' ? '所有平台' : rule.platform
+    const bot = botScopes.get(JSON.stringify([rule.platform, rule.botId]))
+    if (!bot) return platform + ' · ' + (rule.botId || '所有账号')
+    const id = bot.selfId || bot.botId
+    return [bot.name !== id && bot.name, platform, id].filter(Boolean).join(' · ')
+  }
   const [accountKey, setAccountKey] = useState('')
   const available: Account[] = accounts.filter((a) => platform === '*' || a.platform === platform)
   const keyFor = (a: Account) => JSON.stringify([a.platform, a.id])
@@ -62,7 +74,9 @@ function RuleList({ rules, setRules, accounts, platform, target }) {
               { value: '', label: '所有账号' },
               ...available.map((a) => ({
                 value: keyFor(a),
-                label: [a.nickname, a.platform, a.appId || a.selfId || a.id].filter(Boolean).join(' · '),
+                label: [a.nickname, a.platform, a.appId || a.selfId || a.id]
+                  .filter(Boolean)
+                  .join(' · '),
               })),
             ]}
             onChange={setAccountKey}
@@ -88,11 +102,10 @@ function RuleList({ rules, setRules, accounts, platform, target }) {
           (platform === '*' || rule.platform === platform) && (
             <div key={JSON.stringify(rule)} className="ab-list-row">
               <div className="ab-list-main">
-                <b>{rule.id}</b>
+                <b>{label(rule)}</b>
                 <small>
                   {[
-                    rule.platform === '*' ? '所有平台' : rule.platform,
-                    rule.botId || '所有账号',
+                    account(rule),
                     ...(rule.enforced ? ['主人通过聊天设置，始终生效'] : []),
                     ...(rule.channels
                       ? [
@@ -123,6 +136,20 @@ export function InboundAccessPage({ st, draft, setDraft, blacklist }) {
       row.id &&
       (blacklist || row.instanceId !== sandboxAdapterId),
   )
+  const [names, setNames] = useState({})
+  const saved = JSON.stringify(st.config?.inboundAccess)
+  const connections = JSON.stringify(
+    (st.connections || []).map((bot) => [bot.platform, bot.id, bot.status]),
+  )
+  useEffect(() => {
+    let active = true
+    get('/permissions/access-names').then((result) => {
+      if (active) setNames(result.names || {})
+    })
+    return () => {
+      active = false
+    }
+  }, [saved, connections])
   const [scope, setPlatform] = useState('*')
   const platform = blacklist ? scope : '*'
   const declared = (st.modules || [])
@@ -209,7 +236,8 @@ export function InboundAccessPage({ st, draft, setDraft, blacklist }) {
       >
         {!blacklist && (
           <p className="ab-desc">
-            不知道群号或 OpenID 时，5 级主人可在目标群里 @机器人 发送「将此群添加至白名单」。请先启用内置「主人命令」，并按全局设置添加指令前缀。只有当前机器人会放行这个群。
+            不知道群号或 OpenID 时，5 级主人可在目标群里 @机器人
+            发送「将此群添加至白名单」。请先启用内置「主人命令」，并按全局设置添加指令前缀。只有当前机器人会放行这个群。
           </p>
         )}
         {blacklist && (
@@ -277,6 +305,9 @@ export function InboundAccessPage({ st, draft, setDraft, blacklist }) {
               rules={settings[key] || []}
               setRules={(next) => change({ [key]: next })}
               accounts={accounts}
+              names={names}
+              users={key === 'privateUsers' || key === 'blockedUsers'}
+              botScopes={botScopes}
               platform={platform}
               target={target}
             />

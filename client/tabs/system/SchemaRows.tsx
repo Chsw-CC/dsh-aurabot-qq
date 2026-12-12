@@ -1,3 +1,4 @@
+import { alternativeConfigured } from '../../../src/core/config/shape/required.ts'
 import React, { useState } from '../../core/ui/react.ts'
 import { Row } from '../../core/ui/ui.ts'
 import { isFieldValueEmpty } from './SchemaField.tsx'
@@ -27,7 +28,10 @@ export function SchemaRows({
         ),
       )
     : fields
-  const row = (field) => {
+  const row = (source) => {
+    const field = alternativeConfigured(source.requiredUnless, values || {}, savedFlags ?? values)
+      ? { ...source, required: false }
+      : source
     const title = field.label || field.key
     const label =
       field.required && !title.includes('必填') ? title + '（' + requiredLabel + '）' : title

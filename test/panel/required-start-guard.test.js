@@ -10,6 +10,23 @@ import {
 } from '../../client/tabs/system/required-fields.ts'
 import { platformHomepage } from '../../client/core/ui/platform-links.ts'
 
+test('备用配置的密钥可脱敏回显，服务端只信任实际字段值', () => {
+  const config = Schema.object({
+    key: Schema.string().role('secret').requiredUnless('url', 'token'),
+    url: Schema.string(),
+    token: Schema.string().role('secret'),
+  })
+  const settings = schemaToSettings(config)
+  const def = { config, settings }
+  const saved = { url: 'https://example.org', token: '', tokenSet: true }
+  assert.deepEqual(findMissingRequiredFields(settings, saved), [])
+  assert.equal(missingRequiredFields(def, saved)[0].key, 'key')
+  assert.equal(findMissingRequiredFields(settings, { ...saved, token: null }, saved)[0].key, 'key')
+  assert.equal(findMissingRequiredFields(settings, { ...saved, url: ' ' }, saved)[0].key, 'key')
+  assert.deepEqual(missingRequiredFields(def, { ...saved, token: 'secret' }), [])
+  assert.deepEqual(missingRequiredFields(def, { key: 'secret' }), [])
+})
+
 test('平台官网链接映射覆盖常用聊天平台', () => {
   assert.equal(platformHomepage('qq'), 'https://im.qq.com/')
   assert.equal(platformHomepage('telegram'), 'https://telegram.org/')

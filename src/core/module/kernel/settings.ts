@@ -1,3 +1,4 @@
+import { alternativeConfigured } from '../../config/shape/required.ts'
 import { realpathSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { dataDir } from '../../store/index.ts'
@@ -51,6 +52,7 @@ export function missingRequiredFields(
   const missing: Array<{ key: string; label: string }> = []
   for (const field of fields) {
     if (!field.required || !fieldVisibleForValues(field, merged)) continue
+    if (alternativeConfigured(field.requiredUnless, merged)) continue
     if (isSettingValueEmpty(field, merged[field.key])) {
       missing.push({ key: field.key, label: field.label || field.key })
     }
