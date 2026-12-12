@@ -4,9 +4,9 @@ import { rollup } from 'rollup'
 import { dts } from 'rollup-plugin-dts'
 import { join } from 'node:path'
 
-export async function bundleSdk(root, target, { collectSources = false } = {}) {
+export async function bundleSdk(root, target) {
   await mkdir(target, { recursive: true })
-  const runtime = await build({
+  await build({
     entryPoints: [join(root, 'packages/sdk/index.ts')],
     outfile: join(target, 'index.mjs'),
     banner: {
@@ -19,7 +19,6 @@ export async function bundleSdk(root, target, { collectSources = false } = {}) {
     minifyWhitespace: true,
     legalComments: 'none',
     absWorkingDir: root,
-    metafile: collectSources,
   })
   await cp(join(root, 'packages/sdk/types'), join(target, 'types'), { recursive: true })
   await copyFile(join(root, 'packages/sdk/aurabot.d.ts'), join(target, 'aurabot.d.ts'))
@@ -38,5 +37,4 @@ export async function bundleSdk(root, target, { collectSources = false } = {}) {
     await copyFile(join(root, 'packages/sdk', file), join(target, file))
   }
   await copyFile(join(root, 'LICENSE'), join(target, 'LICENSE'))
-  if (collectSources) return [...Object.keys(runtime.metafile.inputs), ...types.watchFiles]
 }
