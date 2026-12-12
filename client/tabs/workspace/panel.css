@@ -1,8 +1,0 @@
-.ab-workspace-avatar {
-  width: 56px;
-  height: 56px;
-  border-radius: 50%;
-  object-fit: cover;
-  object-position: 50% 18%;
-  border: 2px solid var(--ab-line);
-}

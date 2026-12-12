@@ -1,5 +1,0 @@
-.ab-github-mirrors { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
-.ab-github-mirrors label{display:inline-flex;gap:6px;align-items:center;min-height:32px;padding:3px 9px;border:1px solid var(--ab-line);border-radius:9px;cursor:pointer}
-.ab-github-mirrors label input{accent-color:var(--ab-brand);margin:0}
-.ab-github-mirrors label:has(:checked){background:var(--ab-foam-2)}
-.ab-github-mirrors label:focus-within{outline:2px solid var(--ab-brand);outline-offset:2px}
