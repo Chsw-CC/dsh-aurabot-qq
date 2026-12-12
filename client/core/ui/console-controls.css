@@ -100,6 +100,7 @@
   .ab-row:where(:has(>.ab-label + .ab-ctl)){display:grid;grid-template-columns:var(--ab-setting-columns)}
 }
 .ab-row:has(>.ab-ctl>.ab-switch:only-child),
+.ab-row:has(>.ab-ctl>.ab-btn:only-child),
 .ab-row:has(>.ab-ctl>.ab-setting-actions:only-child>.ab-switch:first-child){--ab-setting-columns:minmax(0,1fr) fit-content(50%)}
 .ab-root .ab-row>.ab-label{min-width:0;text-align:left;align-self:start;padding-top:0;white-space:normal;overflow-wrap:anywhere}
 .ab-root .ab-row>.ab-label>small{max-width:none;white-space:normal;overflow-wrap:anywhere}
@@ -153,12 +154,18 @@
 .ab-root .ab-card .ab-ctl>.ab-setting-actions:has(>.ab-switch:first-child){width:auto;justify-content:flex-end;gap:var(--ab-field-gap)}
 .ab-root .ab-card .ab-row>.ab-ctl:has(>.ab-switch:only-child){padding-inline-end:var(--ab-field-tools)}
 /* 独立数字和时间控件使用短输入框，带单位或多个输入框的组合沿用组件布局。 */
-.ab-row:has(>.ab-ctl>input:is([type=number],[type=time]):only-child),
-.ab-row:has(>.ab-ctl>.ab-setting-actions:only-child>input:is([type=number],[type=time])){
+.ab-root .ab-card .ab-row:has(>.ab-ctl>input:is([type=number],[type=time],[inputmode=numeric]):only-child),
+.ab-root .ab-card .ab-row:has(>.ab-ctl>.ab-setting-actions:only-child>input:is([type=number],[type=time])){
   --ab-short-field:8rem;
   --ab-setting-columns:minmax(0,1fr) min(50%,calc(var(--ab-short-field) + var(--ab-field-tools)));
+  display:grid;grid-template-columns:var(--ab-setting-columns);align-items:center;gap:8px 14px;
+  & > .ab-label{min-width:0;width:auto}
+  & > .ab-ctl{width:100%}
+  @container ab-content (max-width:480px){
+    --ab-setting-columns:minmax(0,1fr);
+  }
 }
-.ab-root .ab-card .ab-row>.ab-ctl:has(>input:is([type=number],[type=time]):only-child){
+.ab-root .ab-card .ab-row>.ab-ctl:has(>input:is([type=number],[type=time],[inputmode=numeric]):only-child){
   justify-content:flex-end;padding-inline-end:var(--ab-field-tools);
   & > input{flex:0 1 var(--ab-short-field);min-width:0;margin:0}
 }
@@ -233,7 +240,7 @@
 .ab-root .ab-people-add{border-top:1px solid var(--ab-line);padding-top:12px;margin-top:12px;grid-template-columns:minmax(0,1fr) auto auto}
 .ab-root .ab-people-add>.ab-input{width:100%;min-width:0!important}
 @container ab-content (max-width:680px){.ab-root .ab-people-add{grid-template-columns:1fr 1fr}.ab-root .ab-people-add input{grid-column:1/-1}}
-.ab-root .ab-security :is(.ab-desc,.ab-note,.ab-muted.ab-small){max-inline-size:72ch;overflow-wrap:anywhere;line-height:1.65}
+.ab-root .ab-card > p,.ab-root .ab-security :is(.ab-note,.ab-muted.ab-small){overflow-wrap:anywhere}
 .ab-root .ab-backup-form .ab-flex:has(>.ab-backup-field){display:flex;flex-direction:column;gap:8px;align-items:stretch}
 .ab-root .ab-backup-field{display:grid;grid-template-columns:minmax(8rem,.65fr) minmax(0,1.4fr);gap:12px;align-items:center;max-width:56rem}
 .ab-root .ab-backup-field>.ab-input{width:100%}
@@ -249,6 +256,24 @@
 .ab-voice-service .ab-row:has(textarea) textarea{width:100%;max-width:100%;box-sizing:border-box}
 .ab-root .ab-quantity{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;color:var(--ab-sub)}
 .ab-root .ab-quantity .ab-input{width:4.5rem}
+.ab-root .ab-card .ab-row.ab-field-pair,
+.ab-root .ab-card .ab-row:has(>.ab-ctl>.ab-quantity){
+  --ab-setting-columns:minmax(0,1fr) max-content;
+  & > .ab-ctl{flex-wrap:nowrap}
+  & > .ab-ctl > .ab-muted{white-space:nowrap}
+  & .ab-quantity{min-width:0}
+  & .ab-quantity>.ab-setting-actions{min-width:0}
+  @container ab-content (max-width:679px){
+    --ab-setting-columns:minmax(0,1fr);
+    grid-template-columns:var(--ab-setting-columns);
+    & > .ab-ctl{width:100%;gap:5px}
+  }
+}
+.ab-root .ab-time-pair{
+  display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;
+  gap:6px;min-width:0;width:min(100%,16.5rem)
+}
+.ab-root .ab-time-pair>.ab-input{min-width:0;width:100%;box-sizing:border-box}
 .ab-root .ab-range{display:inline-flex;align-items:center;max-width:100%;min-width:0;gap:.55rem}
 .ab-root .ab-range input[type=range]{min-width:0;flex:1}
 .ab-root .ab-range output,.ab-root .ab-range .val{white-space:nowrap}

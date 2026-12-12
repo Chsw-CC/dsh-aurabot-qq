@@ -687,12 +687,16 @@ export function createDangerGuard({
     return false
   }
 
+  function clear() {
+    for (const chatId of pending.keys()) cleanup(chatId, false)
+  }
   return {
     preExecute,
     handleReply,
+    clear,
     dispose() {
       disposed = true
-      for (const chatId of pending.keys()) cleanup(chatId, false)
+      clear()
     },
 
     get pendingCount() {

@@ -290,6 +290,7 @@ function ChatSettingsForm({ draft, setDraft, perRoom = false }) {
         </Row>,
         <Row
           key="qh"
+          className="ab-field-pair"
           label="不主动说话的时段"
           hint="暂停主动插话和继续接话；被 @ 等仍按规则回复，模块不受影响。起止相同表示不限制。"
         >
@@ -330,7 +331,8 @@ function ChatSettingsForm({ draft, setDraft, perRoom = false }) {
         </Row>,
         <Row key="bm" label="短时间内最多回复">
           {f.range('group.burstMax', 1, 20, 1, (v) => v + ' 次')}
-          <span className="ab-muted">/</span>
+        </Row>,
+        <Row key="bw" label="回复次数统计时长">
           {f.range('group.burstWindowSec', 30, 600, 30, (v) => Math.round(v / 6) / 10 + ' 分钟')}
         </Row>,
       ])}
@@ -389,18 +391,16 @@ function ChatSettingsForm({ draft, setDraft, perRoom = false }) {
           <Row key="fe" label="允许发文件" hint="关了之后ta不能发任何本机文件。">
             {f.sw('files.enabled')}
           </Row>,
-          <Row label="单条消息最多接收">
+          <Row label="单条消息最多接收的图片数（张）">
             {f.num('media.maxImages', { min: 1, max: 16 })}
-            <span className="ab-muted">{' 张图片'}</span>
           </Row>,
           !perRoom && (
             <Row
               key="d"
-              label="单个文件大小上限"
+              label="单个文件大小上限（MB）"
               hint="发送与接收文件共用此上限，包括图片及插件通过框架下载的文件。"
             >
               {f.num('files.maxMB', { min: 1, max: 2048 })}
-              <span className="ab-muted">{' MB'}</span>
             </Row>
           ),
           <Row

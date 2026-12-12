@@ -10,7 +10,9 @@ function Voice({ st, draft, setDraft, toast, reload, go, extensions = [] }) {
   const f = useField(draft, setDraft)
   const voiceDirty =
     Boolean(st && st.config) && JSON.stringify(draft.voice) !== JSON.stringify(st.config.voice)
-  const [txt, setTxt] = useState('晚安啦，今天也辛苦了，明天见～')
+  const [txt, setTxt] = useState(
+    '刚才在地铁 2 号线的 C 出口，好像碰到了一个长得很像 Nathaniel 的人。我去，难道真是他？',
+  )
   const [src, setSrc] = useState('')
   const [busy, setBusy] = useState(false)
   const [start, setStart] = useState(0)

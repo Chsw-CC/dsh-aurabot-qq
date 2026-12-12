@@ -56,7 +56,7 @@ function fixture(t) {
     },
   }
   registerV1Migration({
-    prepareV1: async () => 'checked-v1.tgz',
+    prepareV1: async () => ({ file: 'checked-v1.tgz', version: '1.3.4' }),
     dataBusy: () => app.resetting,
     http: { route: (path, fn) => (routes[path] = fn), readBody: async (r) => r.body },
     ctx: {
@@ -134,7 +134,7 @@ test('备份包含未勾选的 V1 文件和自建内容，清除保留 v2、备�
   assert.equal((await preview()).detected, false)
 })
 
-test('备份路径是链接时停止，导入和回退互斥，回退只能安装固定 V1', async (t) => {
+test('备份路径是链接时停止，导入和回退互斥，回退只安装服务端确认的 V1', async (t) => {
   const { root, put, preview, run, app, progress } = fixture(t)
   put('personas/test.md', '测试')
   symlinkSync(join(root, 'v2'), join(root, 'v1-backups'), 'junction')
@@ -155,7 +155,7 @@ test('备份路径是链接时停止，导入和回退互斥，回退只能安�
   assert.equal((await progress()).busy, false)
   assert.equal(app.installs[0][0], 'checked-v1.tgz')
   await assert.rejects(run(p, { action: 'rollback', verify: 'rollback' }), /等待/)
-  assert.equal(app.installs[0][1].expected.version, '1.3.2')
+  assert.equal(app.installs[0][1].expected.version, '1.3.4')
   assert.equal(readPersona('test'), null)
   assert.equal(existsSync(join(root, 'personas/test.md')), true)
 })
@@ -313,6 +313,6 @@ test('全局设置可在没有 V1 旧文件时回退，限制所有者、明确�
   await new Promise((done) => setImmediate(done))
   assert.equal((await progress()).restart, true)
   assert.equal(app.installs.length, 1)
-  assert.equal(app.installs[0][1].expected.version, '1.3.2')
+  assert.equal(app.installs[0][1].expected.version, '1.3.4')
   assert.equal(readFileSync(join(root, 'v2/user.txt'), 'utf8'), 'V2 数据')
 })

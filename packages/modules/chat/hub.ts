@@ -821,6 +821,17 @@ export function createHub({
 
     stats.save(true)
 
+    // 只取消本引擎已提交且仍在运行的回合，避免影响宿主的其他会话。
+    const activeKeys = new Set([...turnGuard.busySessions.values(), ...turnGuard.running.values()])
+    for (const [key, turn] of turnState) if (turn.system) activeKeys.add(key)
+    for (const key of activeKeys) {
+      const agent = mounted.get(key)?.agent
+      try {
+        if (agent?.cancel) void Promise.resolve(agent.cancel({ kind: 'user' })).catch(() => {})
+      } catch (error) {
+        log.warn('取消会话失败', error.message)
+      }
+    }
     turnGuard.dispose()
     typing.stopAll()
     for (const done of [...pauses]) done()

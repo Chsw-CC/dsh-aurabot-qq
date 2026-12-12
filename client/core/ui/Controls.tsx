@@ -823,6 +823,7 @@ const FieldMenuIcon = ({ kind }: { kind: 'more' | 'json' | 'undo' | 'reset' }) =
 
 export function ResetValue({
   label,
+  disabled = false,
   onReset,
   children,
   modified = false,
@@ -832,6 +833,7 @@ export function ResetValue({
   onEditJson = undefined,
 }: {
   label: string
+  disabled?: boolean
   onReset?: () => void
   children?: ReactNode
   modified?: boolean
@@ -874,9 +876,12 @@ export function ResetValue({
     if (res?.ok) onEditJson(res.value)
   }
 
+  // 禁用时仍让操作栏直接参与行布局，保留原生 fieldset 的禁用语义。
+  const Container = disabled ? 'fieldset' : 'div'
   return (
-    <div
-      className="ab-setting-actions"
+    <Container
+      disabled={disabled || undefined}
+      className={cx('ab-setting-actions', disabled && 'ab-schema-disabled')}
       data-dirty={canUndo ? '' : undefined}
       data-modified={modified ? '' : undefined}
     >
@@ -955,7 +960,7 @@ export function ResetValue({
           </div>
         )}
       </div>
-    </div>
+    </Container>
   )
 }
 

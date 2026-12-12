@@ -15,6 +15,7 @@ export interface ModuleManifest {
   name: string
   version: string
   description: string
+  usage?: string
   category: string
 
   sidebarIcon?: string
@@ -123,6 +124,7 @@ export function readManifest(dir: string, options: { id?: string } = {}): Manife
       name: str(aurabot.displayName, flat || id),
       version: str(pkg.version, '0.0.0'),
       description: str(pkg.description),
+      usage: str(aurabot.usage),
       category: str(aurabot.category, 'other'),
       sidebarIcon: typeof aurabot.sidebarIcon === 'string' ? aurabot.sidebarIcon : undefined,
       kind: aurabot.kind === 'adapter' || aurabot.kind === 'service' ? aurabot.kind : 'plugin',

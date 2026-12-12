@@ -195,3 +195,62 @@ test('权限等级、群主身份不能替代绑定主人，私聊审批不接�
   assert.equal(await answer(reply, { target: { ...target, id: '123' }, bot: { ...bot } }), true)
   assert.match(notes.at(-1)[0].attrs.content, /Node.js/)
 })
+
+test('OneBot 文件名不会当作下载地址，私聊和群聊都能通过文件 ID 导入，过期 URL 只刷新一次', async (t) => {
+  const { inboundOf } = await import('../../packages/adapters/qq/onebot-v11/src/inbound.ts')
+  const { parseInbound } = await import('../../packages/modules/chat/events/parse.ts')
+  const { OneBotBot } = await import('../../packages/adapters/qq/onebot-v11/src/bot.ts')
+  const { bot, files, chat, session, target, run } = await setup(t)
+  const calls = []
+  const gateway = new OneBotBot({
+    id: 'bot',
+    selfId: '100',
+    isConnected: () => true,
+    call: async (a, p) => {
+      calls.push([a, p])
+      return { url: 'https://platform/fresh' }
+    },
+  })
+  bot.getFileUrl = gateway.getFileUrl.bind(gateway)
+  bot.readAsset = async (url) => {
+    if (url === 'https://platform/expired') throw Error('HTTP 403')
+    assert.equal(url, 'https://platform/fresh')
+    return Buffer.from('hello')
+  }
+  session.authority = 5
+  for (const kind of ['private', 'group']) {
+    const message = inboundOf({
+      user_id: 456,
+      group_id: 9,
+      message_id: 123,
+      message_type: kind,
+      message: [
+        {
+          type: 'file',
+          data: {
+            file: 'doc.txt',
+            file_id: 'f-1',
+            file_hash: 'h',
+            file_size: '5',
+            busid: 102,
+            ...(kind === 'group' ? { url: 'https://platform/expired' } : {}),
+          },
+        },
+      ],
+    })
+    const f = parseInbound({ ...message, bot }).files[0]
+    assert.equal(f.name, 'doc.txt')
+    assert.equal(f.size, 5)
+    files.push({ ...f, at: Date.now(), userId: '456' })
+    target.type = chat.kind = kind
+    chat.userId = '456'
+    chat.channelId = message.channelId
+    const result = await run('workspace_attachment', {})
+    assert.equal(result.ok, true, result.message)
+    assert.equal(await readFile(result.path, 'utf8'), 'hello')
+  }
+  assert.deepEqual(calls, [
+    ['get_private_file_url', { user_id: 456, file_id: 'f-1', file_hash: 'h' }],
+    ['get_group_file_url', { group_id: 9, file_id: 'f-1', busid: 102 }],
+  ])
+})

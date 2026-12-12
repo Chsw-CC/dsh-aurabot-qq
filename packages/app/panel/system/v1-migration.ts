@@ -7,7 +7,7 @@ import {
 import { importCards, scanV1 } from '../../../../src/core/store/migrations/v1.ts'
 import { applyServices } from '../../../../src/core/store/migrations/v1-services.ts'
 import { importHistory } from '../../../../src/core/store/migrations/v1-history.ts'
-import { rollbackV1, v1Spec } from './v1-rollback.ts'
+import { rollbackV1, V1Unavailable } from './v1-rollback.ts'
 import {
   legacyRoot,
   v1Inventory,
@@ -106,7 +106,6 @@ export function registerV1Migration({
       backupCount: inventory.backupCount,
       bytes: inventory.bytes,
       roots: inventory.names,
-      v1Spec,
       rollback,
       works: { imagegen: works.imagegen.length, 'video-out': works['video-out'].length },
       additions: Object.keys(additions),
@@ -145,12 +144,16 @@ export function registerV1Migration({
     // 先返回进度，插件卸载时不依赖旧路由还能发出最终响应。
     void rollbackV1(ctx, getConfig().github, report, prepareV1).then(
       ({ restart }) => report({ phase: 'reload', busy: !restart, restart }),
-      () => {
-        const message = rollback.phase === 'download'
-          ? '无法通过 GitHub 镜像下载并校验 V1，请检查镜像设置后重试。'
-          : rollback.phase === 'check'
-            ? '无法确认 DSH 安装位置。源码启动时请关闭 V2 并启动原 V1。'
-            : '未能确认 V1 安装成功，请检查 DSH 插件管理。'
+      (error) => {
+        let message = '未能确认 V1 安装成功，请检查 DSH 插件管理。'
+        if (error instanceof V1Unavailable)
+          message = '镜像暂未提供支持再次升级的 V1 正式版（至少 1.3.3）。已保留 V2，请稍后重试。'
+        else if (rollback.phase === 'resolve' || rollback.phase === 'metadata')
+          message = '无法获取 V1 最新正式发布包，请检查 GitHub 镜像或稍后重试。'
+        else if (rollback.phase === 'download')
+          message = '无法通过 GitHub 镜像下载并校验 V1，请检查镜像设置后重试。'
+        else if (rollback.phase === 'check')
+          message = '无法确认 DSH 安装位置。源码启动时请关闭 V2 并启动原 V1。'
         report({ busy: false, phase: 'failed', message })
       },
     )

@@ -28,16 +28,18 @@ function BotPersonaMemory({ toast, children = null }) {
   return (
     <PersonBot.Provider value={bots.find((b) => b.key === key)}>
       {bots.length > 0 && (
-        <Row label="查看机器人档案">
-          <Select
-            value={key}
-            onChange={setKey}
-            options={[
-              { value: '', label: '默认机器人' },
-              ...bots.map((b) => ({ value: b.key, label: b.platform + ' · ' + b.botId })),
-            ]}
-          />
-        </Row>
+        <Card>
+          <Row label="查看机器人档案">
+            <Select
+              value={key}
+              onChange={setKey}
+              options={[
+                { value: '', label: '默认机器人' },
+                ...bots.map((b) => ({ value: b.key, label: b.platform + ' · ' + b.botId })),
+              ]}
+            />
+          </Row>
+        </Card>
       )}
       <MemoryAccounts.Provider value={{ bots, current }} key={current}>
         {children || <PersonaMemory toast={toast} />}

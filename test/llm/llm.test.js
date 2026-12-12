@@ -29,6 +29,64 @@ function fakeDsh({ reasoning, stream }) {
   return { dsh, calls, lookups: () => lookups }
 }
 
+test('关闸无需等待不响应取消的模型流，迟到的空返回也不重试', async () => {
+  const controller = new AbortController()
+  const blocked = Promise.withResolvers()
+  const entered = Promise.withResolvers()
+  const { dsh, calls } = fakeDsh({
+    reasoning: null,
+    async *stream() {
+      entered.resolve()
+      await blocked.promise
+    },
+  })
+  const result = askModel(dsh, { cfg: CFG, text: '在吗', signal: controller.signal })
+  await entered.promise
+  controller.abort()
+  try {
+    await assert.rejects(result, { name: 'AbortError' })
+  } finally {
+    blocked.resolve()
+  }
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(calls.length, 1)
+})
+
+test('第一个工具执行期间关闸，跳过剩余工具和后续模型请求', async () => {
+  const controller = new AbortController()
+  const first = Promise.withResolvers()
+  const entered = Promise.withResolvers()
+  const executed = []
+  const { dsh, calls } = fakeDsh({
+    reasoning: null,
+    async *stream() {
+      for (const name of ['first', 'second']) {
+        yield { type: 'block-end', block: { type: 'tool-call', id: name, name, arguments: '{}' } }
+      }
+      yield { type: 'finish', reason: { kind: 'tool-calls' } }
+    },
+  })
+  const tools = ['first', 'second'].map(name => ({
+    name, description: name, parameters: { type: 'object' },
+    async execute() {
+      executed.push(name)
+      entered.resolve()
+      await first.promise
+    },
+  }))
+  const result = askModel(dsh, {
+    cfg: CFG, text: '执行两个工具', signal: controller.signal,
+    turn: { available: () => tools, active: () => true },
+  })
+  await entered.promise
+  controller.abort()
+  first.resolve()
+  await assert.rejects(result, { name: 'AbortError' })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(executed, ['first'])
+  assert.equal(calls.length, 1)
+})
+
 test('没有推理元数据的模型：不返回档位，也不传 reasoningEffort', async () => {
   clearReasoningCache()
   const { dsh, calls } = fakeDsh({ reasoning: null })

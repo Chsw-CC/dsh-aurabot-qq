@@ -171,7 +171,7 @@ function Overview({ st, boot, toast, go, reload, lastSyncAt, onAddBot, runState,
       />
       <UpdateNotes st={st} />
       {!cfg.enabled ? (
-        <div className="ab-note warn">机器人总开关已关闭。平台账号已断开，聊天沙盒仍可使用。</div>
+        <div className="ab-note warn">机器人总开关已关闭。所有插件、聊天沙盒、定时任务和模型调用均已停止。重新开启后按原配置恢复。</div>
       ) : null}
       {cfg.enabled && cfg.debug ? (
         <div className="ab-note warn">
@@ -665,7 +665,7 @@ function Stage({ st, version, go, runState, toggleRuntime }) {
             <label className="ab-stage-switch">
               <span>
                 <b>机器人总开关</b>
-                <small>{cfg.enabled ? '所有平台适配器运行中' : '所有适配器已关闭，沙盒可用'}</small>
+                <small>{cfg.enabled ? '按配置运行插件和平台账号' : '已停止运行，仅保留管理面板'}</small>
               </span>
               <Switch
                 on={cfg.enabled}

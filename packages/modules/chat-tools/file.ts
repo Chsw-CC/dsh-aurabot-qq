@@ -53,12 +53,12 @@ function decodeText(buf) {
 }
 
 export async function fileUrl(bot, chat, file) {
-  if (file.url) return file.url
+  if (/^https?:\/\//i.test(file.url || '')) return file.url
   if (!file.id || typeof bot?.getFileUrl !== 'function') return ''
   const group = chat.kind === 'group'
   return String(
     (await bot.getFileUrl(
-      group ? chat.groupId : chat.userId,
+      group ? chat.groupId || chat.channelId : chat.userId,
       { name: file.name, id: file.id, extra: { hash: file.hash, busid: file.busid } },
       group ? 'group' : 'private',
     )) || '',

@@ -28,9 +28,32 @@ export function ensureDevBuild(log, ctx) {
   const clients = ctx.get?.('clientModules', false)
   if (clients?.onRebuilt) {
     const { name } = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
-    ctx.effect(() => clients.onRebuilt((id) => {
-      if (id === name) console.log(reloadLine('前端已通知更新', 'dist/client.js'))
-    }), 'aurabot: 前端热更新日志')
+    if (typeof clients.rebuilt === 'function')
+      ctx.effect(() => {
+        const dist = join(ROOT, 'dist')
+        ensureDir(dist)
+        try {
+          const watcher = watch(dist, { persistent: false }, (_, file) => {
+            if (file && file !== 'client.js') return
+            try {
+              clients.rebuilt(name)
+            } catch (error) {
+              log.warn('前端通知失败，交由宿主检测', error.message)
+            }
+          })
+          watcher.on('error', (error) => log.warn('前端监听失败，交由宿主检测', error.message))
+          return () => watcher.close()
+        } catch (error) {
+          log.warn('前端监听不可用，交由宿主检测', error.message)
+        }
+      }, 'aurabot: 前端构建通知')
+    ctx.effect(
+      () =>
+        clients.onRebuilt((id) => {
+          if (id === name) console.log(reloadLine('前端已通知更新', 'dist/client.js'))
+        }),
+      'aurabot: 前端热更新日志',
+    )
   }
   try {
     const devScript = join(ROOT, 'scripts', 'dev.mjs')

@@ -168,8 +168,15 @@ export class OneBotBot extends Bot {
     }
   }
 
-  supports(capability: Capability): boolean {
-    return capability === 'reaction' || supportsOneBotElement(capability)
+  supports(capability: Capability, type?: Message['channelType']): boolean {
+    if (capability !== 'reaction') return supportsOneBotElement(capability)
+    return (
+      (!type || type === 'group') &&
+      (!this.nativeActions ||
+        this.nativeActions.some(
+          (action) => action === 'set_group_reaction' || action === 'set_msg_emoji_like',
+        ))
+    )
   }
 
   protected createMessageEncoder(id: string, options?: SendOptions, direct = false) {
@@ -412,14 +419,21 @@ export class OneBotBot extends Bot {
   ): Promise<void> {
     if (!/^\d+$/.test(emoji) || !Number.isSafeInteger(Number(emoji)))
       throw new Error('OneBot 表情回应需要数字编号')
+    if (!this.supports('reaction', channelType))
+      throw new Error('当前网关或会话不支持群消息表情回应')
     const selfId = this.selfId
     const connection = this.readVersion()
     const version = await connection
     if (this.selfId !== selfId || this.versionInfo !== connection)
       throw new BotStateError(this, 'createReaction')
     const implementation = String(version?.app_name || version?.name || '').toLowerCase()
-    if (implementation.includes('lagrange')) {
-      if (channelType === 'private') throw new Error('该 OneBot 实现只支持群消息表情回应')
+    const groupOnly =
+      this.nativeActions?.includes('set_group_reaction') &&
+      !this.nativeActions.includes('set_msg_emoji_like')
+    if (
+      groupOnly ||
+      (implementation.includes('lagrange') && !this.nativeActions?.includes('set_msg_emoji_like'))
+    ) {
       await this._request('set_group_reaction', {
         group_id: channelId,
         message_id: messageId,

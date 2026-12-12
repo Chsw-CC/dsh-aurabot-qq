@@ -137,6 +137,7 @@ async function runStream(llm, params) {
   const types: Record<string, any> = {}
   let finish = ''
   for await (const chunk of llm.stream(params)) {
+    params.signal?.throwIfAborted()
     if (!chunk) continue
     types[chunk.type] = (types[chunk.type] || 0) + 1
     if (chunk.type === 'finish') finish = JSON.stringify(chunk.reason || {}).slice(0, 120)
@@ -157,6 +158,7 @@ type PromptBlock =
   | { type: 'image'; data: string; mediaType: string; name: string }
 
 export interface LlmParams {
+  signal?: AbortSignal
   provider: string
   model: string
   system: string
@@ -173,6 +175,7 @@ export interface AskModelHistoryItem {
 }
 
 export interface AskModelOptions {
+  signal?: AbortSignal
   observeChat?: (request: ChatRequest) => void
   turn?: ToolTurn
   system?: string
@@ -190,6 +193,23 @@ export interface AskModelOptions {
 }
 
 export async function askModel(dsh, o: AskModelOptions): Promise<string> {
+  const signal = o.signal
+  if (!signal) return requestModel(dsh, o)
+  signal.throwIfAborted()
+  // 部分宿主不会立刻结束 stream。让插件先退出等待，迟到的返回值由下方各轮检查丢弃。
+  let cancel: () => void
+  const aborted = new Promise<never>((_, reject) => {
+    cancel = () => reject(signal.reason)
+    signal.addEventListener('abort', cancel, { once: true })
+  })
+  try {
+    return await Promise.race([requestModel(dsh, o), aborted])
+  } finally {
+    signal.removeEventListener('abort', cancel)
+  }
+}
+
+async function requestModel(dsh, o: AskModelOptions): Promise<string> {
   const llm = dsh.llm || dsh.get('llm')
   if (!llm || typeof llm.stream !== 'function') throw new Error('宿主没有 llm 服务')
 
@@ -207,6 +227,7 @@ export async function askModel(dsh, o: AskModelOptions): Promise<string> {
     if (!att || typeof att.admitPromptContent !== 'function')
       throw new Error('宿主没有附件服务，看不了图')
     content = await att.admitPromptContent(content)
+    o.signal?.throwIfAborted()
   }
   const priorMessages = (o.history || []).map((item) => ({
     role: item.role,
@@ -222,6 +243,7 @@ export async function askModel(dsh, o: AskModelOptions): Promise<string> {
     { role: 'user', id: randomUUID(), content, source: { kind: 'plugin', plugin: 'aurabot' } },
   ]
   const base: LlmParams = {
+    ...(o.signal && { signal: o.signal }),
     provider: t.provider,
     model: t.model,
     system: cleanText(o.system || ''),
@@ -239,6 +261,7 @@ export async function askModel(dsh, o: AskModelOptions): Promise<string> {
   )
   let widened = false
   let temperatureTried = false
+  o.signal?.throwIfAborted()
 
   const proxy = modelProxy(llm, {
     module: moduleLabel(o.module || 'background'),
@@ -259,17 +282,20 @@ export async function askModel(dsh, o: AskModelOptions): Promise<string> {
     )
   }
   for (let attempt = 0; ; attempt++) {
+    o.signal?.throwIfAborted()
     const params = { ...base }
     if (temperature !== undefined && !temperatureUnsupported(t.provider, t.model))
       params.temperature = temperature
     if (effort) params.reasoningEffort = effort
     try {
       const out = await runStream(proxy, params)
+      o.signal?.throwIfAborted()
 
       if (out || widened) return out
       widened = true
       base.maxTokens = Math.max(base.maxTokens, Math.min(4000, base.maxTokens * 3))
     } catch (error) {
+      o.signal?.throwIfAborted()
       if (!temperatureTried && temperature !== undefined && isUnsupportedTemperature(error)) {
         temperatureTried = true
         temperatureCache.set(`${t.provider}::${t.model}`, { at: Date.now() })

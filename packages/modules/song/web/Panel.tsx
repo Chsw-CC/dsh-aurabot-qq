@@ -586,6 +586,7 @@ function Song({ st, draft: rootDraft, setDraft: saveDraft, toast, go }) {
           />
         </div>
         <Row
+          className="ab-field-pair"
           label="这次唱哪一段"
           hint={`都留空沿用上方设置；只填时长就从头唱。本次最长 ${saved.maxVoiceSec} 秒，改上限要先保存。`}
         >

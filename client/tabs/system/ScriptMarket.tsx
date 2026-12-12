@@ -3,6 +3,7 @@ import { Select } from '../../core/ui/ui.ts'
 import { get, panelGet, post } from '../../core/api/api.ts'
 import { confirmRemoval } from '../../core/ui/dialog.ts'
 import { pluginSettingsTab } from '../../core/nav.ts'
+import { MarketImport } from './MarketImport.tsx'
 import { formatMarketUpdatedAt } from './market-time.ts'
 
 function formatBytes(size: number) {
@@ -146,6 +147,17 @@ export function ScriptMarket({ st, toast, reload, go }) {
         {market?.ok && !scripts.length && <p>当前市场源还没有收录单文件脚本。</p>}
         {scripts.length > 0 && !visible.length && <p>没有匹配的脚本。</p>}
         <div className="ps-grid">
+          <MarketImport
+            kind="script"
+            toast={toast}
+            reload={reload}
+            onImported={(id) => setMarket((current) => current?.ok ? {
+              ...current,
+              scripts: current.scripts.map((item) => item.id === id
+                ? { ...item, installed: true, foreign: true } : item),
+            } : current)}
+            open={(id) => go(pluginSettingsTab(id, 'plugin', st))}
+          />
           {visible.map((item) => (
             <article key={item.id} className="ps-card">
               <div className="ps-ident">

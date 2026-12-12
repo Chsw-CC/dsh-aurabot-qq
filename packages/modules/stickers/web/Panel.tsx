@@ -110,16 +110,14 @@ function Stickers({ st, draft, setDraft, toast }) {
             <div className="ab-sticker-mode">{f.choices('stickers.collectWho', collectors)}</div>
           </Row>
         ) : null}
-        <Row label="每小时最多收">
+        <Row label="每小时最多收（张）">
           {f.num('stickers.maxPerHour', { min: 0 })}
-          <span className="ab-muted">张</span>
         </Row>
         <Row
-          label="表情库最多存"
+          label="表情库最多存（张）"
           hint="平台收藏表情有数量上限，满了就收不进去了。超过这个数会自动清掉最少用的偷来的表情（你自己加的不会动）"
         >
           {f.num('stickers.maxLibrary', { min: 20, max: 2000 })}
-          <span className="ab-muted">张</span>
         </Row>
         <Row
           label="收录时整理画面"
@@ -161,16 +159,16 @@ function Stickers({ st, draft, setDraft, toast }) {
       <Card
         title="贴表情"
         right={f.sw('stickers.react')}
-        desc="默认关闭。适配器支持回应时，机器人可能给消息贴一个表情。可用表情取决于平台和当前会话。"
+        desc="默认开启。QQ 仅支持群消息。主动概率为 0% 时仍可按指令贴表情。"
       >
         <Row
           label="主动贴表情的概率"
-          hint="默认 15%，和「表情包」那张卡里的自动配表情各算各的，互不影响；心情好会更频繁"
+          hint="默认 0%，与自动配表情独立。调高后，实际概率会随心情变化。"
         >
           <Range
             min={0}
             max={100}
-            value={pct(draft.stickers.reactChance ?? 0.15)}
+            value={pct(draft.stickers.reactChance ?? 0)}
             onChange={(v) => setDraft(setPath(draft, 'stickers.reactChance', v / 100))}
             fmt={(v) => v + '%'}
           />
@@ -180,7 +178,7 @@ function Stickers({ st, draft, setDraft, toast }) {
           hint="实际概率 = 拖拽条的值 × 心情系数（心情越高越爱贴；超过 100% 就是必贴）"
         >
           {(() => {
-            const base = Number(draft.stickers.reactChance ?? 0.15) || 0
+            const base = Number(draft.stickers.reactChance ?? 0) || 0
             return (
               <table className="sticker-probabilities">
                 <thead>

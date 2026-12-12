@@ -393,9 +393,9 @@ export function normalize(raw: RawConfig | null | undefined): AurabotConfig {
   c.stickers.limitTagged = bool(c.stickers.limitTagged, false)
   c.stickers.keywordExemption = bool(c.stickers.keywordExemption, false)
 
-  c.stickers.reactChance = num(c.stickers.reactChance ?? 0.15, 0.15, 0, 1)
+  c.stickers.reactChance = num(c.stickers.reactChance ?? 0, 0, 0, 1)
   c.stickers.reactMaxPerHour = num(c.stickers.reactMaxPerHour, 10, 0, BIG)
-  c.stickers.react = bool(c.stickers.react, false)
+  c.stickers.react = bool(c.stickers.react, true)
   Reflect.deleteProperty(c.stickers, 'faces')
   c.stickers.collectWho = ['owner', 'all', 'privateWhitelist'].includes(c.stickers.collectWho)
     ? c.stickers.collectWho

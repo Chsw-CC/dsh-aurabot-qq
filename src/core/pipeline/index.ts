@@ -427,11 +427,13 @@ export class Pipeline {
           index++
           continue
         }
-        if (
-          el.type === 'at' &&
-          el.attrs?.type !== 'all' &&
-          (!selfId || String(el.attrs?.id ?? '') === selfId)
-        ) {
+        if (el.type === 'quote' && !strippedAt) {
+          index++
+          continue
+        }
+        if (el.type === 'at') {
+          // content 可能已被展平为纯文本，不能再拿它匹配发给其他人的指令。
+          if (!selfId || el.attrs?.type === 'all' || String(el.attrs?.id ?? '') !== selfId) return ''
           strippedAt = true
           index++
           continue
@@ -445,7 +447,7 @@ export class Pipeline {
           .map((el) => String(el.attrs?.content ?? ''))
           .join('')
           .trimStart()
-        if (rest) return rest
+        return rest
       }
     }
     let raw = String(session.content ?? '').trimStart()
@@ -455,7 +457,7 @@ export class Pipeline {
       const attrs = match[1] || ''
       if (/\btype\s*=\s*["']all["']/i.test(attrs)) break
       const idMatch = attrs.match(/\bid\s*=\s*["']([^"']+)["']/i)
-      if (selfId && idMatch && idMatch[1] !== selfId) break
+      if (!selfId || !idMatch || idMatch[1] !== selfId) return ''
       raw = raw.slice(match[0].length).trimStart()
     }
     return raw

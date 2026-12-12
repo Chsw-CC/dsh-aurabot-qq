@@ -125,3 +125,33 @@ test('保留字面量指令名（含刻意带 / 的名称），并统一支持�
     ['ping', 'yes'],
   ])
 })
+
+test('同一条消息仅被开头点名的机器人匹配，其他账号仍收到普通消息', async () => {
+  const pipe = new Pipeline({ commandPrefixes: [null, '/'] })
+  const hits = [],
+    heard = []
+  pipe.command('将此群添加至白名单', (s) => hits.push(s.selfId), { authority: 5, module: 'demo' })
+  pipe.use((s, next) => {
+    heard.push(s.selfId)
+    return next()
+  })
+  for (const prefix of ['', '/']) {
+    const content = prefix + '将此群添加至白名单'
+    for (const selfId of ['a', 'b']) {
+      const msg = {
+        authority: 5,
+        selfId,
+        content,
+        elements: [
+          { type: 'text', attrs: { content: ' ' } },
+          { type: 'at', attrs: { id: 'a' } },
+          { type: 'text', attrs: { content: ' ' + content } },
+        ],
+      }
+      assert.equal(!!pipe.resolveSession(msg), selfId === 'a')
+      await pipe.dispatch(msg)
+    }
+  }
+  assert.deepEqual(hits, ['a', 'a'])
+  assert.deepEqual(heard, ['b', 'b'])
+})

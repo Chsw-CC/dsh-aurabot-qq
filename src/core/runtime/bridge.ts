@@ -162,6 +162,7 @@ export function createBridge({
     },
 
     send: async ({ target, text: body }: SendArgs = {}) => {
+      if (disposed || getConfig().enabled === false) return { ok: false, message: '机器人总开关已关闭' }
       const t = target ? resolveTarget(target) : ownerTarget()
       const why = canSend(t)
       if (why) return { ok: false, message: why }
@@ -172,6 +173,7 @@ export function createBridge({
     },
 
     think: async ({ prompt, to }: ThinkArgs = {}) => {
+      if (disposed || getConfig().enabled === false) return { ok: false, message: '机器人总开关已关闭' }
       if (!String(prompt || '').trim()) return { ok: false, message: 'prompt 不能空' }
       const dest = to ? resolveTarget(to) : ''
       if (to) {
@@ -198,6 +200,7 @@ export function createBridge({
     },
 
     call: async ({ module, method, args }: CallArgs = {}) => {
+      if (disposed || getConfig().enabled === false) return { ok: false, message: '机器人总开关已关闭' }
       const m = mods.use(String(module || ''))
       if (!m) return { ok: false, message: `模块「${module}」没在跑` }
       const fn = m[String(method || '')]
@@ -285,7 +288,7 @@ export function createBridge({
   function refresh() {
     if (disposed) return
     clearTools()
-    if (!getConfig().bridge.dshTools) return
+    if (getConfig().enabled === false || !getConfig().bridge.dshTools) return
     const tools = ctx.get?.('tools') as { register?: (tool: unknown) => () => void } | undefined
     if (!tools || typeof tools.register !== 'function') {
       log.warn('DSH 没有提供全局工具注册，联动工具挂不上')

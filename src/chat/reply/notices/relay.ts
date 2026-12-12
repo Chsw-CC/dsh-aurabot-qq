@@ -144,10 +144,13 @@ export function createNoticeRelay({
     return had
   }
 
-  function dispose() {
-    disposed = true
+  function clear() {
     take()
     seen.clear()
   }
-  return { announce, enabled, cancel, flush, dispose, pending: () => buf.size, seen }
+  function dispose() {
+    disposed = true
+    clear()
+  }
+  return { announce, enabled, cancel, flush, clear, dispose, pending: () => buf.size, seen }
 }

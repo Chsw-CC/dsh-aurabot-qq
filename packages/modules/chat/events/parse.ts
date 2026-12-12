@@ -202,7 +202,7 @@ export function parseInbound(
           out.files.push({
             name,
             size: Number(attrs.size ?? attrs.file_size) || 0,
-            id: String(attrs.id ?? attrs.file_id ?? ''),
+            id: String(attrs.id || attrs.fileId || attrs.file_id || ''),
             url: String(attrs.url || ''),
             hash: String(attrs.file_hash || ''),
             busid: Number(attrs.busid) || 0,

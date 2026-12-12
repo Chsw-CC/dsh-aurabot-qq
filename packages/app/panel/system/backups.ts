@@ -190,14 +190,14 @@ export function registerBackups({
 
   const alive = () => {
     try {
-      return !isUnloaded()
+      return getConfig().enabled !== false && !isUnloaded()
     } catch {
       return true
     }
   }
   const nextRemoteAt = () => {
     const r = getConfig().backup?.remote
-    if (!r?.enabled) return null
+    if (!r?.enabled || !alive()) return null
     const [hh, mm] = String(r.time || '03:30')
       .split(':')
       .map(Number)

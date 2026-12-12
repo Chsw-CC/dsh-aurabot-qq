@@ -14,6 +14,7 @@ interface CatalogOptions {
   routes: ReadonlyMap<string, { id: string }>
   userSeen: ReadonlyMap<string, unknown>
   installed: ReadonlyMap<string, UserModule>
+  panelRevision: (id: string) => number | undefined
   discover: () => UserModule[]
   isUserOn: () => boolean
   routesAtRoot: (id: string) => boolean
@@ -42,6 +43,7 @@ export function createModuleCatalog({
   routes,
   userSeen,
   installed,
+  panelRevision,
   discover,
   isUserOn,
   routesAtRoot,
@@ -103,6 +105,7 @@ export function createModuleCatalog({
           name: def.name || id,
           description: def.description || '',
           usage: def.usage || '',
+          configUnavailable: def.configUnavailable === true,
           configSections: def.configSections,
           version: def.version || '',
           kind: def.kind || 'plugin',
@@ -183,6 +186,7 @@ export function createModuleCatalog({
             ]),
           ),
 
+          ...(panelRevision(id) && {panelRevision: panelRevision(id)}),
           panel: Boolean(panelFile(id, rec || instanceRecs[0], u)),
 
           routesAtRoot: routesAtRoot(id),

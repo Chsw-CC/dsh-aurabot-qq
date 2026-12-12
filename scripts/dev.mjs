@@ -11,7 +11,7 @@ import {
 import { spawn } from 'node:child_process'
 import { join, dirname } from 'node:path'
 import { storageRoot } from '../src/core/store/version-root.ts'
-import { reloadLine } from '../src/core/support/log/dev-reload.ts'
+import { reloadLines } from '../src/core/support/log/dev-reload.ts'
 import { importPreviousV2 } from '../src/core/store/import-version.ts'
 import { fileURLToPath } from 'node:url'
 
@@ -104,9 +104,9 @@ try {
 
 let context
 try {
-  context = await watchClient(OUT_FILE, (files) => {
+  context = await watchClient(OUT_FILE, (files, duration) => {
     if (!files) return console.log('[dev] 前端首次构建完成')
-    console.log(reloadLine('前端重新打包', files.join(', ') || 'dist/client.js'))
+    console.log(reloadLines(`前端重新打包 (${duration} ms)`, files.length ? files : ['dist/client.js']))
   })
 } catch (error) {
   releaseLock()
@@ -126,27 +126,29 @@ function schedule() {
   clearTimeout(rebuildTimer)
   rebuildTimer = setTimeout(() => {
     // DSH 直接加载源码。上一轮 tsc 尚未结束时也要及时报告本次保存。
-    console.log(reloadLine('后端源码变更', [...pending].join(', ')))
+    console.log(reloadLines('后端源码变更', [...pending]))
     for (const file of pending) queued.add(file)
     pending.clear()
     rebuild()
-  }, 250)
+  }, 100)
   rebuildTimer.unref?.()
 }
 function rebuild() {
   if (building || !queued.size) return
-  const paths = [...queued].join(', ')
+  const paths = [...queued]
   queued.clear()
   building = true
+  const began = Date.now()
   const proc = spawn(
     process.execPath,
-    [join(ROOT, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', 'tsconfig.json'],
+    [join(ROOT, 'scripts', 'compile-dev.mjs')],
     { cwd: ROOT, stdio: 'inherit', windowsHide: true },
   )
   proc.on('error', (error) => console.error('[dev] 后端编译器启动失败：' + error.message))
   proc.once('close', (code) => {
     building = false
-    if (code !== 0) console.error(reloadLine('后端编译失败', paths, { failed: true }))
+    if (code !== 0) console.error(reloadLines('后端编译失败', paths, { failed: true }))
+    else console.log(reloadLines(`后端编译完成 (${Date.now() - began} ms)`, paths))
     rebuild()
   })
 }

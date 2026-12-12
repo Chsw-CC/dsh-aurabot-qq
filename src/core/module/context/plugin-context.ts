@@ -312,7 +312,11 @@ export function createPluginContext(
     if (services.get(name) !== provider) throw new Error('生成服务已经重新加载')
     return result
   }
-  const textModel = () => services?.get('llm') ?? extras.llm ?? services?.require('llm')
+  const textModel = () => {
+    lifetime.throwIfAborted()
+    api.assertActive?.()
+    return services?.get('llm') ?? extras.llm ?? services?.require('llm')
+  }
   value('llm', {
     get config() {
       return textModel().config

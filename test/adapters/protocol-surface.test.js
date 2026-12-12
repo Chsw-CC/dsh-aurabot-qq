@@ -279,3 +279,23 @@ test('placeholders from an independently loaded copy of the SDK are not capabili
   await assert.rejects(bot.deleteMessage('r', 'm'), { code: 'UNSUPPORTED_API' })
   assert.equal(errors.length, 1)
 })
+
+test('OneBot 资料点赞投递独立 like 事件，群表情回应和发给别人的赞不触发', async () => {
+  const { platformNotice } = await import('../../src/core/pipeline/notice.ts')
+  const payload = {
+    post_type: 'notice',
+    notice_type: 'notify',
+    sub_type: 'profile_like',
+    self_id: 12345,
+    operator_id: 34567,
+    times: 2,
+  }
+  const ev = oneBotNotice(payload, 9)
+  const row = platformNotice(ev.type, ev, { id: 'one', platform: 'qq', selfId: '12345' })
+  assert.equal(row.event, 'like')
+  assert.equal(row.type, 'private')
+  assert.equal(row.userId, '34567')
+  assert.equal(row.data.targetId, '12345')
+  assert.equal(oneBotNotice({ ...payload, target_id: 88888 }, 10), undefined)
+  assert.equal(oneBotNotice({ ...payload, notice_type: 'group_msg_emoji_like' }, 11), undefined)
+})

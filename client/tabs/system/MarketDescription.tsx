@@ -1,0 +1,86 @@
+import MarkdownIt from 'markdown-it'
+import React, { useMemo } from '../../core/ui/react.ts'
+
+const markdown = new MarkdownIt({ html: false })
+const characters = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter() : null
+const limit = 80
+
+function webUrl(value: string) {
+  try {
+    const url = new URL(value)
+    if (['https:', 'http:'].includes(url.protocol) && !url.username && !url.password)
+      return url.href
+  } catch {}
+  return ''
+}
+
+function description(source: string) {
+  const tokens = markdown.parseInline(source.slice(0, 8192).trim(), {})[0].children || []
+  let remaining = limit
+  const shorten = (value: string) => {
+    let result = ''
+    for (const part of characters ? characters.segment(value) : value) {
+      if (remaining-- === 0) return result + '…'
+      result += typeof part === 'string' ? part : part.segment
+    }
+    return result
+  }
+  // 市场清单由第三方提供。只重建允许的行内元素，不把原始 HTML 或属性传给浏览器。
+  let cursor = 0
+  function inline() {
+    const nodes = []
+    while (cursor < tokens.length && remaining >= 0) {
+      const key = cursor
+      const token = tokens[cursor++]
+      if (token.nesting === -1) break
+      if (token.type === 'image') {
+        const src = webUrl(token.attrGet('src'))
+        if (!src.startsWith('https:')) {
+          nodes.push(shorten(token.content))
+        } else if (remaining-- === 0) {
+          nodes.push('…')
+        } else {
+          nodes.push(
+            <img
+              key={key}
+              src={src}
+              alt={token.content}
+              loading="lazy"
+              referrerPolicy="no-referrer"
+            />,
+          )
+        }
+      } else if (token.type === 'link_open') {
+        const href = webUrl(token.attrGet('href'))
+        const start = remaining
+        const children = inline()
+        if (href && start > 0 && remaining < start) {
+          nodes.push(
+            <a key={key} href={href} target="_blank" rel="noopener noreferrer">
+              {children}
+            </a>,
+          )
+        } else nodes.push(...children)
+      } else if (token.nesting === 1) {
+        const Tag = token.tag
+        const children = inline()
+        if (['strong', 'em', 's'].includes(Tag)) nodes.push(<Tag key={key}>{children}</Tag>)
+        else nodes.push(...children)
+      } else if (token.type === 'code_inline') {
+        nodes.push(<code key={key}>{shorten(token.content)}</code>)
+      } else {
+        nodes.push(shorten(token.content || (token.type.endsWith('break') ? ' ' : '')))
+      }
+    }
+    return nodes
+  }
+  return (
+    <p className="ab-desc ab-market-summary" style={{ margin: '8px 0' }}>
+      {inline()}
+    </p>
+  )
+}
+
+export function MarketDescription({ source }: { source: string }) {
+  return useMemo(() => description(source), [source])
+}

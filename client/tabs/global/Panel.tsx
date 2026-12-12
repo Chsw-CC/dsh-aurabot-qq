@@ -297,7 +297,7 @@ function MaintenanceActions({ toast }) {
       <ResetData toast={toast} disabled={!!locked} />
       <Card
         title="回退到 V1 版本"
-        desc="如果升级后无法正常使用，可重新安装 V1.3.2。保留两个版本各自的数据，V2 新增的记忆和设置不会同步到 V1。"
+        desc="如果升级后无法正常使用，可安装 V1 最新正式版。保留两个版本各自的数据，V2 新增的记忆和设置不会同步到 V1。"
       >
         {task?.busy ? (
           <RollbackProgress task={task} />
@@ -314,7 +314,7 @@ function MaintenanceActions({ toast }) {
                 <label className="ab-flex">
                   <input type="checkbox" checked={verified} disabled={submitting}
                     onChange={(e) => setVerified(e.target.checked)} />
-                  我已了解数据范围，确认安装 V1.3.2
+                  我已了解数据范围，确认安装 V1 最新正式版
                 </label>
                 <div className="ab-flex">
                   <Btn kind="ghost" disabled={submitting} onClick={() => {
@@ -496,7 +496,6 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
             inputMode="numeric"
             onChange={(e) => setDraft(setPath(draft, 'notice.windowSec', e.target.value))}
           />
-          <span className="ab-muted">{' 秒'}</span>
         </Row>
         <Row
           label="在聊天里批准"
@@ -506,7 +505,6 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
         </Row>
         <Row label="等多久算超时（秒）" hint="在聊天里等你回复的时长，默认 300（5 分钟）。">
           {f.num('approvalTimeoutSec', { min: 30, max: 1800 })}
-          <span className="ab-muted">{' 秒'}</span>
         </Row>
       </Card>
       <Card title="任务执行">

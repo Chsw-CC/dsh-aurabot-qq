@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises'
 import { ownerRoom, primaryOwner } from '../../../../src/core/config/owners.ts'
 import { createNoticeRelay } from '../../../../src/chat/reply/notices/relay.ts'
 
@@ -68,7 +69,7 @@ export function registerNoticeHandling({ ctx, getConfig, log, hub, approvalRelay
     windowMs: (Number(getConfig().notice?.windowSec) || 8) * 1000,
     log,
   })
-  async function notifyApproval(session, event) {
+  async function notifyApproval(session, event, signal?: AbortSignal) {
     try {
       if (!getConfig().enabled) return
       const d = event.data || {}
@@ -76,7 +77,7 @@ export function registerNoticeHandling({ ctx, getConfig, log, hub, approvalRelay
       if (!id) return
 
       if (approvalRelay?.handles(session?.id)) {
-        await new Promise((r) => setTimeout(r, 1500))
+        await delay(1500, undefined, { signal })
         if (approvalRelay.askedRecently()) return
       }
       let title = ''
@@ -97,7 +98,7 @@ export function registerNoticeHandling({ ctx, getConfig, log, hub, approvalRelay
         `审批上报：${d.toolName || '?'}（会话 ${String(session?.id || '').slice(-8) || '?'}）→ ${queued ? '已入队' : relay.enabled('approval', session?.id) ? '重复/已在队列' : '被开关挡掉'}`,
       )
     } catch (error) {
-      log.debug?.('审批通知失败：', error.message)
+      if (!signal?.aborted) log.debug?.('审批通知失败：', error.message)
     }
   }
 

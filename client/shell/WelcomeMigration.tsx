@@ -168,7 +168,7 @@ export function WelcomeMigration({ visible, next, refresh }) {
         : clearing
           ? '确认清除 V1 数据'
           : rolling
-            ? '回退到 V1.3.2'
+            ? '回退到 V1 最新正式版'
             : '发现 V1 数据'
   return (
     <dialog
@@ -307,9 +307,9 @@ export function WelcomeMigration({ visible, next, refresh }) {
             ) : (
               <>
                 <p>
-                  保留两个版本的数据。通过 GitHub 镜像下载并校验 V1.3.2，安装后自动重载插件并打开 V1 概览。
+                  保留两个版本的数据。通过 GitHub 镜像下载并校验最新 V1 正式版，安装后自动重载插件并打开 V1 概览。
                 </p>
-                {watching ? <RollbackProgress task={rollback} /> : <code>{preview.v1Spec}</code>}
+                {watching ? <RollbackProgress task={rollback} /> : null}
                 <label>
                   <input
                     type="checkbox"

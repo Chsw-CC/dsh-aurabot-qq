@@ -7,6 +7,7 @@ const resourceEvents = new Set([
   'guild-request',
   'friend-request',
   'friend-added',
+  'like',
   'guild-member-added',
   'guild-member-updated',
   'guild-member-removed',

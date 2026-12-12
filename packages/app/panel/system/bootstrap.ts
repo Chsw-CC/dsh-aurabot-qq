@@ -1,4 +1,3 @@
-import { sandboxAdapterId } from '../../../../src/core/bot/sandbox.ts'
 import { panelSecret } from './secret-field.ts'
 import { registeredThemes } from '../../../../src/core/config/plugin-themes.ts'
 import { cpus, freemem, totalmem } from 'node:os'
@@ -32,7 +31,7 @@ export function connectionRows(
   }>,
 ) {
   return rows.map((row) => {
-    const active = (enabled || row.instance === sandboxAdapterId) && row.adapterEnabled !== false
+    const active = enabled && row.adapterEnabled !== false
     return {
       ...(row.appId && { appId: row.appId }),
       ...(row.nickname && { nickname: row.nickname }),

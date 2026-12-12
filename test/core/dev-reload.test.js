@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { stripVTControlCharacters } from 'node:util'
-import { changedInputs, colorReloadLine, reloadLine } from '../../src/core/support/log/dev-reload.ts'
+import { changedInputs, colorReloadLine, reloadLine, reloadLines } from '../../src/core/support/log/dev-reload.ts'
 
 test('开发终端用本地时间，红色仅标记 hmr 和路径，日志文件保留纯文本', () => {
   const now = new Date(2026, 0, 2, 3, 4, 5)
@@ -13,6 +13,20 @@ test('开发终端用本地时间，红色仅标记 hmr 和路径，日志文件
   assert.equal(stripVTControlCharacters(output), line)
   assert.equal(colorReloadLine('[dev] 其他输出'), '[dev] 其他输出')
   assert.match(reloadLine('插件热重载失败', 'bad\nname.ts', { failed: true }), /\[E\].*bad\?name.ts$/)
+})
+
+test('批量 HMR 每行只显示一个文件，逐行保留时间、耗时和红色路径', () => {
+  const now = new Date(2026, 0, 2, 3, 4, 5)
+  const paths = ['client\\页面, 组件.tsx', 'client\\样式.css']
+  for (const failed of [false, true]) {
+    const action = failed ? '前端编译失败' : '前端重新打包 (624 ms)'
+    const lines = reloadLines(action, paths, { now, failed }).split('\n')
+    assert.equal(lines.length, 2)
+    lines.forEach((line, i) => {
+      assert.equal(line, reloadLine(action, paths[i], { now, failed }))
+      assert.ok(colorReloadLine(line).endsWith('\x1b[91m' + paths[i].replaceAll('\\', '/') + '\x1b[0m'))
+    })
+  }
 })
 
 test('一批变更列出新增、修改和删除的文件，忽略未变文件', () => {

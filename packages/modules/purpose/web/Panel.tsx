@@ -162,42 +162,40 @@ export function SpeakUp({ st, draft, setDraft, toast }) {
                 }}
               />
             </Row>
-            <Row label="多久没聊才找你">
+            <Row label="多久没聊才找你（分钟）">
               {f.num('speakUp.idleMinutes', { min: 0, max: 1440 })}
-              <span className="ab-muted">分钟</span>
             </Row>
-            <Row label="两次之间隔" hint="在这个范围里随机">
+            <Row label="两次之间隔（分钟）" hint="在这个范围里随机">
               <span className="ab-quantity">
-                {f.num('speakUp.minIntervalMinutes', { min: 5 })}分钟
+                {f.num('speakUp.minIntervalMinutes', { min: 5 })}
               </span>
               至
               <span className="ab-quantity">
-                {f.num('speakUp.maxIntervalMinutes', { min: 5 })}分钟
+                {f.num('speakUp.maxIntervalMinutes', { min: 5 })}
               </span>
             </Row>
             <Row
-              label="每天最多"
+              label="每天最多（次）"
               hint="每位联系人单独计算尝试次数，填 0 表示不限。有些天会跳过寒暄。"
             >
               {f.num('speakUp.maxPerDay', { min: 0, max: 20 })}
-              <span className="ab-muted">次</span>
             </Row>
             <Row
-              label="允许联系的时段"
+              label="允许联系的时段（小时）"
               hint="24 点表示午夜。起止相同表示全天都可以联系。小闹钟按约定时间触发。"
             >
               <span className="ab-quantity">
-                {f.num('speakUp.awakeFrom', { min: 0, max: 23 })}点
+                {f.num('speakUp.awakeFrom', { min: 0, max: 23 })}
               </span>
               至
-              <span className="ab-quantity">{f.num('speakUp.awakeTo', { min: 1, max: 24 })}点</span>
+              <span className="ab-quantity">{f.num('speakUp.awakeTo', { min: 1, max: 24 })}</span>
             </Row>
           </Card>
         )}
         {target && (
           <Card title="话题选择" collapsible defaultOpen={false}>
-            <Row label="启动后等待" hint="首次安排主动私聊前的等待时间。">
-              {f.num('speakUp.initialDelayMinutes', { min: 1, max: 720 })}分钟
+            <Row label="启动后等待（分钟）" hint="首次安排主动私聊前的等待时间。">
+              {f.num('speakUp.initialDelayMinutes', { min: 1, max: 720 })}
             </Row>
             <Row label="最少素材数">{f.num('speakUp.minMaterials', { min: 0, max: 20 })}</Row>
             <Row label="候选话题数">{f.num('speakUp.maxCandidates', { min: 3, max: 10 })}</Row>
@@ -234,9 +232,8 @@ export function SpeakUp({ st, draft, setDraft, toast }) {
             >
               {f.sw('speakUp.nudge')}
             </Row>
-            <Row label="最多保留" hint="每类各自的待办上限，最多 10 条">
+            <Row label="最多保留（条）" hint="每类各自的待办上限，最多 10 条">
               {f.num('speakUp.reminderLimit', { min: 1, max: 10 })}
-              <span className="ab-muted">条</span>
             </Row>
             {more('更多设置', [
               <Row

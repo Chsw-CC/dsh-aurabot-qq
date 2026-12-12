@@ -19,7 +19,7 @@ export function apply(ctx: PluginContext) {
       config: {
         model: modelPreferences(
           ctx.dataDir('chat-models.json'),
-          () => listHostModels(ctx.harness),
+          () => ctx.signal.aborted ? Promise.resolve([]) : listHostModels(ctx.harness),
           () => ctx.scope.isActive,
           (target, choice, effort) => {
             if (!effortId(effort)) throw Error('思考强度无效')
@@ -29,7 +29,11 @@ export function apply(ctx: PluginContext) {
           },
         ),
       },
-      ask: (options) => askModel(ctx.harness, { cfg: ctx.root.config, ...options }),
+      ask: (options) => askModel(ctx.harness, {
+        cfg: ctx.root.config,
+        ...options,
+        signal: ctx.signal,
+      }),
       log: ctx.logger,
     }),
   )

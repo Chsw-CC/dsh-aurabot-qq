@@ -7,7 +7,7 @@ export function trackDependencies(
   live: ReadonlyMap<string, ModuleRecord>,
   errors: Map<string, ModuleError>,
   stop: (key: string, options: { quiet: boolean }) => unknown,
-  sync: () => Promise<void>,
+  sync: (ids: Set<string>) => Promise<void>,
   report: (error: unknown) => void,
 ) {
   let scheduled = false
@@ -32,7 +32,8 @@ export function trackDependencies(
     scheduled = true
     queueMicrotask(() => {
       scheduled = false
-      if ([...errors.keys()].some(ready)) void sync().catch(report)
+      const ids = new Set([...errors.keys()].filter(ready).map((key) => key.split('@')[0]))
+      if (ids.size) void sync(ids).catch(report)
     })
   })
   return { ready, off }

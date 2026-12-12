@@ -474,9 +474,11 @@ export function createSongStudio({
   }
 
   function watchDownload(dir) {
+    signal.throwIfAborted()
     let last = { at: Date.now(), bytes: dirSize(dir) }
     const base = last.bytes
 
+    // 下载进程可能延迟退出，关闸时立即停止扫描目录。
     const t = setInterval(() => {
       const bytes = dirSize(dir)
       const now = Date.now()
@@ -485,7 +487,12 @@ export function createSongStudio({
       last = { at: now, bytes }
     }, 4000)
     t.unref?.()
-    return () => clearInterval(t)
+    const stop = () => {
+      clearInterval(t)
+      signal.removeEventListener('abort', stop)
+    }
+    signal.addEventListener('abort', stop, { once: true })
+    return stop
   }
 
   const pyEnv = () => {

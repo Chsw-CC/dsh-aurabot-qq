@@ -46,18 +46,25 @@ function setup(
   return { hub, cfg, logs, reacts: () => calls }
 }
 
-const msg = { chatId: 'private:1#qq/adapter-onebot', messageId: '1001' }
+const msg = { kind: 'group', chatId: 'group:1#qq/adapter-onebot', messageId: '1001' }
 
 test('默认配置不主动贴表情（升级不改变现有用户的行为）', async (t) => {
   const s = setup(t)
-  assert.equal(s.cfg.stickers.react, false)
+  assert.equal(s.cfg.stickers.react, true)
   await s.hub.maybeReact(msg)
   assert.equal(s.reacts().length, 0)
 })
 
-test('概率也不从 autoChance 取值，默认是独立的 0.15', async (t) => {
+test('概率也不从 autoChance 取值，默认是独立的 0%', async (t) => {
   const s = setup(t, { stickers: { enabled: true, autoChance: 0.35 } })
-  assert.equal(s.cfg.stickers.reactChance, 0.15)
+  assert.equal(s.cfg.stickers.reactChance, 0)
+})
+
+test('QQ 私聊不会主动贴表情，显式关闭也会保留', async (t) => {
+  const s = setup(t, ON)
+  await s.hub.maybeReact({ ...msg, kind: 'private', chatId: 'private:1#qq/adapter-onebot' })
+  assert.equal(s.reacts().length, 0)
+  assert.equal(normalize({ stickers: { react: false } }).stickers.react, false)
 })
 
 test('打开开关后按自己的概率贴一次', async (t) => {

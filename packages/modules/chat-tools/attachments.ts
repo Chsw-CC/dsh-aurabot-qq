@@ -20,12 +20,23 @@ async function attachmentBytes(ctx, bot, chat, file, limit) {
     const source = ctx.get?.('voice-source/' + JSON.stringify([bot.platform, bot.id]))
     return source?.open(el)?.read() ?? readAudio(url, dataDir('media'))
   }
+  const download = async (url: string) => {
+    if (!/^https?:\/\//i.test(url)) throw Error('附件缺少下载地址')
+    return (
+      (await bot.readAsset?.(url, limit)) ??
+      fetchImage(url, { maxBytes: limit, allowLocal: false, allowLanFile: false })
+    )
+  }
   const url = await fileUrl(bot, chat, file)
-  if (!/^https?:\/\//i.test(url)) throw Error('附件来源不受支持')
-  return (
-    (await bot.readAsset?.(url, limit)) ??
-    fetchImage(url, { maxBytes: limit, allowLocal: false, allowLanFile: false })
-  )
+  try {
+    return await download(url)
+  } catch (error) {
+    if (!file.id || !file.url || url !== file.url || typeof bot.getFileUrl !== 'function')
+      throw error
+    const fresh = await fileUrl(bot, chat, { ...file, url: '' })
+    if (!fresh || fresh === url) throw error
+    return download(fresh)
+  }
 }
 
 async function clipAudio(ctx, bytes, seconds) {
@@ -129,10 +140,12 @@ export function attachmentTools(ctx, { bot, hub, chat, target, session, environm
         if (file.size > limit) return { ok: false, message: '附件过大' }
         let dir: string | undefined
         let keep = false
+        let stage = file.kind === 'voice' ? '读取语音' : '获取附件下载地址或下载文件'
         try {
           const bytes = await attachmentBytes(ctx, bot, chat, file, limit)
           if (!bytes?.length || bytes.length > limit || !valid())
             return { ok: false, message: '附件无效、过大或会话已变更' }
+          stage = '写入工作区副本'
           const root = workspaceDirOf(cfg)
           await mkdir(root, { recursive: true })
           dir = await mkdtemp(join(await realpath(root), 'attachment-'))
@@ -145,6 +158,7 @@ export function attachmentTools(ctx, { bot, hub, chat, target, session, environm
           let output = join(dir, elevated && !file.kind ? '原始-' + title : 'input.bin')
           await writeFile(output, bytes, { flag: 'wx', mode: 0o600 })
           if (seconds || file.kind === 'voice') {
+            stage = '解码或裁剪音频'
             const wav = await clipAudio(ctx, bytes, seconds || 600)
             label = '语音' + (seconds ? '-前' + seconds + '秒' : '') + '.wav'
             output = join(dir, label)
@@ -152,6 +166,7 @@ export function attachmentTools(ctx, { bot, hub, chat, target, session, environm
           }
           if (!valid() || workspaceDirOf(ctx.root.config) !== root)
             return { ok: false, message: '会话或工作区已变化' }
+          stage = '发回文件'
           if (send && !(await hub.sendFile(chat.chatId, output, label)))
             return { ok: false, message: '文件未能发送' }
           keep = elevated
@@ -160,12 +175,16 @@ export function attachmentTools(ctx, { bot, hub, chat, target, session, environm
             message: (send ? '已发回当前聊天。' : '') + (elevated ? '工作区副本：' + output : ''),
             ...(elevated ? { path: output } : {}),
           }
-        } catch {
-          return {
-            ok: false,
-            message:
-              '附件处理失败，请检查文件是否有效、下载链接是否过期，音频处理还需可用的解码器。',
-          }
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : ''
+          const detail = reason === '附件缺少下载地址' ? '，请重新上传原文件' : ''
+          ctx.logger?.warn?.(
+            '工作区附件处理失败',
+            stage,
+            bot.platform,
+            error instanceof Error ? error.name : 'Error',
+          )
+          return { ok: false, message: stage + '失败' + detail + '。' }
         } finally {
           if (dir && !keep) await rm(dir, { recursive: true, force: true })
         }

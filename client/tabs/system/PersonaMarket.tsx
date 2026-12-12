@@ -5,9 +5,10 @@ import {
   normalizeReferenceImages,
   parsePersonaFrontMatter,
 } from '../../../src/persona/frontmatter.ts'
+import { MarketImport } from './MarketImport.tsx'
 import { formatMarketUpdatedAt } from './market-time.ts'
 
-export function PersonaMarket({ toast, reload }) {
+export function PersonaMarket({ toast, reload, go }) {
   const [market, setMarket] = useState(null)
   const [preview, setPreview] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -59,7 +60,7 @@ export function PersonaMarket({ toast, reload }) {
     }
   }
   const term = search.trim().toLowerCase()
-  const cards = market?.cards || []
+  const cards = (market?.cards || []).filter((card) => card.id !== 'dafeiyu')
   const updatedAtLabel = formatMarketUpdatedAt(market?.generatedAt)
   const visible = cards.filter(
     (card) =>
@@ -109,9 +110,19 @@ export function PersonaMarket({ toast, reload }) {
         {updatedAtLabel && <p className="ps-updated">此数据最后更新于 {updatedAtLabel}</p>}
         {!market && <p>正在读取人格市场…</p>}
         {market && !market.ok && <p role="alert">{market.message}</p>}
-        {market?.ok && !market.cards.length && <p>当前市场源还没有收录人格。</p>}
-        {market?.cards?.length > 0 && !visible.length && <p>没有匹配的人格。</p>}
+        {market?.ok && !cards.length && <p>当前市场源还没有收录人格。</p>}
+        {cards.length > 0 && !visible.length && <p>没有匹配的人格。</p>}
         <div className="ps-grid">
+          <MarketImport
+            kind="persona"
+            toast={toast}
+            reload={reload}
+            onImported={(id) => setMarket((current) => current?.ok ? {
+              ...current,
+              cards: current.cards.map((card) => card.id === id ? { ...card, installed: true } : card),
+            } : current)}
+            open={() => go('character')}
+          />
           {visible.map((card) => (
             <article key={card.id} className="ps-card">
               <div className="ps-ident">

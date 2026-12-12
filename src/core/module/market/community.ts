@@ -1,8 +1,10 @@
 import { dataDir } from '../../store/index.ts'
 import { storageBase } from '../../store/version-root.ts'
+import { parse } from 'acorn'
 import { createHash, randomUUID } from 'node:crypto'
 import {
   existsSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -591,6 +593,65 @@ export function createCommunity({
     return { script, raw: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes) }
   }
 
+  const importScript = (filename: string, raw: string) =>
+    exclusive(async () => {
+      // 只校验模块语法与入口，实际导入由用户在配置页开启。
+      let program
+      try {
+        program = parse(raw, { ecmaVersion: 'latest', sourceType: 'module' })
+      } catch (error) {
+        const line = error.loc?.line
+        throw Error(line ? '脚本语法错误，请检查第 ' + line + ' 行' : '脚本语法错误')
+      }
+      const hasApply = program.body.some((node) => {
+        if (node.type !== 'ExportNamedDeclaration') return false
+        const decl = node.declaration
+        if (decl?.type === 'FunctionDeclaration') return decl.id?.name === 'apply'
+        if (decl?.type === 'VariableDeclaration')
+          return decl.declarations.some(({ id }) => id.type === 'Identifier' && id.name === 'apply')
+        return node.specifiers.some(({ exported }) =>
+          exported.type === 'Identifier' && exported.name === 'apply')
+      })
+      if (!hasApply) throw Error('请选择 AuraBot 单文件脚本，文件需要具名导出 apply 函数')
+      const slug = filename.replace(/\.m?js$/i, '').toLowerCase()
+        .replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)
+      const id = SCRIPT_ID_RE.test(slug) && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9]|constructor)$/.test(slug)
+        ? slug : 'script-' + createHash('sha256').update(raw).digest('hex').slice(0, 12)
+      directory(userDir())
+      if (mods.status().some((entry) => entry.id === id) || existsSync(idDir(id)) ||
+          existingSingleScriptFile(id) || readScriptsMeta()[id])
+        throw Error('本机已有同名插件或脚本「' + id + '」，请重命名后再导入')
+      const target = join(userDir(), id + '.js')
+      const tmp = join(userDir(), '.import-' + randomUUID() + '.tmp')
+      const cfg = getConfig()
+      const previous = cfg.modules[id]
+      let placed = false
+      try {
+        // 文件可被目录监听器发现前，必须先持久化停用状态。
+        setConfig({ ...cfg, modules: { ...cfg.modules, [id]: { enabled: false } } })
+        if (getConfig().modules[id]?.enabled !== false) throw Error('无法保存脚本停用状态')
+        writeFileSync(tmp, raw, { flag: 'wx' })
+        linkSync(tmp, target)
+        placed = true
+        await mods.sync()
+        const module = mods.status().find((entry) => entry.id === id)
+        if (!module || module.error || module.enabled)
+          throw Error(module?.error || '未能以停用状态导入脚本')
+      } catch (error) {
+        if (placed) rmSync(target, { force: true })
+        const current = getConfig()
+        const modules = { ...current.modules }
+        if (previous) modules[id] = previous
+        else delete modules[id]
+        setConfig({ ...current, modules })
+        await mods.sync()
+        throw error
+      } finally {
+        rmSync(tmp, { force: true })
+      }
+      return { ok: true, id, message: '已导入脚本「' + id + '」，请检查配置后手动启用' }
+    })
+
   const installScript = (id: string, digest = '') =>
     exclusive(async () => {
       if (!SCRIPT_ID_RE.test(id)) throw Error('脚本 ID 无效')
@@ -707,6 +768,7 @@ export function createCommunity({
     personaFile,
     listMarketScriptsInfo,
     scriptFile,
+    importScript,
     installScript,
     removeScript,
     httpTransport: transport,
