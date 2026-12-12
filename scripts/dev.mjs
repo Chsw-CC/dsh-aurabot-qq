@@ -125,7 +125,7 @@ let rebuildTimer = null
 function schedule() {
   clearTimeout(rebuildTimer)
   rebuildTimer = setTimeout(() => {
-    // DSH 直接加载源码。上一轮 tsc 尚未结束时也要及时报告本次保存。
+
     console.log(reloadLines('后端源码变更', [...pending]))
     for (const file of pending) queued.add(file)
     pending.clear()

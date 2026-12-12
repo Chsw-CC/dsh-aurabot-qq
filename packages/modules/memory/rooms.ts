@@ -39,7 +39,7 @@ export function roomMemory(
     })
     return db
   })
-  // room 包含平台和机器人账号。旧表中的 persona 仅记录写入来源。
+
   const scope = ({ room, user }: Where) => ({ room, user })
   async function recall(w: Where, query: string, limit: number) {
     if (closed || !enabled() || limit <= 0) return []

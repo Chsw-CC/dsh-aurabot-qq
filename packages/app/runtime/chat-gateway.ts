@@ -126,8 +126,7 @@ export function createChatGateway({
           )
         )
           return false
-        // OneBot also publishes chat-notice for plugins. The standard deletion
-        // event below owns the single model input and quote invalidation.
+
         if (notice.action === 'recall') return
         enqueue(() => engines().hubFor(bot)?.onNotice(notice))
       }

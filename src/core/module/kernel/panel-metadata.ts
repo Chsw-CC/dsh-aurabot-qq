@@ -5,8 +5,6 @@ import { parse, type Expression } from 'acorn'
 import { isSchema, Schema, schemaToSettings } from '../../config/shape/schema.ts'
 import type { ModuleDef, UserModule } from '../loader.ts'
 
-// 旧安装包和单文件脚本没有预生成表单。只解释静态数据和宿主的声明式 Schema，
-// 不 import 入口、不跟随依赖、不执行插件函数。无法完整识别的表单交给启用时加载。
 const factories = new Set([
   'object',
   'array',
@@ -179,7 +177,7 @@ export function panelMetadata(source: UserModule): ModuleDef {
       } else def.configUnavailable = true
     }
   } catch {
-    // 入口缺失、语法不支持时仍可使用清单和独立前端。
+
   }
   return def
 }

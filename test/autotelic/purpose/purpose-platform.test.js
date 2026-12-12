@@ -89,7 +89,7 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
         reminderFns.push(fn)
       },
     },
-    setInterval() {},
+    scheduler: { every() {} },
     tool: (factory) => {
       tools = factory
     },

@@ -390,8 +390,7 @@ export function createTurnSubmission({
     refreshTools?.(key)
     if (chat.kind === 'group') applyGroupGate(key, turnSendersAllOwner(sessionId, st))
     outputSources.set(chat.chatId, sources)
-    // A turn superseded during preparation never received its notices. A newly
-    // appended snapshot remains available to the next turn, including its latest events.
+
     if (happened && noticesFor.get(chat.chatId) === happened) noticesFor.delete(chat.chatId)
     if (steer) {
       log.info(`${chat.chatId}：她还在忙，这句直接插进当前这一轮（steer）`)

@@ -60,7 +60,7 @@ async function setup(t, { connect = false, safeMode = false } = {}) {
   writeFileSync(
     join(root, 'config.json'),
     JSON.stringify({
-      enabled: connect,
+      enabled: true,
       setupDone: true,
       safeMode,
       owners: [{ platform: 'qq', botId: 'adapter-onebot', userId: String(OWNER) }],
@@ -79,7 +79,7 @@ async function setup(t, { connect = false, safeMode = false } = {}) {
         ...Object.fromEntries(
           ['persona-memory', 'observer-one', 'observer-two'].map((id) => [id, { enabled: true }]),
         ),
-        'adapter-onebot': { enabled: true, instanceBotIds: ['adapter-onebot'] },
+        'adapter-onebot': { enabled: connect, instanceBotIds: ['adapter-onebot'] },
         bili: { enabled: false },
       },
       memory: { enabled: true, auto: false },

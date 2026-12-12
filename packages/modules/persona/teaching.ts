@@ -64,8 +64,7 @@ export function createPersonaTeaching(ctx: PluginContext) {
     async function record(): Promise<TeachingResult> {
       const globalBefore = readPersonaSupplement(personaId)
       const groupBefore = target.type === 'group' ? readPersonaSupplement(personaId, target) : ''
-      // Only this sender's own words can authorize the operation. Other speakers in the
-      // main conversation cannot supply rule text by passing it as a tool argument.
+
       const raw = await ctx.ask({
         system: instruction,
         model: selfId ? ctx.llm.config.model.get(target, selfId) : undefined,

@@ -138,7 +138,7 @@ export function oneBotNotice(payload: unknown, sn: number) {
         message,
       }
   }
-  // 资料卡点赞与群消息的表情回应是不同的通知。
+
   if (
     event.post_type === 'notice' &&
     ((event.notice_type === 'notify' &&

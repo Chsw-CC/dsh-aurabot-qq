@@ -7,7 +7,7 @@ export function registerAvatarRoutes({ http, ROOT, log }) {
   const { route, send, readBody } = http
 
   const AVATAR = () => dataDir('avatar.img')
-  // 回退切换磁盘上的插件目录时，仍在运行的 V2 需要继续提供默认头像。
+
   const file = [join(ROOT, 'data', 'assets', 'dafeiyu.jpg'), join(ROOT, 'assets', 'dafeiyu.jpg')].find(p => existsSync(p))
   const portrait = file && readFileSync(file)
   const avatarInfo = () => {

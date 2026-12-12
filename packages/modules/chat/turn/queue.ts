@@ -53,9 +53,6 @@ export function createTurnQueue({
   const { groupRefs, groupEngagedRun, groupInterjects, groupMusts } = groups
   const activeBatches = new WeakMap<object, any>()
 
-  // Two scenes may reach the same model session in separate submissions. Record the
-  // overlap on both batches while both exist. These identities can restrict tools
-  // but must never become reply recipients or sources for an authorized teaching.
   function groupAuthorization(batch, chatId) {
     if (!batch.sceneScope) return {}
     const pendingBatch = pending.get(chatId)
@@ -175,7 +172,7 @@ export function createTurnQueue({
       count: 0,
     }
     if (unsubmittedPrivate) {
-      // The harness never saw this input. Preserve arrival order when restarting preparation.
+
       p.texts.unshift(...unsubmittedPrivate.texts)
       p.queryTexts.unshift(...unsubmittedPrivate.queryTexts)
       p.images = [...unsubmittedPrivate.images, ...p.images].slice(0, mediaLimits(getConfig().media).maxImages)
@@ -187,8 +184,7 @@ export function createTurnQueue({
       p.count += unsubmittedPrivate.count
     }
     if (interruptedGroup) {
-      // Once the harness has received a turn it may already have used tools or
-      // sent a bubble. Keep its pictures as context without replaying its request.
+
       p.budgetCharged ||= interruptedGroup.budgetCharged
       p.previousImages = interruptedGroup.previousImages
       if (submitted) {
@@ -236,7 +232,7 @@ export function createTurnQueue({
     p.wantVoice = p.wantVoice || wantVoice
     if (head && head !== p) {
       if (!existing) {
-        // Background opportunities can wait for the next batch while this room is busy.
+
         if (mode === 'interject' && head.following?.length >= 4) return
         head.following ??= []
         head.following.push(p)
@@ -328,7 +324,7 @@ export function createTurnQueue({
   function scheduleGroup(chatId, head, flushReady = false) {
     clearTimeout(head.timer)
     let batch = head
-    // A separate thread with a shorter deadline need not wait for another person to finish typing.
+
     if (!head.chat.replyTo && head.following?.length) {
       const batches = [head, ...head.following]
       batch = batches.reduce((first, next) => (next.readyAt < first.readyAt ? next : first))
@@ -556,7 +552,7 @@ export function createTurnQueue({
         content = p.retryContent
           ? [...p.retryContent, ...(gp.freshCount ? freshContent : [])]
           : freshContent
-        // Backoff retains the complete input, including any earlier images.
+
         if (p.previousImages?.length && !p.retryContent) {
           const used = content.filter((block) => block.type === 'image').length
           const images = p.previousImages.slice(

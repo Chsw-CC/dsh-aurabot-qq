@@ -67,12 +67,14 @@ test('总闸：冷启动不执行插件代码，停机回收定时调用、中�
     const before = [probe.ticks, probe.calls, probe.starts, probe.imports]
     assert.ok(app.modules.status().every((m) => !m.running))
     assert.equal(app.modules.services.get('llm'), null)
+    assert.equal(app.modules.tasks().length, 0)
     assert.equal(app.modules.commands().length, 0)
     assert.equal(fake.variables.size, 0)
     assert.equal(fake.ctx.globalTools.size, 0)
     assert.equal((await app.bridge.ops.think({ prompt: 'test' })).ok, false)
     assert.equal((await app.bridge.ops.call({ module: 'meter', method: 'test' })).ok, false)
     assert.equal(app.bots.list().length, 0)
+    assert.equal((await call('/logs/behavior', {question: '为什么跳过群聊'})).code, 'DISABLED')
     assert.equal((await call('/model/ping', {})).code, 'DISABLED')
     assert.equal((await call('/debug/say', { text: 'test' })).code, 'DISABLED')
     assert.equal((await call('/panel/bootstrap')).controls.enabled, false)
@@ -87,6 +89,10 @@ test('总闸：冷启动不执行插件代码，停机回收定时调用、中�
   await toggle(true)
   assert.ok(fake.ctx.globalTools.size > 0)
   await until(() => probe.calls > 0)
+  assert.ok(app.modules.tasks().some(t=>t.owner==='meter'))
+  assert.ok((await call('/logs/tasks')).tasks.some(t => t.owner === 'meter'))
+  const absent = await call('/logs/behavior', {question: 'zzabsentzzabsent'})
+  assert.deepEqual(absent.lines, [])
   const old = probe.generate
   const llm = app.modules.services.get('llm')
   const pending = assert.rejects(llm.generate({ system: 'hold', text: 'wait' }), { name: 'AbortError' })
@@ -105,7 +111,7 @@ test('总闸：冷启动不执行插件代码，停机回收定时调用、中�
   await toggle(false)
   assert.equal(probe.stops, 2)
   await idle()
-  // 同一事件循环内撤回开机，尚未执行的启动任务也必须失效。
+
   for (const enabled of [true, false, true, false]) {
     app.setConfig({ ...app.getConfig(), enabled })
   }

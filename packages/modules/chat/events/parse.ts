@@ -2,7 +2,8 @@ import type { MessageQuote } from '../../../../src/types/core/session.ts'
 import type { Element } from '../../../../src/types/core/element.ts'
 import { roomKey } from '../../../../src/core/bot/room.ts'
 import { textElements } from '../format/prompt-message.ts'
-import { h, toText } from '../../../../src/core/message/element/element.ts'
+import { h } from 'aurabot'
+import { toText } from '../../../../src/core/message/element/element.ts'
 
 export interface InboundInput {
   bot: { platform: string; id: string; selfId: string }

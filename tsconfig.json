@@ -2,6 +2,7 @@
   "compilerOptions": {
     "target": "ES2024",
     "module": "NodeNext",
+    "paths": { "aurabot": ["./packages/sdk/aurabot.d.ts"] },
     "moduleResolution": "NodeNext",
     "allowImportingTsExtensions": true,
     "rewriteRelativeImportExtensions": true,

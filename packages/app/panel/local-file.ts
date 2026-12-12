@@ -1,4 +1,3 @@
-// 本地导入只接收文件内容。浏览器的文件名不能用作服务器路径。
 export async function readLocalFile(req, readRaw, extension: RegExp) {
   if (
     req.method !== 'POST' ||
@@ -6,7 +5,7 @@ export async function readLocalFile(req, readRaw, extension: RegExp) {
   )
     throw Error('请使用 POST JSON 请求')
   const max = 256 * 1024
-  // JSON 字符串中的转义符可能将单字节字符扩展为六个字节。
+
   const bytes = await readRaw(req, 6 * max + 4096)
   let data
   try {

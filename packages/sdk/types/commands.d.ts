@@ -52,7 +52,7 @@ export interface ToolSourceMessage {
 }
 
 export interface ToolContext {
-  /** 当前回合发起者。工具执行前读取，避免使用上一轮的身份。 */
+
   readonly actors?: () => string[]
   readonly sourceMessage?: (id: string) => ToolSourceMessage | undefined
   readonly session?: {
@@ -60,7 +60,7 @@ export interface ToolContext {
     readonly messageId?: string
     readonly userId?: string
     readonly platformTurn?: boolean
-    /** 按本轮真实消息 ID 取来源，回合已结束、被取代或消息不属于本轮时返回 undefined。 */
+
     readonly sourceMessage?: ToolContext['sourceMessage']
   }
   sessionId: string
@@ -71,7 +71,7 @@ export interface ToolContext {
 }
 
 export interface ToolSpec {
-  /** 在默认加载策略下，即使插件声明了概览也常驻。仍受会话权限限制。 */
+
   always?: boolean
   outputSchema?: Record<string, unknown>
   name: string

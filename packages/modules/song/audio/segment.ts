@@ -41,5 +41,3 @@ export const clipFade = (length) => {
     fadeOut = Math.min(3, length / 4)
   return `afade=t=in:d=${fadeIn},afade=t=out:st=${Math.max(0, length - fadeOut)}:d=${fadeOut}`
 }
-
-/** 可选尾参数：开始=60 时长=30；不写参数时完全沿用旧歌名/变调解析。 */

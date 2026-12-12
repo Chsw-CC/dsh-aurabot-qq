@@ -62,6 +62,7 @@ import {
 import type { ModuleDef, ModuleRecord, ModuleError, UserModule } from '../loader.ts'
 
 export * from './util.ts'
+import { createScheduler } from './scheduler.ts'
 import { createApi } from './api.ts'
 import {
   canRunWithSettings,
@@ -218,7 +219,7 @@ export function createModules({
   ])
   const externalAdapter = (def?: { id?: string; kind?: string }) =>
     def?.kind === 'adapter' && def.id !== sandboxAdapterId
-  // 总闸只改变运行资格。保留每个插件和实例的配置，重新开启时按原配置恢复。
+
   const paused = () => getConfig().enabled === false || !isRunning()
   const modCfg = (id: string) => {
     const builtin = builtinDefs.get(id)
@@ -413,7 +414,9 @@ export function createModules({
       } catch {}
     }
   }
+  const scheduler = createScheduler()
   const apiOf = createApi({
+    scheduler,
     logger,
     core,
     chatLog,
@@ -558,8 +561,7 @@ export function createModules({
     if (draining.has(key)) {
       const revision = revisions.get(key)
       await drain(key)
-      if (disposed || !isEnabled(id) || revisions.get(key) !== revision)
-        return null
+      if (disposed || !isEnabled(id) || revisions.get(key) !== revision) return null
       if (source === 'user' && !isUserOn()) return null
       if (instance && !instancesOf(id).some((item) => item.id === instance && item.enabled))
         return null
@@ -636,8 +638,21 @@ export function createModules({
         llm: core.llm,
         tts: core.tts,
         sessionFilter:
-          source === 'user' && !builtinDefs.has(id) && def.filter !== false
-            ? (session) => matchesPluginFilter(getConfig().pluginFilters?.[id], session)
+          source === 'user' && def.kind !== 'adapter'
+            ? (session) => {
+                const platforms = def.platforms
+                if (
+                  platforms?.length &&
+                  !platforms.includes('*') &&
+                  !platforms.includes(session.platform ?? session.bot?.platform)
+                )
+                  return false
+                return (
+                  builtinDefs.has(id) ||
+                  def.filter === false ||
+                  matchesPluginFilter(getConfig().pluginFilters?.[id], session)
+                )
+              }
             : undefined,
         startAdapter:
           core.adapters &&
@@ -912,7 +927,6 @@ export function createModules({
     )
   }
 
-  // 先验证入口、依赖和各实例配置。只有通过后才释放旧注册，失败时用旧定义重建。
   async function replaceSource(u, seen, records: ModuleRecord[]) {
     const id = u.id
     const began = Date.now()
@@ -1004,7 +1018,6 @@ export function createModules({
   async function syncPass(selection: Set<string> | null) {
     const discovered = selection ? [...installed.values()] : scanUser()
     if (!selection) {
-      // 写到一半的清单不能把仍在运行的开发插件当成已卸载。
       for (const [id, source] of installed) {
         if (
           source.localDevelopment &&
@@ -1136,7 +1149,6 @@ export function createModules({
       if (disposed) return
       const current = userSeen.get(id)
       if (devDir && current && current !== seen && (revisions.get(id) || 0) === revision) {
-        // 手动同步和延迟到达的 watch 事件可能交错。只报告两个加载版本间确实变化的文件。
         const files = new Map<string, string>()
         importer.stamp(u, files)
         current.files = files
@@ -1175,7 +1187,7 @@ export function createModules({
       }
       await syncInstances(id, users)
     }
-    // 同批独立插件可并行。服务和显式依赖仍按注册顺序处理。
+
     const parallel: string[] = []
     for (const id of ids) {
       const def = live.get(id)?.def
@@ -1273,7 +1285,7 @@ export function createModules({
       watching?.close()
       watching = undefined
       if (globalThis.aurabot?.modules === publicHandle) delete globalThis.aurabot
-      // 先释放消费者，最后释放它们依赖的服务。停机时不再广播模块停用事件。
+
       for (const key of [...live.keys()].reverse()) stop(key, { quiet: true })
       userSeen.clear()
       instanceSeen.clear()
@@ -1322,7 +1334,7 @@ export function createModules({
           }
           restart.clear()
           await syncPass(batch)
-          // 停用或删除的实例没有下一次 start 来等待清理，保存回执也要等资源归还。
+
           await Promise.all(
             [...draining.keys()].filter((key) => !batch || batch.has(key.split('@')[0])).map(drain),
           )
@@ -1752,6 +1764,7 @@ export function createModules({
     dispose,
     shutdown,
     status,
+    tasks: scheduler.list,
     create: createPlugin,
     remove: removeModule,
     promptFor,

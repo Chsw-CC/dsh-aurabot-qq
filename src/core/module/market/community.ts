@@ -1,3 +1,4 @@
+import { pluginVersions } from '../../runtime/releases.ts'
 import { dataDir } from '../../store/index.ts'
 import { storageBase } from '../../store/version-root.ts'
 import { parse } from 'acorn'
@@ -294,7 +295,20 @@ export function createCommunity({
     }
   }
 
-  const install = (id: string, _options?: { confirmReplace?: boolean }) =>
+  async function versions(id: string) {
+    const index = await loadIndex(false)
+    const entry = index.entries.find((e) => e.id === id)
+    if (!entry) throw Error('插件不在市场中')
+    const rows = await pluginVersions(entry)
+    return [
+      ...(blocked(index, entry) ? [] : [entry.version]),
+      ...rows.map((r) => r.version),
+    ].filter((v) => !index.revoked?.some((r) => r.id === id && r.versions.includes(v)))
+  }
+  const install = (
+    id: string,
+    _options?: { confirmReplace?: boolean; version?: string; from?: string },
+  ) =>
     exclusive(async () => {
       const scoped = id.startsWith('@')
       if (!ID_RE.test(scoped ? id.slice(1) : id) || !id.includes('/'))
@@ -306,6 +320,26 @@ export function createCommunity({
         scoped ? (e.packageName || pluginPackage(e.id)) === id : e.id === id,
       )
       if (!entry) throw new Error('社区库里没有「' + id + '」')
+      if (_options?.from !== undefined && readSource(entry.id)?.version !== _options.from)
+        throw Error('本地版本已变化，请刷新后确认')
+      if (_options?.version && _options.version !== entry.version) {
+        if (!readSource(entry.id) || catalogUrl === LOCAL_REGISTRY)
+          throw Error('仅支持已安装的在线市场插件切换版本')
+        const found = (await pluginVersions(entry)).find((p) => p.version === _options.version)
+        if (!found) throw Error('目标发行包缺失或无法验证')
+        return installEntry(
+          index,
+          {
+            ...entry,
+            api: API_VERSION,
+            requires: [],
+            minPluginVersion: '0.0.0',
+            version: found.version,
+            artifact: found,
+          },
+          catalogUrl,
+        )
+      }
       return installEntry(index, entry, catalogUrl)
     })
 
@@ -338,6 +372,13 @@ export function createCommunity({
       const { manifest, error } = readManifest(stage)
       if (!manifest || error) throw new Error(error || '发行包清单无效')
       const pkg = JSON.parse(readFileSync(join(stage, 'package.json'), 'utf8'))
+      const incompatible = blocked(index, {
+        ...entry,
+        api: manifest.api,
+        minPluginVersion: manifest.minPluginVersion || '0.0.0',
+        requires: manifest.requires,
+      })
+      if (incompatible) throw Error(incompatible)
       if (manifest.version !== entry.version)
         throw new Error(
           `市场索引标注 ${entry.name}@${entry.version}，下载包内为 ${pkg.name}@${manifest.version}。请等待市场重新同步后再试。`,
@@ -537,10 +578,8 @@ export function createCommunity({
       const foreign = Boolean((fileOnDisk || folderExists) && !managed)
       const update = Boolean(
         managed &&
-          (record.sha256 !== entry.sha256 ||
-            (entry.version &&
-              record.version &&
-              compareVersions(entry.version, record.version) > 0)),
+        (record.sha256 !== entry.sha256 ||
+          (entry.version && record.version && compareVersions(entry.version, record.version) > 0)),
       )
       return {
         ...entry,
@@ -595,7 +634,6 @@ export function createCommunity({
 
   const importScript = (filename: string, raw: string) =>
     exclusive(async () => {
-      // 只校验模块语法与入口，实际导入由用户在配置页开启。
       let program
       try {
         program = parse(raw, { ecmaVersion: 'latest', sourceType: 'module' })
@@ -609,17 +647,28 @@ export function createCommunity({
         if (decl?.type === 'FunctionDeclaration') return decl.id?.name === 'apply'
         if (decl?.type === 'VariableDeclaration')
           return decl.declarations.some(({ id }) => id.type === 'Identifier' && id.name === 'apply')
-        return node.specifiers.some(({ exported }) =>
-          exported.type === 'Identifier' && exported.name === 'apply')
+        return node.specifiers.some(
+          ({ exported }) => exported.type === 'Identifier' && exported.name === 'apply',
+        )
       })
       if (!hasApply) throw Error('请选择 AuraBot 单文件脚本，文件需要具名导出 apply 函数')
-      const slug = filename.replace(/\.m?js$/i, '').toLowerCase()
-        .replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)
-      const id = SCRIPT_ID_RE.test(slug) && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9]|constructor)$/.test(slug)
-        ? slug : 'script-' + createHash('sha256').update(raw).digest('hex').slice(0, 12)
+      const slug = filename
+        .replace(/\.m?js$/i, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9-]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 40)
+      const id =
+        SCRIPT_ID_RE.test(slug) && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9]|constructor)$/.test(slug)
+          ? slug
+          : 'script-' + createHash('sha256').update(raw).digest('hex').slice(0, 12)
       directory(userDir())
-      if (mods.status().some((entry) => entry.id === id) || existsSync(idDir(id)) ||
-          existingSingleScriptFile(id) || readScriptsMeta()[id])
+      if (
+        mods.status().some((entry) => entry.id === id) ||
+        existsSync(idDir(id)) ||
+        existingSingleScriptFile(id) ||
+        readScriptsMeta()[id]
+      )
         throw Error('本机已有同名插件或脚本「' + id + '」，请重命名后再导入')
       const target = join(userDir(), id + '.js')
       const tmp = join(userDir(), '.import-' + randomUUID() + '.tmp')
@@ -627,7 +676,6 @@ export function createCommunity({
       const previous = cfg.modules[id]
       let placed = false
       try {
-        // 文件可被目录监听器发现前，必须先持久化停用状态。
         setConfig({ ...cfg, modules: { ...cfg.modules, [id]: { enabled: false } } })
         if (getConfig().modules[id]?.enabled !== false) throw Error('无法保存脚本停用状态')
         writeFileSync(tmp, raw, { flag: 'wx' })
@@ -762,6 +810,7 @@ export function createCommunity({
     registryUrl: registry,
     list,
     install,
+    versions,
     updateMany,
     remove,
     source: readSource,

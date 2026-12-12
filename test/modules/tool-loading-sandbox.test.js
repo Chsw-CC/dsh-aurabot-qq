@@ -106,7 +106,7 @@ test('沙盒收发消息，批量加载后同一轮即可调用，后续会话�
   const app = host.apply(fake.ctx)
   await app.ready
   assert.ok(!Object.hasOwn(app.getConfig(), 'toolLoading'))
-  // The host migrates the initial data layout on startup. Edit the live copy.
+
   pluginRoot = app.modules.dir()
   assert.ok(pluginRoot.startsWith(root) && existsSync(join(pluginRoot, 'alpha', 'index.mjs')))
   if (all) {
@@ -146,6 +146,21 @@ test('沙盒收发消息，批量加载后同一轮即可调用，后续会话�
     await wait(async () => (await state()).messages.some(m =>
       m.direction === 'out' && m.content.includes('第' + n + '次')))
     return traces[n - 1]
+  }
+  if (all) {
+    const options = await app.modules.schemaOptions('subscriptions.destinations', {})
+    assert.ok(options.length, '订阅中心应识别沙盒群白名单')
+    const entry = options.find(r => r.label.includes('sandbox-1'))
+    assert.ok(entry, JSON.stringify(options))
+    const [platform, botId, , type, id] = JSON.parse(entry.value)
+    const router = app.modules.services.require('subscriptions')
+    const notice = {source: {platform, botId, type, id}, key: 'sandbox-test', content: '沙盒路由回执'}
+    const deliver = () => router.publish('shangxueink/steam-friend-status', notice)
+    const delivered = await deliver()
+    assert.ok(delivered.ok)
+    assert.equal(delivered.receipts.length, 1)
+    assert.equal((await deliver()).receipts.length, 0)
+    await wait(async () => (await state()).messages.some(m => m.direction === 'out' && m.content.includes(notice.content)))
   }
   const first = await send('批量查询')
   assert.ok(first.names.includes(loader))

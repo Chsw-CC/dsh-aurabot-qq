@@ -1,3 +1,5 @@
+import { lifecycle } from './runtime/lifecycle.ts'
+import { registerBehavior } from './panel/system/behavior.ts'
 import { migrateSessionTitles } from '../modules/chat/session/ownership.ts'
 import { botAccountKey } from '../../src/core/bot/account-key.ts'
 import { createOwnerPairing } from '../../src/core/bot/owner-pairing.ts'
@@ -203,10 +205,9 @@ function startAuraBot(ctx) {
   let backup: ReturnType<typeof registerBackups> | undefined
 
   const getConfig = () => cfg
-  // WebUI 和配置保留在宿主生命周期内。业务监听、计时器和插件只属于本次开启。
-  const effects: Array<() => unknown> = []
-  const onRunning = (start: () => unknown, _label?: string) => effects.push(start)
-  const cleanups: Array<() => void> = []
+
+  const servicesRuntime = lifecycle((message, error) => log.warn(message, String(error)))
+  const onRunning = servicesRuntime.register
   let runtime: AbortController | undefined
   let switchRevision = 0
   let unloaded = false
@@ -256,14 +257,16 @@ function startAuraBot(ctx) {
         const revision = ++switchRevision
         const enabling = cfg.enabled
         const stopped = enabling ? null : stopRuntime()
-        pluginConfigApplied = pluginConfigApplied.then(async () => {
-          if (stopped) await stopped
-          if (unloaded) return
-          if (!enabling) await mods.sync()
-          else if (revision === switchRevision && cfg.enabled) await startRuntime()
-        }).catch((error) => {
-          log.warn('切换机器人总开关失败', error.message)
-        })
+        pluginConfigApplied = pluginConfigApplied
+          .then(async () => {
+            if (stopped) await stopped
+            if (unloaded) return
+            if (!enabling) await mods.sync()
+            else if (revision === switchRevision && cfg.enabled) await startRuntime()
+          })
+          .catch((error) => {
+            log.warn('切换机器人总开关失败', error.message)
+          })
       }
       return cfg
     }
@@ -274,8 +277,9 @@ function startAuraBot(ctx) {
     )
       bridge.refresh()
     const globalChange = before.safeMode !== cfg.safeMode
-    const moduleChanges = [...new Set([...Object.keys(before.modules), ...Object.keys(cfg.modules)])]
-      .filter(id => JSON.stringify(before.modules[id]) !== JSON.stringify(cfg.modules[id]))
+    const moduleChanges = [
+      ...new Set([...Object.keys(before.modules), ...Object.keys(cfg.modules)]),
+    ].filter((id) => JSON.stringify(before.modules[id]) !== JSON.stringify(cfg.modules[id]))
     if (mods && (globalChange || moduleChanges.length)) mods.stopDisabled()
     if (mods && JSON.stringify(before.local) !== JSON.stringify(cfg.local)) refreshLocalServices()
     mods?.emit('config', cfg, before)
@@ -287,14 +291,17 @@ function startAuraBot(ctx) {
       pluginConfigApplied = pluginConfigApplied
         .then(async () => {
           if (!current || current.signal.aborted) return
-          // 启停与配置同时保存时，新实例已经使用最新配置，不要再启动一次。
-          const started = moduleChanges.filter(id => before.modules[id]?.enabled !== true && nextModules[id]?.enabled === true)
-          const prior = {...before.ext}
+
+          const started = moduleChanges.filter(
+            (id) => before.modules[id]?.enabled !== true && nextModules[id]?.enabled === true,
+          )
+          const prior = { ...before.ext }
           if (seededPlugin) prior[seededPlugin] = after[seededPlugin]
           for (const id of started) prior[id] = after[id]
           await mods.reloadOnConfigChange(prior, after)
           if (globalChange) await mods.sync()
           else if (moduleChanges.length) await mods.syncSelected(moduleChanges)
+          if (!current.signal.aborted && cfg.enabled) hub?.remountAll()
         })
         .catch((error) => {
           log.warn('刷新插件配置失败', error.message)
@@ -524,7 +531,10 @@ function startAuraBot(ctx) {
       log.warn('迁移会话标题失败：' + error.message),
     )
   })
-  const contextUsage = createContextUsage(() => mods.registeredNames(), id => mods.toolCounts(id))
+  const contextUsage = createContextUsage(
+    () => mods.registeredNames(),
+    (id) => mods.toolCounts(id),
+  )
   onRunning(() =>
     ctx.on(
       'llm/stream',
@@ -619,7 +629,8 @@ function startAuraBot(ctx) {
       session.authority >= 4 &&
       directory.authority({ platform: session.platform, botId: session.bot.id }, session) >= 4,
     tools: (where, options) => mods.chatTools(where, true, options),
-    generate: (prompt, turn) => generate({ ...prompt, module: 'chat', turn, observeChat: contextUsage.observe }),
+    generate: (prompt, turn) =>
+      generate({ ...prompt, module: 'chat', turn, observeChat: contextUsage.observe }),
   })
   mods = createModules({
     ctx,
@@ -858,12 +869,13 @@ function startAuraBot(ctx) {
     const current = new AbortController()
     runtime = current
     modsReady = false
-    for (const start of effects) {
-      const off = start()
-      if (typeof off === 'function') cleanups.push(() => off())
+    try {
+      servicesRuntime.start()
+      await mods.boot()
+    } catch (error) {
+      await stopRuntime()
+      throw error
     }
-    backup?.scheduleRemoteBackup()
-    await mods.boot()
     if (current.signal.aborted) return
     modsReady = true
     wirePolicySources()
@@ -876,31 +888,27 @@ function startAuraBot(ctx) {
   function releaseEffects() {
     runtime?.abort()
     runtime = undefined
-    for (const off of cleanups.splice(0).reverse()) {
-      try {
-        off()
-      } catch (error) {
-        log.warn('清理运行资源失败', error.message)
-      }
-    }
+    return servicesRuntime.stop()
   }
-
+  onRunning(() => {
+    backup?.scheduleRemoteBackup()
+    return () => backup?.dispose()
+  }, '远程备份')
+  onRunning(() => () => qqScans.dispose(), 'QQ 登录')
+  onRunning(() => () => biliScans.dispose(), 'B站登录')
+  onRunning(() => () => notRainMeow.dispose(), 'NotRainMeow')
+  onRunning(() => () => stopNotRainMeowDaemon(), 'NotRainMeow 守护进程')
+  onRunning(() => () => noticeRelay.clear(), '推送通知')
+  onRunning(() => () => dangerGuard.clear(), '指令确认')
+  onRunning(() => () => approvalRelay.clear(), '审批')
   function stopRuntime() {
-    releaseEffects()
+    const released = releaseEffects()
     mods.stopDisabled()
     hub.dispose()
     bridge.refresh()
-    backup?.dispose()
-    qqScans.dispose()
-    biliScans.dispose()
-    notRainMeow.dispose()
-    stopNotRainMeowDaemon()
-    noticeRelay.clear()
-    dangerGuard.clear()
-    approvalRelay.clear()
     modelCache = null
     modsReady = true
-    return Promise.allSettled([adapterRegistry.stopAll(), autotelicAudit.dispose()])
+    return Promise.allSettled([released, adapterRegistry.stopAll(), autotelicAudit.dispose()])
   }
 
   const {
@@ -945,12 +953,7 @@ function startAuraBot(ctx) {
   ctx.effect(
     () => () => {
       unloaded = true
-      releaseEffects()
-      qqScans.dispose()
-      biliScans.dispose()
-      notRainMeow.dispose()
-      stopNotRainMeowDaemon()
-      backup?.dispose()
+      const released = releaseEffects()
       noticeRelay.dispose()
       dangerGuard?.dispose()
       approvalRelay?.dispose()
@@ -960,7 +963,7 @@ function startAuraBot(ctx) {
       hub.dispose()
       const usageClosed = closeUsage()
       bridge.dispose()
-      return Promise.all([usageClosed, mods.shutdown()])
+      return Promise.all([released, usageClosed, mods.shutdown()])
     },
     'aurabot: 收尾',
   )
@@ -1101,7 +1104,11 @@ function startAuraBot(ctx) {
   route('/usage', async (req) => {
     const { range, from, to } = query(req)
     try {
-      return { ok: true, ...(await usageReport({ range, from, to })), latestContext: contextUsage.latest() }
+      return {
+        ok: true,
+        ...(await usageReport({ range, from, to })),
+        latestContext: contextUsage.latest(),
+      }
     } catch (error) {
       return {
         ok: false,
@@ -1177,6 +1184,7 @@ function startAuraBot(ctx) {
     log,
   })
   registerOutboundPolicyRoutes({ http, getConfig, setConfig, outbound, log })
+  registerBehavior({ http, logger, mods, generate })
   registerPermissionRoutes({
     http,
     logger,

@@ -57,10 +57,12 @@ export function apply(ctx, config) {
       const canRecall = () => Boolean(hub && receivesGroupMemory(ctx.root.config, chat.chatId))
       const self = bot.selfId
       const sharedRow = (row) => {
+        const persona = hub?.personaOf?.(sessionId || '') || ctx.root.config.persona?.current
         if (
           !canRecall() ||
           !self ||
           row.selfId !== self ||
+          (row.personaId && row.personaId !== persona) ||
           bot.selfId !== self ||
           row.forgottenAt ||
           row.kind === 'seen'

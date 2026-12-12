@@ -54,7 +54,7 @@ export function followUpStatus(
   now = Date.now(),
 ) {
   if (!topic) return
-  // A shared question ending or the word “结果” is not evidence of a shared event.
+
   const subjectWords = (text: string) =>
     tokenSet(text.replace(/想知道|怎么样|怎么了|结果|顺利|情况|近况|感受|有没有|还好吗/g, ' '))
   const words = subjectWords(topic)
@@ -91,13 +91,11 @@ export function followUpStatus(
 
 type SocialLine = { at?: number; role: string; text: string }
 
-// Remove only a standalone salutation or a clearly delimited opener. “早上好像”
-// and “早知道” are ordinary sentences, and quotes may contain someone else's words.
 const greeting =
   /^\s*(?:主人[，,、～~ ]*)?(?:(?:早上好|早安|早[呀啊哇喵])(?:[呀啊喵哦哇啦]*)(?=$|[～~！!，,。. …\s])|早(?=[～~！!。. …\s]*$))[～~！!，,。. …\s]*/u
 function withoutGreeting(input: string): string {
   let rest = input
-  // Preserve message framing and rich content in every subsequent bubble.
+
   while (rest) {
     const frame = /^(\s*<message>)([\s\S]*?)(<\/message>)/i.exec(rest)
     const body = frame?.[2] ?? rest

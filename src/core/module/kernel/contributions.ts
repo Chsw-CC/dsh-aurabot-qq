@@ -178,7 +178,7 @@ export function createContributions(
           try {
             active = declared()
           } catch {
-            // A broken dynamic declaration must not discard the rest of the request statistics.
+
           }
         }
         for (const name of active || []) names.add(withAuraToolPrefix(name))

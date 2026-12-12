@@ -91,8 +91,6 @@
   border-radius: 50%;
   border: 2.5px solid var(--surface, var(--ab-card));
 }
-
-/* 添加机器人向导第 4 步：固定高度的机器人状态与信息展示卡片 */
 .ab-connect-status-card {
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr) auto;

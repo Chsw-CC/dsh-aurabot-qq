@@ -25,7 +25,7 @@ function description(source: string) {
     }
     return result
   }
-  // 市场清单由第三方提供。只重建允许的行内元素，不把原始 HTML 或属性传给浏览器。
+
   let cursor = 0
   function inline() {
     const nodes = []

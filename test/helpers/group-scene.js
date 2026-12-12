@@ -1,6 +1,5 @@
 import { createGroupScenes } from '../../src/chat/policy/rules/group-scene.ts'
 
-// Construct an actual routing decision for policy tests. Only the receipt is optional.
 export function groupScene(message = {}, previousBotTargets) {
   const scenes = createGroupScenes()
   if (previousBotTargets) {

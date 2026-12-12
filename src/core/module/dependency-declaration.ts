@@ -1,6 +1,5 @@
-export type Dependencies =
-  | readonly string[]
-  | Record<string, { required: boolean } | readonly string[]>
+import type { Dependencies } from '../../../packages/sdk/types/context.js'
+export type { Dependencies }
 
 export function dependencyEntries(deps: Dependencies = {}): [string, { required: boolean }][] {
   if (Array.isArray(deps)) return deps.map((name) => [name, { required: true }])

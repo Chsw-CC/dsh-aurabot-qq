@@ -18,11 +18,8 @@ export interface RoomTimeline {
   record(target: Target, selfId: string, persona: string, line: ConversationLine): Promise<boolean>
 }
 
-export interface MemoryWhere {
-  room: string
-  persona: string
-  user: string
-}
+import type { MemoryWhere, PersonaService } from '../../../packages/sdk/types/chat.js'
+export type { MemoryWhere, PersonaService }
 
 export interface RoomMemory {
   recall(
@@ -32,8 +29,4 @@ export interface RoomMemory {
   ): Promise<{ id: string; text: string; changed: number }[]>
   remember(where: MemoryWhere, text: string): Promise<{ ok: boolean; id: string }>
   tools(where: MemoryWhere): TurnTool[]
-}
-
-export interface PersonaService {
-  current(target?: Target): { id: string; name: string; body: string }
 }

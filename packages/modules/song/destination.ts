@@ -1,3 +1,4 @@
+import { h } from 'aurabot'
 import { isSandboxAccount } from '../../../src/core/config/owners.ts'
 import { open } from 'node:fs/promises'
 import { extname } from 'node:path'
@@ -28,12 +29,12 @@ export function destination(ctx, target: Target, permitted: () => boolean): Song
   const current = () =>
     Boolean(
       self &&
-        bot.status === 'online' &&
-        bot.selfId === self &&
-        ctx.bots.get(target.botId, target.platform) === bot &&
-        bot.supports('voice', target.type) &&
-        (ctx.root.config.enabled || isSandboxAccount(target.platform, target.botId)) &&
-        permitted(),
+      bot.status === 'online' &&
+      bot.selfId === self &&
+      ctx.bots.get(target.botId, target.platform) === bot &&
+      bot.supports('voice', target.type) &&
+      (ctx.root.config.enabled || isSandboxAccount(target.platform, target.botId)) &&
+      permitted(),
     )
   if (!current()) return null
   const send = (content) =>
@@ -56,7 +57,7 @@ export function destination(ctx, target: Target, permitted: () => boolean): Song
         const bytes = await fd.readFile()
         if (!current()) return false
         return ctx.text.sent(
-          await send(ctx.h.voice('data:' + mime + ';base64,' + bytes.toString('base64'))),
+          await send(h.voice('data:' + mime + ';base64,' + bytes.toString('base64'))),
         )
       } finally {
         await fd.close()

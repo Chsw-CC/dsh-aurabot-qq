@@ -174,7 +174,6 @@ export function personaHeader(raw: string) {
   return headerPattern.exec(raw.replace(/^\uFEFF/, ''))
 }
 
-// 只在写回 Markdown 时复制未管理的原文，不把自定义键解析成人格属性。
 function preservedLines(sourceHeader: string): string[] {
   const header = personaHeader(sourceHeader)
   if (!header) return []

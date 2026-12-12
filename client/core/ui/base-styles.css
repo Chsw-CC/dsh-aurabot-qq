@@ -16,7 +16,6 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-deep:#9cc4f5;--ab-sea:#6
 .ab-hero .ab-sub{color:var(--ab-sub);margin-top:2px}
 .ab-hero-main{flex:1;min-width:0;position:relative;z-index:1}
 .ab-hero-side{display:flex;flex-direction:column;gap:8px;align-items:flex-end;position:relative;z-index:1}
-/* 首屏外壳骨架：bootstrap 返回前内容区只画中性占位（不闪、不做视觉改版） */
 .ab-skel{border-radius:10px;background:linear-gradient(90deg,var(--ab-card-2),var(--ab-foam),var(--ab-card-2));background-size:200% 100%;animation:ab-skel 1.4s ease-in-out infinite;min-height:14px}
 @keyframes ab-skel{0%{background-position:200% 0}100%{background-position:-200% 0}}
 .ab-boot-note{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:14px 18px;border:1px solid var(--ab-line);border-radius:14px;background:var(--ab-card)}
@@ -79,8 +78,6 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-deep:#9cc4f5;--ab-sea:#6
 .ab-card{background:var(--ab-card);border:1px solid var(--ab-line);border-radius:14px;padding:16px 18px}
 .ab-card h3{margin:0 0 4px;font-size:14px;font-weight:620;display:flex;align-items:center;gap:8px}
 .ab-card .ab-desc{color:var(--ab-sub);font-size:12.5px;margin:0 0 12px}
-/* 「关于」页：三张通栏大卡 + 两张可折叠门帘 */
-/* 核心开发者：上头像、下名字，竖排居中。头像拉不到时露出首字母，不留破图 */
 .ab-devs{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin-top:16px}
 .ab-dev{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:18px 12px 14px;border:1px solid var(--ab-line);border-radius:14px;background:var(--ab-card-2);min-width:0}
 .ab-dev .av{position:relative;width:64px;height:64px;border-radius:50%;overflow:hidden;flex:none;display:flex;align-items:center;justify-content:center;background:var(--ab-foam);border:1px solid var(--ab-line-2);font-weight:650;font-size:22px;color:var(--ab-deep)}
@@ -88,7 +85,6 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-deep:#9cc4f5;--ab-sea:#6
 .ab-dev .who{min-width:0;width:100%}
 .ab-dev .nm{display:block;font-weight:600;font-size:13.5px;color:var(--ab-text);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ab-dev .nm:hover{color:var(--ab-sea);text-decoration:underline}
-/* contrib.rocks 自动更新的贡献者头像墙 */
 .ab-contrib{display:block;margin:0 0 14px}
 .ab-contrib img{display:block;max-width:100%;height:auto}
 .ab-stat{padding:14px 16px}
@@ -333,13 +329,10 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-deep:#9cc4f5;--ab-sea:#6
 .ab-fold{display:flex;align-items:center;gap:6px;width:100%;background:none;border:0;padding:0;font:inherit;text-align:left;cursor:pointer}
 .ab-fold:hover{color:var(--ab-text)}
 .ab-fold-arrow{width:12px;display:inline-block;flex:0 0 12px}
-/* token 用量面板：指标卡 + 小标签 + 数字右对齐，别糊成一坨 */
 .ab-plugin-markdown{min-width:0;overflow-x:auto;overflow-wrap:anywhere}
 .ab-plugin-markdown>:first-child{margin-top:0}
 .ab-plugin-markdown>:last-child{margin-bottom:0}
 .ab-plugin-markdown pre{overflow-x:auto}
-
-/* Usage is read-only: one entry card, detailed tables scroll inside the card on phones. */
 .ab-usage{min-width:0}
 .ab-usage>.ab-card{min-width:0;max-width:100%;box-sizing:border-box}
 .ab-usage-summary{display:flex;flex-direction:column;align-items:flex-start;gap:8px;text-align:left;color:var(--ab-text);font:inherit;cursor:pointer;width:100%}
@@ -423,7 +416,6 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-deep:#9cc4f5;--ab-sea:#6
 .ab-range{display:flex;align-items:center;gap:10px;min-width:240px}
 .ab-range input[type=range]{flex:1;accent-color:var(--ab-sea)}
 .ab-range .val{min-width:48px;text-align:right;font-variant-numeric:tabular-nums;color:var(--ab-deep);font-weight:600}
-/* ---------- 美化 ---------- */
 .ab-root{--ab-shadow:0 1px 2px rgba(15,40,80,.04),0 4px 16px rgba(15,40,80,.05);--ab-radius:16px}
 body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,0,0,.3),0 6px 20px rgba(0,0,0,.25)}
 .ab-hero{padding:20px 22px;border-radius:20px;box-shadow:var(--ab-shadow);background:
@@ -523,9 +515,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
 .ab-guide-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;border-top:1px solid var(--ab-hair);padding-top:12px}.ab-guide-actions a{margin-right:auto;font-size:13px}
 .ab-add-bot .ab-guide-actions{position:sticky;bottom:-22px;z-index:1;background:var(--ab-card);margin:0 -22px -22px;padding:10px 22px 14px}
 .ab-add-bot .ab-guide .ab-schema-form>.ab-row{padding-block:9px}
-/* 卡片内「更多设置（N 项）」子折叠卡：视觉上弱化一层，避免与父卡重复的实底边框 */
 .ab-fold-sub{background:transparent;border-style:dashed;box-shadow:none}
-/* 组行：一行放一组设置，行内项自由流式排版（按类型与宽度自然排，窄窗自动降列） */
 .ab-grp-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px 14px;align-items:start}
 .ab-grp-row>.ab-row{flex-direction:column;align-items:flex-start;gap:4px}
 .ab-grp-row>.ab-row>.ab-label{flex:none}

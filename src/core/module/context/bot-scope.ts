@@ -198,7 +198,7 @@ export function createBotScopeManager(options: {
           }
           return withActiveBot(currentRef(), () => task(publicScope))
         })
-        // 调用方接收原始错误。队尾只记录完成状态，避免再产生一次未处理的拒绝。
+
         const clear = () => {
           if (queues.get(queueName) === settled) queues.delete(queueName)
         }

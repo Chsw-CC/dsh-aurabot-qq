@@ -1,3 +1,4 @@
+import { VersionDialog } from '../../core/ui/VersionDialog.tsx'
 import { BilibiliAccounts } from '../bots/BilibiliAccounts.tsx'
 import { SchemaRows } from './SchemaRows.tsx'
 import type { BotScopeOption } from './BotScopeBar.tsx'
@@ -21,7 +22,7 @@ import {
 } from '../../../src/core/config/shape/schema.ts'
 import { SatoriAccount } from '../overview/satori-account.ts'
 import { SchemaField, fieldVisible } from './schema-field.ts'
-import React, { useState, useEffect, useRef } from '../../core/ui/react.ts'
+import React, { useState, useEffect, useRef, useMemo } from '../../core/ui/react.ts'
 import { API, get, panelGet, post } from '../../core/api/api.ts'
 import { copy } from '../../core/ui/format.ts'
 import { pluginSettingsTab, PanelBoundary } from '../../core/nav.ts'
@@ -299,7 +300,6 @@ function marketCategories(m) {
   return categories
 }
 
-// 发布者可能是组织。清单明确提供 GitHub 用户名时，优先按作者归类。
 function marketAuthor(m): string {
   for (const value of [m.author, m.owner]) {
     const login = typeof value === 'string' ? value.trim().replace(/^@/, '') : ''
@@ -460,7 +460,6 @@ function PluginMarket({ st, toast, reload, go }) {
   const done = async (r, installed = null) => {
     toast(r.message, r.ok ? 'ok' : 'err')
     if (r.ok && installed) {
-      // 面板状态请求可能复用安装前的在途请求。等导航里有新模块再进入配置。
       for (let attempt = 0; attempt < 2; attempt++) {
         const state = await reload()
         if (!inMarket.current) return
@@ -475,7 +474,12 @@ function PluginMarket({ st, toast, reload, go }) {
     await load()
     reload()
   }
-  const install = async (m) => {
+  const [choosing, choose] = useState(null)
+  const install = async (m, version = '') => {
+    if (m.installed && !version) {
+      choose(m)
+      return
+    }
     const caps = capText(m).join('、') || '无'
     const why =
       '模块：' +
@@ -487,7 +491,10 @@ function PluginMarket({ st, toast, reload, go }) {
       '\n能力：' +
       caps +
       '\n\n此插件未经人为审核，未经实践审核，确认安装吗？'
-    if (!(await confirmAction((m.installed ? '更新' : '安装') + '「' + m.name + '」？\n\n' + why)))
+    if (
+      !version &&
+      !(await confirmAction((m.installed ? '更新' : '安装') + '「' + m.name + '」？\n\n' + why))
+    )
       return
     if (
       m.replacesBuiltin &&
@@ -500,6 +507,7 @@ function PluginMarket({ st, toast, reload, go }) {
         await post('/modules/community/install', {
           id: m.id,
           confirmReplace: Boolean(m.replacesBuiltin),
+          ...(version && { version, from: m.installed }),
         }),
         m.installed ? null : m,
       )
@@ -517,20 +525,27 @@ function PluginMarket({ st, toast, reload, go }) {
       setBusy('')
     }
   }
-  const source = (data?.list || []).filter((m) => !m.builtin && m.category !== 'builtin')
+  const source = useMemo(
+    () => (data?.list || []).filter((m) => !m.builtin && m.category !== 'builtin'),
+    [data?.list],
+  )
   const updates = source.filter((m) => m.installed && m.update && !m.blocked && !m.foreign)
   const cats = [...new Set<string>(source.flatMap(marketCategories))]
   const activeCategory = cats.includes(cat) ? cat : ''
   const word = query.keyword.toLowerCase()
-  const list = source.filter(
-    (m) =>
-      (!activeAuthor || marketAuthor(m).toLowerCase() === activeAuthor) &&
-      (!activeCategory || marketCategories(m).includes(activeCategory)) &&
-      (!word ||
-        [m.name, m.id, m.description, ...(m.tags || [])]
-          .join(' ')
-          .toLowerCase()
-          .includes(word)),
+  const list = useMemo(
+    () =>
+      source.filter(
+        (m) =>
+          (!activeAuthor || marketAuthor(m).toLowerCase() === activeAuthor) &&
+          (!activeCategory || marketCategories(m).includes(activeCategory)) &&
+          (!word ||
+            [m.name, m.id, m.description, ...(m.tags || [])]
+              .join(' ')
+              .toLowerCase()
+              .includes(word)),
+      ),
+    [source, activeAuthor, activeCategory, word],
   )
   const stats = (data && data.downloads) || {}
   const counts = {
@@ -545,7 +560,10 @@ function PluginMarket({ st, toast, reload, go }) {
     (m) =>
       show === 'all' || (show === 'installed' && m.installed) || (show === 'update' && m.update),
   )
-  const shown = sortMarketModules(filtered, effectiveSort)
+  const shown = useMemo(
+    () => sortMarketModules(filtered, effectiveSort),
+    [list, show, effectiveSort],
+  )
   const updatedAtLabel = formatMarketUpdatedAt(data?.generatedAt)
   const missingTimes = timeMode ? shown.filter((m) => !marketTimeOf(m, timeMode)).length : 0
   const dateTextOf = (m) => {
@@ -629,29 +647,19 @@ function PluginMarket({ st, toast, reload, go }) {
             <Btn
               small
               kind="primary"
-              disabled={Boolean(busy || m.blocked)}
+              disabled={Boolean(busy || (!m.installed && m.blocked))}
               onClick={() => install(m)}
             >
               {busy === m.id ? progText('安装') : '安装'}
             </Btn>
           ) : null}
-          {m.update ? (
-            <Btn
-              small
-              kind="primary"
-              disabled={Boolean(busy || m.blocked)}
-              onClick={() => install(m)}
-            >
-              {busy === m.id ? progText('更新') : '更新'}
+          {m.installed && !m.foreign ? (
+            <Btn small kind="primary" disabled={Boolean(busy)} onClick={() => install(m)}>
+              {busy === m.id ? progText('更新') : m.update ? '更新' : '版本'}
             </Btn>
           ) : null}
           {m.installed ? (
-            <Btn
-              small
-              kind="ghost"
-              disabled={Boolean(busy)}
-              onClick={() => remove(m)}
-            >
+            <Btn small kind="ghost" disabled={Boolean(busy)} onClick={() => remove(m)}>
               卸载
             </Btn>
           ) : null}
@@ -667,7 +675,9 @@ function PluginMarket({ st, toast, reload, go }) {
               aria-label={'筛选作者 ' + login}
               onClick={() => selectAuthor(login)}
             >
-              <span className="ab-market-author-tip" aria-hidden>{login}</span>
+              <span className="ab-market-author-tip" aria-hidden>
+                {login}
+              </span>
               <span className="ab-market-avatar" aria-hidden>
                 {login[0].toUpperCase()}
                 <img
@@ -689,6 +699,16 @@ function PluginMarket({ st, toast, reload, go }) {
   }
   return (
     <div className="ab-grid">
+      {choosing && (
+        <VersionDialog
+          name={choosing.name}
+          current={choosing.installed}
+          plugin={choosing}
+          capabilities={capText(choosing).join('、')}
+          onClose={() => choose(null)}
+          onConfirm={(version) => install(choosing, version)}
+        />
+      )}
       {progBar}
       {updateList && (
         <MarketUpdates
@@ -1126,7 +1146,7 @@ function ExtPage({
   const effectiveSavedSettings = activeBot ? { ...settings, ...savedBotOverride } : settings
   const settingsPatch = (previous, patch) => {
     if (!activeBot) return { ext: { [m.id]: patch } }
-    // 服务端按插件替换覆盖表。保留其他账号，单独保存时只合并已保存的值。
+
     const plugin = previous.botOverrides?.[m.id] || {}
     const current = plugin[activeBot.key]?.config || {}
     return {
@@ -1282,7 +1302,9 @@ function ExtPage({
       {m.configUnavailable && !m.panel && (
         <p className="ab-note">此版本未附带静态表单，配置需要在启用后加载。可尝试更新插件。</p>
       )}
-      {visible.length > 0 || (m.errors || []).length || (!m.panel && !m.usage && !m.configUnavailable) ? (
+      {visible.length > 0 ||
+      (m.errors || []).length ||
+      (!m.panel && !m.usage && !m.configUnavailable) ? (
         <Card
           title={embedded ? m.name : visible.length ? '插件配置' : '插件说明'}
           className="ab-schema-form"

@@ -123,12 +123,14 @@ test('北京时间跨天范围与90天保留；空结果不冒充零费用', asy
   const start = Date.parse(
     new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(now) + 'T00:00:00+08:00',
   )
-  u.recordUsage({ usage: sample, at: start - 1 })
-  u.recordUsage({ usage: sample, at: start })
+  u.recordUsage({ usage: sample, at: start - 1, module: 'old' })
+  u.recordUsage({ usage: sample, at: start, module: 'new' })
   u.recordUsage({ usage: sample, at: now - 91 * 86400000 })
   const r = await report()
   assert.equal(r.ranges.today.runs, 1)
   assert.equal(r.ranges.yesterday.runs, 1)
+  assert.deepEqual(r.ranges.today.byModule.map(row => row.key), ['new'])
+  assert.deepEqual(r.ranges.yesterday.byModule.map(row => row.key), ['old'])
   assert.equal(r.ranges.all.runs, 2)
   assert.equal((await u.usageReport({ range: 'invalid' })).range, '7')
   const day = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(now)

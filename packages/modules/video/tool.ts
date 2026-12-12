@@ -3,7 +3,7 @@ import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
 import type { SessionLike } from '../../../src/types/core/session.ts'
 import type { Target } from '../../../src/types/core/target.ts'
 import type { Element } from '../../../src/types/core/element.ts'
-import { h } from '../../../src/core/message/element/element.ts'
+import { h } from 'aurabot'
 import { isDefiniteFailure } from '../../../src/core/bot/delivery.ts'
 import { privateCapabilityAllowed } from '../../../src/chat/policy/rules/access.ts'
 import { defineTool, int, str } from '../../../src/tools/index.ts'
@@ -92,21 +92,17 @@ export function registerVideoTool(
       if (!bot || (!bot.supports('video', target.type) && !bot.supports('file', target.type)))
         return []
       const senders = turnActors?.() || []
-      const actors: string[] = senders.length
-        ? senders.map(String)
-        : [String(chat.userId || '')]
+      const actors: string[] = senders.length ? senders.map(String) : [String(chat.userId || '')]
       const allowed = () =>
         (actors.length &&
           actors.every(
             (id) =>
-              ctx.services
-                .get('identity-directory')
-                ?.level({
-                  kind: 'user',
-                  id: id,
-                  platform: target.platform,
-                  botId: target.botId,
-                }) >= 4,
+              ctx.services.get('identity-directory')?.level({
+                kind: 'user',
+                id: id,
+                platform: target.platform,
+                botId: target.botId,
+              }) >= 4,
           )) ||
         Boolean(delegated?.('video'))
       if (!allowed() || bot.status !== 'online') return []
@@ -129,12 +125,12 @@ export function registerVideoTool(
           const current = () =>
             Boolean(
               ctx.scope.isActive &&
-                service.ready() &&
-                (ctx.root.config.enabled || isSandboxAccount(target.platform, target.botId)) &&
-                bot.status === 'online' &&
-                bot.selfId === self &&
-                ctx.bots.get(target.botId, target.platform) === bot &&
-                allowed(),
+              service.ready() &&
+              (ctx.root.config.enabled || isSandboxAccount(target.platform, target.botId)) &&
+              bot.status === 'online' &&
+              bot.selfId === self &&
+              ctx.bots.get(target.botId, target.platform) === bot &&
+              allowed(),
             )
           if (!current()) return { ok: false, message: '当前会话没有生成视频的权限' }
           if (service.busy() || preparing.has(key) || pending.has(key))

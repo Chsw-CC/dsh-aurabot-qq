@@ -150,7 +150,7 @@ function DynamicSelect({
   const [loading, setLoading] = React.useState(false)
   const [message, setMessage] = React.useState('')
   const request = React.useRef(0)
-  const { source, refresh, allowCustom } = field.dynamic
+  const { source, refresh, allowCustom } = field.dynamic || field.item.dynamic
   async function load() {
     const version = ++request.current
     setLoading(true)
@@ -170,6 +170,33 @@ function DynamicSelect({
       request.current++
     }
   }, [])
+  if (field.item?.dynamic) {
+    const selected = Array.isArray(value) ? value : []
+    return (
+      <div>
+        {options.map((option) => (
+          <label key={option.value} style={{ display: 'block', paddingBlock: 4 }}>
+            <input
+              type="checkbox"
+              checked={selected.includes(option.value)}
+              onChange={(e) =>
+                onChange(
+                  e.target.checked
+                    ? [...selected, option.value]
+                    : selected.filter((x) => x !== option.value),
+                )
+              }
+            />
+            {option.label}
+          </label>
+        ))}
+        {message && <small role="status">{message}</small>}
+        <Btn small disabled={loading} onClick={load}>
+          刷新候选项
+        </Btn>
+      </div>
+    )
+  }
   const current = value ?? field.default
   const choices =
     current != null && current !== '' && !options.some((o) => o.value === current)
@@ -203,6 +230,8 @@ function FieldInput({ field, value, onChange, saved, accounts, siblings }: Props
   const scope = React.useContext(PickerScope)
   const label = field.label || field.key
   let input
+  if (field.item?.dynamic && field.role === 'checkbox')
+    return <DynamicSelect field={field} draft={{}} value={value} onChange={onChange} />
   if (field.dynamic) {
     const draft = Object.fromEntries(
       (field.dynamic.dependencies || []).map((key) => [key, siblings?.[key]]),

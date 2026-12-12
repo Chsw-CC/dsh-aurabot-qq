@@ -1,3 +1,4 @@
+import { VersionDialog } from '../../core/ui/VersionDialog.tsx'
 import { GITHUB_MIRRORS } from '../../../src/core/config/github-mirrors.ts'
 import React from '../../core/ui/react.ts'
 import { Schema, schemaToField } from '../../../src/core/config/shape/schema.ts'
@@ -273,7 +274,9 @@ function MaintenanceActions({ toast }) {
     get('/panel/v1/rollback').then(({ rollback }) => {
       if (live && rollback) setTask(rollback)
     })
-    return () => { live = false }
+    return () => {
+      live = false
+    }
   }, [])
   useRollbackProgress(!!task?.busy, setTask)
   const submit = async () => {
@@ -305,22 +308,37 @@ function MaintenanceActions({ toast }) {
           <p role="status">V1 已安装，请重启 DeepSeek Harness 以加载 V1。</p>
         ) : (
           <>
-            {task?.message && <p className="ab-note warn" role="alert">{task.message}</p>}
+            {task?.message && (
+              <p className="ab-note warn" role="alert">
+                {task.message}
+              </p>
+            )}
             {confirming ? (
               <div className="ab-grid">
                 <p className="ab-note warn">
-                  请先备份重要数据。回退会重载插件并打开 V1 概览。若原 V1 数据已清除，回退无法恢复这些数据。
+                  请先备份重要数据。回退会重载插件并打开 V1 概览。若原 V1
+                  数据已清除，回退无法恢复这些数据。
                 </p>
                 <label className="ab-flex">
-                  <input type="checkbox" checked={verified} disabled={submitting}
-                    onChange={(e) => setVerified(e.target.checked)} />
+                  <input
+                    type="checkbox"
+                    checked={verified}
+                    disabled={submitting}
+                    onChange={(e) => setVerified(e.target.checked)}
+                  />
                   我已了解数据范围，确认安装 V1 最新正式版
                 </label>
                 <div className="ab-flex">
-                  <Btn kind="ghost" disabled={submitting} onClick={() => {
-                    setConfirming(false)
-                    setVerified(false)
-                  }}>取消</Btn>
+                  <Btn
+                    kind="ghost"
+                    disabled={submitting}
+                    onClick={() => {
+                      setConfirming(false)
+                      setVerified(false)
+                    }}
+                  >
+                    取消
+                  </Btn>
                   <Btn kind="danger" disabled={submitting || !verified} onClick={submit}>
                     确认回退
                   </Btn>
@@ -337,6 +355,7 @@ function MaintenanceActions({ toast }) {
 }
 
 function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) {
+  const [versions, setVersions] = useState(false)
   const [network, setNetwork] = useState(null)
   const [lan, setLan] = useState(null)
   const [check, setCheck] = useState(0)
@@ -538,6 +557,21 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
       <WhitelistLevel draft={draft} setDraft={setDraft} />
       <HistoryRollback toast={toast} />
       <MaintenanceActions toast={toast} />
+      <Card title="V2 框架版本" desc="从已发布的 V2 版本中选择更新、回退或重新安装。">
+        <Btn onClick={() => setVersions(true)}>选择版本</Btn>
+      </Card>
+      {versions && (
+        <VersionDialog
+          name="AuraBot"
+          current={st.version}
+          onClose={() => setVersions(false)}
+          onConfirm={async (version) => {
+            const r = await post('/panel/v2/install', { version, confirm: true })
+            if (!r.ok) throw Error(r.message)
+            toast(r.message)
+          }}
+        />
+      )}
     </div>
   )
 }

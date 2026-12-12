@@ -65,7 +65,6 @@ export function createGroupEvents(deps: GroupEventDeps) {
     })
   }
 
-  // Duplicate gateway deliveries must not wake a private turn twice.
   const recalled = new Set<string>()
   async function onRecall(ev) {
     if (!ev.messageId || deps.isDisposed()) return

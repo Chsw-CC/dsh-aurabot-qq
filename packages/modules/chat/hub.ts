@@ -821,7 +821,6 @@ export function createHub({
 
     stats.save(true)
 
-    // 只取消本引擎已提交且仍在运行的回合，避免影响宿主的其他会话。
     const activeKeys = new Set([...turnGuard.busySessions.values(), ...turnGuard.running.values()])
     for (const [key, turn] of turnState) if (turn.system) activeKeys.add(key)
     for (const key of activeKeys) {

@@ -1,6 +1,3 @@
-/* Token 用量卡：构成环 + 逐日柱。三种分类色照 dataviz 参考色板的 1/2/3 号位，浅深各一组，
- * 已在默认浅/深、Latte、Mocha、Nord、Everforest 亮的底色上跑过两两全对校验。
- * 主题的 color-scheme 由 [data-scheme] 设好，这里用 light-dark() 跟着切。 */
 .ab-usage{
   --u-fresh:#2a78d6;--u-output:#eb6834;--u-cached:#1baf7a;
   --u-fresh:light-dark(#2a78d6,#3987e5);--u-output:light-dark(#eb6834,#d95926);--u-cached:light-dark(#1baf7a,#199e70);
@@ -16,8 +13,6 @@
 .ab-usage-context dl>div:nth-child(3) dd{color:var(--acc)}
 .ab-usage-context small{display:block;margin-top:10px;line-height:1.55}
 @container (max-width:310px){.ab-usage-context dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
-
-/* 构成环 */
 .ab-usage-mix{display:flex;align-items:center;gap:22px}
 .ab-usage-donut{position:relative;flex:none;width:140px;height:140px;margin:0}
 .ab-usage-donut svg{display:block;width:100%;height:100%}
@@ -43,8 +38,6 @@
 .ab-usage-legend b{color:var(--ink);font-weight:650;font-variant-numeric:tabular-nums}
 .ab-usage-legend em{color:var(--sub);font-style:normal;font-size:12px;text-align:right;font-variant-numeric:tabular-nums}
 .ab-usage-meta{margin:10px 0 0;color:var(--sub);font-size:12px}
-
-/* 逐日柱：所选那几天实色，其余淡色做参照；悬停或键盘聚焦显示当天数值 */
 .ab-usage-days{position:relative;margin:0}
 .ab-usage-days ol{display:grid;gap:6px;margin:0;padding:20px 0 0;list-style:none}
 .ab-usage-days ol[data-dense]{gap:2px}

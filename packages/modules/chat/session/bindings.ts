@@ -197,7 +197,7 @@ export function createSessionBindings({
     } catch (error) {
       gen = 0
     }
-    // A role or service change can narrow the parameters without changing the name.
+
     const toolsKey = JSON.stringify({
       tools: mergedTools.map(({ name, description, parameters }) => [name, description, parameters]),
       denied,

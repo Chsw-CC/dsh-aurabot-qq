@@ -1,5 +1,5 @@
 import type { GenerateImage, PluginContext } from '../../../src/types/plugin/ctx.ts'
-import { h } from '../../../src/core/message/element/element.ts'
+import { h } from 'aurabot'
 import { mimeOf } from '../../../src/core/message/media/inspect.ts'
 import type { createImageGen } from './engine.ts'
 import { resolvePainting } from './paintings.ts'

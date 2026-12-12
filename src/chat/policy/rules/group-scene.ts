@@ -1,4 +1,3 @@
-/** One instance per chat service. Scope is JSON [platform, bot ID, persona ID, chat ID]. */
 export type SceneKind = 'direct' | 'continue' | 'candidate' | 'ambiguous' | 'background'
 export type SceneExpectation = { uid: string; kind: 'image' | 'message' }
 export interface SceneInput {
@@ -80,8 +79,6 @@ interface Room {
   lastAt: number
 }
 
-// A quote or an outstanding request may reopen an older conversation. Unaddressed
-// comments need a much closer anchor, with the surrounding turns still in view.
 const SCENE_LIFETIME = 10 * 60_000
 const ACTIVE_EXCHANGE = 120_000
 const QUIET_COMMENT = 4 * 60_000
@@ -133,7 +130,7 @@ function quietPeriod(room: Room, uid: string, position: number, engaged: boolean
 }
 
 function pushRow(room: Room, row: SceneRow) {
-  // Quote resolution and media preparation may finish out of receive order.
+
   const later = room.rows.findIndex((known) => known.at > row.at)
   if (later < 0) room.rows.push(row)
   else room.rows.splice(later, 0, row)
@@ -246,13 +243,11 @@ export function createGroupScenes() {
     let strong = false
     let result: SceneDecision
     if (direct) {
-      // Treat nearly simultaneous calls as one chance to look at the group.
-      // All senders and their separate texts remain visible to the reply model.
+
       const simultaneous = nearbyCalls && last.uid !== input.uid
       const expectedImage =
         !input.replyId && input.hasImage && expectations.length === 1 ? expectations[0] : undefined
-      // A failed mount never reached the model. The same caller can resume that
-      // unsent exchange after the normal typing window, until someone redirects them.
+
       const retry =
         !input.replyId && !targets.length && input.retrySceneId
           ? room.scenes.get(input.retrySceneId)
@@ -391,8 +386,7 @@ export function createGroupScenes() {
     }
     const pending = room.pending.get(input.uid)
     if (pending && pending.at <= input.at) {
-      // Unmarked follow-ups are usable for the live batch, but cannot teach the
-      // very timing rule that guessed their association. Competing turns censor it.
+
       if (strong && !interveningTurn && pending.scene === scene?.id) {
         sample(room, input.uid, pending, input.at - pending.at)
       }

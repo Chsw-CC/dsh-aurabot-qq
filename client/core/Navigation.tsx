@@ -303,7 +303,7 @@ function revealNavEntry(scroll: HTMLElement, active: HTMLElement, collapsed: boo
   if (!row?.offsetHeight || !scroll?.clientHeight) return false
   const target = row.getBoundingClientRect()
   const body = row.closest<HTMLElement>('.v2-group-body')
-  // 分组展开动画尚未露出当前入口时，等 ResizeObserver 再次测量。
+
   if (body && (body.inert || target.bottom > body.getBoundingClientRect().bottom + 1)) return false
   const bounds = scroll.getBoundingClientRect()
   const gap = Math.min(16, Math.max(0, scroll.clientHeight - row.offsetHeight))
@@ -454,7 +454,7 @@ function NavBar({
     updateArchived((prev) => (prev.includes(id) ? prev : [...prev, id]))
   }
   const arrange = (scope) => ordered(sorting.order, scope, defaults[scope])
-  // 只隐藏空分组，保留排序和折叠偏好，恢复入口后分组自动回到原位。
+
   const visibleGroups = arrange('groups')
     .map((group) => ({ group, ids: arrange(group).filter((id) => !archivedSet.has(id)) }))
     .filter(({ ids }) => ids.length > 0)
@@ -484,7 +484,7 @@ function NavBar({
     return () => window.removeEventListener('keydown', key, true)
   }, [collapsed, narrow])
   const [bars, setBars] = useState({})
-  // 只在切换入口或重新显示侧栏时定位，状态轮询不能把用户手动滚动的位置拉回去。
+
   const revealPending = useRef(false)
   React.useLayoutEffect(() => {
     revealPending.current = (!narrow || openDrawer) && !tour

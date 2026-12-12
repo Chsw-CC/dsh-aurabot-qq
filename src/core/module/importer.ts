@@ -52,7 +52,7 @@ export function createImporter(...roots: string[]) {
         const version = parent.searchParams.get('aurabot')
         const scope = versions.get(version)
         if (!scope) return next(specifier, context)
-        // 已发布的插件和单文件脚本仍可能引用旧入口，统一返回宿主的同一个模块。
+
         if (specifier === 'aurabot' || specifier === '@aurabot/plugin-api') {
           const file = import.meta.url.endsWith('.ts') ? './public-api.ts' : './public-api.js'
           return next(new URL(file, import.meta.url).href, context)
@@ -95,7 +95,7 @@ export function createImporter(...roots: string[]) {
   async function importSource(source: Source) {
     enableResolution()
     const initial = stamp(source)
-    // 入口或已知依赖可能在顶层 await 期间再次保存，不能把后一次写入误标成已应用。
+
     const before = initial.split(':', 1)[0]
     const directory = pathToFileURL(resolve(source.dir) + sep).href
     const version = host + ':' + directory + ':' + initial
@@ -114,7 +114,7 @@ export function createImporter(...roots: string[]) {
     const url = pathToFileURL(source.file)
     url.searchParams.set('aurabot', version)
     const mod = await import(url.href).catch((error) => {
-      // 损坏的版本可能在解析完依赖之前失败，保留旧依赖以便修复后立即重试。
+
       for (const file of previous || []) record(source.dir, shared, file)
       throw error
     })

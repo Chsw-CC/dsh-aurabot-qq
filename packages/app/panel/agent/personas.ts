@@ -179,7 +179,7 @@ export function registerPersonaRoutes({
     const { filename, raw } = await readLocalFile(req, readRaw, /\.(?:md|markdown)$/i)
     const card = parseImportedPersonaMarkdown(filename, raw)
     if ('error' in card) return { ok: false, message: card.error }
-    // 只导入 Markdown，保留原始扩展字段，不主动访问文件中包含的外部图片链接。
+
     const result = storeCard(card.id, raw, card.name, true)
     if (!result.ok) return result
     bridge.refresh()
@@ -336,7 +336,6 @@ export function registerPersonaRoutes({
     if (getConfig().persona.bindings?.some((row) => row.persona === id))
       return { ok: false, message: '先在人格页的「配置单个会话的人格卡」中解除这张卡的绑定' }
 
-    // 旧客户端即使仍传 withData，也只移除卡片和附属素材。
     deletePersona(id)
     return { ok: true, list: listPersonas() }
   })

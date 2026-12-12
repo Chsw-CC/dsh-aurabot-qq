@@ -941,5 +941,3 @@ function writeJsonSafe(file, value) {
     writeFileSync(file, JSON.stringify(value), 'utf8')
   } catch {}
 }
-
-/** 手动/定时一轮的消息文案。 */

@@ -82,7 +82,7 @@ export function createUpdateChecker({
       const version = await manifest()
       if (!version) return { ...result, ok: true, message: 'GitHub 暂无可用版本' }
       let latest = version
-      // v2 可能已在开发下一个预览版，正式渠道只接受已发布的 V2 正式标签。
+
       if (!preview && isPrerelease(version)) {
         const response = await fetchImpl(
           'https://api.github.com/repos/' + repo + '/releases?per_page=100',

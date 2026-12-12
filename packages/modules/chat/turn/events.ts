@@ -407,7 +407,7 @@ export function createTurnEvents({
       st.toolRound = st.senders.size ? Symbol() : undefined
       st.pendingTurnToken = null
       st.wantVoice = false
-      // 入队时仍在使用上一轮的权限。接手后按新发言人和来源消息重建工具。
+
       if (st.senders.size) refreshQueuedTools?.(key)
       if (sys) {
         if (completed) sys.resolve(text)

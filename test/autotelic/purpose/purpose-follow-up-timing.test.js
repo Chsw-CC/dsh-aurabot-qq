@@ -403,3 +403,45 @@ test('饭局念头和代发消息只去除重复问候，显式预约保留原�
     },
   )
 })
+
+test('到期的联系、交流和过期意图跳过生成', async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'purpose-separate-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  t.mock.method(Date, 'now', () => morning)
+  const cfg = { enabled: true, speakUp: { reminderEnabled: true, reminderLimit: 6 } }
+  const lines = []
+  const sent = []
+  const plans = createReminders({
+    intentionSkip: () => '',
+    noteSocialDelivery() {},
+    getConfig: () => cfg,
+    purposeDir: (name) => join(directory, name),
+    log: { info() {}, warn() {} },
+    hub: {},
+    clean: (text) => text,
+    channel: {
+      target: { id: 'owner' },
+      recent: () => lines,
+      busy: () => false,
+      available: () => true,
+      generate: () => {
+        sent.push('生成')
+      },
+      send: async (text) => {
+        sent.push(text)
+        return true
+      },
+    },
+  })
+  const add = (note, mode, expires) => plans.addIntention('2026-12-02 16:00', note, 'follow-up', '', mode, expires)
+  assert.equal(add('无效模式', 'other').ok, false)
+  assert.equal(add('过早', 'topic', '2026-12-02 15:55').ok, false)
+  assert.equal(add('确认联系', 'contact').ok, true)
+  assert.equal(add('确认交流', 'exchange').ok, true)
+  assert.equal(add('取衣服', 'topic', '2026-12-02 16:01').ok, true)
+  lines.push({role: 'user', at: morning+60000, text: '你好'}, {role: 'assistant', at: morning+70000, text: '嗨'})
+  Date.now.mock.mockImplementation(() => now+120000)
+  await plans.tickReminders()
+  assert.deepEqual(plans.intentionList(), [])
+  assert.deepEqual(sent, [])
+})

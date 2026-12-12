@@ -1,5 +1,5 @@
 import { open } from 'node:fs/promises'
-import { h } from '../../../src/core/message/element/element.ts'
+import { h } from 'aurabot'
 import { mimeOf } from '../../../src/core/message/media/inspect.ts'
 import type { GenerateVideoOptions, PluginContext } from '../../../src/types/plugin/ctx.ts'
 import { customGenerate, minimaxGenerate, videoFile, videoReady } from './providers.ts'

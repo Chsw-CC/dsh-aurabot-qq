@@ -38,7 +38,6 @@ function append(original: string, label: string, text: string) {
   return [original, label + '：' + text].filter(Boolean).join('\n')
 }
 
-// V1 的 qq: 是私聊相处经验的键，private: 是聊天记录的键。群公共印象没有 about。
 export function collectImpressions(state: MemoryState, blocked: Set<string>): Impressions {
   const people: Record<string, Person> = {}
   const groups: Record<string, Group> = {}

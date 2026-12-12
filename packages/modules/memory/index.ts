@@ -149,7 +149,7 @@ export async function apply(ctx, config) {
           `${scopedBot.platform}-${scopedBot.botId}`.replace(/[^a-zA-Z0-9._-]+/g, '_'),
         )
       : join(baseRoot, 'person-cards')
-    // 聊天流水由所有引擎共享，整理、回忆和主动遗忘都只能操作本账号的数据。
+
     const account = () => ({
       ...scopedBot,
       selfId: ctx.bots?.get?.(scopedBot.botId, scopedBot.platform)?.selfId,

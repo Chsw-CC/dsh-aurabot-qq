@@ -1,8 +1,8 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import ts from 'typescript'
+import { resolveBuiltinImports } from './builtin-imports.mjs'
 
-// DSH 直接加载源码。并发加载 lib 的独立进程只能看到完整的旧文件或新文件。
 const root = dirname(import.meta.dirname)
 const project = join(root, 'tsconfig.json')
 const config = ts.readConfigFile(project, ts.sys.readFile)
@@ -27,7 +27,8 @@ if (diagnostics.length) {
   }))
   process.exitCode = 1
 } else {
-  for (const [file, content] of output) {
+  for (const [file, code] of output) {
+    const content = resolveBuiltinImports(parsed.options.outDir, file, code)
     try {
       if (readFileSync(file, 'utf8') === content) continue
     } catch (error) {

@@ -452,7 +452,7 @@ function Select<T>({
           ref={pop}
           popover="manual"
           className="ab-sel-pop"
-          // A wrapping label would forward option clicks back to the trigger.
+
           onClick={(event) => event.preventDefault()}
           role="listbox"
           aria-multiselectable={multipleValues ? true : undefined}
@@ -876,7 +876,6 @@ export function ResetValue({
     if (res?.ok) onEditJson(res.value)
   }
 
-  // 禁用时仍让操作栏直接参与行布局，保留原生 fieldset 的禁用语义。
   const Container = disabled ? 'fieldset' : 'div'
   return (
     <Container

@@ -94,7 +94,7 @@ export async function openEvidenceStore(
     if ((await db.get('chat_imported_room', key)).length) return
     const account = scope.startsWith('account:') && legacyPersonas
     if (account) {
-      // 旧 JSONL 以人格和房间的组合哈希命名。先走原来的幂等导入，再按房间合并。
+
       for (const id of new Set(legacyPersonas()))
         if (id && !id.includes(':') && existsSync(journalFile(id, room))) await migrate(id, room)
     }
@@ -122,7 +122,7 @@ export async function openEvidenceStore(
         const self = scope.slice('account:'.length)
         const rows = await tx.get('chat_evidence', { room }, { sort: { at: 'asc', seq: 'asc' } })
         const old = rows.filter((row) => !row.scope.startsWith('account:'))
-        // 有其他登录身份的分区不能混入。没有身份信息的旧消息只能由一个账号接续。
+
         const blocked = new Set(
           old
             .filter((row) => row.role === 'assistant' && row.speakerId && row.speakerId !== self)

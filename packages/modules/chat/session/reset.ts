@@ -156,7 +156,6 @@ export function createSessionReset({
       }
     }
 
-    // 等待归档期间其他账号可能写入，重新读取后只移除归档成功的会话。
     const state = map()
     let changed = false
     for (const [chat, entry] of Object.entries(state.chats)) {

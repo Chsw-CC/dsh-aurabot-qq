@@ -77,11 +77,43 @@ export declare function defineTool<T>(spec: {
   run(args: T): unknown
 }): ToolSpec
 
+export interface SubscriptionNotice {
+  key: string
+  source: Target
+  content: ElementSource
+  expiresAt?: number
+}
+export interface SubscriptionDelivery {
+  ok: boolean
+  receipts: { target: Target; ids: string[] }[]
+}
+export interface SubscriptionDispatcher {
+  publish(
+    plugin: string,
+    notice: SubscriptionNotice,
+    signal?: AbortSignal,
+  ): Promise<SubscriptionDelivery>
+}
+export type ScheduledWork = (signal: AbortSignal) => unknown
+export interface ScheduleOptions {
+  timeoutMs?: number
+}
+export interface Scheduler {
+  every(
+    name: string,
+    interval: number | string,
+    fn: ScheduledWork,
+    options?: ScheduleOptions,
+  ): () => void
+  cron(name: string, expression: string, fn: ScheduledWork, options?: ScheduleOptions): () => void
+  at(name: string, when: Date | number, fn: ScheduledWork, options?: ScheduleOptions): () => void
+}
 export interface Ctx extends AuraContext {}
 
 interface AuraContext {
-  /** 仅描述当前可加载的工具，tools 为去掉 aura-tool- 前缀的名称。 */
-  toolSummary(summary: string | ((where: ToolContext & { readonly tools: readonly string[] }) => string)): () => void
+  toolSummary(
+    summary: string | ((where: ToolContext & { readonly tools: readonly string[] }) => string),
+  ): () => void
   tools: { define(tool: ToolSpec): () => void }
   readonly scope: Omit<import('./platform.js').RuntimeServices['scope'], 'run' | 'isActive'> & {
     readonly isActive: boolean
@@ -147,6 +179,8 @@ interface AuraContext {
 
   readonly logger: Logger & ((name: string) => import('./platform.js').RuntimeLogger)
 
+  readonly subscriptions?: { publish(notice: SubscriptionNotice): Promise<SubscriptionDelivery> }
+  readonly scheduler: Scheduler
   setInterval(fn: () => unknown, ms: number, label?: string): () => void
   setTimeout(fn: () => unknown, ms: number): () => void
   readonly schema: import('./schema.js').SchemaFactory & {
@@ -177,7 +211,7 @@ interface AuraContext {
     config?: any,
   ): T
 
-  requestTurn(session:Session):boolean
+  requestTurn(session: Session): boolean
   middleware(fn: Middleware, options?: boolean | MiddlewareOptions): () => void
 
   command(signature: string, config: import('./platform.js').RuntimeCommandConfig): CommandBuilder
@@ -190,7 +224,6 @@ interface AuraContext {
 
   commands(session?: Session): CommandInfo[]
 
-  /** names 声明可能注册的全部工具，用于冲突检测和数量统计。实际提供的工具仍由 builder 决定。 */
   tool(
     builder: ToolSpec | ((where: ToolContext) => ToolSpec | ToolSpec[] | null),
     names?: readonly string[] | (() => readonly string[]),
@@ -378,6 +411,11 @@ interface AuraContext {
   ): Promise<string[]>
   broadcast(content: ElementSource, forced?: boolean): Promise<string[]>
   broadcastTo(
+    targets: Target[],
+    content: ElementSource,
+    options?: { timeoutMs?: number },
+  ): Promise<Array<{ target: Target; ok: boolean; error?: string }>>
+  broadcastTo(
     bot: Bot,
     channels: readonly string[],
     content: ElementSource,
@@ -455,7 +493,9 @@ interface AuraContext {
     download(url: string, maxBytes: number): Promise<Buffer>
     inspect(bytes: Buffer): { width: number; height: number; mime: string }
   }
-  accessOf(session: Pick<Session, 'authority' | 'bot' | 'type' | 'channelId' | 'userId'>): 'owner' | 'blacklisted' | 'whitelisted' | 'ordinary'
+  accessOf(
+    session: Pick<Session, 'authority' | 'bot' | 'type' | 'channelId' | 'userId'>,
+  ): 'owner' | 'blacklisted' | 'whitelisted' | 'ordinary'
 
   dataDir(...parts: string[]): string
 
@@ -479,4 +519,4 @@ export interface PluginModule<C = any> {
   apply(ctx: Ctx, config: C): unknown
 }
 
-type Dependencies = readonly string[] | Record<string, { required: boolean } | readonly string[]>
+export type Dependencies = readonly string[] | Record<string, { required: boolean } | readonly string[]>

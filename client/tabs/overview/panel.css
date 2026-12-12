@@ -1,9 +1,6 @@
-/* 概览：角色舞台 + 便当格。宽度按面板自身算（容器查询），不按整个窗口。 */
 .ab-ov{container:ab-ov / inline-size;display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
 .ab-root .ab-ov .ab-release-version{margin:0 4px;color:var(--sub);font-size:13px}
 .ab-root .ab-release-version b{font-weight:500}
-
-/* ---------- 角色舞台 ---------- */
 .ab-root .ab-stage{
   position:relative;isolation:isolate;overflow:hidden;
   contain:layout style;
@@ -57,8 +54,6 @@
 .ab-stage-state[data-state=warn]>i{background:var(--warn)}
 .ab-stage-state[data-state=err]{color:var(--err);background:var(--err-bg)}
 .ab-stage-state[data-state=err]>i{background:var(--err)}
-
-/* 轮播切换：左右拨动 + 快捷按钮 + 进度点；悬停或聚焦时停 */
 .ab-stage-nav{display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding-left:106px}
 .ab-root .ab-stage-arrow{
   display:grid;place-items:center;width:28px;height:28px;padding:0;border:1px solid var(--t-line);border-radius:999px;
@@ -99,16 +94,12 @@
 .ab-stage-stats dd{margin:2px 0 0;color:var(--ink);font:400 21px/1.3 var(--ab-font);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .ab-stage-stats [data-major] dd{font-size:24px}
 .ab-stage-stats strong{font:inherit}
-
-/* ---------- 便当格 ---------- */
 .ab-bento{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:14px}
 .ab-bento>*{grid-column:1 / -1;min-width:0}
 .ab-bento>*>.ab-card,.ab-bento>*>.ab-accounts{height:100%;box-sizing:border-box}
 .ab-quick-empty{display:grid;justify-items:start;gap:10px}
 .ab-quick-empty p{margin:0}
 .ab-root .ab-quick-hint{margin:16px 0 0;padding-top:12px;border-top:1px solid var(--t-line);color:var(--sub);font-size:12px;line-height:1.6}
-
-/* 账号较多时并排显示，心情、主人选择与快捷操作始终属于同一账号。 */
 .ab-ov-bots-head{display:flex;align-items:center;gap:10px}
 .ab-ov-bot-list{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,236px),1fr))}
 .ab-ov-bot-row{
@@ -173,8 +164,6 @@
 .ab-root[data-scheme] .ab-ov-bot-btns .ab-btn.sm{flex:1 1 auto;padding:0 6px;font-size:12px;min-height:30px}
 .ab-ov-bot-actions .ab-sel{min-width:0}
 .ab-ov-bot-reason{color:var(--sub);font-size:12px}
-
-/* 账号格子 */
 .ab-accounts .ab-account-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));grid-auto-rows:1fr}
 .ab-root .ab-accounts .ab-account-card .ab-account{flex:1 1 17rem;min-width:0}
 .ab-accounts .ab-account-identity{flex:1}
@@ -183,8 +172,6 @@
 .ab-account-add{display:flex;align-items:center;justify-content:center;gap:10px;min-height:64px;padding:8px 12px;background:transparent;font:inherit;text-align:start;cursor:pointer}
 .ab-account-add>[aria-hidden]{font-size:22px;color:var(--acc)}
 .ab-account-add small{display:block;color:var(--sub)}
-
-/* 概览最近动态卡片：日志区随右侧卡片高度自适应伸展，避免底部留白 */
 .ab-bento-logs{display:flex;flex-direction:column;min-height:0}
 .ab-root .ab-bento-logs>.ab-card.ab-ov-logs-card{flex:1 1 auto;display:flex;flex-direction:column;min-height:0}
 .ab-ov-logs-shell{position:relative;flex:1 1 auto;min-height:240px}

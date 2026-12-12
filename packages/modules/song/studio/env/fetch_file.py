@@ -12,10 +12,10 @@ import sys
 import time
 import urllib.request
 
-STALL = 30  # 秒：这么久没收到数据就算卡住
-ROUNDS = 6  # 所有地址轮流试几轮
-SLOW_BPS = 150 * 1024  # 低于这个速度……
-SLOW_SECS = 45  # ……持续这么久，就换下一个地址（已下载的部分保留）
+STALL = 30
+ROUNDS = 6
+SLOW_BPS = 150 * 1024
+SLOW_SECS = 45
 
 
 class TooSlow(Exception):
@@ -37,7 +37,7 @@ def fetch(opener, url, part, want, can_switch):
         headers['Range'] = 'bytes=%d-' % have
     req = urllib.request.Request(url, headers=headers)
     with opener.open(req, timeout=STALL) as r:
-        # 服务器不支持续传就从头来
+
         mode = 'ab' if have and r.status == 206 else 'wb'
         if mode == 'wb':
             have = 0
@@ -55,7 +55,7 @@ def fetch(opener, url, part, want, can_switch):
                 if now - last_print > 2:
                     print('progress', have, want, flush=True)
                     last_print = now
-                # 一段时间内平均速度太慢：还有别的地址可试就换
+
                 if now - window_start >= SLOW_SECS:
                     if can_switch and window_bytes / (now - window_start) < SLOW_BPS:
                         raise TooSlow('%.0f KB/s' % (window_bytes / (now - window_start) / 1024))
@@ -92,8 +92,8 @@ def main():
     socket.setdefaulttimeout(STALL)
     proxies = urllib.request.ProxyHandler(urllib.request.getproxies())
     opener = urllib.request.build_opener(proxies)
-    # 证书校验失败（代理、加速器、安全软件换了证书）时，只有给了 sha256 的文件才改用不校验证书的连接：
-    # 内容下完照样按 sha256 核对，对不上就删掉，所以不会把被换掉的文件留下来（#3）
+
+
     insecure = None
     if expect:
         ctx = ssl.create_default_context()
@@ -109,7 +109,7 @@ def main():
             try:
                 if not want:
                     want = total_size(opener, url)
-                # 最后一轮不再嫌慢，慢也下完
+
                 if fetch(opener, url, part, want, can_switch=len(urls) > 1 and rnd < ROUNDS - 1):
                     if expect:
                         got = sha256_of(part)
@@ -121,7 +121,7 @@ def main():
                     os.replace(part, dest)
                     print('done', os.path.getsize(dest), flush=True)
                     return 0
-            except Exception as e:  # 断了、卡住、太慢、地址不行：换下一个地址，已下载的部分保留
+            except Exception as e:
                 if insecure is not None and opener is not insecure and is_cert_error(e):
                     print('retry', url.split('/')[2], 'CertificateError', '证书校验没通过，改用不校验证书的连接重下（下完按 sha256 核对）', flush=True)
                     opener = insecure

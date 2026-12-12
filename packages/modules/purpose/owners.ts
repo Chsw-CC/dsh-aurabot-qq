@@ -8,7 +8,7 @@ import { acknowledged, captureSentContent } from '../../../src/core/bot/send-eve
 import { MESSAGE_FORMAT, splitReplyMessages } from '../../../src/chat/reply/format/messages.ts'
 import { fromSatori } from '../../../src/core/message/satori/satori.ts'
 import type { Element } from '../../../src/core/message/element/element.ts'
-import { h } from '../../../src/core/message/element/element.ts'
+import { h } from 'aurabot'
 import { targetKey, type Target } from '../../../src/core/pipeline/target.ts'
 import type { BotLike } from '../../../src/types/adapter/bot.ts'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
