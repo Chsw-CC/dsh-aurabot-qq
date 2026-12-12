@@ -5902,9 +5902,12 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
     }
 
     function Model({ draft, setDraft, toast }) {
-      const [list, setList] = useState(null)
+      const f = useField(draft, setDraft)
+      const [catalog, setCatalog] = useState(null)
       const [ping, setPing] = useState({})
-      useEffect(() => { getCached('/models').then((r) => setList(r.list || [])) }, [])
+      const [mediaTests, setMediaTests] = useState({})
+      useEffect(() => { getCached('/models').then(setCatalog) }, [])
+      const list = catalog?.list ?? null
       const key = (m) => m.provider + '::' + m.model
       const cur = draft.model.provider && draft.model.model ? draft.model.provider + '::' + draft.model.model : ''
       const curModel = cur && list ? list.find((m) => key(m) === cur) : null
@@ -5938,10 +5941,35 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
       const vmHint = vmVal
         ? '图片先交给它看，描述再交给聊天模型（聊天模型本身看不了图也没关系）；识图用下面的「识图思考强度」，和聊天的互不影响'
         : '默认跟着聊天模型；也可以单独选一个识图模型，让她用便宜的快模型聊天、图片交给会看图的模型'
+      const videoTarget = draft.model.videoUnderstandingModel
+      const videoValue = videoTarget?.provider && videoTarget?.model ? key(videoTarget) : ''
+      const videoOptions = [{ value: '', label: '跟随聊天模型' }, ...(list || []).map((m) => ({
+        value: key(m), label: m.name + (m.video === true ? '（标注能看视频）' : ''), desc: m.provider,
+        group: m.video === true ? '标注能看视频' : '其他 DSH 模型',
+      }))]
+      if (videoValue && !videoOptions.some((o) => o.value === videoValue)) {
+        videoOptions.push({ value: videoValue, label: videoTarget.model, desc: list ? 'DSH 里没找到这个模型' : videoTarget.provider })
+      }
       const test = async (m) => {
-        setPing({ ...ping, [key(m)]: '测速中…' })
+        setPing((p) => ({ ...p, [key(m)]: '测速中…' }))
         const r = await post('/model/ping', { provider: m.provider, model: m.model })
         setPing((p) => ({ ...p, [key(m)]: r.ok ? (r.ms / 1000).toFixed(1) + ' 秒' : '失败：' + (r.message || '') }))
+      }
+      const runMediaTest = async (m, media) => {
+        const id = key(m)
+        const update = (result) => setMediaTests((prev) => ({ ...prev, [id]: { ...prev[id], [media]: result } }))
+        update({ pending: true })
+        update(await post('/model/test-media', { provider: m.provider, model: m.model, media }))
+      }
+      const mediaResult = (m, media, label) => {
+        const result = mediaTests[key(m)]?.[media]
+        if (!result) return null
+        if (result.pending) return h('div', null, `${label}测试中…`)
+        const timing = Number.isFinite(result.ms) ? `（${(result.ms / 1000).toFixed(1)} 秒）` : ''
+        const detail = result.expected ? `应为 ${result.expected}，返回 ${result.answer || '空'}` : ''
+        return h('div', { title: detail }, result.ok
+          ? `${label}实测通过${timing}`
+          : `${label}本次未通过${timing} · ${result.message || '测试失败'}${detail ? `（${detail}）` : ''}`)
       }
       return h('div', { className: 'ab-grid' },
         h(Card, { title: '聊天用的模型', desc: '新建的 QQ 会话按这里的设置来；已有会话也可以在 DSH 里点开单独切换。聊天对速度很敏感，可以先点「测速」挑个快的。' },
@@ -5968,16 +5996,41 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
               setDraft(setPath(setPath(draft, 'model.visionModel.provider', v ? p : ''), 'model.visionModel.model', v ? m.join('::') : ''))
             },
           })),
+          h(Row, { label: '看视频模型', hint: '用于抖音和 B 站的整段视频理解。可从 DSH 选择线路，也可跟随聊天模型。' }, h(Select, {
+            value: videoValue, width: 280, ariaLabel: '看视频模型', options: videoOptions,
+            onChange: (value) => {
+              const chosen = (list || []).find((m) => key(m) === value)
+              setDraft(setPath(draft, 'model.videoUnderstandingModel', chosen
+                ? { provider: chosen.provider, model: chosen.model }
+                : { provider: '', model: '' }))
+            },
+          })),
         ),
         h(ChatModels, { draft, setDraft, list }),
+        h(Card, { title: '整段视频理解' },
+          h(Row, { label: '启用整段视频理解', hint: '抖音和 B 站使用上面所选的看视频模型。服务商可能按视频时长计费。' },
+            f.sw('ext.video-understand.nativeEnabled', { label: '启用整段视频理解' })),
+          h(Row, { label: '时长上限（秒）', hint: '超过上限时回退到截图。填 0 不限制时长，留空恢复默认 7200 秒。' },
+            f.num('ext.video-understand.maxDurationSec', { min: 0, max: 86400 }))),
         h(CostCard, { draft, setDraft }),
         h(CompactionCard, { draft, setDraft }),
-        h(Card, { title: '可用的模型', desc: '点「测速」会真的问一次模型（花一点点额度），看它回一句话要多久。' },
-          list === null ? h(Empty, { icon: '⏳', text: '加载中…' }) : list.length === 0 ? h(Empty, { text: 'DSH 没有列出模型' }) :
-            h('table', { className: 'ab-table' }, h('tbody', null, list.map((m) => h('tr', { key: key(m) },
-              h('td', null, m.name, m.vision === true ? h('span', { className: 'ab-muted ab-small' }, ' · 能看图') : m.vision === false ? h('span', { className: 'ab-muted ab-small' }, ' · 纯文本') : null), h('td', { className: 'ab-muted' }, m.provider),
-              h('td', null, ping[key(m)] || ''),
-              h('td', { style: { textAlign: 'right' } }, h(Btn, { small: true, kind: 'ghost', onClick: () => test(m) }, '测速'), h(Btn, { small: true, kind: 'ghost', onClick: () => { setDraft(setPath(setPath(draft, 'model.provider', m.provider), 'model.model', m.model)); toast('选好了，记得保存') } }, '用这个')))))),
+        h(Card, { title: '可用的模型', desc: '「能看图」和「能看视频」来自模型目录。点「测看图」或「测看视频」会发送测试图片或 4 秒视频，并核对画面。测试会消耗所选线路的额度。' },
+          catalog === null ? h(Empty, { icon: '⏳', text: '加载中…' }) : catalog.ok === false ? h(Empty, { text: catalog.message || '模型列表读取失败' }) :
+            !list?.length ? h(Empty, { text: 'DSH 没有列出模型' }) :
+              h('table', { className: 'ab-table' }, h('tbody', null,
+                list.map((m) => h('tr', { key: key(m) },
+                  h('td', { title: m.model }, m.name,
+                    m.vision === true ? h('span', { className: 'ab-muted ab-small' }, ' · 能看图') : m.vision === false && !m.video ? h('span', { className: 'ab-muted ab-small' }, ' · 纯文本') : null,
+                    m.video === true ? h('span', { className: 'ab-badge', style: { marginInlineStart: 6, whiteSpace: 'nowrap' },
+                      title: '服务商目录声明支持视频输入，实际可用性取决于线路和额度' }, '能看视频') : null),
+                  h('td', { className: 'ab-muted' }, m.provider),
+                  h('td', { className: 'ab-small', 'aria-live': 'polite', style: { overflowWrap: 'anywhere' } },
+                    ping[key(m)] || '', mediaResult(m, 'image', '看图'), mediaResult(m, 'video', '看视频')),
+                  h('td', null, h('div', { className: 'ab-flex', style: { justifyContent: 'flex-end' } },
+                    h(Btn, { small: true, kind: 'ghost', onClick: () => test(m) }, '测速'),
+                    h(Btn, { small: true, kind: 'ghost', disabled: mediaTests[key(m)]?.image?.pending, onClick: () => runMediaTest(m, 'image') }, '测看图'),
+                    h(Btn, { small: true, kind: 'ghost', disabled: mediaTests[key(m)]?.video?.pending, onClick: () => runMediaTest(m, 'video') }, '测看视频'),
+                    h(Btn, { small: true, kind: 'ghost', onClick: () => { setDraft(setPath(setPath(draft, 'model.provider', m.provider), 'model.model', m.model)); toast('选好了，记得保存') } }, '用这个'))))))),
         ),
       )
     }
@@ -14719,6 +14772,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
         if (id === 'group' && (JSON.stringify(draft.memory?.groupExtraction) !== JSON.stringify(base.memory?.groupExtraction) || JSON.stringify(draft.memory?.passiveGroups) !== JSON.stringify(base.memory?.passiveGroups) || JSON.stringify(draft.allow?.groups) !== JSON.stringify(base.allow?.groups))) return true
         // 「生图」页也管着 dsh-image 模块的设置。
         if (id === 'imagegen' && JSON.stringify((draft.ext || {})['dsh-image']) !== JSON.stringify((base.ext || {})['dsh-image'])) return true
+        if (id === 'model' && ['nativeEnabled', 'maxDurationSec'].some((k) => draft.ext?.['video-understand']?.[k] !== base.ext?.['video-understand']?.[k])) return true
         return (TAB_KEYS[id] || []).some((k) => JSON.stringify(draft[k]) !== JSON.stringify(base[k]))
       }
       return h('div', { className: 'ab-root' },

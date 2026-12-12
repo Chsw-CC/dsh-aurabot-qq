@@ -7267,6 +7267,33 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     return content.filter((c) => c.type === 'text')
   }
 
+  /**
+   * 后台轮次的内容块（支持图片）。
+   * 模块传的 { data, mediaType, name } 必须走附件服务登记成 attachment 块；
+   * 原始 base64 直接塞给模型适配层会让整轮请求 TRANSPORT 失败，所以没登记成的图一律丢掉。
+   */
+  async function backgroundContent(agent, prompt, images) {
+    const base = [{ type: 'text', text: cleanText(prompt) + '\n' + currentTimeLine() }]
+    const frames = (Array.isArray(images) ? images : []).filter((img) => img && typeof img.data === 'string' && img.data)
+    if (!frames.length) return base
+    const blocks = frames.slice(0, 8).map((img, i) => ({
+      type: 'image',
+      data: String(img.data).replace(/^data:[^;]+;base64,/, ''),
+      mediaType: img.mediaType || 'image/png',
+      name: img.name || `frame-${i + 1}`,
+    }))
+    let admitted
+    try {
+      admitted = await admit(agent, [...blocks, ...base])
+    } catch (error) {
+      log.warn('后台带图这一轮没加上图：', error.message)
+      return base
+    }
+    const kept = admitted.filter((c) => c.type === 'image' && c.attachment).map(({ data, ...c }) => c)
+    if (kept.length < blocks.length) log.debug(`后台带图这一轮：${blocks.length - kept.length} 张图未登记成附件`)
+    return kept.length ? [{ type: 'text', text: '（这一轮附了画面截图，按顺序看）' }, ...kept, ...base] : base
+  }
+
   // 私聊里等她回复时，在 QQ 上显示「对方正在输入…」（模型慢的时候让人知道她在想）
   const typing = new Map() // sessionKey → timer
   function startTyping(key, chat) {
@@ -8094,7 +8121,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
    *  是否真生效由 presetForChat 决定（noTools 压过它 + 主人的 ext.autotelic.presetIdOverride 开关）。
    *  model：可选 { provider, model, reasoningEffort? }。给了就这个 system 会话从本轮起用指定模型
    *  （只动这个后台会话，不改 DSH 全局默认；轻活想用便宜模型的模块走这个口）。 */
-  async function runSystemTurn(name, title, prompt, { timeoutMs = 180000, noTools = false, key: scope = '', presetId = '', level: levelName = '', model = null, titleMode } = {}) {
+  async function runSystemTurn(name, title, prompt, { images = [], timeoutMs = 180000, noTools = false, key: scope = '', presetId = '', level: levelName = '', model = null, titleMode } = {}) {
     // presetId（P0.4）：后台会话点名用哪个 preset（如 aurabot-autotelic）。默认 undefined 行为完全不变；
     // 是否真生效由 presetForChat 决定（noTools 压过它 + 主人的 ext.autotelic.presetIdOverride 开关）。
     const chat = { chatId: systemChatId(name, scope), kind: 'system', title, titleMode, noTools: !!noTools, presetId: String(presetId || ''), level: String(levelName || '') }
@@ -8150,10 +8177,14 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       wait.result.catch(() => {})
       result = wait.result
       // followup 可能等整轮结束才返回；超时后保留标记，直到收到 turn/end 或取消并归档。
-      Promise.resolve().then(() => {
+      Promise.resolve().then(async () => {
         assertActive()
         const sources = sourcesFor(chat.chatId)
-        return withPromptCapture(sources, () => agent.followup({ id: randomUUID(), role: 'user', content: [{ type: 'text', text: cleanText(prompt) + '\n' + currentTimeLine() }], source: { kind: SOURCE_KIND, speaker: { role: 'none' } } }))
+        const content = await backgroundContent(agent, prompt, images)
+        assertActive()
+        if (st.system !== system) return
+        if (system.timedOutAt != null) { st.system = null; return }
+        return withPromptCapture(sources, () => agent.followup({ id: randomUUID(), role: 'user', content, source: { kind: SOURCE_KIND, speaker: { role: 'none' } } }))
       }).catch((error) => {
         if (st.system === system && system.timedOutAt == null) { st.system = null; system.reject(error) }
       })

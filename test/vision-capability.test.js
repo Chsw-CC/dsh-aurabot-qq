@@ -87,6 +87,25 @@ const api = host.apply(fake.ctx)
 await api.ready
 await new Promise((r) => setTimeout(r, 400))
 
+test('模型目录按服务商和模型 ID 返回视频能力', async () => {
+  const { llm } = fake.ctx
+  const { listProviders, listModels } = llm
+  llm.listProviders = () => ['with-video', 'image-only']
+  llm.listModels = async (provider) => [{
+    id: 'shared-id',
+    inputModalities: provider === 'with-video' ? ['text', 'video'] : ['text', 'image'],
+  }]
+  try {
+    const result = (await fake.call('/models')).json()
+    assert.deepEqual(result.list.map(({ provider, model, video }) => [provider, model, video]), [
+      ['with-video', 'shared-id', true], ['image-only', 'shared-id', false],
+    ])
+  } finally {
+    llm.listProviders = listProviders
+    llm.listModels = listModels
+  }
+})
+
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const sendImage = async () => {
   await api.hub.onMessage({

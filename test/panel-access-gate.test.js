@@ -126,7 +126,7 @@ test('面板闸：panelRemoteAccess 打开后放行远端（配置必须可持�
   assert.equal(back.status, 403, '关掉后立刻恢复拦截')
 })
 
-test('面板闸：video-understand 路由受面板闸与 POST 方法门控，且密钥不在 /panel/config 明文回传', async () => {
+test('面板闸：视频理解路由保留访问限制，面板不发布旧 API 设置', async () => {
   const remoteStatus = await fake.call('/video-understand/status', null, {}, '203.0.113.7')
   assert.equal(remoteStatus.status, 403, '外网访问 /video-understand/status 必须返回 403')
 
@@ -169,13 +169,80 @@ test('面板闸：video-understand 路由受面板闸与 POST 方法门控，且
     assert.ok(!raw.includes('secret-asr-key-5678'), '/panel/config 不得回传 asrApiKey 明文')
     assert.ok(!raw.includes('secret-native-key-9012'), '/panel/config 不得回传 nativeApiKey 明文')
     const vu = cfgRes.json().config?.ext?.['video-understand']
-    assert.equal(vu?.visualApiKey, '')
-    assert.equal(vu?.visualApiKeySet, true)
-    assert.equal(vu?.asrApiKey, '')
-    assert.equal(vu?.asrApiKeySet, true)
-    assert.equal(vu?.nativeApiKey, '')
-    assert.equal(vu?.nativeApiKeySet, true)
+    for (const key of ['visualApiKey', 'asrApiKey', 'nativeApiKey']) {
+      assert.equal(Object.hasOwn(vu, key), false)
+      assert.equal(Object.hasOwn(vu, `${key}Set`), false)
+    }
   } finally {
     api.setConfig(prev)
   }
+})
+
+test('模型面板实际发送测试媒体并校验画面内容', async (t) => {
+  const path = '/model/test-media'
+  const image = { provider: 'fake', model: 'fake-1', media: 'image' }
+  assert.equal((await fake.call(path, image, {}, '203.0.113.7')).status, 403)
+  assert.equal((await fake.call(path)).status, 405)
+
+  const admit = fake.ctx.attachments.admitPromptContent
+  t.mock.method(fake.ctx.attachments, 'admitPromptContent', async (content) => {
+    const input = content.find((item) => item.type === 'image')
+    assert.equal(input.mediaType, 'image/png')
+    assert.deepEqual(Buffer.from(input.data, 'base64'), readFileSync(new URL('../assets/model-test.png', import.meta.url)))
+    return admit(content)
+  })
+  let imageAnswer = '４７２９'
+  let imageCalls = 0
+  t.mock.method(fake.ctx.llm, 'stream', async function* ({ provider, model, messages, signal }) {
+    imageCalls++
+    assert.equal(provider, image.provider)
+    assert.equal(model, image.model)
+    assert.ok(signal instanceof AbortSignal)
+    const content = messages[0].content
+    assert.ok(content.some((item) => item.type === 'image' && item.attachment?.attachmentId))
+    yield { type: 'text-delta', text: imageAnswer }
+  })
+  assert.equal((await fake.call(path, { ...image, model: 'not-registered' })).json().ok, false)
+  assert.equal(imageCalls, 0)
+  assert.equal((await fake.call(path, image)).json().ok, true)
+  imageAnswer = '没有读到任何数字'
+  const wrongImage = (await fake.call(path, image)).json()
+  assert.equal(wrongImage.ok, false)
+  assert.equal(wrongImage.expected, '4729')
+
+  t.mock.method(fake.ctx.llm, 'listProviders', () => ['fake', 'video-test'])
+  fake.ctx.llm.listConfigurableProviders = () => [{ provider: 'video-test', settingsNs: 'probe', settingsPath: ['video'] }]
+  fake.ctx.services.settings = { describe: () => [{ ns: 'probe', value: { video: {
+    api: 'openai-completions', baseURL: 'http://127.0.0.1:9/v1',
+  } } }] }
+  t.after(() => { delete fake.ctx.llm.listConfigurableProviders; delete fake.ctx.services.settings })
+  const video = { provider: 'video-test', model: 'fake-1', media: 'video' }
+  let videoAnswer = '6842，3057'
+  let videoCalls = 0
+  const fetchOther = globalThis.fetch
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url !== 'http://127.0.0.1:9/v1/chat/completions') return fetchOther(url, options)
+    videoCalls++
+    const body = JSON.parse(options.body)
+    assert.equal(body.model, video.model)
+    const content = body.messages[0].content
+    assert.deepEqual(content.map((item) => item.type), ['video_url', 'text'])
+    const data = content[0].video_url.url
+    assert.ok(data.startsWith('data:video/mp4;base64,'))
+    assert.deepEqual(Buffer.from(data.split(',')[1], 'base64'), readFileSync(new URL('../assets/model-test.mp4', import.meta.url)))
+    assert.doesNotMatch(content[1].text, /6842|3057/)
+    return videoAnswer === null ? new Response(null, { status: 429 })
+      : Response.json({ choices: [{ message: { content: videoAnswer } }] })
+  })
+  assert.equal((await fake.call(path, video)).json().ok, true)
+  videoAnswer = '3057 6842'
+  const wrongOrder = (await fake.call(path, video)).json()
+  assert.equal(wrongOrder.ok, false)
+  assert.match(wrongOrder.message, /画面数字校验未通过/)
+  videoAnswer = null
+  const limited = (await fake.call(path, video)).json()
+  assert.equal(limited.ok, false)
+  assert.match(limited.message, /HTTP 429/)
+  assert.equal(videoCalls, 3)
+  assert.equal(imageCalls, 2, '视频测试不降级为图片请求')
 })
