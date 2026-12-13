@@ -554,7 +554,7 @@ export function apply(ctx, config) {
               if (animated) {
                 out.format = 'gif'
                 out.frames = gifFrameCount(bufs[0])
-                out.message += `\n这是 GIF 动图（${out.frames} 帧）；若给了你预览，它只含第一帧，不代表完整动作。`
+                out.message += `\n这是 GIF 动图（${out.frames} 帧）；静态预览是关键帧网格或第一帧，不代表完整动作。`
               }
               if (img) out.image = img
               if (indexes.length && saved.length)

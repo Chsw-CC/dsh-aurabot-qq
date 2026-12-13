@@ -66,15 +66,18 @@ export function createImageNotes(file?: string) {
       pending.push({ ...item, hint: labeled.get(item.md5) || item.hint })
       return block
     })
-    function complete(raw: string) {
+    function complete(raw: string, origins?: number[]) {
       const extracted = new Map<number, string>()
       for (const match of raw.matchAll(
         /<sticker-note\s+image="([1-9]\d?)"\s+description="([^"<>]{1,120})"\s*\/>/gi,
       )) {
-        extracted.set(Number(match[1]) - 1, safe(match[2]))
+        const index = Number(match[1]) - 1
+        const original = origins ? origins[index] : index
+        if (original >= 0) extracted.set(original, safe(match[2]))
       }
       let changed = false
       pending.forEach(({ hash, hint }, i) => {
+        if (origins && !origins.includes(i)) return
         const description = extracted.get(i) || hint
         if (!hash || !description || labels.has(hash)) return
         labels.set(hash, description)
