@@ -132,6 +132,14 @@ export function WelcomeMigration({ visible, next, refresh }) {
     setError('')
     dialog.current?.querySelector('section')?.scrollTo(0, 0)
   }
+  const rescan = () => {
+    change('')
+    setResult(null)
+    setPreview(null)
+    setExcluded([])
+    setActivate(false)
+    setAttempt(attempt + 1)
+  }
   const submit = async () => {
     setBusy(true)
     const data = await post('/panel/v1/import', {
@@ -157,7 +165,9 @@ export function WelcomeMigration({ visible, next, refresh }) {
     ? backupOnly
       ? '备份完成'
       : clearing
-        ? 'V1 数据已清除'
+        ? result.blocked?.length
+          ? '部分 V1 文件未删除'
+          : 'V1 数据已清除'
         : rolling
           ? 'V1 已安装，等待重启'
           : '迁移完成'
@@ -207,7 +217,22 @@ export function WelcomeMigration({ visible, next, refresh }) {
                 <code>{result.backup}</code>
               </>
             ) : clearing ? (
-              <p>已清除 {result.cleared} 个 V1 文件。V2 设置和独立备份均已保留。</p>
+              <>
+                <p>已清除 {result.cleared} 个 V1 文件，V2 设置和独立备份均已保留。</p>
+                {result.blocked?.length > 0 && (
+                  <>
+                    <div className="ab-v1-warning" role="alert">
+                      下列 {result.blocked.length}{' '}
+                      项正被其他进程占用，未能删除。占用通常来自仍在运行的 DeepSeek
+                      Harness（含桌宠等插件窗口）：请完全退出 DSH 后重新检测再清除一次。
+                    </div>
+                    <code>{result.blocked.slice(0, 20).join('\n')}</code>
+                    {result.blocked.length > 20 && (
+                      <small>…… 另有 {result.blocked.length - 20} 项未列出</small>
+                    )}
+                  </>
+                )}
+              </>
             ) : rolling ? (
               <p>
                 已保留两个版本的数据。当前宿主无法自动切换，请重启 DeepSeek Harness 以加载 V1。
@@ -429,23 +454,21 @@ export function WelcomeMigration({ visible, next, refresh }) {
       <footer>
         {result ? (
           rolling ? <strong>请重启 DSH，网页刷新无法切换插件版本。</strong> :
-            <Btn kind="primary" onClick={next}>进入控制台</Btn>
+            result.blocked?.length ? (
+              <>
+                <Btn kind="ghost" onClick={next}>进入控制台</Btn>
+                <Btn kind="primary" onClick={rescan}>重新检测</Btn>
+              </>
+            ) : (
+              <Btn kind="primary" onClick={next}>进入控制台</Btn>
+            )
         ) : (
           <>
             <Btn kind="ghost" disabled={busy} onClick={mode ? () => change('') : next}>
               {mode ? '返回' : '稍后处理'}
             </Btn>
             {error ? (
-              <Btn
-                disabled={busy}
-                onClick={() => {
-                  change('')
-                  setPreview(null)
-                  setExcluded([])
-                  setActivate(false)
-                  setAttempt(attempt + 1)
-                }}
-              >
+              <Btn disabled={busy} onClick={rescan}>
                 重新检测
               </Btn>
             ) : (

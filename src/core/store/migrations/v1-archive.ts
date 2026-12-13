@@ -1,7 +1,17 @@
 import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { copyFile, mkdir, mkdtemp, lstat, readdir, rename, rm, realpath } from 'node:fs/promises'
+import {
+  copyFile,
+  mkdir,
+  mkdtemp,
+  lstat,
+  readdir,
+  rename,
+  rm,
+  rmdir,
+  realpath,
+} from 'node:fs/promises'
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dshHome } from '../index.ts'
@@ -16,9 +26,8 @@ memory-vectors-meta.json local-vectors.json models memory-assets chatlog session
 recent-media.json mutes.json reply-status stats.json outbox mood.json purpose speakup.json speakup-reminders.json
 stickers sticker-stash.json imagegen video-out diary.json qzone-social.json bili.json bili-shots bili-group-share.json
 songs voice-cache voice-rvc local breeze-session.json codex-auth.json tmp usage.json usage-fx.json logs backups
-.restore .restore-sessions .restore-pending.json .restore-modules.json modules modules-data autotelic`.split(
-    /\s+/,
-  ),
+.restore .restore-sessions .restore-pending.json .restore-modules.json modules modules-data autotelic douyin
+douyin.json xhs xhs.json heybox gateway`.split(/\s+/),
 )
 const exec = promisify(execFile)
 export const legacyRoot = () => dirname(storageRoot())
@@ -62,7 +71,7 @@ export async function v1Inventory() {
 
   if (
     !top.some((name) =>
-      /^(personas|persona-data|memory\.sqlite|memories\.json|chatlog|modules-data|imagegen|video-out|stickers|purpose|local|config\.json)$/.test(
+      /^(personas|persona-data|memory\.sqlite|memories\.json|chatlog|modules-data|imagegen|video-out|stickers|purpose|local|config\.json|douyin|xhs|heybox|gateway)$/.test(
         name,
       ),
     )
@@ -144,7 +153,55 @@ export async function backupV1(expected: Inventory) {
   }
 }
 
-export async function clearV1(expected: Inventory) {
+const LOCKED = new Set(['EBUSY', 'EPERM', 'EACCES'])
+type Move = (from: string, to: string) => Promise<void>
+
+async function stageEntry(move: Move, from: string, to: string, blocked: string[], label: string) {
+  try {
+    await move(from, to)
+    return true
+  } catch (error: any) {
+    if (!LOCKED.has(error?.code)) throw error
+  }
+  if (!(await lstat(from)).isDirectory()) {
+    blocked.push(label)
+    return false
+  }
+  await mkdir(to, { recursive: true, mode: 0o700 })
+  let empty = true
+  for (const name of await readdir(from))
+    if (!(await stageEntry(move, join(from, name), join(to, name), blocked, label + '/' + name)))
+      empty = false
+  if (!empty) return false
+  try {
+    await rmdir(from)
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function countFiles(dir: string) {
+  let files = 0
+  async function walk(path: string) {
+    let entries: string[] = []
+    try {
+      entries = await readdir(path)
+    } catch {
+      return
+    }
+    for (const name of entries) {
+      const full = join(path, name)
+      const stat = await lstat(full)
+      if (stat.isDirectory()) await walk(full)
+      else if (stat.isFile()) files++
+    }
+  }
+  await walk(dir)
+  return files
+}
+
+export async function clearV1(expected: Inventory, move: Move = rename) {
   await verify(expected)
   const root = legacyRoot()
 
@@ -169,7 +226,11 @@ export async function clearV1(expected: Inventory) {
       expected.names.includes('imagegen') ||
       expected.names.includes('video-out') ||
       expected.names.includes('stickers') ||
-      expected.names.includes('chatlog')
+      expected.names.includes('chatlog') ||
+      expected.names.includes('douyin') ||
+      expected.names.includes('xhs') ||
+      expected.names.includes('heybox') ||
+      expected.names.includes('gateway')
     ) &&
     !(
       expected.names.includes('personas') &&
@@ -178,16 +239,26 @@ export async function clearV1(expected: Inventory) {
   )
     throw Error('未能核实 V1 目录归属，未删除任何文件')
   const stage = await mkdtemp(join(root, '.v1-clear-'))
-  const moved: string[] = []
+  const staged: string[] = []
+  const blocked: string[] = []
   try {
     for (const name of expected.names) {
-      await rename(join(root, name), join(stage, name))
-      moved.push(name)
+      if (await stageEntry(move, join(root, name), join(stage, name), blocked, name))
+        staged.push(name)
     }
-  } catch {
-    for (const name of moved.reverse()) await rename(join(stage, name), join(root, name))
-    await rm(stage, { recursive: true })
-    throw Error('清除失败，请先关闭 V1 并检查文件占用')
+  } catch (error) {
+    for (const name of staged.reverse()) {
+      try {
+        await move(join(stage, name), join(root, name))
+      } catch {}
+    }
+    throw error
   }
-  await rm(stage, { recursive: true, maxRetries: 3 })
+  const cleared = await countFiles(stage)
+  try {
+    await rm(stage, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 })
+  } catch {
+    blocked.push('.v1-clear-*（暂存目录未能删除，可手动删除）')
+  }
+  return { cleared, blocked }
 }

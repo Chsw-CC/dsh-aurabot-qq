@@ -258,8 +258,8 @@ export function registerV1Migration({
           throw Error('请再次确认操作，并等待机器人空闲')
         if (body.action === 'rollback') return startRollback()
         if (hub.busy()) throw Error('请再次确认操作，并等待机器人空闲')
-        await clearV1(inventory)
-        return { ok: true, cleared: inventory.count }
+        const { cleared, blocked } = await clearV1(inventory)
+        return { ok: true, cleared, blocked }
       }
       if (body.action === 'backup' && inventory.count)
         return { ok: true, backup: await backupV1(inventory) }

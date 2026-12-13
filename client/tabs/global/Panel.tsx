@@ -226,7 +226,7 @@ function ResetData({ toast, disabled }) {
   return (
     <Card
       title="重置全部数据"
-      desc="先归档 AuraBot 创建的所有 Harness 会话，再清除账号、配置、市场插件和聊天记录，最后重新加载 AuraBot。"
+      desc="先归档 AuraBot 创建的所有 Harness 会话，再清除账号、配置、市场插件和聊天记录，最后重新加载 AuraBot。这里只重置 v2 数据目录，旧版本（V1）遗留目录需要在迁移提示里单独清除。"
     >
       {restarting ? (
         <p role="status">正在重新加载，完成后将返回概览…</p>
