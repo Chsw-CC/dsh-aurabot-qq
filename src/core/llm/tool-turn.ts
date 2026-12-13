@@ -41,7 +41,7 @@ interface Chunk {
   index?: number
   text?: string
   usage?: unknown
-  reason?: { kind: string; failure?: { message?: string } }
+  reason?: { kind: string; failure?: { message?: string; code?: string } }
   replayState?: unknown
 }
 interface Stream {
@@ -96,7 +96,9 @@ export async function runToolTurn(llm: Stream, base: LlmParams, turn: ToolTurn) 
       if (chunk.type === 'finish') {
         finished = chunk.reason?.kind || ''
         if (finished === 'error' || finished === 'aborted')
-          throw Error(chunk.reason?.failure?.message || '模型回合中止')
+          throw Object.assign(Error(chunk.reason?.failure?.message || '模型回合中止'), {
+            code: chunk.reason?.failure?.code,
+          })
         replayState = chunk.replayState
       }
     }

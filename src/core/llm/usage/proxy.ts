@@ -6,16 +6,22 @@ const directDispatch = new AsyncLocalStorage<boolean>()
 type Usage = RecordUsageOptions['usage']
 type Attribution = Omit<RecordUsageOptions, 'usage' | 'id' | 'at'>
 
-async function* meter<T extends { type?: string; usage?: Usage }>(
+async function* meter<T extends { type?: string; usage?: Usage; reason?: { failure?: unknown } }>(
   stream: AsyncIterable<T>,
   source: Attribution,
+  onFailure?: (provider: string, error: unknown) => void,
 ) {
   let last: Usage
   try {
     for await (const chunk of stream) {
       if (chunk?.type === 'usage' && chunk.usage) last = chunk.usage
+      if (chunk?.type === 'finish' && chunk.reason?.failure)
+        onFailure?.(source.provider, chunk.reason.failure)
       yield chunk
     }
+  } catch (error) {
+    onFailure?.(source.provider, error)
+    throw error
   } finally {
     if (last) recordUsage({ ...source, usage: last })
   }
@@ -34,6 +40,7 @@ export function sessionStreamProxy(
   chatOfSession: (id: string) => string,
   parentOf?: (id: string) => string | undefined,
   observeChat?: (request: ChatRequest) => void,
+  onFailure?: (provider: string, error: unknown) => void,
 ) {
   function owningChat(id?: string) {
     const seen = new Set<string>()
@@ -60,7 +67,7 @@ export function sessionStreamProxy(
           module: moduleLabel(chat),
           provider: options.provider,
           model: options.model,
-        })
+        }, onFailure)
       : upstream
   }
 }

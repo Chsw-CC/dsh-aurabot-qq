@@ -24,6 +24,7 @@ import { Btn, Card, Empty, Select, Switch } from '../../core/ui/ui.ts'
 import { avatarSrc } from '../workspace/client.ts'
 import { ManageTools } from '../manage/Panel.tsx'
 import { UsageSummary } from './usage.ts'
+import { ModelAvailability } from '../../core/ui/ModelAvailability.tsx'
 import { DebugChat } from '../system/system.ts'
 import styles from './panel.css'
 function UpdateNotes({ st }) {
@@ -170,6 +171,7 @@ function Overview({ st, boot, toast, go, reload, lastSyncAt, onAddBot, runState,
         toggleRuntime={toggleRuntime}
       />
       <UpdateNotes st={st} />
+      {cfg.enabled ? <ModelAvailability /> : null}
       {!cfg.enabled ? (
         <div className="ab-note warn">机器人总开关已关闭。所有插件、聊天沙盒、定时任务和模型调用均已停止。重新开启后按原配置恢复。</div>
       ) : null}

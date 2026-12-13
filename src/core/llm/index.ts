@@ -1,5 +1,6 @@
 import { admitModelImages, type AdmissionOptions, type ModelPart } from '../message/media/admission.ts'
 import { caller } from './caller.ts'
+import { ModelUnavailable, modelFailure, noModels, requireModel } from './availability.ts'
 import { runToolTurn, type ToolTurn } from './tool-turn.ts'
 import { randomUUID } from 'node:crypto'
 import { cleanText } from '../support/util/text.ts'
@@ -215,7 +216,17 @@ async function requestModel(dsh, o: AskModelOptions): Promise<string> {
     o.model && o.model.provider && o.model.model
       ? { provider: o.model.provider, model: o.model.model }
       : defaultModel(dsh, o.cfg)
-  if (!t) throw new Error('拿不到默认模型')
+  if (!t) throw new ModelUnavailable(noModels)
+  await requireModel(dsh, t)
+  o.signal?.throwIfAborted()
+  try {
+    return await generateModel(dsh, llm, o, t)
+  } catch (error) {
+    throw modelFailure(dsh, t.provider, error)
+  }
+}
+
+async function generateModel(dsh, llm, o: AskModelOptions, t): Promise<string> {
   let content: ModelPart[] = [{ type: 'text', text: cleanText(o.text) }]
   for (const img of o.images || [])
     content.push({ type: 'image', data: img.data, mediaType: img.mediaType, name: 'aurabot-image' })
