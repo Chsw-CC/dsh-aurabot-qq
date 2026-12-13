@@ -1,5 +1,8 @@
 import type { Owner } from './owners.ts';
+import { type Permissions, type FileGrant } from './permissions.ts';
 export interface GlobalConfig {
+    permissions: Permissions;
+    delegatedFiles: FileGrant[];
     commandPrefixes: Array<string | null>;
     middlewareAfterCommand: boolean;
     owners: Owner[];

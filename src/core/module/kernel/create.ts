@@ -236,7 +236,7 @@ export function createModules({
   }
   const isEnabled = (id) =>
     !paused() &&
-    !['shangxueink/commands', 'aureth-labs/hello'].includes(id) &&
+    !['shangxueink/subscription-router', 'shangxueink/commands', 'aureth-labs/hello'].includes(id) &&
     modCfg(id).enabled !== false &&
     !modCfg(id).removed
   const isUserOn = () => !getConfig().safeMode

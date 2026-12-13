@@ -28,6 +28,7 @@ interface Where {
 }
 interface Options {
   isOwner: (session: SessionLike) => boolean
+  authority?: (session: SessionLike) => number
   tools: (where: Where, options: { turn: symbol; current: () => boolean }) => TurnTool[]
   generate: (prompt: SessionPrompt, tools: ToolTurn) => Promise<string>
 }
@@ -84,7 +85,8 @@ export function createDialogue(options: Options): Dialogue {
                   .filter((el) => el.type === 'text')
                   .map((el) => String(el.attrs.content ?? ''))
                   .join('')
-                return { userId: session.userId, text, authority: owner() ? session.authority : 0 }
+                const authority = options.authority?.(session) ?? (owner() ? session.authority : 0)
+                return { userId: session.userId, text, authority }
               },
               target,
               images: prompt.images,

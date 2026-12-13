@@ -1,4 +1,5 @@
 import { LEGACY_SATORI_PLATFORMS } from './satori-platform.ts'
+import { normalizePermissions, fileGrants } from '../permissions.ts'
 import { proxyOptions } from '../github-mirrors.ts'
 import { normalizeProactiveAccounts } from '../../../chat/proactive-settings.ts'
 import { defaultPatterns, usesPreviousDefaultPatterns } from '../shape/outbound-patterns.ts'
@@ -155,6 +156,8 @@ export function normalize(raw: RawConfig | null | undefined): AurabotConfig {
   c.media = mediaLimits(c.media)
   delete (c.model as Record<string, unknown>).vision
   c.ownerLevel = LEVELS.includes(c.ownerLevel) ? c.ownerLevel : 'full'
+  c.permissions = normalizePermissions(c.permissions)
+  c.delegatedFiles = fileGrants(c.delegatedFiles)
   c.longTasks = bool(c.longTasks, true)
   c.subagentBackground = bool(c.subagentBackground, false)
   c.chatModels = normalizeChatModels(c.chatModels)
@@ -390,6 +393,9 @@ export function normalize(raw: RawConfig | null | undefined): AurabotConfig {
     ? c.voice.http.fallback
     : 'windows'
   c.stickers.autoChance = num(c.stickers.autoChance, 0, 0, 1)
+  c.stickers.receiveMode = ['both', 'original'].includes(c.stickers.receiveMode)
+    ? c.stickers.receiveMode
+    : 'description'
   c.stickers.limitTagged = bool(c.stickers.limitTagged, false)
   c.stickers.keywordExemption = bool(c.stickers.keywordExemption, false)
 
@@ -751,9 +757,16 @@ export function normalize(raw: RawConfig | null | undefined): AurabotConfig {
   c.imageGen.model = String(c.imageGen.model || '')
     .trim()
     .slice(0, 200)
-  c.imageGen.apiKey = String(c.imageGen.apiKey || '')
-    .trim()
-    .slice(0, 500)
+  c.imageGen.apiKey =
+    typeof c.imageGen.apiKey === 'string' ? c.imageGen.apiKey.trim().slice(0, 500) : ''
+  const imageModule = c.modules.imagegen
+  const explicitImageSwitch = isObj(raw?.modules) && isObj(raw.modules.imagegen)
+  c.modules.imagegen = {
+    ...imageModule,
+    enabled:
+      Boolean(c.imageGen.apiKey) &&
+      (explicitImageSwitch ? imageModule?.enabled === true : c.imageGen.enabled),
+  }
   c.imageGen.stylePrompt = String(c.imageGen.stylePrompt || '')
     .trim()
     .slice(0, 500)

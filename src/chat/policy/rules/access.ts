@@ -1,3 +1,4 @@
+import { fullHost } from '../../../core/config/permissions.ts'
 import { acceptsInbound, listMembership } from '../../inbound/filter/global-access.ts'
 import { scopeOfRoom } from '../../../core/bot/room.ts'
 import { isOwnerOf, ownerId } from '../../../core/config/owners.ts'
@@ -64,10 +65,11 @@ export function groupOwnerTools(cfg, chat) {
 
 export function levelFor(cfg, chat) {
   if (chat.kind === 'private' && isOwner(cfg, chat.userId, chat)) {
+    if (!fullHost(cfg) && cfg.ownerLevel !== 'chat') return 'social'
     return LEVELS.includes(cfg.ownerLevel) ? cfg.ownerLevel : 'full'
   }
 
-  if (chat.kind === 'group' && groupOwnerTools(cfg, chat) !== 'off') return 'group-full'
+  if (chat.kind === 'group' && groupOwnerTools(cfg, chat) !== 'off' && fullHost(cfg)) return 'group-full'
   return 'social'
 }
 

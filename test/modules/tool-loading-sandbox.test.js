@@ -97,6 +97,10 @@ test('沙盒收发消息，批量加载后同一轮即可调用，后续会话�
   })
   writeFileSync(join(root, 'config.json'), JSON.stringify({
     toolLoading: { alpha: 'always', bravo: 'off' },
+    ext: external ? {
+      'shangxueink/steam-friend-status': { SteamApiKey: 'sandbox-fixture' },
+      'shangxueink/balance': { deepseekKey: 'sandbox-fixture' },
+    } : {},
     enabled: true, modules, owners: [{ platform: 'sandbox', userId: '10001' }],
     inboundAccess: { groups: [{ platform: 'sandbox', id: 'sandbox-1' }] },
     chat: { maxInputWaitSec: 1 }, voice: { enabled: false },
@@ -148,14 +152,36 @@ test('沙盒收发消息，批量加载后同一轮即可调用，后续会话�
     return traces[n - 1]
   }
   if (all) {
-    const options = await app.modules.schemaOptions('subscriptions.destinations', {})
-    assert.ok(options.length, '订阅中心应识别沙盒群白名单')
-    const entry = options.find(r => r.label.includes('sandbox-1'))
-    assert.ok(entry, JSON.stringify(options))
-    const [platform, botId, , type, id] = JSON.parse(entry.value)
+    const board=(await fake.call('/subscriptions/board')).json()
+    assert.ok(board.ok,JSON.stringify(board))
+    const plugin='shangxueink/steam-friend-status'
+    const feature='start'
+    const status = app.modules.status()
+    for (const [id, expected] of [
+      [plugin, ['start', 'switch', 'end']],
+      ['shangxueink/bilibili-dynamic', ['draw', 'word', 'article']],
+      ['shangxueink/roco-merchant', ['shop']],
+    ]) {
+      assert.equal(status.find(m => m.id === id)?.usesSubscriptions, true, id)
+      const registered = board.sources.filter(s => s.plugin === id)
+      assert.equal(registered.length, 1, id)
+      assert.deepEqual(registered[0].features.map(f => f.id).sort(), expected.sort(), id)
+    }
+    const { findMissingRequiredFields } = await import('../../client/tabs/system/required-fields.ts')
+    const steam = status.find(m => m.id === plugin)
+    const missing = findMissingRequiredFields(steam.settings, steam.defaults)
+    assert.deepEqual(missing.map(field => field.key), ['SteamApiKey'])
+    assert.deepEqual(findMissingRequiredFields(steam.settings, steam.defaults, { SteamApiKeySet: true }), [])
+    const target=board.targets.find(t=>t.id==='sandbox-1')
+    assert.ok(target,JSON.stringify(board.targets))
+    const save=async key=>(await fake.call('/subscriptions/board',{plugin,feature,revision:0,routes:[{mode:'all',chance:100,targets:[key]}]})).json()
+    assert.equal((await save('unknown')).ok,false)
+    const saved=await save(target.key)
+    assert.ok(saved.ok,JSON.stringify(saved))
+    assert.equal((await save(target.key)).ok,false)
     const router = app.modules.services.require('subscriptions')
-    const notice = {source: {platform, botId, type, id}, key: 'sandbox-test', content: '沙盒路由回执'}
-    const deliver = () => router.publish('shangxueink/steam-friend-status', notice)
+    const notice = {feature,key: 'sandbox-test', content: '沙盒路由回执'}
+    const deliver = () => router.publish(plugin, notice)
     const delivered = await deliver()
     assert.ok(delivered.ok)
     assert.equal(delivered.receipts.length, 1)
@@ -211,6 +237,18 @@ test('沙盒收发消息，批量加载后同一轮即可调用，后续会话�
     assert.doesNotMatch(guest.menu, /steam-friend-status：|bilibili-dynamic：|alpha：/)
     assert.equal(guest.receipt.loaded, 1)
     assert.deepEqual(guest.guestTools, ['aura-tool-roco_merchant_current'])
+    if(all){
+      const plugin='shangxueink/steam-friend-status'
+      app.modules.stop(plugin)
+      const read=async()=>(await fake.call('/subscriptions/board')).json()
+      await wait(async()=>!(await read()).sources.some(s=>s.plugin===plugin))
+      await app.modules.reload(plugin)
+      const source=await wait(async()=>(await read()).sources.find(s=>s.plugin===plugin))
+      assert.equal(source.features.find(f=>f.id==='start').routes.length,1)
+      app.modules.stop('subscriptions')
+      await wait(()=>!app.modules.services.get('subscriptions'))
+      assert.equal(app.modules.services.get('subscriptions'),null)
+    }
     t.diagnostic('社区插件在沙盒群中按管理员和普通成员分离。' + JSON.stringify(sample))
   }
 })

@@ -1,3 +1,4 @@
+import { LinkInput } from './LinkInput.tsx'
 import { PasswordInput } from './PasswordInput.tsx'
 import type { ReactNode } from 'react'
 import React, { useState, useEffect, useRef } from './react.ts'
@@ -470,8 +471,10 @@ function MultiSelect<T>({
   options,
   onChange,
   ariaLabel,
+  disabled = false,
 }: {
   value: T[]
+  disabled?: boolean
   options: Choice<T>[]
   onChange: (value: T[]) => void
   ariaLabel?: string
@@ -481,6 +484,7 @@ function MultiSelect<T>({
       value={value[0]}
       options={options}
       multipleValues={value}
+      disabled={disabled}
       ariaLabel={ariaLabel}
       onChange={(entry) =>
         onChange(value.includes(entry) ? value.filter((item) => item !== entry) : [...value, entry])
@@ -1038,15 +1042,17 @@ function useField(draft, setDraft): any {
           onValue={(v) => setDraft((current) => setPath(current, path, v))}
         />
       ) : (
-        <input
-          id={props?.id}
-          className={cx('ab-input', props && props.size)}
-          value={getPath(draft, path) ?? ''}
-          placeholder={props && props.placeholder}
-          type={(props && props.type) || 'text'}
-          onChange={(e) => setDraft(setPath(draft, path, e.target.value))}
-          data-empty={(getPath(draft, path) ?? '') === '' || undefined}
-        />
+        <LinkInput value={getPath(draft, path)} label={props?.['aria-label']}>
+          <input
+            id={props?.id}
+            className={cx('ab-input', props && props.size)}
+            value={getPath(draft, path) ?? ''}
+            placeholder={props && props.placeholder}
+            type={(props && props.type) || 'text'}
+            onChange={(e) => setDraft(setPath(draft, path, e.target.value))}
+            data-empty={(getPath(draft, path) ?? '') === '' || undefined}
+          />
+        </LinkInput>
       ),
     area: (path, props) => (
       <textarea

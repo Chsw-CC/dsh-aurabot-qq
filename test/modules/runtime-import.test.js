@@ -4,11 +4,22 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { resolveBuiltinImports } from '../../scripts/builtin-imports.mjs'
+
+test('开发编译和发行构建都将适配器入口指向 JavaScript', () => {
+  const manifest = { main: './src/plugin.ts', aurabot: { kind: 'adapter' } }
+  const code = resolveBuiltinImports(
+    'lib',
+    'lib/packages/adapters/satori/package.json',
+    JSON.stringify(manifest),
+  )
+  assert.deepEqual(JSON.parse(code), { ...manifest, main: './src/plugin.js' })
+})
 
 test('AuraBot startup imports only the Cordis 4 runtime', (t) => {
   const home = mkdtempSync(join(tmpdir(), 'aurabot-startup-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))
-  const entries = ['./packages/app/index.ts']
+  const entries = ['./dev.mjs']
   if (existsSync('lib/packages/app/index.js')) entries.push('./index.mjs')
   for (const entry of entries) {
     const script = `
@@ -27,7 +38,13 @@ test('AuraBot startup imports only the Cordis 4 runtime', (t) => {
     `
     const child = spawnSync(
       process.execPath,
-      ['--import', './scripts/ts-resolution.mjs', '--input-type=module', '-e', script, entry],
+      [
+        ...(entry === './dev.mjs' ? ['--import', './scripts/builtin-resolution.mjs'] : []),
+        '--input-type=module',
+        '-e',
+        script,
+        entry,
+      ],
       {
         env: { ...process.env, DSH_HOME: home, AURABOT_DATA_DIR: join(home, 'v2') },
         encoding: 'utf8',
