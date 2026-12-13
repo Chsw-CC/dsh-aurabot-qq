@@ -9,8 +9,8 @@ import { createFakeDsh } from '../test/helpers/fake-dsh.js'
 import { resolveHarnessRuntime } from './resolve-harness.mjs'
 
 const input = process.argv[2]
-assert.ok(input, '请提供 github: 仓库地址或本地 .tgz 安装包')
-const spec = input.startsWith('github:') ? input : resolve(input)
+assert.ok(input, '请提供 github: 仓库地址、HTTPS 安装地址或本地 .tgz 安装包')
+const spec = /^(github:|https:\/\/)/.test(input) ? input : resolve(input)
 const expected = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
 const runtime = await resolveHarnessRuntime()
 const harness = createRequire(runtime.bin)
