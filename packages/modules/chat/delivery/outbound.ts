@@ -1,4 +1,5 @@
 import { isOwnerRoom } from '../../../../src/core/config/owners.ts'
+export const externalMedia = (s: unknown) => /^(?:https?:\/\/|base64:\/\/|data:[\w.+/-]+;base64,)/i.test(String(s))
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { basename, isAbsolute, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -457,7 +458,7 @@ export function createOutbound(deps: OutboundDeps) {
 
   const voicePart = (b64) => ({ type: 'voice', attrs: { url: 'base64://' + b64 } })
   const FILE_TIMEOUT_MS = 120_000
-  const isExternalFile = (s) => /^(?:https?:\/\/|base64:\/\/|data:[\w.+/-]+;base64,)/i.test(s)
+  const isExternalFile = externalMedia
   const fileLabel = (name, src) =>
     String(name || '').trim() || basename(src.split(/[?#]/)[0]) || '文件'
   const fileRootsOf = (cfg) =>
@@ -533,7 +534,7 @@ export function createOutbound(deps: OutboundDeps) {
     return file.src
   }
 
-  async function sendReplyElements(chatId, elements, replyId, userId, sourceUserId) {
+  async function sendReplyElements(chatId, elements, replyId, userId, sourceUserId, allowLocal = true) {
     const cfg = getConfig()
     async function prepare(nodes) {
       const prepared = []
@@ -553,6 +554,7 @@ export function createOutbound(deps: OutboundDeps) {
             (node.type === 'voice' && !spokenVoice)
           ) {
             if (node.type === 'file' && !cfg.files?.enabled) throw Error('发文件没打开')
+            if (!allowLocal && !externalMedia(node.attrs.url)) throw Error('本机附件请通过授权文件工具发送')
             const file = checkSendableFile(cfg, node.attrs.url)
             const attrs = { ...node.attrs, url: await mediaSource(cfg, file) }
             if (node.type === 'file' && !attrs.name) attrs.name = fileLabel(attrs.title, file.src)

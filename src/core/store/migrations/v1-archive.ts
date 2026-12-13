@@ -7,6 +7,7 @@ import { homedir, tmpdir } from 'node:os'
 import { dshHome } from '../index.ts'
 import { dirname, join, relative, parse, isAbsolute } from 'node:path'
 import { storageRoot } from '../version-root.ts'
+import { isV1Work } from './v1-files.ts'
 
 const names = new Set(
   `config.json avatar.img personas persona-data memory.sqlite memory.sqlite-wal memory.sqlite-shm
@@ -24,7 +25,7 @@ export const legacyRoot = () => dirname(storageRoot())
 export async function v1Inventory() {
   const root = legacyRoot()
   if (!existsSync(root))
-    return { names: [], backupNames: [], revision: '', count: 0, bytes: 0, backupCount: 0 }
+    return { names: [], backupNames: [], revision: '', worksRevision: '', count: 0, bytes: 0, backupCount: 0 }
   for (const protectedDir of [parse(root).root, homedir(), tmpdir(), dshHome(), process.cwd()]) {
     const child = relative(root, protectedDir)
     if (!child || (!isAbsolute(child) && child.split(/[\\/]/)[0] !== '..'))
@@ -42,15 +43,18 @@ export async function v1Inventory() {
     )
     .sort()
   const hash = createHash('sha256')
+  const works = createHash('sha256')
   let count = 0,
     bytes = 0
   async function walk(path: string) {
     const file = join(root, path)
     const s = await lstat(file)
-    hash.update(JSON.stringify([path, s.ino, s.size, s.mtimeMs, s.ctimeMs]))
+    const stamp = JSON.stringify([path, s.ino, s.size, s.mtimeMs, s.ctimeMs])
+    hash.update(stamp)
     if (s.isDirectory()) {
       for (const name of (await readdir(file)).sort()) await walk(join(path, name))
     } else if (s.isFile()) {
+      if (isV1Work(dirname(path), path)) works.update(stamp)
       count++
       bytes += s.size
     } else throw Error('旧数据中含链接或特殊文件，请先检查')
@@ -81,15 +85,18 @@ export async function v1Inventory() {
     names: top,
     backupNames: [...top, ...extra],
     revision: hash.digest('hex'),
+    worksRevision: works.digest('hex'),
     count: recognized,
     backupCount: count,
     bytes,
   }
 }
 type Inventory = Awaited<ReturnType<typeof v1Inventory>>
+class ArchiveChanged extends Error {}
+
 async function verify(expected: Inventory) {
   if (!expected.names.length || (await v1Inventory()).revision !== expected.revision)
-    throw Error('V1 数据有变化，请先关闭 V1，再重新检测')
+    throw new ArchiveChanged('备份或清除期间 V1 文件仍有变化，请关闭其他 V1 实例并暂停写入后重新检测。')
 }
 
 export async function backupV1(expected: Inventory) {
@@ -130,8 +137,9 @@ export async function backupV1(expected: Inventory) {
     await exec(tar, ['-tf', 'v1.tar.gz'], { ...options, maxBuffer: 64 * 1024 * 1024 })
     await verify(expected)
     return archive
-  } catch {
+  } catch (error) {
     await rm(dest, { recursive: true, force: true })
+    if (error instanceof ArchiveChanged) throw error
     throw Error('V1 完整备份失败，未开始导入。请检查磁盘空间、系统 tar 和文件占用。')
   }
 }

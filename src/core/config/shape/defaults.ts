@@ -299,6 +299,7 @@ export const DEFAULTS = {
   },
   stickers: {
     enabled: true,
+    receiveMode: 'description',
     autoChance: 0,
     limitTagged: false,
     keywordExemption: false,
@@ -522,6 +523,7 @@ export const DEFAULTS = {
 
   modules: {
     autotelic: { enabled: true },
+    imagegen: { enabled: false },
     song: { enabled: false },
     video: { enabled: false },
   } as ModuleSwitchTable,

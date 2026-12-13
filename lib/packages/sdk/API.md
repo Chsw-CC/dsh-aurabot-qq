@@ -133,12 +133,26 @@ export function apply(ctx: Ctx, config: { reply: string }) {
 
 ### 聊天工具按需加载
 
+**为什么要按需加载？** 主模型每次收到完整的工具定义，都要读取工具名称、用途、参数结构和必填项。群友只是闲聊时，反复发送查询、添加和取消订阅的完整定义会占用输入 Token，挤占留给对话和人格的上下文。对这类低频操作，插件用一句话保留能力提示，主模型需要时再展开。这个机制只管理 AuraBot 注册的聊天工具，不改变模型服务自带的工具。
+
+**主模型如何从概览走到调用？** 假设 B 站和洛克王国插件都已启用，当前群和发言人有相应权限，且两个插件均未展开。
+
+1. **普通聊天。** 框架在一个共享的 `aura-tool-load_tools` 工具描述里，每个待加载的插件实例只列一行「插件 ID + 功能概览」。例如「查询洛克王国远行商人商品，查看、添加或取消群播报订阅。」主模型能知道可以做什么，暂时看不到这组工具的参数。
+2. **选择插件。** 管理员问「本群订阅了哪些 UP 主？」主模型从概览复制 B 站插件的精确 ID。假设显示的是 `shangxueink/bilibili-dynamic`，就调用 `aura-tool-load_tools`，传入 `{"plugins":["shangxueink/bilibili-dynamic"]}`。加载只返回简短回执，此时还没有查询或修改订阅。
+3. **选择具体工具。** 同一轮对话的下一次模型请求会带上该插件当前可用的完整工具定义。主模型读到查询、添加和取消的参数后，选择 `aura-tool-bili_dynamic_list`，把提问消息的真实 ID 填入 `messageId`，根据查询结果回答。洛克王国工具仍只显示概览。
+
+`plugins` 可一次传多个 ID，多实例插件要保留概览中的 `@实例名`。加载入口由主框架提供，插件不要重复注册，也不需要额外调用顾问模型。不要把完整参数表重复写进概览、提示词或聊天记录。
+
+**如何判断是否省了 Token？** 在「概览 → 最近一次聊天请求」对比「常驻工具」「按需工具」「按需已加载」和「概览 Token」。节省量按本次请求与全量发送相比估算，已扣除加载入口和概览的开销。首次展开需要额外一步，后续请求也会带上已展开的定义，因此单次估算不能当作整段对话的实际账单。
+
+**插件作者如何选择展示方式？**
+
 调用 `ctx.tool` 注册业务工具。聊天引擎先执行工厂，依据当前账号、平台、群或私聊、服务状态、发言人权限生成候选工具，再决定本次请求中提供哪些定义。不要在工厂、概览或读取权限的函数里请求网络、写数据库、发送消息，或把参数说明再次拼进提示词。这些函数在同一轮内可能执行多次。
 
 - 需要模型主动想到的能力（计划、记忆、表情、基础搜索）可以不声明概览，默认常驻。
-- 对有明确使用意图的能力（订阅管理、媒体转换），在插件入口具名导出 `toolSummary` 字符串，或在 `apply` 中调用一次 `ctx.toolSummary('查询远行商人商品，管理本群订阅。')`。后者优先。同一插件的所有工具共用一个概览。
+- 对有明确使用意图的能力（订阅管理、媒体转换），在插件入口具名导出 `toolSummary` 字符串，或在 `apply` 中调用一次 `ctx.toolSummary('查询远行商人商品，管理本群订阅。')`。后者优先。同一插件实例的按需工具共用一个概览。
 - 有权限差异就用动态概览。参数 `tools` 只含当前可加载的工具名，已去掉 `aura-tool-` 前缀。文案要说明结果是查询、直接发送、返回文件还是创建定时任务。不可用的能力不能写入概览。
-- 单个工具可设 `always: true` 保持常驻。框架根据插件声明和当前会话权限自动加载工具，无需用户配置。
+- 单个工具可设 `always: true` 保持常驻。常驻工具仍须通过会话和权限过滤。没有可按需加载的工具时，框架会省略加载入口。
 - 入口具名导出 `toolNames` 字符串数组可声明插件可能提供的工具，供面板和统计盘点。没有模型工具的插件可导出空数组。此信息不会开放工具。按工厂声明名称可使用 `ctx.tool(factory, names)`。
 
 ```ts
@@ -168,7 +182,7 @@ export function apply(ctx: Ctx) {
 }
 ```
 
-主模型通过唯一的 `aura-tool-load_tools` 入口批量请求 `{"plugins":["作者/插件名","插件名@实例名"]}`。必须使用概览中显示的精确 ID。加载只返回简短回执，下一步模型请求自动携带真实工具定义。不要在插件中自己注册同名入口，不要把 schema 放进聊天记录，也不必为加载而调用其他模型。
+按需加载只控制主模型在聊天中能看到哪些工具定义。不要为了省 Token 把 `subscriptions` 改成可选依赖，也不要把后台任务放进工具加载流程。
 
 执行工具前始终重新验证调用条件。订阅操作应校验本轮来源消息，读取当前账号与目标群权限，有外部副作用时在异步等待后再次检查。定时轮询由插件自身运行，指令的 `argv.callTool` 直接按名称调用，均不依赖模型是否加载。跨轮最多保留最近三个插件，连续三轮未使用或闲置五分钟后在下一轮收回。切换发言人、账号、权限或者插件重载后必须按新环境重新判断。
 
@@ -694,18 +708,72 @@ ctx.scheduler.at('单次提醒', Date.now() + 60000, remind)
 
 ### 统一订阅投递
 
-安装并启用社区服务「订阅推送中心」后，来源插件可使用 `ctx.subscriptions.publish`。插件只负责检测业务事件并保存订阅，不接受模型指定任意投递目标。source 来自实际已授权的订阅会话，必须包含 platform、botId、type、id。相同事件重试必须复用 key。
+「订阅推送中心」是内置服务。接入时要分清两个问题。**哪些插件能提供推送？** 框架读取插件的服务依赖。**现在有哪些来源可以连线？** 画布读取运行中的插件实例注册的 `features`。
 
-~~~ts
-const service = ctx.subscriptions
-if (!service) return
-const result = await service.publish({
-  source,
-  key: 'post:' + postId,
-  content: [h.text(title), h.image(cover)],
-  expiresAt: publishedAt + 86400000,
-})
-if (result.ok) await markSent(postId)
+**第一步，声明依赖。** 在 `package.json` 的 `aurabot.requires` 中追加 `subscriptions`。下面只展示相关字段，保留原有依赖和其他配置。这样即使插件已安装但从未启动，框架也能从清单识别它。
+
+~~~json
+{
+  "aurabot": {
+    "requires": ["subscriptions"]
+  }
+}
 ~~~
 
-路由按来源插件实例和原会话匹配。配置接收人时只能选择在线账号下明确列出的白名单群或私聊。全量模式逐目标记录成功，随机模式首次选择后固定。重试由来源插件在有效期内重新提交，服务会限制重试频率并跳过已确认目标。平台没有确认时仍可能发生重复投递。B站动态、Steam 和洛克王国订阅在未启用服务时沿用原先的订阅目标。使用 `ctx.llm` 时框架会自动归属调用来源，开发者无需改写调用。
+在插件入口的 `inject` 中也加入 `subscriptions`，让运行时在服务就绪后再启动插件。已有 `inject` 时合并到原声明中。
+
+- 框架生成插件状态时，只要清单 `aurabot.requires` 包含 `subscriptions`，或当前插件定义的 `inject` 声明了这个服务，就会标记 `usesSubscriptions: true`。这个字段由框架计算，无需手填。仅写在入口代码里的依赖在入口加载前可能不可见。
+- 可选依赖也参与识别。如果使用 `inject = { optional: ['subscriptions'] }`，注册前要检查 `ctx.subscriptions` 是否存在。推送是核心功能时，建议使用下例的必需依赖。
+- 插件名、市场分类和 `kind: "service"` 都不决定候选资格。面板只识别声明了订阅服务依赖的插件，无需单独登记插件 ID。
+
+**第二步，注册来源。** 在 `apply` 中调用 `ctx.subscriptions.register()`。画布按实例列出已注册的来源，按当前筛选结果统计 `features` 条数。仅声明依赖不会产生可连线的来源。停用插件会自动注销该实例，面板仍能显示已安装的候选插件。重新启用时使用相同的实例和来源 ID 才能沿用原有连线。
+
+推送目标由中心管理。不要向用户索取目标 ID，也不要在服务停止或投递失败后自行发消息。
+
+~~~ts
+import { h, type Ctx } from 'aurabot'
+
+export const inject = ['subscriptions']
+
+export function apply(ctx: Ctx) {
+  const service = ctx.subscriptions!
+  service.register({
+    name: '商店更新',
+    features: [{ id: 'stock', name: '补货通知', description: '商品到货时推送库存变化' }],
+  })
+  ctx.on('stock/update', async (item) => {
+    if (!service.configured('stock')) return
+    const result = await service.publish({
+      feature: 'stock',
+      key: 'stock:' + item.eventId,
+      content: [h.text(item.title)],
+      expiresAt: item.time + 86400000,
+    })
+    if (!result.ok) ctx.logger.warn('补货通知未确认')
+  })
+}
+~~~
+
+示例中的 stock/update 表示业务事件，请接入自己的数据源。全服唯一的商店使用固定的 features 数组即可。configured(feature) 返回 true 表示有自定义连线，false 表示已暂停，undefined 表示沿用默认会话订阅。固定来源可以用 origins() 声明默认会话，没有默认会话时只向画布上的自定义目标发送。
+
+**按人订阅时，每个人是一个来源。** 在同一个插件实例中，使用稳定的 UP 主 UID 或 SteamID64 作为 feature 的一部分。昵称只用于显示。文字和图片、开始游戏和结束游戏都属于对应人的事件，不要用这些事件类型划分来源。
+
+~~~ts
+import type { SubscriptionSubject } from 'aurabot'
+
+const rows = new Map<string, SubscriptionSubject>()
+service.register({
+  name: '玩家动态',
+  emptyHint: '先在群内订阅玩家，再刷新来源。',
+  features: (id) => id ? (rows.has(id) ? [rows.get(id)!] : []) : [...rows.values()],
+})
+~~~
+
+上例替换固定来源注册。实际项目从数据库按插件实例和玩家 ID 分组，返回一个来源一条记录。features() 用于列出全部来源，features(id) 用于保存和投递前复查，支持异步返回。没有订阅时返回空数组，保留插件入口。
+
+- id 使用如 steam:76561197960389184 的稳定值。name 显示昵称，identity 可显示完整账号，description 描述会推送什么。
+- origins 只放此人的订阅会话，每项包含 platform、botId、selfId、type 和 id。建议把持久的订阅记录主键作为 binding，退订后重新订阅应生成新的主键。
+- publish 的 feature 必须和来源 id 一致，source 填此来源的一个真实订阅会话。默认模式逐会话发布，仅投递到该会话。自定义模式由中心按这个来源的连线分发，同一事件复用同一个 key。不要自行广播或把所有人的会话合并。
+
+
+只有白名单内的目标可以参与投递。每条连线独立判断概率，再逐个发送或随机抽取一个，重叠目标只发一次。相同事件重试必须复用 key，中心最多保存一天的选择和回执，过期后由来源停止重试。ok 为 true 也可能代表概率未命中或已处理，实际新增成功目标见 receipts。框架按账号重新检查白名单，离线或平台未确认时可在有效期内重试，未确认的消息仍可能重复。使用 `ctx.llm` 时框架会自动归属调用来源，开发者无需改写调用。

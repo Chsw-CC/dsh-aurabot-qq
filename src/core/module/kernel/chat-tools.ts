@@ -2,6 +2,7 @@ import { defineTool, stripAuraToolPrefix, withAuraToolPrefix } from '../../../to
 import { estimateDefinition, estimateText } from '../../llm/usage/context.ts'
 import type { ModuleRecord } from '../loader.ts'
 import { matchesPluginFilter } from '../filter.ts'
+import { permits, toolFeature } from '../../config/permissions.ts'
 
 export const loaderName = withAuraToolPrefix('load_tools')
 const maxRooms = 512
@@ -80,8 +81,32 @@ export function createChatTools(getConfig, collect, note) {
         userId: where.session?.userId, authority: where.session?.authority,
       })
     }
-    const read = (only?: ModuleRecord): Entry[] =>
-      collect(where, native, (rec) => (!only || rec === only) && permitted(rec))
+    const read = (only?: ModuleRecord): Entry[] => {
+      const cfg = getConfig()
+      const participants = where.session?.participantRanks
+      const ranks = participants?.length ? participants : [where.session?.authority]
+      const entries: Entry[] = collect(
+        where,
+        native,
+        (rec) => (!only || rec === only) && permitted(rec),
+      )
+      if (
+        where.chat?.kind === 'system' ||
+        ranks[0] == null ||
+        (participants?.length === 0 && where.session?.platformTurn === false)
+      )
+        return entries
+      // Independently edited levels are not necessarily cumulative.
+      return entries.filter(({ tool }) => {
+        const name = stripAuraToolPrefix(tool.name)
+        const feature = toolFeature(name)
+        return ranks.every(
+          (rank) =>
+            permits(cfg, rank, feature) ||
+            (name === 'persona_supplement' && permits(cfg, rank, 'teaching')),
+        )
+      })
+    }
     const entries = read()
     if (where.chat?.kind === 'system') return entries.map(e => e.tool)
     const sid = where.sessionId

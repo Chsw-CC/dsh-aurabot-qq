@@ -191,10 +191,12 @@ test('表情总开关和框架停用约束照常生效', async (t) => {
   assert.equal(images(s).length, 0)
 })
 
-test('规则只在功能开启时解释限流，不让模型用工具补发绕过', () => {
+test('账号有可发送素材时动态解释限流，不让模型用工具补发绕过', async () => {
+  const { stickerGuidance } = await import('../../packages/modules/stickers/index.ts')
   const cfg = normalize({ stickers: { limitTagged: true } })
-  assert.match(rulesText('private', cfg), /不要为了补发而调用工具/)
-  assert.match(rulesText('private', cfg), /明确索要表情时才用 aura-tool-send_sticker/)
+  assert.match(stickerGuidance(true), /不要为了补发而调用工具/)
+  assert.match(stickerGuidance(true), /明确索要表情时才用 aura-tool-send_sticker/)
+  assert.doesNotMatch(stickerGuidance(false), /回复附带的表情会按设置概率/)
   assert.doesNotMatch(
     rulesText('private', cfg, { off: new Set(['stickers']) }),
     /回复附带的表情会按设置概率/,

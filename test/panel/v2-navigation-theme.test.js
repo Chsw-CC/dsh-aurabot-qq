@@ -8,6 +8,7 @@ import {
   resetOrder,
   collapsedFor,
 } from '../../client/core/nav-order.ts'
+import { sidebarBounds, sidebarWidth } from '../../client/core/nav-resize.ts'
 import { readAppearance, resolvedKey } from '../../client/tabs/system/theme-state.ts'
 import { themes, tokens } from '../../src/core/config/themes.ts'
 import { schemeIds } from '../../src/core/config/appearance-css.ts'
@@ -29,6 +30,23 @@ test('窄屏抽屉始终展开，桌面只在用户手动收起时折叠且切�
       assert.equal(collapsedFor(wide, true, manual), false)
       assert.equal(collapsedFor(wide, false, manual), manual === true)
     }
+})
+
+test('桌面侧栏默认 280px，拖动范围从 140px 到可用宽度的一半', () => {
+  assert.deepEqual(sidebarBounds(1345), { min: 140, max: 672 })
+  assert.equal(sidebarWidth(1345, null), 280)
+  assert.equal(sidebarWidth(1345, -10), 140)
+  assert.equal(sidebarWidth(1345, 900), 672)
+  assert.equal(sidebarWidth(1345, 213), 213)
+})
+
+test('窄屏抽屉不超过半屏，窗口变宽后可恢复原先的宽度', () => {
+  assert.equal(sidebarWidth(355, null), 177)
+  assert.equal(sidebarWidth(355, 154), 154)
+  assert.deepEqual(sidebarBounds(260), { min: 130, max: 130 })
+  const preferred = 320
+  assert.equal(sidebarWidth(480, preferred), 240)
+  assert.equal(sidebarWidth(960, preferred), 320)
 })
 
 test('首次打开使用墨青默认主题', () => {

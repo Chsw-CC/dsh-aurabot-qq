@@ -308,6 +308,7 @@ export declare const DEFAULTS: {
     };
     stickers: {
         enabled: boolean;
+        receiveMode: string;
         autoChance: number;
         limitTagged: boolean;
         keywordExemption: boolean;
@@ -569,6 +570,8 @@ export declare const DEFAULTS: {
         token: string;
         allowTargets: string;
     };
+    permissions: import("../permissions.ts").Permissions;
+    delegatedFiles: import("../permissions.ts").FileGrant[];
     commandPrefixes: Array<string | null>;
     middlewareAfterCommand: boolean;
     owners: import("../owners.ts").Owner[];

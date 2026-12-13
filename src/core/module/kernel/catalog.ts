@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { dependencyEntries } from '../dependency-declaration.ts'
 import { withAuraToolPrefix } from '../../../tools/index.ts'
 import type { ModuleDef, ModuleRecord, ModuleError, UserModule } from '../loader.ts'
 
@@ -107,7 +108,11 @@ export function createModuleCatalog({
           usage: def.usage || '',
           configUnavailable: def.configUnavailable === true,
           configSections: def.configSections,
-          version: def.version || '',
+          version: def.version || u?.manifest?.version || '',
+          usesSubscriptions: Boolean(
+            u?.manifest?.requires?.includes('subscriptions') ||
+              dependencyEntries(def.inject).some(([service]) => service === 'subscriptions'),
+          ),
           kind: def.kind || 'plugin',
           sidebarIcon: def.sidebarIcon || u?.manifest?.sidebarIcon,
           navigationKind: (b ? def.kind : u?.manifest?.kind) || 'plugin',
