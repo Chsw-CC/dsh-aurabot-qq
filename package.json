@@ -52,6 +52,9 @@
   ],
   "files": [
     "dev.mjs",
+    "scripts/source-runtime.mjs",
+    "scripts/builtin-imports.mjs",
+    "scripts/client-options.mjs",
     "src",
     "packages",
     "client",
@@ -92,6 +95,7 @@
     "@tencent-connect/qqbot-connector": "^1.2.0",
     "acorn": "^8.19.2",
     "cordis": "4.0.0-rc.15",
+    "esbuild-wasm": "0.28.2",
     "markdown-it": "^14.3.3",
     "minato": "^4.0.1",
     "onnxruntime-web": "^1.22.0",

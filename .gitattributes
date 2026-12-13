@@ -7,8 +7,6 @@
 /dev.mjs !linguist-detectable
 /scripts/dsh.mjs !linguist-detectable
 /scripts/console-network.mjs !linguist-detectable
-/lib/** linguist-generated text=auto eol=lf
-/dist/client.js linguist-generated text eol=lf
 *.css text eol=lf
 *.worker.js text eol=lf
 
