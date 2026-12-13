@@ -26,6 +26,8 @@ function setup(t, patch = {}) {
   const cfg = normalize({
     enabled: true,
     workspaceDir: dir,
+    owners: [{ platform: 'qq', botId: 'adapter-onebot', userId: '1', role: 5 }],
+    ownerLevel: 'full',
     files: { enabled: true, imageByPath: true, dirs: [dir] },
     voice: { enabled: true, autoChance: 1, autoMaxChars: 300 },
     stickers: { enabled: true, autoChance: 1 },
