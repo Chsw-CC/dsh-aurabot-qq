@@ -108,7 +108,7 @@ export function apply(ctx) {
 
   ctx.toolSummary?.('使用已配置的音色翻唱歌曲。')
   ctx.tool(
-    ({ target, chat, actors, delegated }) => {
+    ({ target, chat, actors }) => {
       if (
         !target ||
         !settings().enabled ||
@@ -119,7 +119,6 @@ export function apply(ctx) {
       const users = senders.length ? senders : [chat?.userId]
       const permitted = () =>
         !settings().ownerOnly ||
-        Boolean(delegated?.('song')) ||
         users.every(
           (user) =>
             user &&

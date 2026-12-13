@@ -29,7 +29,7 @@ interface IdentityAccess {
     rows: (IdentityKey & {
       name: string
       nickname?: string
-      effective: number
+      effective?: number
       seen: number
       channelId?: string[]
     })[]

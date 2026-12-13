@@ -33,7 +33,6 @@ import {
   checkAllowed,
   groupResponseMode,
   isOwner,
-  privateCapabilityAllowed,
 } from '../../../src/chat/policy/rules/access.ts'
 import { guardOutgoing } from '../../../src/chat/inbound/hooks/guard.ts'
 import { currentPromptSources } from '../../../src/security/leak-guard.ts'
@@ -387,7 +386,6 @@ export function createHub({
           return ranks.length ? Math.min(...ranks) : 0
         },
       },
-      delegated: (capability) => privateCapabilityAllowed(getConfig(), chat, capability),
     }
   }
   const turnHooks = hooks?.prompt

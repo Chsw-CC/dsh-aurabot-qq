@@ -19,7 +19,6 @@ import {
   breezeBalance,
   breezeClaim,
   breezeSession,
-  autoClaimOnce,
   breezeVoices,
 } from './asr/breeze.ts'
 import { toMono16k } from '../../../src/core/message/media/wav.ts'
@@ -359,11 +358,6 @@ export function apply(ctx, config) {
     const bal = await breezeBalance(b)
     return { ok: true, message: r.message, reward: r.reward, tier: r.tier, balance: bal.balance }
   })
-  ctx.setInterval(
-    () => autoClaimOnce(ctx.root.config, { log: ctx.logger }),
-    3600_000,
-    '领 Breeze 额度',
-  )
 
   const configured = (bot?: BotRef) => {
     const voice = readVoiceConfig(bot)

@@ -15,7 +15,7 @@ import { normalizeCommandOverrides } from '../../pipeline/overrides.ts'
 import { normalizePluginFilters } from '../../module/filter.ts'
 import { inputWaitLimit, normalizeRoomSettings } from '../../../chat/policy/room-settings.ts'
 import { DEFAULT_GROUP_POLICY } from '../../../chat/policy/rules/group.ts'
-import { LEVELS, PERM_LEVELS } from '../../../chat/policy/rules/access.ts'
+import { LEVELS } from '../../../chat/policy/rules/access.ts'
 import { DELEGATED_COMMANDS, isDelegatedCommandKey } from '../../../chat/policy/rules/delegation.ts'
 import { DEFAULT_TIER_DAYS } from '../../../persona/memory-tiers.ts'
 import { normalizeEmotions } from '../../../persona/emotions.ts'
@@ -162,16 +162,9 @@ export function normalize(raw: RawConfig | null | undefined): AurabotConfig {
   c.subagentBackground = bool(c.subagentBackground, false)
   c.chatModels = normalizeChatModels(c.chatModels)
   c.chatEfforts = normalizeChatEfforts(c.chatEfforts)
-  const level =
-    raw?.whitelistLevel ?? (isObj(raw?.profilePerms) ? raw.profilePerms.whitelist : undefined)
-  c.whitelistLevel = PERM_LEVELS.find((item) => item === level) ?? 'owner'
+  delete (c as RawConfig).whitelistLevel
   delete (c as RawConfig).profilePerms
-  c.capabilityAllow = Object.fromEntries(
-    ['image', 'song', 'video'].map((key) => {
-      const ids = Array.isArray(c.capabilityAllow?.[key]) ? c.capabilityAllow[key] : []
-      return [key, chatIdList(ids)]
-    }),
-  ) as AurabotConfig['capabilityAllow']
+  delete (c as RawConfig).capabilityAllow
   const commandKeys = [
     ...new Set([
       ...DELEGATED_COMMANDS,

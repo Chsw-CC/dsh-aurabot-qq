@@ -1,3 +1,4 @@
+import { PlatformAccountsPanel } from '../../../packages/modules/platform-accounts/web/Panel.tsx'
 import { SubscriptionBoard } from '../../../packages/modules/subscriptions/web/Panel.tsx'
 import { VersionDialog } from '../../core/ui/VersionDialog.tsx'
 import { BilibiliAccounts } from '../bots/BilibiliAccounts.tsx'
@@ -1305,7 +1306,7 @@ function ExtPage({
       )}
       {visible.length > 0 ||
       (m.errors || []).length ||
-      (m.id !== 'subscriptions' && !m.panel && !m.usage && !m.configUnavailable) ? (
+      (m.id !== 'subscriptions' && m.id !== 'platform-accounts' && !m.panel && !m.usage && !m.configUnavailable) ? (
         <Card
           title={embedded ? m.name : visible.length ? '插件配置' : '插件说明'}
           className="ab-schema-form"
@@ -1346,6 +1347,7 @@ function ExtPage({
           ) : null}
         </Card>
       ) : null}
+      {m.id === 'platform-accounts' && m.running && <PlatformAccountsPanel go={go} toast={toast} />}
       {m.id === 'subscriptions' && m.running && (
         <SubscriptionBoard
           go={go}

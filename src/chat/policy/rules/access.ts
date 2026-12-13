@@ -1,5 +1,5 @@
 import { fullHost } from '../../../core/config/permissions.ts'
-import { acceptsInbound, listMembership } from '../../inbound/filter/global-access.ts'
+import { acceptsInbound } from '../../inbound/filter/global-access.ts'
 import { scopeOfRoom } from '../../../core/bot/room.ts'
 import { isOwnerOf, ownerId } from '../../../core/config/owners.ts'
 
@@ -86,23 +86,3 @@ export function isOwner(cfg, userId, where?) {
   return isOwnerOf(cfg, String(userId), scope.platform, scope.botId)
 }
 
-export function privateCapabilityAllowed(cfg, chat, capability) {
-  if (chat?.kind !== 'private') return false
-  const userId = String(chat.userId || '')
-  const scope = scopeOf(chat)
-  if (
-    !userId ||
-    !scope ||
-    listMembership(
-      cfg.inboundAccess,
-      { platform: scope.platform, id: scope.botId },
-      { type: 'private', channelId: userId, userId },
-      false,
-    ) !== 'whitelisted'
-  )
-    return false
-  return (cfg.capabilityAllow?.[capability] || []).map(String).includes(userId)
-}
-
-export const PERM_LEVELS = ['off', 'owner'] as const
-export const whitelistLevel = (cfg) => (cfg?.whitelistLevel === 'off' ? 'off' : 'owner')

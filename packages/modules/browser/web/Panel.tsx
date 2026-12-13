@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { get } from '../../../../client/core/api/api.ts'
 import { BoundField, Btn, Card, Row, Switch } from '../../../../client/core/ui/ui.ts'
+import { RemoteSessions } from './RemoteBrowser.tsx'
 import styles from './panel.css'
 
 interface Settings {
@@ -56,6 +57,7 @@ export function BrowserPanel({ draft, setDraft, st }: PanelProps) {
   return (
     <div className="ab-grid ab-browser-panel">
       <style>{styles}</style>
+      {!!plugin?.running && <RemoteSessions />}
       <Card title="浏览器配置引导">
         <ol className="ab-tool-guide">
           <li>

@@ -939,7 +939,7 @@ function AurabotPage() {
     loadConfigDraft()
   }
   const saveImpl = async (override?) => {
-    const { allow, commandAllow, capabilityAllow, ...rest } = clone(override || draft)
+    const { allow, commandAllow, ...rest } = clone(override || draft)
 
     const baseline = draftBaseRef.current || st.config
     const changed = (a, b) => !settingsEqual(a, b)
@@ -1022,8 +1022,8 @@ function AurabotPage() {
       delete savedDraft._resetModules
     }
     for (const dots of committed) savedDraft = setPath(savedDraft, dots, getPath(snap, dots))
-    maskSecretFields(savedDraft)
     copySecretFlags(savedDraft, snap)
+    maskSecretFields(savedDraft)
     draftBaseRef.current = savedDraft
 
     setDraft((current) => {
@@ -1034,8 +1034,8 @@ function AurabotPage() {
         JSON.stringify(next._resetModules) === JSON.stringify(draft._resetModules)
       )
         delete next._resetModules
-      maskSecretFields(next, draft)
       copySecretFlags(next, snap)
+      maskSecretFields(next, draft)
       return next
     })
     dirtyRef.current = false
@@ -1739,7 +1739,6 @@ function AurabotPage() {
       'approvalTimeoutSec',
       'approvalViaChat',
       'longTasks',
-      'whitelistLevel',
       'subagentBackground',
     ],
     group: ['chatRooms', 'group', 'chat', 'files', 'forward', 'media'],

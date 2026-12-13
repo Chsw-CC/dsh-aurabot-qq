@@ -385,6 +385,7 @@ interface AuraContext {
   readonly database: import('minato').Database | undefined
 
   readonly puppeteer: {
+    requestInteraction(page: import('./services.js').BrowserPage, options: import('./services.js').BrowserInteractionOptions): import('./services.js').BrowserInteraction
     executablePath(): string
     launch<B = ManagedBrowser>(options?: object): Promise<B>
     touch(page: object): void
@@ -426,6 +427,7 @@ interface AuraContext {
   readonly proactive: ProactiveFacade
 
   readonly harness: Record<string, any>
+  readonly platformAccounts?: import('./platform-accounts.js').PlatformAccounts
   readonly bilibili?: import('./bilibili.js').BilibiliService
   readonly bots: BotsAccessor
   broadcast(
