@@ -559,6 +559,7 @@ function startAuraBot(ctx) {
         (id) => ctx.sessions?.get(id)?.header?.parentSession,
         contextUsage.observe,
         (provider, error) => credentialFailure(ctx, provider, error),
+        request => ctx.llm.stream(request),
       ),
     ),
   )

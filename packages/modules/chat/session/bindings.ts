@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { fullHost, permits } from '../../../../src/core/config/permissions.ts'
+import { deferredChatTools } from '../../../../src/core/module/kernel/chat-tools.ts'
 import { type MountedRec, sessionKey } from '../context/context.ts'
 import { parseReply } from '../../../../src/chat/reply/index.ts'
 import { preserveReplyStickers } from '../../../../src/chat/policy/rules/sticker.ts'
@@ -180,7 +181,8 @@ export function createSessionBindings({
     )
     const mergedTools = []
     const seenToolNames = new Set<string>()
-    for (const tool of [...tools, ...legacy]) {
+    const deferred = deferredChatTools(tools).map(tool => ({ ...tool, deferLoading: true }))
+    for (const tool of [...tools, ...legacy, ...deferred]) {
       if (!tool?.name || seenToolNames.has(tool.name)) continue
       seenToolNames.add(tool.name)
       mergedTools.push(tool)
@@ -208,7 +210,7 @@ export function createSessionBindings({
     }
 
     const toolsKey = JSON.stringify({
-      tools: mergedTools.map(({ name, description, parameters }) => [name, description, parameters]),
+      tools: mergedTools.map(({ name, description, parameters, deferLoading }) => [name, description, parameters, deferLoading]),
       denied,
       gen,
       account: botSelfId(),

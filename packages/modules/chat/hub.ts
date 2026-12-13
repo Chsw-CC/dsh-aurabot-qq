@@ -354,6 +354,7 @@ export function createHub({
       actors: () => turnSenders(where.sessionId),
       sourceMessage,
       session: {
+        bot: account && { id: account.id, platform: account.platform, selfId: account.selfId },
         get userId() {
           const senders = turnSenders(where.sessionId)
           return senders.length === 1 ? senders[0] : undefined

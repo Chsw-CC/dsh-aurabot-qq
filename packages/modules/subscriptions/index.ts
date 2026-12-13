@@ -1,4 +1,4 @@
-import { createHash, randomInt } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
@@ -15,7 +15,7 @@ import type {
 } from '../../sdk/types/context.js'
 
 export const name = '订阅推送中心'
-export const description = '将订阅来源连到白名单中的群、频道和私聊。'
+export const description = '在聊天中管理订阅，在这里查看各来源实际推送到的白名单会话。'
 export const kind = 'service'
 export const botScoped = false
 export const inject = ['database', 'identity-directory']
@@ -23,13 +23,12 @@ type Address = Target & { selfId: string }
 type Route = { mode: 'all' | 'one'; targets: string[]; chance: number }
 type Plan = {
   routes: Route[]
-  revision: number
+  retired?: Record<string, string>
   custom: boolean
   bindings?: Record<string, string>
 }
 type Entry = {
   expires: number
-  selected: string[]
   done: string[]
   attempts: number
   retryAt: number
@@ -132,8 +131,24 @@ function createTargetReader(ctx: PluginContext) {
     }
     await Promise.all(Array.from({ length: Math.min(4, missing.length) }, worker))
   }
-  return async function readTargets(backfill = false) {
-    const targets = [...destinations(ctx).values()]
+  return async function readTargets(backfill = false, bound: Address[] = []) {
+    function collect() {
+      const directory = destinations(ctx)
+      for (const { platform, botId, selfId, type, id } of bound) {
+        const t = { platform, botId, selfId, type, id }
+        const k = key(t)
+        if (!directory.has(k) && listed(ctx, t))
+          directory.set(k, {
+            ...t,
+            key: k,
+            name: id,
+            online: ctx.bots.get(botId, platform)?.status === 'online',
+            seenIn: [],
+          })
+      }
+      return [...directory.values()]
+    }
+    const targets = collect()
     if (!backfill) return { targets, namesPending: !!refresh }
     if (!refresh) {
       const missing = targets.filter((t) => t.online && t.type !== 'private' && t.name === t.id)
@@ -149,19 +164,10 @@ function createTargetReader(ctx: PluginContext) {
         timer = setTimeout(resolve, 700)
       }),
     ]).finally(() => clearTimeout(timer))
-    return { targets: [...destinations(ctx).values()], namesPending: !!refresh }
+    return { targets: collect(), namesPending: !!refresh }
   }
 }
 
-export function selectTargets(routes: Route[], pick = (n: number) => randomInt(n)) {
-  const chosen = new Set<string>()
-  for (const r of routes) {
-    if (!r.targets.length || (r.chance < 100 && pick(100) >= r.chance)) continue
-    const targets = r.mode === 'one' ? [r.targets[pick(r.targets.length)]] : r.targets
-    for (const k of targets) chosen.add(k)
-  }
-  return [...chosen]
-}
 const ids = (v: unknown): string[] => {
   if (Array.isArray(v)) return v.flatMap(ids)
   if (typeof v === 'string' || typeof v === 'number') return [String(v)]
@@ -193,163 +199,88 @@ async function readFeatures(source: SubscriptionSource, id?: string) {
 }
 
 const dynamic = (entry: SubscriptionFeature): entry is SubscriptionSubject => 'origins' in entry
-const bindings = (entry: SubscriptionSubject) =>
-  Object.fromEntries(entry.origins.map((t) => [key(t), t.binding || key(t)]))
+type Receiver = Address & { binding?: string }
 
-const bindingRevision = (entry: SubscriptionFeature) =>
-  dynamic(entry)
-    ? digest(Object.entries(bindings(entry)).sort(([a], [b]) => a.localeCompare(b)))
-    : undefined
+async function receivers(
+  source: SubscriptionSource,
+  entry: SubscriptionFeature,
+): Promise<Receiver[]> {
+  return dynamic(entry) ? entry.origins : ((await source.origins?.()) ?? [])
+}
 
 export function apply(ctx: PluginContext) {
   const sources = new Map<string, SubscriptionSource>()
   const plans = storage<Plan>(ctx.dataDir('routes.json'))
   const ledger = storage<Entry>(ctx.dataDir('dispatch.json'))
-  const get = (plugin: string, feature: string) => plans.data[scope(plugin, feature)]
-  function currentPlan(plugin: string, entry: SubscriptionFeature) {
-    const plan = get(plugin, entry.id)
-    if (!plan?.custom || !plan.bindings || !dynamic(entry)) return plan
-    const before = plan.bindings
-    const after = bindings(entry)
-    const same = (k: string) => before[k] !== undefined && before[k] === after[k]
-    const added = Object.keys(after).filter((k) => !same(k))
-    if (!added.length && Object.keys(before).every(same)) return plan
-    const retain = Object.keys(before).some(same)
-    const routes = retain
-      ? plan.routes
-          .map((r) => ({
-            ...r,
-            targets: r.targets.filter((k) => before[k] === undefined || same(k)),
-          }))
-          .filter((r) => r.targets.length)
-      : []
-    if (retain && added.length && plan.routes.length)
-      routes.push({ mode: 'all', chance: 100, targets: added })
-    const next = { routes, revision: plan.revision + 1, custom: retain, bindings: after }
-    const id = scope(plugin, entry.id)
-    plans.data[id] = next
-    try {
-      plans.save()
-    } catch (error) {
-      plans.data[id] = plan
-      throw error
-    }
-    return next
-  }
-  function inherited(plugin: string, origin: Address) {
-    const from = key(origin)
-    const config = ctx.root.config.ext?.['shangxueink/subscription-router'] as
-      { rules?: Array<Route & { origin: string; plugin: string }> } | undefined
-    const rule = config?.rules?.find(
-      (r) => r.origin === from && (r.plugin === plugin || r.plugin === plugin.split('@')[0]),
-    )
-    return {
-      mode: rule?.mode ?? 'all',
-      chance: 100,
-      targets: rule ? [...new Set(rule.targets)] : [from],
-    } as Route
-  }
   const panel = { access: 'panel' as const }
   const readTargets = createTargetReader(ctx)
-  ctx.server.get('/subscriptions/targets', async () => ({ ok: true, ...(await readTargets()) }), panel)
+  async function subscriptions(
+    plugin: string,
+    source: SubscriptionSource,
+    entry: SubscriptionFeature,
+  ) {
+    const rows = await receivers(source, entry)
+    const plan = plans.data[scope(plugin, entry.id)]
+    if (plan?.custom && !plan.retired) {
+      const direct = new Set(
+        plan.routes.filter((r) => r.mode === 'all' && r.chance === 100).flatMap((r) => r.targets),
+      )
+      plan.retired = Object.fromEntries(
+        rows
+          .filter(
+            (r) =>
+              !direct.has(key(r)) &&
+              (!plan.bindings || plan.bindings[key(r)] === (r.binding || key(r))),
+          )
+          .map((r) => [key(r), r.binding || key(r)]),
+      )
+      try {
+        plans.save()
+      } catch (error) {
+        delete plan.retired
+        throw error
+      }
+    }
+    const paused = (t: Receiver) => plan?.retired?.[key(t)] === (t.binding || key(t))
+    return {
+      targets: rows.filter((t) => !paused(t) && listed(ctx, t)),
+      paused: rows.filter(paused).length,
+      legacy: !!plan?.custom,
+    }
+  }
+  ctx.server.get(
+    '/subscriptions/targets',
+    async () => ({ ok: true, ...(await readTargets()) }),
+    panel,
+  )
   ctx.server.get(
     '/subscriptions/board',
     async () => {
-      const catalog = Promise.all(
-        [...sources].map(async ([plugin, s]) => {
-          const entries = await readFeatures(s)
-          const shared = typeof s.features === 'function' ? [] : ((await s.origins?.()) ?? [])
-          return {
-            plugin,
-            name: s.name,
-            emptyHint: s.emptyHint,
-            features: entries.map((f) => {
-              const saved = currentPlan(plugin, f)
-              const defaults: Route[] = []
-              const direct = new Set<string>()
-              for (const t of dynamic(f) ? f.origins : shared) {
-                if (!listed(ctx, t)) continue
-                if (dynamic(f)) direct.add(key(t))
-                else {
-                  const r = inherited(plugin, t)
-                  if (r.mode === 'all') for (const k of r.targets) direct.add(k)
-                  else defaults.push(r)
-                }
-              }
-              if (direct.size) defaults.unshift({ mode: 'all', chance: 100, targets: [...direct] })
+      const bound = new Map<string, Address>()
+      const entries = await Promise.all(
+        [...sources].map(async ([plugin, source]) => ({
+          plugin,
+          name: source.name,
+          emptyHint: source.emptyHint,
+          features: await Promise.all(
+            (await readFeatures(source)).map(async (entry) => {
+              const { targets, paused, legacy } = await subscriptions(plugin, source, entry)
+              for (const t of targets) bound.set(key(t), t)
               return {
-                id: f.id,
-                name: f.name,
-                identity: f.identity,
-                description: f.description,
-                revision: saved?.revision ?? 0,
-                bindingRevision: bindingRevision(f),
-                custom: !!saved?.custom,
-                routes: saved?.custom ? saved.routes : defaults,
+                id: entry.id,
+                name: entry.name,
+                identity: entry.identity,
+                description: entry.description,
+                targets: [...new Set(targets.map(key))],
+                paused,
+                legacy,
               }
             }),
-          }
-        }),
+          ),
+        })),
       )
-      const [board, entries] = await Promise.all([readTargets(true), catalog])
+      const board = await readTargets(true, [...bound.values()])
       return { ok: true, sources: entries, ...board }
-    },
-    panel,
-  )
-  ctx.server.post(
-    '/subscriptions/board',
-    async (req) => {
-      const {
-        plugin,
-        feature,
-        revision,
-        bindingRevision: expected,
-        routes,
-        reset,
-      } = await ctx.server.body(req)
-      const error = (message: string) => ({ ok: false, message })
-      const source = sources.get(plugin)
-      if (!source || typeof feature !== 'string') return error('来源已停用，请刷新。')
-      const entry = (await readFeatures(source, feature)).find((f) => f.id === feature)
-      if (!entry || sources.get(plugin) !== source) return error('来源已停用或已退订，请刷新。')
-      if (expected !== undefined && expected !== bindingRevision(entry))
-        return error('订阅名单已变化，请刷新后再编辑。')
-      const id = scope(plugin, feature)
-      const previous = currentPlan(plugin, entry)
-      if ((previous?.revision ?? 0) !== revision)
-        return error('设置已在其他页面更改，请刷新后重试。')
-      if (!Array.isArray(routes) || routes.length > 100) return error('最多设置 100 组投递。')
-      const targets = destinations(ctx)
-      const next: Route[] = []
-      if (reset !== true)
-        for (const r of routes) {
-          if (
-            !r ||
-            !['one', 'all'].includes(r.mode) ||
-            !Number.isInteger(r.chance) ||
-            r.chance < 1 ||
-            r.chance > 100 ||
-            !Array.isArray(r.targets) ||
-            !r.targets.length ||
-            r.targets.some((k: unknown) => typeof k !== 'string' || !targets.has(k))
-          )
-            return error('请检查策略和白名单，移除已失效的目标。')
-          next.push({ mode: r.mode, chance: r.chance, targets: [...new Set<string>(r.targets)] })
-        }
-      plans.data[id] = {
-        routes: next,
-        revision: revision + 1,
-        custom: reset !== true,
-        ...(dynamic(entry) && { bindings: bindings(entry) }),
-      }
-      try {
-        plans.save()
-      } catch (e) {
-        if (previous) plans.data[id] = previous
-        else delete plans.data[id]
-        throw e
-      }
-      return { ok: true, revision: revision + 1 }
     },
     panel,
   )
@@ -372,86 +303,50 @@ export function apply(ctx: PluginContext) {
       return fail()
     const entry = (await readFeatures(source, n.feature)).find((f) => f.id === n.feature)
     if (!entry || sources.get(plugin) !== source) return fail()
-    const plan = currentPlan(plugin, entry)
+    const origin = n.source
+    if (!origin || !['channel', 'group', 'private'].includes(origin.type)) return fail()
+    const { targets } = await subscriptions(plugin, source, entry)
+    const destination = key(origin)
+    const t = targets.find((row) => key(row) === destination)
     const active = () =>
       !ctx.signal.aborted &&
       !signal?.aborted &&
       ctx.root.config.enabled &&
       !ctx.root.config.debug &&
       sources.get(plugin) === source &&
-      get(plugin, n.feature) === plan &&
       (n.expiresAt ?? Infinity) > Date.now()
-    if (!active() || typeof n.key !== 'string' || !n.key) return fail()
-    const origin = n.source
-    if (dynamic(entry)) {
-      if (!origin || !entry.origins.some((t) => key(t) === key(origin))) return fail()
-    } else if (
-      !plan?.custom &&
-      (!origin || !source.origins || !(await source.origins()).some((t) => key(t) === key(origin)))
-    )
-      return fail()
-    if (!active() || (!plan?.custom && !listed(ctx, origin!))) return fail()
-    const routes: Route[] = plan?.custom
-      ? plan.routes
-      : dynamic(entry)
-        ? [{ mode: 'all', chance: 100, targets: [key(origin!)] }]
-        : [inherited(plugin, origin!)]
-    const allowed = new Map<string, Address>()
-    for (const route of routes)
-      for (const k of route.targets) {
-        try {
-          const [platform, botId, selfId, type, id] = JSON.parse(k)
-          const t = { platform, botId, selfId, type, id }
-          if (['channel', 'private', 'group'].includes(type) && listed(ctx, t)) allowed.set(k, t)
-        } catch {
-          continue
-        }
-      }
-    if (!allowed.size) return fail()
+    if (!t || !active() || typeof n.key !== 'string' || !n.key) return fail()
     const now = Date.now()
-    const id = digest([plugin, n.feature, plan?.custom ? '' : key(origin!), n.key])
+    const id = digest([plugin, n.feature, destination, n.key])
     for (const k in ledger.data) if (ledger.data[k].expires <= now) delete ledger.data[k]
     let row = ledger.data[id]
     if (!row) {
-      const eligible = routes.map((r) => ({
-        ...r,
-        targets: r.targets.filter((k) => allowed.has(k)),
-      }))
       row = ledger.data[id] = {
-        selected: selectTargets(eligible),
         done: [],
         attempts: 0,
         retryAt: 0,
         expires: Math.min(n.expiresAt ?? Infinity, now + 86400000),
       }
-      ledger.save()
     }
-    const receipts: SubscriptionDelivery['receipts'] = []
-    if (row.done.length === row.selected.length) return { ok: true, receipts }
+    if (row.done.includes(destination)) return { ok: true, receipts: [] }
     if (row.retryAt > now || row.attempts >= 6) return fail()
+    const bot = ctx.bots.get(t.botId, t.platform)
+    if (!bot || bot.status !== 'online' || !listed(ctx, t)) return fail()
     row.retryAt = now + Math.min(120000, 5000 * 2 ** row.attempts++)
     ledger.save()
-    for (const k of row.selected) {
-      if (!active()) return fail()
-      const t = allowed.get(k)
-      if (row.done.includes(k) || !t || !listed(ctx, t) || (!plan?.custom && !listed(ctx, origin!)))
-        continue
-      try {
-        const bot = ctx.bots.get(t.botId, t.platform)
-        if (!bot || bot.status !== 'online' || bot.selfId !== t.selfId) continue
-        const receipt =
-          t.type === 'private'
-            ? await bot.sendPrivateMessage(t.id, n.content)
-            : await bot.sendMessage(t.id, n.content)
-        if (!ctx.text.sent(receipt)) throw Error('未确认')
-        row.done.push(k)
-        receipts.push({ target: t, ids: ids(receipt) })
-        ledger.save()
-      } catch {
-        ctx.logger.warn(plugin + ' 订阅投递未确认，等待来源重试')
-      }
+    try {
+      const result =
+        t.type === 'private'
+          ? await bot.sendPrivateMessage(t.id, n.content)
+          : await bot.sendMessage(t.id, n.content)
+      if (!ctx.text.sent(result)) throw Error('未确认')
+      row.done.push(destination)
+      ledger.save()
+      return { ok: true, receipts: [{ target: t, ids: ids(result) }] }
+    } catch {
+      ctx.logger.warn(plugin + ' 订阅投递未确认，等待来源重试')
+      return fail()
     }
-    return { ok: row.selected.length === row.done.length, receipts }
   }
   let queue = Promise.resolve()
   const service: SubscriptionDispatcher = {
@@ -464,14 +359,26 @@ export function apply(ctx: PluginContext) {
         throw Error('订阅来源或功能重复、无效')
       if (typeof s.features !== 'function') validate(s.features)
       sources.set(plugin, s)
+      if (
+        Object.entries(plans.data).some(
+          ([id, plan]) =>
+            plan.custom && !plan.retired && id.startsWith('[' + JSON.stringify(plugin) + ','),
+        )
+      ) {
+        void readFeatures(s)
+          .then(async (entries) => {
+            for (const entry of entries) {
+              if (sources.get(plugin) !== s) return
+              await subscriptions(plugin, s, entry)
+            }
+          })
+          .catch(() => ctx.logger.warn(plugin + ' 旧订阅规则检查失败，读取时将重试'))
+      }
       return () => {
         if (sources.get(plugin) === s) sources.delete(plugin)
       }
     },
-    configured(plugin, feature) {
-      const plan = get(plugin, feature)
-      return plan?.custom ? !!plan.routes.length : undefined
-    },
+    configured: () => undefined,
     publish(plugin, n, signal) {
       const job = queue.then(() => deliver(plugin, n, signal))
       queue = job.then(
