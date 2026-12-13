@@ -4,6 +4,8 @@
 
 统一从 `aurabot` 导入 `Schema`、`h`、`Bot` 和类型。这个名称由宿主解析，无需从 npm 安装同名包，也无需在插件清单中添加该依赖。主框架内用 `pnpm clone` 和 `pnpm new` 新建的插件直接引用 `packages/sdk/aurabot.d.ts`。独立测试和打包时，在插件仓库根目录安装依赖，由模板把同一个导入名链接到主框架源码的 `packages/sdk`。自定义框架目录时先设置 `AURABOT_FRAMEWORK_DIR`。发布时保留原导入，勿把框架打入 ZIP。
 
+模板仓库把可加载、可发布的插件放在 `modules/<插件名>/`。用 `pnpm new weather` 创建后，在插件仓库运行 `pnpm install` 并提交锁文件。`examples/auto-reply/` 仅供参考，开发模式与发布流程都会跳过它。
+
 所有 Bot 地位相同。插件不要假设某个平台是「主平台」，按 `session.platform`、`session.bot` 或 `ctx.bots` 取账号。
 
 ## 本地开发
@@ -450,7 +452,7 @@ OneBot 的戳一戳是适配器扩展。使用 `h("onebot:poke", { id: userId })
 
 模型回复和工具代发的 XML 使用完整的 `<message>` 外壳。宿主根据目标机器人实例的 `bot.supports(capability, target.type)` 提示缺少哪些标准元素，并从该实例的 `replyElements` 读取专属标签的用法和示例。模型写 `<img>`、`<audio>` 时，插件分别用 `supports('image')`、`supports('voice')` 查询。只支持文字的实例可对 `text` 返回 true。连接状态、配置或会话类型影响支持情况时，查询应反映当前值。
 
-每个键对应一种编码器能够处理的标签，推荐小写命名空间，如 `onebot:poke`。每个值符合 SDK 导出的 `ReplyElementSpec`，整个对象可用 `satisfies ReplyElements` 检查。若标准元素对输入有额外限制，可通过可选的 `readonly replyConstraints: string` 告诉模型可用的写法，例如图片必须使用公开链接。
+每个键对应一种编码器能够处理的标签，推荐小写命名空间，如 `onebot:poke`。每个值符合 `aurabot` 导出的 `ReplyElementSpec`，整个对象可用 `satisfies ReplyElements` 检查。若标准元素对输入有额外限制，可通过可选的 `readonly replyConstraints: string` 告诉模型可用的写法，例如图片必须使用公开链接。
 
 | 字段 | 作用 |
 | --- | --- |

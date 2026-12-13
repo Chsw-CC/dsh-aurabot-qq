@@ -8,11 +8,13 @@ AuraBot 是运行在 DeepSeek Harness 上的跨平台聊天机器人框架。你
 
 ## 快速开始
 
-[安装 AuraBot](https://aureth-labs.github.io/dsh-aurabot-qq-docs/guide/install-aurabot) 后，可以先在[聊天沙盒](https://aureth-labs.github.io/dsh-aurabot-qq-docs/guide/what-is-this)里试聊，无需绑定账号。准备好后，再从工作台[接入聊天平台](https://aureth-labs.github.io/dsh-aurabot-qq-docs/guide/platforms/)。
+在 DeepSeek Harness 的「插件 → 添加插件」中粘贴 `github:aureth-labs/dsh-aurabot`，安装并启用。
+
+[图文安装指南](https://aureth-labs.github.io/dsh-aurabot-qq-docs/guide/install-aurabot) · [在沙盒试聊](https://aureth-labs.github.io/dsh-aurabot-qq-docs/guide/platforms/sandbox) · [接入聊天平台](https://aureth-labs.github.io/dsh-aurabot-qq-docs/guide/platforms/)
 
 ## 开发与贡献
 
-框架开发和 PR 请选 [主仓 v2 分支](https://github.com/aureth-labs/dsh-aurabot/tree/v2)。已有旧版检出？[切换远程仓库](https://aureth-labs.github.io/dsh-aurabot-qq-docs/dev/develop-framework#从原独立仓库切换)。
+框架开发和 PR 请选 [主仓 v2 分支](https://github.com/aureth-labs/dsh-aurabot/tree/v2)。
 
 - [写第一个插件](https://aureth-labs.github.io/dsh-aurabot-qq-docs/dev/first-plugin)，或查阅 [API 3 手册](packages/sdk/API.md)。
 - [搭建开发环境](https://aureth-labs.github.io/dsh-aurabot-qq-docs/dev/develop-framework)，在本地调试主框架和控制台。

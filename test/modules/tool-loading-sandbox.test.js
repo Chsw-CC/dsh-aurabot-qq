@@ -23,7 +23,7 @@ test('沙盒收发消息，批量加载后同一轮即可调用，后续会话�
     modules[id] = { enabled: true }
   }
   if (external) {
-    install('auto-reply', resolve('../dsh-aurabot-qq-plugins-template/modules/auto-reply'))
+    install('auto-reply', resolve('../dsh-aurabot-qq-plugins-template/examples/auto-reply'))
     const community = resolve('../dsh-aurabot-qq-market-dev-plugins/data')
     const plugins = all ? readdirSync(join(community, 'modules')) :
       ['roco-merchant', 'steam-friend-status', 'bilibili-dynamic']

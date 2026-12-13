@@ -16,20 +16,22 @@ test('clone 独立仓库，new 按仓库选择和 GitHub 作用域生成发布�
   const cwd = tempV2Dir(join(tmpdir(), 'aurabot-cli-'))
   const root = join(cwd, 'plugins')
   const origin = join(cwd, 'fixture')
-  mkdirSync(join(origin, 'modules/example/src'), { recursive: true })
+  mkdirSync(join(origin, 'modules'), { recursive: true })
+  writeFileSync(join(origin, 'modules/.gitkeep'), '')
+  mkdirSync(join(origin, 'examples/auto-reply/src'), { recursive: true })
   const git = (...args) => execFileSync('git', args, { cwd: origin, stdio: 'pipe' })
   git('init', '-q')
   writeFileSync(join(origin, 'package.json'), JSON.stringify({ private: true }))
   writeFileSync(
-    join(origin, 'modules/example/package.json'),
+    join(origin, 'examples/auto-reply/package.json'),
     JSON.stringify({
-      name: '@aurabot-plugin/example',
+      name: '@aurabot-plugin/auto-reply',
       main: 'lib/index.js',
       type: 'module',
       aurabot: { api: 3 },
     }),
   )
-  writeFileSync(join(origin, 'modules/example/src/index.ts'), 'export function apply() {}')
+  writeFileSync(join(origin, 'examples/auto-reply/src/index.ts'), 'export function apply() {}')
   git('add', '.')
   git(
     '-c',
@@ -64,15 +66,18 @@ test('clone 独立仓库，new 按仓库选择和 GitHub 作用域生成发布�
   }
   assert.match(run('new', [], [], false), /pnpm clone/)
   assert.match(run('clone', ['../escape'], [], false), /有效/)
-  run('clone', ['Alice', 'demo'])
+  assert.match(run('clone', ['Alice', 'demo']), /modules.*examples/)
   assert.match(run('clone', ['alice/demo'], [], false), /已存在/)
   run('clone', [], ['bob/demo'])
-  assert.deepEqual(
-    developmentPlugins(root).map((p) => p.id),
-    ['alice/example', 'bob/example'],
-  )
+  const repo = join(root, 'bob/demo')
+  const linked = linkedRepository(repo)
+  assert.ok(existsSync(join(repo, 'examples/auto-reply/src/index.ts')))
+  assert.deepEqual(developmentPlugins(root), [])
+  assert.deepEqual(developmentPlugins(join(cwd, 'empty'), linked), [])
   const output = run('new', ['2', '', '天气', 'y'], ['weather'])
   assert.match(output, /在哪个仓库.*名称.*显示名称.*是否涉及独立前端/s)
+  assert.match(output, /pnpm install.*pnpm-lock.yaml/)
+  assert.deepEqual(developmentPlugins(root, linked).map((p) => p.id), ['bob/weather'])
   const plugin = join(root, 'bob/demo/modules/weather')
   assert.ok(existsSync(join(plugin, 'src/index.ts')))
   assert.ok(existsSync(join(plugin, 'client/Panel.tsx')))
@@ -84,6 +89,12 @@ test('clone 独立仓库，new 按仓库选择和 GitHub 作用域生成发布�
   assert.equal(existsSync(join(root, 'alice/demo/modules/weather')), false)
   run('new', ['alice/demo', 'weather', '', 'n'])
   assert.equal(existsSync(join(root, 'alice/demo/modules/weather/client')), false)
+  run('new', ['alice/demo', 'auto-reply', '', 'n'])
+  assert.deepEqual(developmentPlugins(root).map((p) => p.id), [
+    'alice/auto-reply',
+    'alice/weather',
+    'bob/weather',
+  ])
   assert.match(run('new', ['1', 'weather', '', 'n'], [], false), /重复|已存在/)
   assert.match(run('new', ['1', '../other', '', 'n'], [], false), /插件名限/)
 })

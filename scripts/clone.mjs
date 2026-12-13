@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import {
   directory,
   repositoryModules,
@@ -37,5 +37,7 @@ await prompt(async (ask) => {
   } finally {
     if (existsSync(stage)) rmSync(stage, { recursive: true, force: true, maxRetries: 3 })
   }
-  console.log('已克隆到 ' + target + '\n运行 pnpm new <插件名称> 添加插件。')
+  const modules = relative(target, repositoryModules(target))
+  console.log('已克隆到 ' + target)
+  console.log(`开发模式只从 ${modules}/ 加载插件，忽略 examples/。运行 pnpm new <插件名称> 添加插件。`)
 })
