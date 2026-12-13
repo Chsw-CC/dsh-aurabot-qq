@@ -36,6 +36,7 @@ function reason(error) {
   return '生图请求失败'
 }
 
+export const filter = true
 export const name = '生图'
 export const usage =
   '选择并配置生图服务，然后在聊天中描述想生成的画面。生成结果会发回发起请求的会话。'

@@ -6,6 +6,7 @@ import MemoryDriver from '@minatojs/driver-memory'
 import type { IdentityDirectory, SubjectKey } from '../../../src/core/store/identity.ts'
 import {
   describe,
+  currentIdentityFields,
   identityFieldsFor,
   isIdentity,
   keyOf,
@@ -17,7 +18,7 @@ import {
 } from './records.ts'
 
 export async function startRecordDatabase(backend: RecordBackend, directory: IdentityDirectory) {
-  const catalog = new Map(backend.load().map((t) => [t.name, t]))
+  const catalog = new Map(backend.load().map(currentIdentityFields).map((t) => [t.name, t]))
   const context = new (Cordis as any).Context()
   const model = context.plugin(Database)
   await model
@@ -62,7 +63,10 @@ export async function startRecordDatabase(backend: RecordBackend, directory: Ide
           nickname: item.nickname,
           seen: item.seen,
           ...(sel === 'user'
-            ? { auth:item.effective, channelId: Array.isArray(item.channelId) ? [...item.channelId] : [] }
+            ? {
+                auth: item.effective,
+                channelId: Array.isArray(item.channelId) ? [...item.channelId] : [],
+              }
             : {}),
         }
         for (const change of profiles)

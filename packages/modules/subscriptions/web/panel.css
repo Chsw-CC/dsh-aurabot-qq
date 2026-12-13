@@ -290,8 +290,26 @@
   color: var(--sp-dim);
   width: 15px;
 }
-.sp-target small {
+.sp-target > small {
   margin-left: auto;
+  flex-shrink: 0;
+}
+.sp-name {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+}
+.sp-name > small {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.sp-list .sp-name {
+  flex-wrap: wrap;
+}
+.sp-list .sp-name > small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
 }
 .sp-board .sp-add {
   position: absolute;

@@ -93,7 +93,11 @@ export function destinations(ctx: PluginContext) {
       for (const row of rows) {
         const type = row.kind === 'user' ? 'private' : row.kind
         if (row.kind === 'private') continue
-        const label = row.alias || row.name || row.nickname || row.id
+        const name = row.name?.trim()
+        const label =
+          type !== 'private' && name && name !== row.id
+            ? name
+            : row.alias || name || row.nickname || row.id
         const seenIn =
           type === 'private'
             ? row.channelId.filter((id) => channels.has(id)).map((id) => channels.get(id)!)
@@ -113,6 +117,42 @@ export function destinations(ctx: PluginContext) {
   }
   return result
 }
+function createTargetReader(ctx: PluginContext) {
+  let refresh: Promise<void> | undefined
+  async function fillNames(missing: Address[]) {
+    const directory = ctx.require<IdentityDirectory>('identity-directory')
+    const queue = missing.values()
+    async function worker() {
+      for (const t of queue) {
+        if (ctx.signal.aborted || !ctx.root.config.enabled) return
+        if (t.type === 'private' || !listed(ctx, t)) continue
+        const bot = ctx.bots.get(t.botId, t.platform)
+        if (bot) await directory.resolveChannelName?.(bot, t.type, t.id)
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(4, missing.length) }, worker))
+  }
+  return async function readTargets(backfill = false) {
+    const targets = [...destinations(ctx).values()]
+    if (!backfill) return { targets, namesPending: !!refresh }
+    if (!refresh) {
+      const missing = targets.filter((t) => t.online && t.type !== 'private' && t.name === t.id)
+      if (!missing.length) return { targets, namesPending: false }
+      refresh = fillNames(missing).finally(() => {
+        refresh = undefined
+      })
+    }
+    let timer: ReturnType<typeof setTimeout>
+    await Promise.race([
+      refresh,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, 700)
+      }),
+    ]).finally(() => clearTimeout(timer))
+    return { targets: [...destinations(ctx).values()], namesPending: !!refresh }
+  }
+}
+
 export function selectTargets(routes: Route[], pick = (n: number) => randomInt(n)) {
   const chosen = new Set<string>()
   for (const r of routes) {
@@ -210,11 +250,12 @@ export function apply(ctx: PluginContext) {
     } as Route
   }
   const panel = { access: 'panel' as const }
+  const readTargets = createTargetReader(ctx)
+  ctx.server.get('/subscriptions/targets', async () => ({ ok: true, ...(await readTargets()) }), panel)
   ctx.server.get(
     '/subscriptions/board',
     async () => {
-      const targets = destinations(ctx)
-      const catalog = await Promise.all(
+      const catalog = Promise.all(
         [...sources].map(async ([plugin, s]) => {
           const entries = await readFeatures(s)
           const shared = typeof s.features === 'function' ? [] : ((await s.origins?.()) ?? [])
@@ -250,7 +291,8 @@ export function apply(ctx: PluginContext) {
           }
         }),
       )
-      return { ok: true, sources: catalog, targets: [...targets.values()] }
+      const [board, entries] = await Promise.all([readTargets(true), catalog])
+      return { ok: true, sources: entries, ...board }
     },
     panel,
   )

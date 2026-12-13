@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { supportsPluginFilter } from '../filter.ts'
 import { dependencyEntries } from '../dependency-declaration.ts'
 import { withAuraToolPrefix } from '../../../tools/index.ts'
 import type { ModuleDef, ModuleRecord, ModuleError, UserModule } from '../loader.ts'
@@ -119,7 +120,7 @@ export function createModuleCatalog({
           ...health(id, def.kind),
           reusable: Boolean(def.reusable),
           botScoped: def.botScoped !== false,
-          supportsFilter: Boolean(!b && u && def.filter !== false),
+          supportsFilter: supportsPluginFilter(Boolean(b), def.filter),
           databaseBackend:
             typeof def.openDatabaseBackend === 'function' || id === 'shangxueink/database-jsonl',
           builtin: Boolean(b),

@@ -149,8 +149,12 @@ export const pagePlugin = (tab) =>
     : Object.keys(BUILTIN_PAGES).find((id) => BUILTIN_PAGES[id] === tab)
 export function automaticArchive(tabs, mods, kept: string[]) {
   const visible = new Set(kept)
-  const ready = new Set(mods.filter(environmentReady).map(m=>m.id))
-  return tabs.filter(t=> !t.instance && !t.page && !visible.has(t.id) && ready.has(t.ext || pagePlugin(t.id))).map(t=>t.id)
+  const ready = new Set(mods.filter(environmentReady).map((m) => m.id))
+  return tabs
+    .filter(
+      (t) => !t.instance && !t.page && !visible.has(t.id) && ready.has(t.ext || pagePlugin(t.id)),
+    )
+    .map((t) => t.id)
 }
 export const pluginEnabled = (mod) => Boolean(mod.enabled)
 export const togglePlugin = (mod, enabled) => ({
@@ -360,8 +364,8 @@ function NavBar({
   const [query, setQuery] = useState(''),
     [folded, setFolded] = useState(readFolded)
   const [archived, setArchivedState] = useState(readArchived)
-  const [kept,setKept] = useState(readKeptVisible)
-  const archivedSet = new Set([...archived,...automaticArchive(tabs,mods,kept)])
+  const [kept, setKept] = useState(readKeptVisible)
+  const archivedSet = new Set([...archived, ...automaticArchive(tabs, mods, kept)])
   useEffect(() => {
     const syncArchived = () => {
       setArchivedState(readArchived())

@@ -475,6 +475,8 @@ export function createHub({
   } = sessions
 
   const deliverMod = createDeliver({
+    botOf,
+    authorityOf: (scope,message) => services?.('session-authority')?.read(scope,message),
     getConfig,
     log,
     hooks,

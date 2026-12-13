@@ -1,5 +1,6 @@
 import type { Database } from 'minato'
 import { importLegacyTables } from './migrations/sqlite.ts'
+import type { ConnectedBot } from '../../types/adapter/protocol.ts'
 import type { TargetType } from '../../types/core/target.ts'
 import { listMembership, type InboundAccess } from '../../chat/inbound/filter/global-access.ts'
 import { accountOwners, isOwnerOf, type Owner } from '../config/owners.ts'
@@ -72,6 +73,11 @@ function normalizeChannelIds(raw: unknown): string[] {
   }
   return out
 }
+function channelLabel(name: unknown, id: string) {
+  const text = typeof name === 'string' ? name.trim() : ''
+  return text === id ? '' : text
+}
+
 type Patch = Partial<Omit<IdentityRow, keyof SubjectKey>>
 type Change = { key: SubjectKey; patch: Patch | null }
 
@@ -82,6 +88,8 @@ export function createIdentityDirectory(
 ) {
   let db: Database | undefined
   const rows = new Map<string, IdentityRow>()
+  const resolving = new Map<string, Promise<void>>()
+  const retryAfter = new Map<string, number>()
   let closed = false
   let tail: Promise<unknown> = Promise.resolve()
   function publish(changes: Change[]) {
@@ -149,6 +157,8 @@ export function createIdentityDirectory(
       if (db === service) {
         db = undefined
         rows.clear()
+        resolving.clear()
+        retryAfter.clear()
       }
     }
   }
@@ -369,6 +379,53 @@ export function createIdentityDirectory(
         return true
       })
     },
+    async observeChannelName(scope: Scope, kind: 'group' | 'channel', id: string, value: string) {
+      const name = channelLabel(value, id)
+      if (!db || !id || !name) return
+      const key = { ...scope, kind, id }
+      await update((change) => {
+        if (rows.get(keyOf(key))?.name !== name) change(key, { name })
+      })
+    },
+    resolveChannelName(bot: ConnectedBot, kind: 'group' | 'channel', id: string) {
+      if (!db || closed || !id || bot.status !== 'online' || !bot.getChannel) return
+      const key = { platform: bot.platform, botId: bot.id, kind, id }
+      const token = keyOf(key)
+      const known = () => channelLabel(rows.get(token)?.name, id)
+      if (known() || (retryAfter.get(token) ?? 0) > Date.now()) return
+      const pending = resolving.get(token)
+      if (pending) return pending
+      if (bot.supportsApi?.('getChannel') === false) return
+      const service = db
+      const self = bot.selfId
+      const existed = rows.has(token)
+      let timer: ReturnType<typeof setTimeout>
+      const task = Promise.race([
+        Promise.resolve().then(() => bot.getChannel(id, kind)),
+        new Promise<null>((resolve) => {
+          timer = setTimeout(() => resolve(null), 5000)
+          timer.unref()
+        }),
+      ])
+        .then(async (channel) => {
+          if (!channel || channel.type === 'direct' || String(channel.id) !== id) return
+          const name = channelLabel(channel.name, id)
+          if (!name || service !== db || self !== bot.selfId || bot.status !== 'online') return
+          await update((change) => {
+            if (!known() && (!existed || rows.has(token))) change(key, { name })
+          })
+        })
+        .catch(() => {})
+        .finally(() => {
+          clearTimeout(timer)
+          if (resolving.get(token) !== task) return
+          resolving.delete(token)
+          if (known()) retryAfter.delete(token)
+          else retryAfter.set(token, Date.now() + 300_000)
+        })
+      resolving.set(token, task)
+      return task
+    },
     async observe(scope: Scope, message: Incoming) {
       if (!db) return 0
       await update((change) => {
@@ -387,9 +444,10 @@ export function createIdentityDirectory(
           userPatch.channelId = existingChannels
         }
         change(userKey, userPatch)
+        const name = channelLabel(message.channelName, message.channelId)
         change(
           { ...scope, kind: message.type, id: message.channelId },
-          { seen, ...(message.channelName && { name: message.channelName }) },
+          { seen, ...(name && { name }) },
         )
       })
       return authority(scope, message)
@@ -443,6 +501,8 @@ export function createIdentityDirectory(
     },
     close() {
       closed = true
+      resolving.clear()
+      retryAfter.clear()
       db = undefined
       rows.clear()
     },

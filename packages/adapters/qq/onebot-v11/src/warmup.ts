@@ -20,7 +20,11 @@ function portOpen(port: number, host = '127.0.0.1', timeoutMs = 800) {
   })
 }
 
-export function createWarmup(wsUrl: () => string, log: Logger, schedule: (probe: () => Promise<void>) => () => void) {
+export function createWarmup(
+  wsUrl: () => string,
+  log: Logger,
+  schedule: (probe: () => Promise<void>) => () => void,
+) {
   let since = 0
   let lastLogAt = 0
   let probing = false
@@ -72,8 +76,7 @@ export function createWarmup(wsUrl: () => string, log: Logger, schedule: (probe:
         if (!port) return stop()
         const ready = await portOpen(port)
         if (since !== start) return
-        if (ready)
-          setPhase('onebot-ready', `OneBot 已经在 ${port} 端口监听，正在握手`)
+        if (ready) setPhase('onebot-ready', `OneBot 已经在 ${port} 端口监听，正在握手`)
         else setPhase('onebot-wait', '正在等 OneBot 协议端监听')
       } catch (error) {
         if (since === start) setPhase('unknown', '正在等网关（' + (error as Error).message + '）')

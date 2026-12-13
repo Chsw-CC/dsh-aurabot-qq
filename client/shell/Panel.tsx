@@ -1787,7 +1787,16 @@ function AurabotPage() {
         botOverridesDirty(k)
       )
     }
-    if (botOverridesDirty(pagePlugin(id))) return true
+    const pluginId = pagePlugin(id)
+    if (botOverridesDirty(pluginId)) return true
+    if (
+      pluginId &&
+      !settingsEqual(
+        normDraft.pluginFilters?.[pluginId] || null,
+        normBase.pluginFilters?.[pluginId] || null,
+      )
+    )
+      return true
 
     if (
       id === 'group' &&

@@ -61,6 +61,15 @@ export function unpack(value: any): any {
   }
   return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, unpack(v)]))
 }
+export function currentIdentityFields(table: TableData) {
+  if (table.name !== 'channel' || !Object.hasOwn(table.fields, 'auth')) return table
+  const { auth, ...fields } = table.fields
+  return {
+    ...table,
+    fields,
+    rows: table.rows.map(({ auth, ...row }) => row),
+  }
+}
 export function describe(name: string, model: any): TableData {
   const fields = Object.fromEntries(
     Object.entries(model.availableFields()).map(([k, v]: [string, any]) => [

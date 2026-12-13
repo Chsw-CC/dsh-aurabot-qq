@@ -531,15 +531,35 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
             label="4 级受托目录"
             hint="主人可在聊天中指定用户并授予 4 级。目录需要单独授权，允许指定管理员免审批导入目录内的文件副本。修改原件仍需审批。"
           >
-            <div className="ab-grid" style={{minWidth:0, overflowWrap:'anywhere'}}>
+            <div className="ab-grid" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
               {!draft.delegatedFiles?.length && <span className="ab-muted">暂无受托目录</span>}
-              {(draft.delegatedFiles || []).map((entry,index) => (
+              {(draft.delegatedFiles || []).map((entry, index) => (
                 <div className="ab-flex" key={JSON.stringify(entry)}>
-                  <div style={{flex:'1 1 200px',minWidth:0}}>
+                  <div style={{ flex: '1 1 200px', minWidth: 0 }}>
                     <b>{entry.directory}</b>
-                    <div className="ab-muted">{[entry.platform,entry.botId,entry.userId,entry.send?'可私发本人':'仅导入'].join(' · ')}</div>
+                    <div className="ab-muted">
+                      {[
+                        entry.platform,
+                        entry.botId,
+                        entry.userId,
+                        entry.send ? '可私发本人' : '仅导入',
+                      ].join(' · ')}
+                    </div>
                   </div>
-                  <Btn small onClick={()=>setDraft(setPath(draft,'delegatedFiles',draft.delegatedFiles.filter((_,i)=>i!==index)))}>移除</Btn>
+                  <Btn
+                    small
+                    onClick={() =>
+                      setDraft(
+                        setPath(
+                          draft,
+                          'delegatedFiles',
+                          draft.delegatedFiles.filter((_, i) => i !== index),
+                        ),
+                      )
+                    }
+                  >
+                    移除
+                  </Btn>
                 </div>
               ))}
             </div>
@@ -627,7 +647,10 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
       </Card>
       <HistoryRollback toast={toast} />
       <MaintenanceActions toast={toast} />
-      <Card title="V2 框架版本" desc="从 GitHub Releases 选择历史发行包回退或重装。同版本的发行包可能与开发版代码不同，请先备份。">
+      <Card
+        title="V2 框架版本"
+        desc="从 GitHub Releases 选择历史发行包回退或重装。同版本的发行包可能与开发版代码不同，请先备份。"
+      >
         <Btn onClick={() => setVersions(true)}>选择版本</Btn>
       </Card>
       {versions && (

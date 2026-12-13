@@ -24,7 +24,7 @@ import {
 import { writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { createPluginContext } from '../context/plugin-context.ts'
-import { matchesPluginFilter } from '../filter.ts'
+import { matchesPluginFilter, supportsPluginFilter } from '../filter.ts'
 import { isSchema, Schema, schemaDefaults, schemaToSettings } from '../../config/shape/schema.ts'
 import { h } from '../../message/element/element.ts'
 ;(globalThis as { h?: typeof h }).h ??= h
@@ -638,7 +638,7 @@ export function createModules({
         llm: core.llm,
         tts: core.tts,
         sessionFilter:
-          source === 'user' && def.kind !== 'adapter'
+          (source === 'user' || def.filter === true) && def.kind !== 'adapter'
             ? (session) => {
                 const platforms = def.platforms
                 if (
@@ -648,8 +648,7 @@ export function createModules({
                 )
                   return false
                 return (
-                  builtinDefs.has(id) ||
-                  def.filter === false ||
+                  !supportsPluginFilter(builtinDefs.has(id), def.filter) ||
                   matchesPluginFilter(getConfig().pluginFilters?.[id], session)
                 )
               }

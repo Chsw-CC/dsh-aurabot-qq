@@ -1,7 +1,7 @@
 import { defineTool, stripAuraToolPrefix, withAuraToolPrefix } from '../../../tools/index.ts'
 import { estimateDefinition, estimateText } from '../../llm/usage/context.ts'
 import type { ModuleRecord } from '../loader.ts'
-import { matchesPluginFilter } from '../filter.ts'
+import { matchesPluginFilter, supportsPluginFilter } from '../filter.ts'
 import { permits, toolFeature } from '../../config/permissions.ts'
 
 export const loaderName = withAuraToolPrefix('load_tools')
@@ -73,13 +73,23 @@ export function createChatTools(getConfig, collect, note) {
     const permitted = (rec: ModuleRecord) => {
       if (rec.stopped) return false
       const filter = getConfig().pluginFilters?.[rec.moduleId]
-      if (!filter) return true
+      if (!filter || !supportsPluginFilter(rec.source === 'builtin', rec.def.filter)) return true
       const t = where.target
-      return matchesPluginFilter(filter, native ? where.session : {
-        platform: t?.platform, bot: { id: t?.botId, selfId: where.selfId }, type: t?.type,
-        channelId: t?.id, isPrivate: t?.type === 'private', guildId: where.chat?.groupId,
-        userId: where.session?.userId, authority: where.session?.authority,
-      })
+      if (native) return matchesPluginFilter(filter, where.session)
+      const senders = where.actors?.() || []
+      const users = senders.length ? senders : [where.session?.userId]
+      return users.every((userId) =>
+        matchesPluginFilter(filter, {
+          platform: t?.platform,
+          bot: { id: t?.botId, selfId: where.selfId },
+          type: t?.type,
+          channelId: t?.id,
+          isPrivate: t?.type === 'private',
+          guildId: where.chat?.groupId,
+          userId,
+          authority: where.session?.authority,
+        }),
+      )
     }
     const read = (only?: ModuleRecord): Entry[] => {
       const cfg = getConfig()

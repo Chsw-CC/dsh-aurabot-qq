@@ -22,6 +22,10 @@ import { parseInterruptibleTag } from '../../../../src/chat/reply/format/interru
 import { randomUUID } from 'node:crypto'
 import { redact } from '../../../../src/core/support/log/redact.ts'
 
+function replySenders(state) {
+  return [...new Set([...(state.senders || []), ...(state.authoritySenders || [])])]
+}
+
 function replyAuthor(state): string | undefined {
   return (
     state.directRequester?.uid ||
@@ -180,6 +184,7 @@ export function createTurnEvents({
         const text = mergeStepText(st.lastTurn === d.turn ? st.text : '', raw)
         const options = {
           sourceUserId: replyAuthor(st),
+          sourceUserIds: replySenders(st),
           own: true,
           modelReply: true,
           interim: true,
@@ -229,6 +234,7 @@ export function createTurnEvents({
           log.debug(`${chatId}：分条发出上一段（${prev.length} 字）`)
           const onDelivered = st.onDelivered
           const sourceUserId = replyAuthor(st)
+          const sourceUserIds = replySenders(st)
           const replyToken = st.turnToken
           const incomingReply = Boolean(replyToken)
           const { quoteIds, autoReply } = st
@@ -243,6 +249,7 @@ export function createTurnEvents({
                 replyToken,
                 incomingReply,
                 sourceUserId,
+                sourceUserIds,
                 quoteIds,
                 autoReply,
               }),
@@ -380,6 +387,7 @@ export function createTurnEvents({
       st.messageId = st.pendingMessageId || ''
       st.pendingMessageId = ''
       const sourceUserId = replyAuthor(st)
+      const sourceUserIds = replySenders(st)
       const autoReply = st.autoReply
       const onDelivered = st.onDelivered
       st.onDelivered = st.pendingOnDelivered || null
@@ -474,6 +482,7 @@ export function createTurnEvents({
           autoReply,
           quoteIds,
           sourceUserId,
+          sourceUserIds,
           userText: st.lastText || '',
           own: true,
           modelReply: true,

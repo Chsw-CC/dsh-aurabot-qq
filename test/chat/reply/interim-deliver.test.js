@@ -139,6 +139,21 @@ test('中间段不补表情：表情概率 1 也不加', async (t) => {
   assert.equal(segs[0].type, 'text')
 })
 
+test('语音过滤器覆盖自动转语音、主动要求和多发言者，未放行仍发送文字', async (t) => {
+  const s = setup(t, { pluginFilters: { voice: { expression: 'session.userId === "2"' } } })
+  const room = 'private:1#qq/adapter-onebot'
+  await s.hub.deliver(room, '短回复', {})
+  await s.hub.deliver(room, '想听语音', { wantVoice: true })
+  await s.hub.deliver(room, '<voice>不会发语音</voice>', {})
+  await s.hub.deliver('group:9#qq/adapter-onebot', '大家好', { sourceUserIds: ['1', '2'] })
+  assert.deepEqual(
+    segmentsOf(s.calls).map((x) => x.type),
+    ['text', 'text', 'text', 'text'],
+  )
+  await s.hub.deliver('private:2#qq/adapter-onebot', '可以发语音', {})
+  assert.equal(segmentsOf(s.calls).at(-1).type, 'record')
+})
+
 test('普通回复照旧加戏：同样配置下会转语音', async (t) => {
   const s = setup(t)
   await s.hub.deliver('private:1#qq/adapter-onebot', '一句短话', {})

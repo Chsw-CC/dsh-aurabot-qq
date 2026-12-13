@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  environmentReady,
   emptyOrder,
   mergedOrder,
   moveEntry,
@@ -12,6 +13,30 @@ import { sidebarBounds, sidebarWidth } from '../../client/core/nav-resize.ts'
 import { readAppearance, resolvedKey } from '../../client/tabs/system/theme-state.ts'
 import { themes, tokens } from '../../src/core/config/themes.ts'
 import { schemeIds } from '../../src/core/config/appearance-css.ts'
+
+test('只自动收纳已正常运行且检测通过的内置环境服务', () => {
+  const base = {
+    builtin: true,
+    enabled: true,
+    running: 'builtin',
+    serviceState: 'configured',
+    id: 'browser',
+  }
+  for (const id of ['browser', 'ffmpeg', 'silk', 'python']) {
+    assert.equal(environmentReady({ ...base, id }), true)
+    assert.equal(environmentReady({ ...base, id, serviceState: 'ready' }), true)
+  }
+  for (const patch of [
+    { id: 'voice' },
+    { builtin: false },
+    { running: null },
+    { enabled: false },
+    { serviceState: 'testing' },
+    { serviceState: 'untested' },
+    { serviceState: 'failed' },
+  ])
+    assert.equal(environmentReady({ ...base, ...patch }), false)
+})
 
 test('恢复顺序，保留手动排序，合并后来安装与已卸载的插件', () => {
   assert.deepEqual(mergedOrder(['b', 'a', 'c'], ['a', 'gone', 'b']), ['a', 'b', 'c'])
