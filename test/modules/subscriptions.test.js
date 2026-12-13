@@ -70,7 +70,13 @@ function fixture(t) {
     text: { sent: (r) => r?.length > 0 },
     logger: { warn() {} },
     provide: (_, v) => (ctx.api = v),
-    on() {},
+    events: {},
+    on(name, f) {
+      ctx.events[name] = f
+    },
+    tool(f) {
+      ctx.tools = f
+    },
   }
   const plugin = 'owner/plugin@1'
   const feature = 'feed'
@@ -296,4 +302,100 @@ test('订阅白名单按机器人补全群名，持久化后不重复查询，�
   assert.equal(first.nickname, '备注')
   assert.equal(directory.list('channels', 'qq', 'other', '', 10, 0).rows[0].name, '其他机器人')
   assert.equal(calls.length, 3)
+})
+
+test('引用播报仅退当前账号会话的精确来源，支持多段、重启、同名、过期和重新订阅', async (t) => {
+  const { ctx, bots, origin, start, gate } = fixture(t)
+  const bot = bots[0]
+  let binding = 'old'
+  const entries = () =>
+    ['1', '2'].map((id) => ({
+      id: 'steam:' + id,
+      name: '阿蓝',
+      origins: [{ ...origin, binding: id === '1' ? binding : 'second' }],
+    }))
+  const cancelled = []
+  const source = {
+    name: 'Steam',
+    features: entries,
+    cancel: async (r) => {
+      assert.ok(r.valid())
+      cancelled.push([r.feature, r.target.id, r.binding])
+      return { ok: true, message: '已取消' }
+    },
+  }
+  const plugin = 'players'
+  ctx.api.register(plugin, source)
+  let mid = 0
+  bot.sendMessage = async () => ['first' + ++mid, { message_id: 'last' + mid }]
+  const publish = (id) =>
+    ctx.api.publish(plugin, {
+      feature: 'steam:' + id,
+      key: 'e' + id,
+      source: origin,
+      content: '开始玩 CS2',
+    })
+  await publish('1')
+  await publish('2')
+  start()
+  ctx.api.register(plugin, source)
+  const quote = ctx.events['chat/quote-source']
+  assert.match(
+    quote({ target: origin, selfId: '100', messageId: 'last1' }).text,
+    /subscription_cancel/,
+  )
+  assert.equal(quote({ target: origin, selfId: '101', messageId: 'last1' }), undefined)
+  let replyId = 'last1'
+  const turn = {
+    target: origin,
+    session: { bot, platformTurn: true, authority: 2 },
+    selfId: '100',
+    sourceMessage: (id) =>
+      id === 'request'
+        ? { replyId, userId: 'B', text: '别再播这个人的了', authority: 2 }
+        : undefined,
+  }
+  const call = (name, args = {}) =>
+    ctx
+      .tools(turn)
+      .find((x) => x.name === 'subscription_' + name)
+      .execute({ messageId: 'request', ...args })
+  for (const m of [
+    { user: { id: 'B' }, roles: ['admin'] },
+    { user: { id: 'A' }, roles: ['owner'] },
+    null,
+  ]) {
+    bot.getGuildMember = async () => m
+    assert.equal((await call('cancel')).ok, false)
+  }
+  bot.getGuildMember = async (group, user) => {
+    assert.equal(group, '1')
+    return { user: { id: user }, roles: ['owner'] }
+  }
+  const list = await call('records', { mode: 'recent' })
+  assert.equal(list.quoted.feature, 'steam:1')
+  assert.equal(list.rows.length, 2)
+  assert.equal(list.rows[0].feature, 'steam:2')
+  assert.equal((await call('cancel', { ref: list.rows[0].ref })).ok, false)
+  assert.equal((await call('cancel', { messageId: 'last1' })).ok, false)
+  assert.equal((await call('cancel', { groupId: 'other' })).ok, false)
+  assert.ok((await call('cancel')).ok)
+  binding = 'new'
+  assert.equal((await call('cancel')).ok, false)
+  replyId = 'unknown'
+  assert.equal((await call('cancel', { ref: list.rows[0].ref })).ok, false)
+  replyId = undefined
+  assert.equal((await call('cancel')).ok, false)
+  assert.ok((await call('cancel', { ref: list.rows[0].ref })).ok)
+  assert.deepEqual(cancelled, [
+    ['steam:1', '1', 'old'],
+    ['steam:2', '1', 'second'],
+  ])
+  const now = Date.now()
+  t.mock.method(Date, 'now', () => now + 31 * 86400000)
+  replyId = 'first2'
+  assert.equal((await call('cancel')).ok, false)
+  assert.equal((await call('records', { mode: 'recent' })).total, 0)
+  gate.groups = []
+  assert.equal((await call('records')).ok, false)
 })

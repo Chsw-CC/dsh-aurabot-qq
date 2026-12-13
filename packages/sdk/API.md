@@ -799,6 +799,11 @@ service.register({
   name: '商店',
   features: [{ id: 'stock', name: '在售商品' }],
   origins: listBindings,
+  async cancel({ feature, target, binding, valid }) {
+    if (feature !== 'stock' || !valid()) return { ok: false, message: '请求已失效' }
+    const removed = await removeBinding(target, binding, valid)
+    return { ok: removed, message: removed ? '已取消本会话商店播报' : '订阅已变化，请重新查询' }
+  },
 })
 ctx.on('shop/update', async event => {
   for (const source of await listBindings()) {
@@ -825,5 +830,12 @@ service.register({
 - id 使用如 steam:76561197960389184 的稳定值。name 显示昵称，identity 可显示完整账号，description 描述会推送什么。
 - origins 只放此人的订阅会话，每项包含 platform、botId、selfId、type 和 id。建议把持久的订阅记录主键作为 binding，退订后重新订阅应生成新的主键。
 - publish 的 feature 必须和来源 id 一致，source 填此来源的一个真实订阅会话。每个真实订阅会话独立发布，中心仅向匹配的地址发送。不要自行广播或跨机器人转发。退订后同步移除相应待发项。
+
+**按引用定位和取消。** 每次新增订阅都生成独立、持久的 binding，例如 randomUUID()。退订再订时换新值。固定来源通过 origins 返回，动态来源放进每个 feature 的 origins。上例的 removeBinding 由插件实现，需在串行队列或事务内核对实例、来源、平台、机器人 ID、登录账号 selfId、会话类型、会话 ID 和 binding。写入前再次调用 valid()，删除对应订阅和待发任务。其他会话仍在订阅时，不要停止共享监听。未实现 cancel 或未提供 binding 时，中心只记录和展示来源。
+
+- 平台确认投递后，中心在 reports.json 保存插件实例、来源 ID、显示名、会话、时间、订阅引用和各段消息 ID，不复制播报正文。按中心保留最近 30 天内最多 5000 条，独立于一天的发送去重记录。
+- 群主或权限 4 及以上的用户可查询或取消当前会话的来源。群主身份由当前机器人调用 getGuildMember 核实，不能借此添加订阅或更改其他群。
+- 模型按需使用 subscription_records，messageId 传本轮用户请求 ID。默认返回当前订阅，mode 为 recent 时按时间倒序查询播报，每页 10 条，page 从 1 开始。quoted 自动定位用户引用的那条播报。
+- 明确要求停止时调用 subscription_cancel，引用场景只传当前请求的 messageId。无引用时先查询，再原样传回唯一匹配的 ref。同名先让用户确认。没有平台消息 ID、引用过期或遇到旧绑定，不能凭昵称、消息正文或模型猜测直接删除。
 
 中心在发送前复核白名单、登录账号、来源绑定和服务状态。相同事件重试复用 key。回执按实例、来源、会话和事件去重，最多保存一天。ok 为 true 也可能代表已经处理，实际新增成功目标见 receipts。平台没有确认时可能重复送达。使用 `ctx.llm` 时框架会自动归属调用来源，开发者无需改写调用。

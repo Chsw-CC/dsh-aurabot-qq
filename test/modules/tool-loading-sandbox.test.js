@@ -59,7 +59,7 @@ test('沙盒收发消息，批量加载后同一轮即可调用，后续会话�
   plugin('alpha', 'v1')
   plugin('bravo', 'v1')
   const traces = []
-  let messageId, groupTurn = false
+  let messageId, groupTurn = false, cancelling = false
   const fake = createFakeDsh({
     brain: async ({ callTool, toolNames, offeredTools }) => {
       const agent = [...fake.agents.values()].find(a => a.tools.has(loader) &&
@@ -76,6 +76,9 @@ test('沙盒收发消息，批量加载后同一轮即可调用，后续会话�
         trace.answer = await callTool('aura-tool-alpha_query', { item: '货品' })
         if (external) trace.example = await callTool('aura-tool-auto_reply_check', { text: '测试' })
         fake.emit('llm/stream', { sessionId: agent.session.id, messages: [], tools: [...agent.tools.values()] }, async function* () {})
+      } else if (external && cancelling) {
+        trace.lookup = await callTool('aura-tool-subscription_records', {messageId, mode:'recent'})
+        trace.removed = await callTool('aura-tool-subscription_cancel', {messageId})
       } else if (external && groupTurn && trace.menu?.includes('shangxueink/bilibili-dynamic：')) {
         const plugins = ['roco-merchant', 'steam-friend-status', 'bilibili-dynamic'].map(id => 'shangxueink/' + id)
         trace.direct = await callTool('aura-tool-steam_subscription', { action: 'list', messageId })
@@ -142,13 +145,13 @@ test('沙盒收发消息，批量加载后同一轮即可调用，后续会话�
     return state.connected && state.url
   })
   const state = async () => (await fetch(endpoint + '/_sandbox/state')).json()
-  async function send(text, groupUser) {
+  async function send(text, groupUser, quoteId) {
     const n = traces.length + 1
-    if (groupUser) text = '@' + (await state()).self.name + ' ' + text
+    if (groupUser && !quoteId) text = '@' + (await state()).self.name + ' ' + text
     const r = await fetch(endpoint + '/_sandbox/send', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ kind: groupUser ? 'group' : 'private', channelId: groupUser ? 'sandbox-1' : undefined,
-        userId: groupUser || '10001', userName: '测试', text }),
+        userId: groupUser || '10001', userName: '测试', text, quoteId }),
     })
     assert.ok(r.ok)
     messageId = (await r.json()).id
@@ -249,6 +252,19 @@ test('沙盒收发消息，批量加载后同一轮即可调用，后续会话�
     assert.doesNotMatch(guest.menu, /steam-friend-status：|bilibili-dynamic：|alpha：/)
     assert.equal(guest.receipt.loaded, 1)
     assert.deepEqual(guest.guestTools, ['aura-tool-roco_merchant_current'])
+    const router = app.modules.services.require('subscriptions')
+    const receipt = await router.publish('shangxueink/roco-merchant', {
+      source: panel.targets.find(t=>t.key===shop.targets[0]), feature:shop.id,
+      key:'stop-by-quote', content:'远行商人本轮商品已刷新',
+    })
+    const quoteId = receipt.receipts[0]?.ids[0]
+    assert.ok(quoteId,JSON.stringify(receipt))
+    cancelling = true
+    const reply = await send('以后别播这个了', '10001', quoteId)
+    assert.equal(reply.lookup?.quoted?.feature, shop.id, JSON.stringify(reply.lookup))
+    assert.equal(reply.removed?.ok,true,JSON.stringify(reply.removed))
+    const after = (await fake.call('/subscriptions/board')).json()
+    assert.deepEqual(after.sources.find(s=>s.plugin==='shangxueink/roco-merchant').features[0].targets,[])
     if(all){
       const plugin='shangxueink/steam-friend-status'
       app.modules.stop(plugin)

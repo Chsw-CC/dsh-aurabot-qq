@@ -1,5 +1,5 @@
 import { matchesPluginFilter } from '../../../../src/core/module/filter.ts'
-import { isPrivateRoom, isSharedRoom, roomOf } from '../../../../src/core/bot/room.ts'
+import { isSharedRoom, roomOf } from '../../../../src/core/bot/room.ts'
 import { isOwnerRoom } from '../../../../src/core/config/owners.ts'
 import { permits } from '../../../../src/core/config/permissions.ts'
 import { externalMedia } from './outbound.ts'
@@ -20,7 +20,6 @@ import {
 import { preserveReplyStickers } from '../../../../src/chat/policy/rules/sticker.ts'
 import { guardOutgoing } from '../../../../src/chat/inbound/hooks/guard.ts'
 import { replyMessageFrames } from '../../../../src/chat/reply/format/messages.ts'
-import { personaNow } from '../../../../src/persona/personas.ts'
 import { configForBot } from '../../../../src/core/config/bot-overrides.ts'
 import { failStore } from '../context/context.ts'
 function requestedFollowup(raw: string, participants: Set<string>) {
@@ -43,7 +42,6 @@ export interface DeliverDeps {
 }
 
 export function createDeliver(deps: DeliverDeps) {
-  const startedReplies = new WeakSet<object>()
   const {
     getConfig,
     log,
@@ -295,7 +293,7 @@ export function createDeliver(deps: DeliverDeps) {
       const { platform, botId, kind: type, id: channelId } = room
       const users = opts.sourceUserIds?.length
         ? opts.sourceUserIds
-        : [type === 'private' ? channelId : opts.sourceUserId || opts.autoReply?.uid || '']
+        : [type === 'private' ? channelId : opts.sourceUserId || '']
       return users.every((userId) =>
         matchesPluginFilter(filter, {
           platform,
@@ -308,9 +306,11 @@ export function createDeliver(deps: DeliverDeps) {
       )
     }
 
+    const hasExplicitQuote = items.some((item) => item.replyTo)
     if (
       !interim &&
       !hasCodeBlock &&
+      !hasExplicitQuote &&
       opts.wantVoice &&
       allowVoice() &&
       !items.some((i) => i.kind === 'voice')
@@ -324,6 +324,7 @@ export function createDeliver(deps: DeliverDeps) {
     if (
       !interim &&
       !hasCodeBlock &&
+      !hasExplicitQuote &&
       allowVoice() &&
       items.length === texts.length &&
       texts.length > 0
@@ -407,34 +408,14 @@ export function createDeliver(deps: DeliverDeps) {
       )
 
     const refs = inGroup ? groupRefs.get(chatId) || {} : {}
-    const turnRefs = new Map<string, { mid: string; uid?: string; direct?: boolean }>(
+    const turnRefs = new Map<string, { mid: string; uid?: string }>(
       (opts.quoteIds || []).map((id) => [String(id), { mid: String(id) }]),
     )
     for (const ref of Object.values(refs) as { mid: string }[]) {
       if (turnRefs.has(String(ref.mid))) turnRefs.set(String(ref.mid), ref)
     }
-    const explicit = items.find((item) => item.replyTo)?.replyTo
-    const quoteFirstOnly = opts.modelReply && personaNow(cfg) === 'xiaohui'
-    const latestPrivateId =
-      quoteFirstOnly && isPrivateRoom(chatId) && !opts.replyToken?.replyTo && !explicit
-        ? opts.quoteIds?.findLast((id) => id && String(id) !== '0')
-        : undefined
-    const defaultQuote =
-      opts.autoReply ?? (latestPrivateId ? { mid: String(latestPrivateId) } : undefined)
-    const firstSendable = items.findIndex(
-      (item) =>
-        item.kind === 'elements' ||
-        item.kind === 'text' ||
-        item.kind === 'voice' ||
-        item.kind === 'image' ||
-        item.kind === 'file' ||
-        (item.kind === 'sticker' &&
-          cfg.stickers.enabled &&
-          Boolean(
-            item.value && typeof item.value === 'object' ? item.value : stickers.match(item.value),
-          )),
-    )
     const missedAt = []
+    const textOptions = { literal: opts.modelReply }
     const failures = []
     const interacted = new Set()
     const sentTexts = []
@@ -444,31 +425,16 @@ export function createDeliver(deps: DeliverDeps) {
       for (let i = 0; i < items.length; i++) {
         if (isDisposed() || opts.replyToken?.superseded) return
         const it = items[i]
-        const firstBubble = quoteFirstOnly
-          ? !sentItems.length &&
-            !outputScope.getStore().queuedTypes.size &&
-            !startedReplies.has(opts.replyToken)
-          : i === firstSendable
-        const reference =
-          it.replyTo ||
-          (quoteFirstOnly && firstBubble && !opts.replyToken?.replyTo ? explicit : undefined)
-        const requested = reference?.startsWith('id:')
+        const reference = it.replyTo
+        const selected = reference?.startsWith('id:')
           ? turnRefs.get(reference.slice(3))
           : reference
             ? refs[reference]
-            : !opts.replyToken?.replyTo && !explicit && firstBubble
-              ? defaultQuote
-              : null
-        const selected = quoteFirstOnly && !firstBubble ? undefined : requested
-        const replyId = selected?.mid
-
-        const userId =
-          selected && (selected.direct || opts.autoReply?.uid === selected.uid)
-            ? selected.uid
             : undefined
-        if (it.replyTo && !requested?.mid && opts.replyToken?.replyTo)
+        const replyId = selected?.mid
+        if (reference && !replyId && opts.replyToken?.replyTo)
           throw Error('本轮指定的评论引用无法定位')
-        if (it.replyTo && !requested?.mid)
+        if (reference && !replyId)
           log.debug(`${chatId}：引用的编号 ${it.replyTo} 对不上，正常发`)
 
         const sentBefore = outputScope.getStore().sent
@@ -477,8 +443,7 @@ export function createDeliver(deps: DeliverDeps) {
             chatId,
             it.value,
             replyId,
-            userId,
-            opts.sourceUserId || opts.autoReply?.uid,
+            opts.sourceUserId,
             allowLocal,
             allowVoice(),
           )
@@ -488,11 +453,11 @@ export function createDeliver(deps: DeliverDeps) {
             .join('')
           if (words && outputScope.getStore().sent > sentBefore) sentTexts.push(words)
         } else if (it.kind === 'text')
-          await sendText(chatId, it.value, replyId, missedAt, userId, { literal: opts.modelReply })
+          await sendText(chatId, it.value, replyId, missedAt, undefined, textOptions)
         else if (it.kind === 'voice') {
           const asVoice = allowVoice()
-          if (asVoice) await sendVoice(chatId, it.value, replyId, userId, opts)
-          else await sendText(chatId, it.value, replyId, missedAt, userId)
+          if (asVoice) await sendVoice(chatId, it.value, replyId, opts)
+          else await sendText(chatId, it.value, replyId, missedAt, undefined, textOptions)
 
           const next = items[i + 1]
           if (
@@ -502,7 +467,7 @@ export function createDeliver(deps: DeliverDeps) {
             (next.kind === 'text' || next.kind === 'image' || next.kind === 'sticker')
           )
             await pause(1200)
-        } else if (it.kind === 'sticker') await sendSticker(chatId, it.value, replyId, userId)
+        } else if (it.kind === 'sticker') await sendSticker(chatId, it.value, replyId)
         else if (it.kind === 'file') {
           try {
             if (!allowLocal && !externalMedia(it.value)) throw Error('本机附件请通过授权文件工具发送')
@@ -514,15 +479,10 @@ export function createDeliver(deps: DeliverDeps) {
         } else if (it.kind === 'image') {
           if ((!allowLocal && !externalMedia(it.value)) || localImageBlocked(chatId, it.value))
             log.warn(`${chatId}：回复里的本机图片不在允许的目录里，没发`)
-          else await sendImage(chatId, it.value, replyId, userId)
+          else await sendImage(chatId, it.value, replyId)
         }
-        if (
-          quoteFirstOnly &&
-          opts.replyToken &&
-          (outputScope.getStore().sent > sentBefore || outputScope.getStore().queuedTypes.size)
-        )
-          startedReplies.add(opts.replyToken)
         if (outputScope.getStore().sent > sentBefore) {
+          if (inGroup && opts.sourceUserId) interacted.add(String(opts.sourceUserId))
           if (selected?.uid) interacted.add(String(selected.uid))
           if ((it.kind === 'text' || it.kind === 'voice') && String(it.value || '').trim())
             sentTexts.push(it.value)
@@ -560,8 +520,6 @@ export function createDeliver(deps: DeliverDeps) {
       if (scenes && token?.sceneScope) {
         const participants = new Set<string>()
         for (const uid of interacted) if (uid) participants.add(String(uid))
-        if (opts.sourceUserId) participants.add(String(opts.sourceUserId))
-        if (opts.autoReply?.uid) participants.add(String(opts.autoReply.uid))
         if (opts.replyToken?.replySenders) {
           for (const uid of opts.replyToken.replySenders) if (uid) participants.add(String(uid))
         }

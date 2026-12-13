@@ -318,12 +318,14 @@ export function createOutbound(deps: OutboundDeps) {
       ? [{ type: 'quote', attrs: { id: String(replyId) } }]
       : []
 
-  const mention = (userId, parts = []) =>
-    userId && !parts.some((part) => part.type === 'at' && String(part.attrs?.id) === String(userId))
-      ? [{ type: 'at', attrs: { id: String(userId) } }, text(' ')]
-      : []
-
-  async function sendText(chatId, body, replyId, missed, userId, opts: SendTextOptions = {}) {
+  async function sendText(
+    chatId,
+    body,
+    replyId,
+    missed,
+    _reserved?: undefined,
+    opts: SendTextOptions = {},
+  ) {
     let verdict = opts && opts.outboundVerdict ? opts.outboundVerdict : null
     if (wantsOutbound(opts)) {
       verdict = passOutbound({
@@ -369,17 +371,19 @@ export function createOutbound(deps: OutboundDeps) {
       return settleOutboundFailed(verdict)
     return sendSegments(
       chatId,
-      [...quote(chatId, replyId), ...mention(userId, parts), ...parts],
+      [...quote(chatId, replyId), ...parts],
       (replyId ? '[引用] ' : '') + body.slice(0, 60),
       verdict ? { ...opts, outboundVerdict: verdict } : opts,
     )
   }
 
-  async function sendVoice(chatId, body, replyId, userId, opts: SendVoiceOptions = {}) {
+  async function sendVoice(chatId, body, replyId, opts: SendVoiceOptions = {}) {
     body = cleanOutboundText(body, cleaningFor(chatId))
     if (!body.trim()) return false
+    const fallback = () =>
+      sendText(chatId, body, replyId, undefined, undefined, { literal: opts.modelReply })
     if (botOf()?.supports('voice', roomOf(chatId)?.kind) === false)
-      return Boolean(await sendText(chatId, body, replyId, undefined, userId))
+      return Boolean(await fallback())
     if (!activeCapture() && typeof hooks?.beforeVoice === 'function') {
       try {
         const reviewed = await hooks.beforeVoice(chatId, body)
@@ -407,10 +411,10 @@ export function createOutbound(deps: OutboundDeps) {
       b64 = readFileSync(voice.file).toString('base64')
     } catch (error) {
       log.warn('语音没合成出来，改发文字：', error.message)
-      await sendText(chatId, body, replyId, undefined, userId)
+      await fallback()
       return false
     }
-    if (replyId || userId) log.debug(`语音条单独发，不带引用和 @：${chatId}`)
+    if (replyId) log.debug(`语音条单独发，不带引用和 @：${chatId}`)
     try {
       const r = await sendSegments(
         chatId,
@@ -423,6 +427,7 @@ export function createOutbound(deps: OutboundDeps) {
           try {
             if (getConfig().enabled && !opts.simulate) await pause(1200)
             const sent = await sendText(chatId, extras, undefined, undefined, undefined, {
+              literal: opts.modelReply,
               quiet: true,
             })
             log.debug(sent ? `语音后面补发了一条表情：${chatId}` : '表情没补发出去（不影响语音条）')
@@ -439,7 +444,7 @@ export function createOutbound(deps: OutboundDeps) {
     } catch (error) {
       if (isDefiniteFailure(error)) {
         log.warn('语音没发出去，改发文字：', error.message)
-        await sendText(chatId, body, replyId, undefined, userId)
+        await fallback()
       } else {
         log.warn('语音发送结果不确定，不再改发文字：', error.message)
         failStore.getStore()?.push(error.message)
@@ -534,7 +539,14 @@ export function createOutbound(deps: OutboundDeps) {
     return file.src
   }
 
-  async function sendReplyElements(chatId, elements, replyId, userId, sourceUserId, allowLocal = true, allowVoice = true) {
+  async function sendReplyElements(
+    chatId,
+    elements,
+    replyId,
+    sourceUserId,
+    allowLocal = true,
+    allowVoice = true,
+  ) {
     const cfg = getConfig()
     async function prepare(nodes) {
       const prepared = []
@@ -577,7 +589,7 @@ export function createOutbound(deps: OutboundDeps) {
     }
     const nodes = await prepare(elements)
     if (!nodes.length) return []
-    const head = [...quote(chatId, replyId), ...mention(userId, nodes)]
+    const head = quote(chatId, replyId)
     const options = { queue: false, throwOnError: true, sourceUserId }
     try {
       return (await sendSegments(chatId, [...head, ...nodes], '[结构化消息]', options)) ? nodes : []
@@ -641,7 +653,7 @@ export function createOutbound(deps: OutboundDeps) {
     }
   }
 
-  async function sendSticker(chatId, query, replyId?, userId?) {
+  async function sendSticker(chatId, query, replyId?) {
     if (!getConfig().stickers.enabled) {
       log.debug(`表情包关着，「${typeof query === 'object' ? query?.name || '' : query}」不发`)
       return false
@@ -658,7 +670,7 @@ export function createOutbound(deps: OutboundDeps) {
     const isCurrent = () => !isDisposed() && sender === botOf() && self === sender?.selfId
     const receipt = await sendSegments(
       chatId,
-      [...quote(chatId, replyId), ...mention(userId), element],
+      [...quote(chatId, replyId), element],
       `[表情] ${item.name || item.md5.slice(0, 8)}`,
       { isCurrent },
     )
@@ -686,7 +698,7 @@ export function createOutbound(deps: OutboundDeps) {
     }
   }
 
-  async function sendImage(chatId, src, replyId, userId, opts: SendImageOptions = {}) {
+  async function sendImage(chatId, src, replyId, _reserved?: undefined, opts: SendImageOptions = {}) {
     if (isDisposed()) return null
     if (botOf()?.supports('image', roomOf(chatId)?.kind) === false) {
       if (opts.strict) throw new Error('这个平台不支持在当前会话发图片')
@@ -701,7 +713,7 @@ export function createOutbound(deps: OutboundDeps) {
       if (opts.strict) throw error
       return null
     }
-    const head = [...quote(chatId, replyId), ...mention(userId)]
+    const head = quote(chatId, replyId)
     try {
       return await sendSegments(chatId, [...head, { type: 'image', attrs: { url } }], '[图片]', {
         ...opts,
@@ -744,7 +756,6 @@ export function createOutbound(deps: OutboundDeps) {
     sendSegments,
     settleOutboundFailed,
     quote,
-    mention,
     sendText,
     sendVoice,
     sendVoiceFile,

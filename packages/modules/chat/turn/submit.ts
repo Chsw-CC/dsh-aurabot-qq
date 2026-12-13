@@ -338,8 +338,6 @@ export function createTurnSubmission({
     st[refsSlot] = steer ? [...(st[refsSlot] || []), ...(opts.quoteIds || [])] : opts.quoteIds || []
     if (opts.wantVoice) st.wantVoice = true
     if (!steer) {
-      st.autoReply = opts.autoReply || null
-
       if (queuedNextTurn) st.pendingOnDelivered = opts.onDelivered || null
       else st.onDelivered = opts.onDelivered || null
 

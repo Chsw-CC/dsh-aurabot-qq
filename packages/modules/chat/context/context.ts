@@ -82,7 +82,6 @@ export interface GroupPromptResult {
   text: string
   query: string
   speakers: string[]
-  autoReply: any
   directRequester: any
   images: any[]
   turnNotes?: string[]
