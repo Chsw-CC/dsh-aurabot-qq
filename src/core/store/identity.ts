@@ -186,13 +186,13 @@ export function createIdentityDirectory(
       accountOwners(config(), key.platform, key.botId).some(row => row.userId === key.id))
   }
   function level(key: SubjectKey): number {
-    if (!db || closed) return 0
+    if (!db || closed || key.kind !== 'user') return 0
     const membership = listMembership(
       config().inboundAccess,
       { platform: key.platform, id: key.botId },
       {
-        type: key.kind === 'user' ? 'private' : key.kind,
-        userId: key.kind === 'user' ? key.id : '',
+        type: 'private',
+        userId: key.id,
         channelId: key.id,
       },
     )
@@ -217,9 +217,7 @@ export function createIdentityDirectory(
       ) === 'blacklisted'
     )
       return 0
-    const user = level({ ...scope, kind: 'user', id: message.userId })
-    const required = level({ ...scope, kind: message.type, id: message.channelId })
-    return required > 0 && user >= required ? user : 0
+    return level({ ...scope, kind: 'user', id: message.userId })
   }
   function checkRange(value: number | null) {
     if (value !== null && (!Number.isInteger(value) || value < 0 || value > 5))
@@ -231,6 +229,7 @@ export function createIdentityDirectory(
     }
   }
   function checkLevel(key: SubjectKey, value: number | null) {
+    if (key.kind !== 'user') throw Error('只有用户可以设置权限等级')
     checkRange(value)
     protectGrant(key)
     if (owner(key) && value !== null && value !== level(key))
@@ -423,7 +422,7 @@ export function createIdentityDirectory(
             ...r,
             channelId: normalizeChannelIds(r.channelId),
             owner: owner(r),
-            effective: level(r),
+            ...(r.kind === 'user' ? { effective: level(r) } : {level:null}),
           })),
         more: matches.length > offset + limit,
       }

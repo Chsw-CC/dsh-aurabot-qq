@@ -9,7 +9,7 @@ import { useState, useEffect } from '../../core/ui/react.ts'
 import { get, post } from '../../core/api/api.ts'
 import { getPath, setPath } from '../../core/ui/format.ts'
 import { confirmAction } from '../../core/ui/dialog.ts'
-import { Btn, Card, Choices, MultiSelect, Row, Switch, cx, useField } from '../../core/ui/ui.ts'
+import { Btn, Card, Choices, MultiSelect, Row, cx, useField } from '../../core/ui/ui.ts'
 import styles from './panel.css'
 import { PocketLanPin } from './PocketLanPin.tsx'
 import { RollbackProgress, useRollbackProgress } from '../../shell/V1Rollback.tsx'
@@ -18,21 +18,6 @@ const prefixField = schemaToField(
     .default([{ prefix: '' }, { prefix: '/' }])
     .role('table'),
   'commandPrefixes',
-)
-
-const delegatedField = schemaToField(
-  Schema.array(
-    Schema.object({
-      platform: Schema.string().title('平台').required(),
-      botId: Schema.string().title('机器人实例 ID').required(),
-      userId: Schema.string().title('管理员 ID').required(),
-      directory: Schema.string().title('可读取的目录').required(),
-      send: Schema.boolean().default(false).title('允许私发本人'),
-    }),
-  )
-    .default([])
-    .role('table'),
-  'delegatedFiles',
 )
 
 function OwnersField({ draft, setDraft, go }) {
@@ -544,13 +529,20 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
         {network?.canEditPermissions && (
           <Row
             label="4 级受托目录"
-            hint="可选。仅对指定机器人和管理员生效。目录内可免审批导入副本，勾选后还可私发给本人。修改原件始终需要审批。"
+            hint="主人可在聊天中指定用户并授予 4 级。目录需要单独授权，允许指定管理员免审批导入目录内的文件副本。修改原件仍需审批。"
           >
-            <SchemaField
-              field={delegatedField}
-              value={draft.delegatedFiles ?? []}
-              onChange={(rows) => setDraft(setPath(draft, 'delegatedFiles', rows))}
-            />
+            <div className="ab-grid" style={{minWidth:0, overflowWrap:'anywhere'}}>
+              {!draft.delegatedFiles?.length && <span className="ab-muted">暂无受托目录</span>}
+              {(draft.delegatedFiles || []).map((entry,index) => (
+                <div className="ab-flex" key={JSON.stringify(entry)}>
+                  <div style={{flex:'1 1 200px',minWidth:0}}>
+                    <b>{entry.directory}</b>
+                    <div className="ab-muted">{[entry.platform,entry.botId,entry.userId,entry.send?'可私发本人':'仅导入'].join(' · ')}</div>
+                  </div>
+                  <Btn small onClick={()=>setDraft(setPath(draft,'delegatedFiles',draft.delegatedFiles.filter((_,i)=>i!==index)))}>移除</Btn>
+                </div>
+              ))}
+            </div>
           </Row>
         )}
       </Card>
@@ -633,7 +625,6 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
           />
         </Row>
       </Card>
-      <WhitelistLevel draft={draft} setDraft={setDraft} />
       <HistoryRollback toast={toast} />
       <MaintenanceActions toast={toast} />
       <Card title="V2 框架版本" desc="从 GitHub Releases 选择历史发行包回退或重装。同版本的发行包可能与开发版代码不同，请先备份。">
@@ -655,21 +646,4 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
   )
 }
 
-function WhitelistLevel({ draft, setDraft }) {
-  return (
-    <Card
-      title="名单管理"
-      desc="此开关控制 5 级主人通过自然语言管理当前机器人的名单。内置「主人命令」单独生效，主人可在未放行的群里直接发送名单指令。"
-    >
-      <Row label="允许主人通过聊天管理名单">
-        <Switch
-          title="通过聊天管理名单"
-          on={draft.whitelistLevel !== 'off'}
-          onChange={(on) => setDraft(setPath(draft, 'whitelistLevel', on ? 'owner' : 'off'))}
-        />
-      </Row>
-    </Card>
-  )
-}
-
-export { GlobalAccess, WhitelistLevel }
+export { GlobalAccess }

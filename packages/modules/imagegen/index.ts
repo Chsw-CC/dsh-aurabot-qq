@@ -1,6 +1,5 @@
 import { installImageService } from './service.ts'
 import { readFileSync } from 'node:fs'
-import { privateCapabilityAllowed } from '../../../src/chat/policy/rules/access.ts'
 import {
   createImageGen,
   drawResultBlocks,
@@ -67,15 +66,6 @@ export function apply(ctx, config) {
   installImageService(ctx, gen)
   const acceptsImage = (target) =>
     target && ctx.bots.get(target.botId, target.platform)?.supports('image', target.type)
-  ;(ctx.reminder?.add ?? ctx.prompt)(({ chat, target }) => {
-    if (
-      !acceptsImage(target) ||
-      !gen.enabled() ||
-      !privateCapabilityAllowed(ctx.root.config, chat, 'image')
-    )
-      return ''
-    return '当前私聊对象已经获得主人的画图授权。对方请求画图时可加载 imagegen 后使用 aura-tool-draw_image；之前说过的权限限制已更新，以当前授权为准。'
-  })
   const accountAction = (fn) => async (req) => {
     if (
       req?.method !== 'POST' ||
@@ -210,8 +200,7 @@ export function apply(ctx, config) {
       const permitted = () =>
         !ctx.root.config.imageGen.ownerOnly ||
         ctx.turnFromOwner(sessionId) ||
-        (chat.kind === 'group' && hub.turnDirectFromOwner(sessionId)) ||
-        privateCapabilityAllowed(ctx.root.config, chat, 'image')
+        (chat.kind === 'group' && hub.turnDirectFromOwner(sessionId))
       return chat.kind !== 'system' && acceptsImage(target) && canDraw() && permitted()
         ? defineTool({
             name: 'draw_image',

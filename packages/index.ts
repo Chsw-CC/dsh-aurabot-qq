@@ -15,6 +15,7 @@ import * as ffmpeg from './modules/ffmpeg/index.ts'
 import * as silk from './modules/silk/index.ts'
 import * as browser from './modules/browser/index.ts'
 import * as sqlite from './modules/database-sqlite/index.ts'
+import * as platformAccounts from './modules/platform-accounts/index.ts'
 import * as subscriptions from './modules/subscriptions/index.ts'
 import * as database from './modules/database/index.ts'
 import * as logger from './modules/logger/index.ts'
@@ -50,6 +51,7 @@ const entries: Array<[string, Record<string, any>]> = [
   ['subscriptions', subscriptions],
   ['http', httpService],
   ['browser', browser],
+  ['platform-accounts', platformAccounts],
   ['ffmpeg', ffmpeg],
   ['python', python],
   ['silk', silk],

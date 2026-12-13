@@ -706,6 +706,37 @@ ctx.scheduler.at('单次提醒', Date.now() + 60000, remind)
 
 间隔可用正整数毫秒或 ms、s、m、h、d。cron 使用宿主本地时区，顺序为分、时、日、月、星期，支持星号、范围、逗号和步长。at 接收 Date 或毫秒时间戳。停止插件、热重载或关闭总开关时释放任务。手动提前取消可调用 stop()。超时或取消会中止 signal，请传给网络请求并在产生副作用前再次检查。宿主不能强行中断同步代码。调度注册只在内存中存在，重启需从插件存储恢复业务计划，重新检查到期时间和完成条件。
 
+### 共享平台登录状态
+
+需要浏览抖音、小红书、小黑盒或红果短剧时，在插件入口声明 `export const inject = ['platform-accounts']`，通过 `ctx.platformAccounts` 使用内置「平台账号管理」。只在部分功能需要网页登录时可改为可选依赖并检查服务是否存在。它管理内容网站的登录状态，聊天消息收发仍由各自的机器人处理。
+
+~~~ts
+import type { Ctx } from 'aurabot'
+
+export async function readRanking(ctx: Ctx) {
+  const accounts = ctx.platformAccounts
+  if (!accounts) throw Error('请先启用平台账号管理')
+  const site = '红果短剧'
+  const status = accounts.status(site)
+  if (status.busy || status.pending || status.retryAt > Date.now()) return []
+  return accounts.withPage(site, async page => {
+    await page.goto('https://hongguoduanju.com/rank/hot-drama')
+    await page.waitForSelector('a[href*="series_id="]', { timeout: 6000 })
+    return page.evaluate<string[]>(
+      'Array.from(document.querySelectorAll("a[aria-label]"), a => a.getAttribute("aria-label")).slice(0, 10)'
+    )
+  }, ctx.signal)
+}
+~~~
+
+- 每个平台有独立的共享资料目录。同站同一时间只能执行一个任务，`withPage` 结束后框架回收浏览器。只传固定站点地址和受信任的脚本，不要把聊天内容拼进脚本，不要读取、转发或记录凭据。
+- `status(site)` 读取最近检查结果。`public` 只说明能读公开页面，`signedIn` 表示检测到账号标志。`login`、`verify`、`restricted` 分别表示需要登录、人工验证和网络受限。当 `pending` 为 `remote`，原页面仍在等待人工处理。新任务应跳过正在使用的平台并遵循 `retryAt`。
+- `withPage(site, read, ctx.signal, onBlocked)` 在原页面暂停，完成验证后继续。可选的第四个参数同步收到 `login` 或 `verify`，可提醒主人到面板处理。回调不应重开页面，异步通知发送前应复核 `interactionId` 是否仍有效。网络受限时等待冷却。
+- 其他网站可声明依赖 `puppeteer`，调用 `const ticket = ctx.puppeteer.requestInteraction(page, { title: '确认登录', signal: ctx.signal, check: async () => await page.evaluate(() => !!document.querySelector('[data-signed-in="true"]')) })`。将选择器换成本站真实的登录成功标志。使用本服务启动、具有固定视口的独立 HTTPS 页面。等待 `await ticket.done`，只在结果为 `completed` 时继续。其余结果为 `cancelled`、`timeout` 和 `closed`。可用 `ticket.cancel()` 取消。通用服务只交还控制权，调用者在 finally 中关闭自己创建的浏览器。
+- 使用已登录的所有者控制台，打开「平台账号管理 → 继续验证」，也可从「浏览器 → 远程浏览器」接管同一页面。Linux 无需桌面。在「全局设置 → 局域网访问」启用 DSH Pocket，打开显示的 HTTP 地址，按提示完成 Pocket 验证并登录 DSH 所有者控制台。远程浏览器复用该会话，无需单独配置 HTTPS。HTTP 不加密画面和输入，请仅在可信局域网使用。每个页面只允许一个窗口操作。手机可先放大，再用「移动画布」定位，点「恢复操作」后操作网页。收起窗口可重新接管，取消任务会结束本轮。空闲 5 分钟或累计 10 分钟后会话过期。
+- `check(site)` 主动检查，`openLogin(site)` 在 WebUI 开始或接回登录。让主人在「平台账号管理」扫码或亲自完成验证。不要向群聊发送登录二维码，不要向模型传入验证码、二维码或完整登录页。
+- B 站继续使用 `ctx.bilibili` 的多 UID 服务，也可通过 `ctx.platformAccounts.bilibili()` 取得同一个服务。先用 `accounts()` 确认配置的 UID，调用 `account(uid)` 取得该账号的业务接口。
+
 ### 统一订阅投递
 
 「订阅推送中心」是内置服务。接入时要分清两个问题。**哪些插件能提供推送？** 框架读取插件的服务依赖。**现在有哪些来源可以连线？** 画布读取运行中的插件实例注册的 `features`。

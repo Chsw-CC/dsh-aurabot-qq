@@ -361,6 +361,7 @@ export interface PluginContext extends ScopeFactory {
   readonly signal: AbortSignal
   tools: { define(tool: { name: string; execute: Function }): () => void }
   readonly puppeteer: {
+    requestInteraction(page: import('puppeteer-core').Page, options: import('../../../packages/sdk/types/services.js').BrowserInteractionOptions): import('../../../packages/sdk/types/services.js').BrowserInteraction
     executablePath(): string
     launch(
       options?: import('puppeteer-core').LaunchOptions,
@@ -387,6 +388,7 @@ export interface PluginContext extends ScopeFactory {
       },
     ): Promise<string>
   } | null
+  readonly platformAccounts?: import('../../../packages/sdk/types/platform-accounts.js').PlatformAccounts
   readonly bilibili?: import('../../../packages/sdk/types/bilibili.js').BilibiliService
   readonly ffmpeg: FfmpegService | null
   readonly silk: import('./silk.ts').SilkService | null

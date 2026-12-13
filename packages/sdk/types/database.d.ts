@@ -5,12 +5,11 @@ export interface IdentityRecord {
   id: string
   name: string
   nickname: string
-  auth: number
   seen: number
 }
 declare module 'minato' {
   interface Tables {
-    user: IdentityRecord & { channelId: string[] }
+    user: IdentityRecord & { auth: number; channelId: string[] }
     channel: IdentityRecord & { assignee: string; flag: number }
   }
 }

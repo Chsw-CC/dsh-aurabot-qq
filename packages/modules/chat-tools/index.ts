@@ -178,15 +178,16 @@ export function apply(ctx, config) {
           defineTool({
             name: 'grant_user_authority',
             description:
-              '按当前发言人的权限为指定平台、机器人上的用户授权。多个机器人时需指定 bot_id。',
+              '仅按发言人明确要求给指定用户授权。主人要求把 @某人设为管理员时传 authority=4，不会授予本机目录。使用明确的用户 ID，目标不明先询问。默认当前平台和机器人。',
             properties: {
               platform: str('目标平台'),
               user_id: str('目标用户 ID'),
               bot_id: str('目标机器人实例 ID'),
               authority: { type: 'integer', minimum: 0, maximum: 4, description: '新权限等级' },
             },
-            required: ['platform', 'user_id', 'authority'],
-            execute: async ({ platform, user_id, bot_id, authority }) => {
+            required: ['user_id', 'authority'],
+            execute: async ({ platform = target.platform, user_id, bot_id, authority }) => {
+              if (!bot_id && platform === target.platform) bot_id = target.botId
               const ids = [...new Set(typeof actors === 'function' ? actors() : [])]
               if (session.authority < 4 || session.platformTurn === false || ids.length !== 1)
                 return { ok: false, message: '需要一名明确的管理员发起授权' }

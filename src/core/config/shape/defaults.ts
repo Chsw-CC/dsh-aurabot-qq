@@ -83,12 +83,6 @@ export const DEFAULTS = {
   },
   approvalViaChat: true,
   approvalTimeoutSec: 300,
-  whitelistLevel: 'owner' as 'off' | 'owner',
-  capabilityAllow: {
-    image: [] as string[],
-    song: [] as string[],
-    video: [] as string[],
-  },
   commandAllow: Object.fromEntries(
     DELEGATED_COMMANDS.map((name) => [name, [] as string[]]),
   ) as Record<string, string[]>,

@@ -137,6 +137,17 @@ export interface Services {
   names(): string[]
 }
 
+export interface BrowserInteractionOptions {
+  title: string
+  signal?: AbortSignal
+  timeoutMs?: number
+  check(): Promise<boolean>
+}
+export interface BrowserInteraction {
+  id: string
+  done: Promise<'completed' | 'cancelled' | 'timeout' | 'closed'>
+  cancel(): void
+}
 export interface BrowserPage {
   goto(url: string, options?: object): Promise<unknown>
   setContent(html: string, options?: object): Promise<void>

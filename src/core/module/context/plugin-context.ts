@@ -394,6 +394,9 @@ export function createPluginContext(
       client = {
         executablePath: () => service.executablePath(),
         touch: (page) => service.touch(page),
+        requestInteraction: (page, options) => service.requestInteraction(page, {
+          ...options, signal: options.signal ? AbortSignal.any([lifetime, options.signal]) : lifetime,
+        }),
         launch: (options = {}) =>
           scope.run((signal) => service.launch({ ...options, signal }), options.signal),
       }
@@ -458,6 +461,15 @@ export function createPluginContext(
   value('tempDir', (...parts: string[]) => api.tempDir(...parts))
   value('dataDir', (...parts: string[]) => api.dataDir(...parts))
 
+  getter('platformAccounts', () => {
+    const accounts = services?.get<NonNullable<PluginContext['platformAccounts']>>('platform-accounts')
+    if (!accounts) return undefined
+    return {
+      ...accounts,
+      withPage: (site, read, signal, onBlocked) =>
+        accounts.withPage(site, read, signal ? AbortSignal.any([lifetime, signal]) : lifetime, onBlocked),
+    }
+  })
   getter('subscriptions', () => {
     const dispatcher = services?.get('subscriptions') as
       import('../../../../packages/sdk/types/context.js').SubscriptionDispatcher | undefined

@@ -11,11 +11,11 @@ export const identityFields = {
   id: 'string',
   name: 'string',
   nickname: 'string',
-  auth: 'integer',
   seen: 'double',
 } as const
 export const userIdentityFields = {
   ...identityFields,
+  auth: 'integer',
   channelId: { type: 'json', initial: [] },
 } as const
 export const identityFieldsFor = (table: string): Record<string, any> =>

@@ -60,10 +60,9 @@ export async function startRecordDatabase(backend: RecordBackend, directory: Ide
           ...Object.fromEntries(primary.map((k) => [k, item[k]])),
           name: item.name,
           nickname: item.nickname,
-          auth: item.effective,
           seen: item.seen,
           ...(sel === 'user'
-            ? { channelId: Array.isArray(item.channelId) ? [...item.channelId] : [] }
+            ? { auth:item.effective, channelId: Array.isArray(item.channelId) ? [...item.channelId] : [] }
             : {}),
         }
         for (const change of profiles)

@@ -12,6 +12,8 @@ import {
   collapsedFor,
   ordered,
   readArchived,
+  readKeptVisible,
+  environmentReady,
   writeArchived,
 } from './nav-order.ts'
 import { MoreApps } from './nav-more.ts'
@@ -145,6 +147,11 @@ export const pagePlugin = (tab) =>
   tab.startsWith('ext:')
     ? tab.slice(4)
     : Object.keys(BUILTIN_PAGES).find((id) => BUILTIN_PAGES[id] === tab)
+export function automaticArchive(tabs, mods, kept: string[]) {
+  const visible = new Set(kept)
+  const ready = new Set(mods.filter(environmentReady).map(m=>m.id))
+  return tabs.filter(t=> !t.instance && !t.page && !visible.has(t.id) && ready.has(t.ext || pagePlugin(t.id))).map(t=>t.id)
+}
 export const pluginEnabled = (mod) => Boolean(mod.enabled)
 export const togglePlugin = (mod, enabled) => ({
   modules: { [mod.id]: { enabled } },
@@ -353,16 +360,13 @@ function NavBar({
   const [query, setQuery] = useState(''),
     [folded, setFolded] = useState(readFolded)
   const [archived, setArchivedState] = useState(readArchived)
-  const archivedSet = new Set(archived)
-  const updateArchived = (updater: (prev: string[]) => string[]) => {
-    setArchivedState((prev) => {
-      const next = [...new Set(updater(prev))]
-      writeArchived(next)
-      return next
-    })
-  }
+  const [kept,setKept] = useState(readKeptVisible)
+  const archivedSet = new Set([...archived,...automaticArchive(tabs,mods,kept)])
   useEffect(() => {
-    const syncArchived = () => setArchivedState(readArchived())
+    const syncArchived = () => {
+      setArchivedState(readArchived())
+      setKept(readKeptVisible())
+    }
     window.addEventListener(NAV_ARCHIVE_EVENT, syncArchived)
     return () => window.removeEventListener(NAV_ARCHIVE_EVENT, syncArchived)
   }, [])
@@ -468,7 +472,7 @@ function NavBar({
   }
   const sorting = useNavOrdering(root, defaults)
   const archiveEntry = (id: string) => {
-    updateArchived((prev) => (prev.includes(id) ? prev : [...prev, id]))
+    writeArchived([...archived, id])
   }
   const arrange = (scope) => ordered(sorting.order, scope, defaults[scope])
 
@@ -910,6 +914,7 @@ function NavBar({
         {results.map((t) => (
           <button key={t.id} onClick={() => select(t)}>
             {t.id === 'about' ? '关于 AuraBot' : t.navLabel || t.label}
+            {archivedSet.has(t.id) && <small className="ab-muted"> · 收纳箱</small>}
           </button>
         ))}
         {'恢复侧栏默认顺序'.includes(needle) && (

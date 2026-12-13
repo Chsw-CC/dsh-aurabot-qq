@@ -1,3 +1,5 @@
+import { isIPv4 } from 'node:net'
+
 interface HostPeer {
   principal?: { kind?: string }
   signal?: AbortSignal
@@ -19,4 +21,15 @@ export function isHostOwner(ctx, req: object) {
   } catch {
     return false
   }
+}
+
+export function isLanAddress(address: string) {
+  if (!isIPv4(address)) return false
+  const [first, second] = address.split('.').map(Number)
+  return (
+    first === 10 ||
+    (first === 192 && second === 168) ||
+    (first === 172 && second >= 16 && second <= 31) ||
+    (first === 169 && second === 254)
+  )
 }

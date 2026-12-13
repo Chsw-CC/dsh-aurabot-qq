@@ -86,8 +86,8 @@ export async function startDatabase(
         'CREATE TEMP VIEW ' +
           table +
           ' AS SELECT entry.platform,entry.botId,entry.kind,entry.id,' +
-          'entry.name,entry.nickname,effective_auth(entry.platform,entry.botId,entry.kind,entry.id) AS auth,entry.seen' +
-          (table === 'user' ? ",COALESCE(entry.channelId,'[]') AS channelId" : '') +
+          'entry.name,entry.nickname,entry.seen' +
+          (table === 'user' ? ",effective_auth(entry.platform,entry.botId,entry.kind,entry.id) AS auth,COALESCE(entry.channelId,'[]') AS channelId" : '') +
           (columns.length ? ',' + columns.join(',') : '') +
           ' FROM main.identity_subject' +
           ' entry LEFT JOIN main.' +

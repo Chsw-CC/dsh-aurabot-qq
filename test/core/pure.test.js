@@ -330,13 +330,13 @@ test('解析：合并转发记下 id，回复里的 <poke> 变成戳一戳', asy
   )
 })
 
-test('旧版允许所有人管理名单的配置升级为仅主人，显式关闭继续生效', async () => {
+test('清理历史名单档位，主人聊天管理不再受开关控制', async () => {
   const { normalize } = await import('../../src/core/config/index.ts')
   for (const config of [{}, { whitelistLevel: 'all' }, { profilePerms: { whitelist: 'all' } }]) {
-    assert.equal(normalize(config).whitelistLevel, 'owner')
+    assert.equal(normalize(config).whitelistLevel, undefined)
     assert.equal('profilePerms' in normalize(config), false)
   }
-  assert.equal(normalize({ whitelistLevel: 'off' }).whitelistLevel, 'off')
+  assert.equal(normalize({ whitelistLevel: 'off' }).whitelistLevel, undefined)
 })
 
 test('#32 工作区位置：面板填的绝对路径优先，相对路径 / 乱填的当没填', async () => {
