@@ -29,5 +29,6 @@ await prompt(async (ask) => {
   if (!result.ok) throw new Error(result.message)
   console.log('\n已创建插件，编辑 ' + result.file)
   if (panel) console.log('独立前端 ' + result.panel)
+  console.log(`请在 ${repo.dir} 运行 pnpm install，将插件和 pnpm-lock.yaml 一起提交。`)
   console.log('运行中的 pnpm dev 会自动加载。尚未启动时，在主框架仓库执行 pnpm dev。')
 })
