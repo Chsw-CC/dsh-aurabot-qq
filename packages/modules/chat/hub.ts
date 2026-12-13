@@ -534,7 +534,6 @@ export function createHub({
     repliedToBot,
     transcribe,
     localTranscribe,
-    fitForModel,
     groupPrompt,
   } = media
   const { onGroupFile, onPoke, onRecall } = createGroupEvents({
@@ -751,7 +750,6 @@ export function createHub({
     pushToSession,
     isMuted,
     transcribe,
-    fitForModel,
     logChat,
     activity,
     onActivity,
