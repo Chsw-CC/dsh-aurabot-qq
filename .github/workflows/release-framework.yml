@@ -54,17 +54,18 @@ jobs:
           pnpm run build
           pnpm pack --out "aurabot-$VERSION.tgz"
           tar tzf "aurabot-$VERSION.tgz" > "$RUNNER_TEMP/files"
-          for path in index.mjs lib/packages/app/index.js dist/client.js dist/sdk/index.mjs dist/sdk/aurabot.d.ts cordis.patch.yml; do
+          for path in index.mjs lib/packages/app/index.js lib/revision.txt dist/client.js dist/sdk/index.mjs dist/sdk/aurabot.d.ts cordis.patch.yml; do
             grep -Fx "package/$path" "$RUNNER_TEMP/files"
           done
-      - name: Verify clean Git and release installs with Harness
+      - name: Verify clean source archive and release installs with Harness
         if: steps.version.outputs.version
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           npm install --prefix "$RUNNER_TEMP/harness" --ignore-scripts --no-audit --no-fund @deepseek-ai/dsh@latest
           export DSH_BIN="$RUNNER_TEMP/harness/node_modules/@deepseek-ai/dsh/lib/bin.js"
-          node scripts/verify-install.mjs "github:$GITHUB_REPOSITORY#$GITHUB_SHA"
+          export EXPECTED_AURABOT_COMMIT="$GITHUB_SHA"
+          node scripts/verify-install.mjs "https://github.com/$GITHUB_REPOSITORY/archive/$GITHUB_SHA.tar.gz"
           node scripts/verify-install.mjs "aurabot-$VERSION.tgz"
       - uses: actions/upload-artifact@v4
         if: steps.version.outputs.version

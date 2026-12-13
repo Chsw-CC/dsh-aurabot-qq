@@ -8,6 +8,7 @@ import { dshHome } from '../../../../src/core/store/index.ts'
 import { setTimeout as delay } from 'node:timers/promises'
 import { proxyOptions } from '../../../../src/core/config/github-mirrors.ts'
 import { compareVersions } from '../../../../src/core/runtime/update.ts'
+import { installedCommit } from '../../../../src/core/runtime/revision.ts'
 import { githubDownload } from '../../../../src/core/net/github-download.ts'
 
 const name = 'dsh-aurabot-qq'
@@ -156,7 +157,7 @@ export async function downloadVerified(
   return { file, version }
 }
 
-export async function rollbackV1(ctx, mirrors, report, prepare = prepareRollback, targetV2 = '') {
+export async function rollbackV1(ctx, mirrors, report, prepare = prepareRollback, targetV2 = '', commit = '') {
   const manager = ctx?.get?.('pluginManager', false)
   const installed = (await manager?.listBundles?.())?.find((row) => row.name === name)
   if (
@@ -165,11 +166,12 @@ export async function rollbackV1(ctx, mirrors, report, prepare = prepareRollback
     (!installed.version?.startsWith('2.') && !supported(installed.version)) ||
     process.env.AURABOT_DEV === '1'
   )
-    throw Error('源码或外部启动器无法自动回退，请关闭 V2 并启动原 V1。')
+    throw Error(targetV2 ? '仅支持在 Harness 配置档内更换版本，本地开发请使用 Git。' : '源码或外部启动器无法自动回退，请关闭 V2 并启动原 V1。')
 
-  const hmr = ctx.get('hmr', false)
-  const profile = process.env.DSH_PROFILE || 'web'
-  const profileDir = join(dshHome(), 'profiles', profile)
+  const hostProfile = ctx.get('profileContext', false)
+  const profile = hostProfile?.name || process.env.DSH_PROFILE || 'web'
+  const hmr = profile === 'desktop' ? undefined : ctx.get('hmr', false)
+  const profileDir = hostProfile?.dir || join(dshHome(), 'profiles', profile)
   const dir = join(profileDir, 'node_modules', name)
   const bin = process.argv[1]
   if (
@@ -192,7 +194,9 @@ export async function rollbackV1(ctx, mirrors, report, prepare = prepareRollback
         report,
       )
       if (!['applied', 'restart-required'].includes(result?.application))
-        throw Error('DSH 未能安装所选版本。')
+        throw Error('DSH 未能安装所选版本。' + (result?.error?.code || ''))
+      if (commit && installedCommit(dir) !== commit)
+        throw Error('安装后的提交标识与所选版本不符，请检查 Harness 安装目录')
       return { restart: result.application === 'restart-required' }
     }
     await retry(
@@ -210,7 +214,10 @@ export async function rollbackV1(ctx, mirrors, report, prepare = prepareRollback
   if (
     actual.name !== name ||
     actual.version !== version ||
-    (targetV2
+    (commit && installedCommit(dir) !== commit) ||
+    (commit
+      ? ['index.mjs', 'scripts/source-runtime.mjs', 'packages/app/index.ts', 'cordis.patch.yml']
+      : targetV2
       ? ['index.mjs', 'dist/client.js', 'cordis.patch.yml']
       : ['src/host.js', 'client/client.js', 'cordis.patch.yml', 'assets/dafeiyu.jpg']
     ).some((f) => !existsSync(join(dir, f)))

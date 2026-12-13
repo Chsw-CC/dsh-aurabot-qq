@@ -110,7 +110,7 @@ export const DEFAULTS = {
     idleMinutes: 10,
     enableSearchTools: true,
   },
-  update: { unstable: false },
+  update: { channel: 'development' as 'development' | 'stable' },
   modelConfirmed: false,
   setupGuideDismissed: false,
   model: { provider: '', model: '', reasoningEffort: 'low' },

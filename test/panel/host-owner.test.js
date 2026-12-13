@@ -32,6 +32,7 @@ test('沿用宿主认证身份读取版本和确认回退，非所有者不能�
   })
   registerV1Migration({
     http, ctx, getConfig, hub: { busy: () => false },
+    checkUpdate: async () => ({ ok: true, channel: 'development', newer: true, commit: 'b'.repeat(40), latest: '2.0.0-beta.34' }),
     prepareV1: async () => ({ file: 'checked-v1.tgz', version: '1.3.3' }),
   })
   const request = async (path, peer, body) => {
@@ -65,6 +66,10 @@ test('沿用宿主认证身份读取版本和确认回退，非所有者不能�
   assert.equal((await request('/database/edit', owner, {})).owner, true)
   assert.deepEqual((await request(versions, owner)).versions, [version])
   assert.match((await request('/panel/v2/install', owner, {})).message, /确认所选版本/)
+  for (const commit of ['abc', 'a'.repeat(40)]) {
+    const result = await request('/panel/v2/install', owner, { confirm: true, version, commit })
+    assert.match(result.message, /请确认开发版提交|目标已变化/)
+  }
   assert.match((await request(rollback, owner, {})).message, /请确认回退/)
   assert.deepEqual(executed, [])
   assert.equal((await request(rollback, owner, confirm)).ok, true)

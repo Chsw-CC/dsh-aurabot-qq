@@ -636,7 +636,7 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
       <WhitelistLevel draft={draft} setDraft={setDraft} />
       <HistoryRollback toast={toast} />
       <MaintenanceActions toast={toast} />
-      <Card title="V2 框架版本" desc="从已发布的 V2 版本中选择更新、回退或重新安装。">
+      <Card title="V2 框架版本" desc="从 GitHub Releases 选择历史发行包回退或重装。同版本的发行包可能与开发版代码不同，请先备份。">
         <Btn onClick={() => setVersions(true)}>选择版本</Btn>
       </Card>
       {versions && (

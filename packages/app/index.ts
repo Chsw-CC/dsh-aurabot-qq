@@ -1241,7 +1241,7 @@ function startAuraBot(ctx) {
     setConfig,
     bots: botRegistry,
   })
-  registerUpdateRoutes({ PKG, log, getConfig, http, ROOT, VERSION })
+  const checkUpdate = registerUpdateRoutes({ PKG, log, getConfig, http, ROOT, VERSION })
   const { connectionProblem } = registerDiagnostics({
     http,
     getConfig,
@@ -1275,6 +1275,7 @@ function startAuraBot(ctx) {
     })
   }
   versionBusy = registerV1Migration({
+    checkUpdate,
     dataBusy,
     http,
     ctx,

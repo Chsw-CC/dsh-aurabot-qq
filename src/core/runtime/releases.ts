@@ -1,4 +1,4 @@
-import { compareVersions } from './update.ts'
+import { compareVersions, developmentManifest } from './update.ts'
 
 export type PackageRelease = { version: string; url: string; sha256: string; size: number }
 const cache = new Map<string, { until: number; rows: Promise<any[]> }>()
@@ -63,7 +63,17 @@ export function packagesOf(
 }
 export async function frameworkVersions() {
   const repo = 'aureth-labs/dsh-aurabot'
-  return packagesOf(await github(repo), repo, 'v', true)
+  try {
+    return packagesOf(await github(repo), repo, 'v', true)
+  } catch (error) {
+    const response = await fetch(developmentManifest, { signal: AbortSignal.timeout(12000) })
+    if (!response.ok) throw error
+    const data = await response.json() as { name: string; releases?: unknown[] }
+    if (data.name !== 'dsh-aurabot-qq' || !Array.isArray(data.releases)) throw error
+    const versions = packagesOf(data.releases, repo, 'v', true)
+    if (!versions.length) throw error
+    return versions
+  }
 }
 export async function pluginVersions(entry: { version: string; artifact: { url: string } }) {
   const match =
