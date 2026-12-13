@@ -2,7 +2,7 @@ name: Release AuraBot V2
 on:
   push:
     branches: [v2]
-    paths: [package.json, 'lib/**', 'dist/**', .github/workflows/release-framework.yml, .github/workflows/release-chat-model.yml]
+    paths: [package.json, .github/workflows/release-framework.yml, .github/workflows/release-chat-model.yml, .github/scripts/publish-installer.sh]
   workflow_dispatch:
 
 permissions:
@@ -103,3 +103,19 @@ jobs:
     uses: ./.github/workflows/release-chat-model.yml
     with:
       tag: ${{ needs.build.outputs.tag }}
+
+  installer:
+    needs: [build, attach-model]
+    if: ${{ !cancelled() && needs.attach-model.result == 'success' }}
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Sync the V2 installer with the versioned release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: bash .github/scripts/publish-installer.sh

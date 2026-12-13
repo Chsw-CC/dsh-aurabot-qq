@@ -9,6 +9,7 @@
 /scripts/console-network.mjs !linguist-detectable
 *.css text eol=lf
 *.worker.js text eol=lf
+*.sh text eol=lf
 
 # Keep the bundled separator configuration identical to its SHA-256 on Windows.
 /packages/modules/song/separator/*.yaml text eol=lf
