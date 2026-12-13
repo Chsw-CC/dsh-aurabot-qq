@@ -8,7 +8,11 @@ AuraBot 是运行在 DeepSeek Harness 上的跨平台聊天机器人框架。你
 
 ## 快速开始
 
-在 DeepSeek Harness 的「插件 → 添加插件」中粘贴 `github:aureth-labs/dsh-aurabot`，安装并启用。
+打开 DeepSeek Harness 的「插件 → 添加插件」，粘贴以下地址，安装并启用 AuraBot V2（含测试版）。
+
+```text
+https://github.com/aureth-labs/dsh-aurabot/releases/download/v2-latest/aurabot.tgz
+```
 
 [图文安装指南](https://aureth-labs.github.io/dsh-aurabot-qq-docs/guide/install-aurabot) · [在沙盒试聊](https://aureth-labs.github.io/dsh-aurabot-qq-docs/guide/platforms/sandbox) · [接入聊天平台](https://aureth-labs.github.io/dsh-aurabot-qq-docs/guide/platforms/)
 
