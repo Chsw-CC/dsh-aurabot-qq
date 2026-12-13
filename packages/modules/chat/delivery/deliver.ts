@@ -1,4 +1,5 @@
-import { isPrivateRoom, isSharedRoom } from '../../../../src/core/bot/room.ts'
+import { matchesPluginFilter } from '../../../../src/core/module/filter.ts'
+import { isPrivateRoom, isSharedRoom, roomOf } from '../../../../src/core/bot/room.ts'
 import { isOwnerRoom } from '../../../../src/core/config/owners.ts'
 import { permits } from '../../../../src/core/config/permissions.ts'
 import { externalMedia } from './outbound.ts'
@@ -285,12 +286,33 @@ export function createDeliver(deps: DeliverDeps) {
 
     const hasCodeBlock = /```|~~~/.test(text)
     const voiceCfg = configForBot<typeof cfg.voice>(cfg, 'voice', chatId)
+    const allowVoice = () => {
+      if (!voiceCfg.enabled) return false
+      const filter = getConfig().pluginFilters?.voice
+      if (!filter) return true
+      const room = roomOf(chatId)
+      if (!room) return false
+      const { platform, botId, kind: type, id: channelId } = room
+      const users = opts.sourceUserIds?.length
+        ? opts.sourceUserIds
+        : [type === 'private' ? channelId : opts.sourceUserId || opts.autoReply?.uid || '']
+      return users.every((userId) =>
+        matchesPluginFilter(filter, {
+          platform,
+          type,
+          channelId,
+          userId,
+          bot: deps.botOf?.(),
+          authority: deps.authorityOf?.({ platform, botId }, { type, channelId, userId }),
+        }),
+      )
+    }
 
     if (
       !interim &&
       !hasCodeBlock &&
       opts.wantVoice &&
-      voiceCfg.enabled &&
+      allowVoice() &&
       !items.some((i) => i.kind === 'voice')
     ) {
       const spoken = joinSpoken(items.filter((i) => i.kind === 'text').map((i) => i.value))
@@ -302,7 +324,7 @@ export function createDeliver(deps: DeliverDeps) {
     if (
       !interim &&
       !hasCodeBlock &&
-      voiceCfg.enabled &&
+      allowVoice() &&
       items.length === texts.length &&
       texts.length > 0
     ) {
@@ -458,6 +480,7 @@ export function createDeliver(deps: DeliverDeps) {
             userId,
             opts.sourceUserId || opts.autoReply?.uid,
             allowLocal,
+            allowVoice(),
           )
           const words = it.value
             .filter((el) => el.type === 'text')
@@ -467,7 +490,7 @@ export function createDeliver(deps: DeliverDeps) {
         } else if (it.kind === 'text')
           await sendText(chatId, it.value, replyId, missedAt, userId, { literal: opts.modelReply })
         else if (it.kind === 'voice') {
-          const asVoice = voiceCfg.enabled
+          const asVoice = allowVoice()
           if (asVoice) await sendVoice(chatId, it.value, replyId, userId, opts)
           else await sendText(chatId, it.value, replyId, missedAt, userId)
 

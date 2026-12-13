@@ -66,6 +66,19 @@ function Icon({ id }) {
   )
 }
 const empty = (): Route => ({ targets: [], mode: 'all', chance: 100 })
+function targetLabel(t: Target) {
+  return t.name && t.name !== t.id ? t.name + '（' + t.id + '）' : t.id
+}
+
+function TargetName({ target }: { target: Target }) {
+  return (
+    <span className="sp-name" title={targetLabel(target)}>
+      <b>{target.name || target.id}</b>
+      {target.name && target.name !== target.id && <small>（{target.id}）</small>}
+    </span>
+  )
+}
+
 function Editor({
   initial,
   targets,
@@ -202,9 +215,9 @@ function Editor({
             />
             <Icon id={t.type} />
             <span>
-              <b>{t.name}</b>
+              <TargetName target={t} />
               <small>
-                {types[t.type]} {t.id} · {t.platform} / {t.botId} · {t.selfId}
+                {types[t.type]} · {t.platform} / {t.botId} · {t.selfId}
               </small>
               {!!t.seenIn?.length && (
                 <small>
@@ -512,7 +525,7 @@ function Canvas({
                 return (
                   <span key={k} className="sp-target">
                     <Icon id={t?.type || 'group'} />
-                    <b>{t?.name || '已失效'}</b>
+                    {t ? <TargetName target={t} /> : <b>已失效</b>}
                     <small>{t?.online ? t.platform : t ? '离线' : '请移除'}</small>
                   </span>
                 )
@@ -591,22 +604,30 @@ export function SubscriptionBoard({
     [reset, confirm] = useState(false)
   const request = useRef(0)
   const board = useRef(null)
-  async function load() {
+  const refreshNames = useRef(null)
+  async function load(attempt = 0) {
+    clearTimeout(refreshNames.current)
     const n = ++request.current
-    const result = await get(path)
+    const result = await get(attempt ? '/subscriptions/targets' : path)
     if (n !== request.current) return
     if (!result.ok) {
-      report(result.message || '读取来源失败')
+      if (!attempt) report(result.message || '读取来源失败')
       return
     }
-    report('')
-    update(result)
+    if (attempt) update((current) => ({ ...current, targets: result.targets }))
+    else {
+      report('')
+      update(result)
+    }
+    if (result.namesPending && attempt < 6)
+      refreshNames.current = setTimeout(() => load(attempt + 1), Math.min(4000, 800 * (attempt + 1)))
   }
   useEffect(() => {
     edit(null)
     confirm(false)
     load()
     return () => {
+      clearTimeout(refreshNames.current)
       request.current++
     }
   }, [generation])
@@ -728,8 +749,7 @@ export function SubscriptionBoard({
             )}
             {targets.map((t) => (
               <option value={t.key} key={t.key}>
-                {types[t.type]} · {t.name}
-                {t.id === t.name ? '' : ' (' + t.id + ')'} · {t.platform} / {t.botId}
+                {types[t.type]} · {targetLabel(t)} · {t.platform} / {t.botId}
               </option>
             ))}
           </select>

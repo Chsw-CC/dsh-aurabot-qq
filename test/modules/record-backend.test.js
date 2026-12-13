@@ -62,6 +62,7 @@ test('SQLite → records → restart → SQLite preserves typed rows, identities
   )
   try {
     let db = engine.service
+    assert.equal('auth' in (await db.get('channel',{id:'g-100'}))[0],false)
     db.extend(
       'items',
       { id: 'unsigned', n: 'integer', date: 'timestamp', info: 'json' },
@@ -74,9 +75,14 @@ test('SQLite → records → restart → SQLite preserves typed rows, identities
     await db.set('user', { id: 'u' }, { color: 'red' })
     await engine.migrate(records)
     await engine.close()
+    const oldTables = records.load()
+    const channel = oldTables.find((t) => t.name === 'channel')
+    channel.fields.auth = { type: 'integer', initial: 4 }
+    records.replace(oldTables)
     engine = await open(records)
     db = engine.service
     assert.deepEqual((await db.get('items'))[0], { id: 1, n: 1, date, info })
+    assert.equal('auth' in (await db.get('channel',{id:'g-100'}))[0],false)
     const migratedUser = (await db.get('user', { id: 'u' }))[0]
     assert.equal(migratedUser.color, 'red')
     assert.deepEqual(migratedUser.channelId, ['g-100'])

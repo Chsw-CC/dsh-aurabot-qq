@@ -12,6 +12,7 @@ import { parseSingRequest } from './audio/command.ts'
 
 export { config } from './config.ts'
 export { cleanFailLine, failPrompt }
+export const filter = true
 export const name = '翻唱'
 export const usage =
   '先检查翻唱环境，再导入有权使用的 **RVC 音色模型**。准备就绪后，可在支持语音的平台点歌；开启插件指令后也可发送 `/sing 歌名`。\n\n' +

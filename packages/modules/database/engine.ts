@@ -106,6 +106,7 @@ export async function startDatabase(
       const old = this.db.prepare('SELECT definition FROM _aurabot_models WHERE name=?').get(name)
 
       if (old) next.fields = { ...JSON.parse(String(old.definition)).fields, ...next.fields }
+      if (name === 'channel') delete next.fields.auth
       const definition = JSON.stringify(next)
       if (old?.definition !== definition)
         this.db.prepare('INSERT OR REPLACE INTO _aurabot_models VALUES (?,?)').run(name, definition)

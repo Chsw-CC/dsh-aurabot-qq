@@ -3,6 +3,11 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { createIdentityDirectory } from '../../src/core/store/identity.ts'
+import { startDatabase } from '../../packages/modules/database/engine.ts'
+import { OneBotBot } from '../../packages/adapters/qq/onebot-v11/src/bot.ts'
+import { chatNotice } from '../../packages/adapters/qq/onebot-v11/src/notices.ts'
+import { inboundOf } from '../../packages/adapters/qq/onebot-v11/src/inbound.ts'
 import { apply, selectTargets } from '../../packages/modules/subscriptions/index.ts'
 
 function fixture(t) {
@@ -56,7 +61,11 @@ function fixture(t) {
                 ],
       }),
     }),
-    server: { get: (_, f) => (ctx.read = f), post: (_, f) => (ctx.write = f), body: (x) => x },
+    server: {
+      get: (path, f) => (ctx[path === '/subscriptions/board' ? 'read' : 'targets'] = f),
+      post: (_, f) => (ctx.write = f),
+      body: (x) => x,
+    },
     dataDir: (f) => join(root, f),
     text: { sent: (r) => r?.length > 0 },
     logger: { warn() {} },
@@ -262,4 +271,100 @@ test('同名玩家的暂停、广播和恢复独立，重复订阅不继承已�
     (await ctx.read()).sources[1].features.map((f) => f.routes),
     [[all(a)], [all(a)]],
   )
+})
+
+test('订阅白名单按机器人补全群名，持久化后不重复查询，保留备注、私聊和新消息里的名称', async (t) => {
+  const { ctx, gate, bots } = fixture(t)
+  const root = mkdtempSync(join(tmpdir(), 'subscription-names-'))
+  const legacy = join(root, 'identity.sqlite')
+  const backend = { path: join(root, 'db.sqlite') }
+  const directory = createIdentityDirectory(() => legacy, () => ({}))
+  let engine = await startDatabase(backend, legacy, directory)
+  t.after(async () => {
+    await engine.close()
+    directory.close()
+    rmSync(root, { recursive: true, force: true })
+  })
+  ctx.require = () => directory
+  const scope = { platform: 'qq', botId: bots[0].id }
+  const calls = []
+  const bot = new OneBotBot({
+    id: scope.botId,
+    selfId: '100',
+    isConnected: () => true,
+    call: async (action, params) => {
+      calls.push([action, params.group_id])
+      if (params.group_id === '3') throw Error('未授权')
+      return { group_id: params.group_id, group_name: ' 测试群' + params.group_id + ' ' }
+    },
+  })
+  bot.markOnline()
+  bots[0] = bot
+  gate.groups = ['1', '2', '3', '4'].map((id) => ({ platform: 'qq', id }))
+  gate.privateUsers = [{ platform: 'qq', id: '1' }]
+  const message = (id, name) =>
+    inboundOf({ message_type: 'group', group_id: id, group_name: name, user_id: '1', message: [] })
+  await directory.observe(scope, message('1'))
+  await directory.observe(scope, message('4', '已知名称'))
+  await directory.observe(scope, message('4', '4'))
+  await directory.observe(scope, message('5'))
+  await directory.observe({ ...scope, botId: 'other' }, message('1', '其他机器人'))
+  const [board, other] = await Promise.all([ctx.read(), ctx.read()])
+  assert.deepEqual((await ctx.targets()).targets, board.targets)
+  assert.deepEqual(other.targets, board.targets)
+  assert.deepEqual(calls, ['1', '2', '3'].map((id) => ['get_group_info', id]))
+  const group = (rows, id) => rows.find((row) => row.type === 'group' && row.id === id)
+  assert.equal(group(board.targets, '1').name, '测试群1')
+  assert.equal(group(board.targets, '2').name, '测试群2')
+  assert.equal(group(board.targets, '3').name, '3')
+  assert.equal(group(board.targets, '4').name, '已知名称')
+  assert.equal(group(board.targets, '5'), undefined)
+  assert.equal(board.targets.find((row) => row.type === 'private').name, '1')
+  assert.equal((await engine.service.get('channel', { ...scope, id: '2' }))[0].name, '测试群2')
+  await directory.setNickname({ ...scope, kind: 'group', id: '1' }, '备注')
+  const notice = chatNotice({
+    post_type: 'notice',
+    notice_type: 'notify',
+    sub_type: 'group_name',
+    group_id: '1',
+    name_new: '改名后',
+  })
+  assert.equal(notice.action, 'group-name')
+  await directory.observeChannelName(scope, notice.type, notice.channelId, notice.value)
+  await directory.observe(scope, message('1', '   '))
+  const fresh = await ctx.read()
+  assert.equal(group(fresh.targets, '1').name, '改名后')
+  assert.equal(calls.length, 3)
+
+  const reply = Promise.withResolvers()
+  const channelBot = {
+    ...bots[1],
+    getChannel: (id, kind) => {
+      assert.equal(id, 'room3')
+      assert.equal(kind, 'channel')
+      return reply.promise
+    },
+  }
+  const channelScope = { platform: channelBot.platform, botId: channelBot.id }
+  const pending = directory.resolveChannelName(channelBot, 'channel', 'room3')
+  await directory.observe(channelScope, {
+    type: 'channel',
+    channelId: 'room3',
+    channelName: '新频道名',
+    userId: '8',
+  })
+  reply.resolve({ type: 'text', id: 'room3', name: '旧频道名' })
+  await pending
+  const channelRows = directory.list('channels', channelScope.platform, channelScope.botId, '', 10, 0)
+  assert.equal(channelRows.rows[0].name, '新频道名')
+  await engine.close()
+  engine = await startDatabase(backend, legacy, directory)
+  bot.markOffline()
+  const offline = await ctx.read()
+  assert.equal(group(offline.targets, '2').name, '测试群2')
+  assert.equal(group(offline.targets, '1').key, group(board.targets, '1').key)
+  const first = directory.list('channels', 'qq', scope.botId, '改名后', 10, 0).rows[0]
+  assert.equal(first.nickname, '备注')
+  assert.equal(directory.list('channels', 'qq', 'other', '', 10, 0).rows[0].name, '其他机器人')
+  assert.equal(calls.length, 3)
 })

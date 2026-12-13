@@ -16,7 +16,7 @@ interface Entry {
 }
 const pageSize = 25
 const empty = (): Entry => ({
-  kind:'user',
+  kind: 'user',
   platform: '',
   botId: '',
   id: '',
@@ -26,6 +26,7 @@ const empty = (): Entry => ({
 
 function Editor({ initial, existing, onClose, onSave }) {
   const [value, setValue] = useState(initial as Entry)
+  const managed = existing && (value.owner || value.level >= 4)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const set = (key: string, next) => setValue((current) => ({ ...current, [key]: next }))
@@ -35,7 +36,7 @@ function Editor({ initial, existing, onClose, onSave }) {
         className="ab-input"
         aria-label={label}
         value={value[key]}
-        disabled={existing && fixed}
+        disabled={managed || (existing && fixed)}
         onChange={(e) => set(key, e.target.value)}
         data-empty={(value[key] ?? '') === '' || undefined}
       />
@@ -57,32 +58,38 @@ function Editor({ initial, existing, onClose, onSave }) {
       {field('机器人实例', 'botId', true)}
       {field('平台 ID', 'id', true)}
       {field('备注', 'alias')}
-      <Row label="用户等级" hint="主人可在聊天中指定用户并授予 4 级。机器人实例留空时，封禁覆盖此平台的所有实例。">
+      <Row
+        label="用户等级"
+        hint="主人可在聊天中指定用户并授予 4 级。机器人实例留空时，封禁覆盖此平台的所有实例。"
+      >
         <Select
           ariaLabel="等级"
-          value={String(value.level ?? '')}
-          disabled={value.owner}
+          value={managed ? '' : String(value.level ?? '')}
+          disabled={managed}
           options={[
             {
               value: '',
-              label: value.owner ? (value.effective === 4 ? '管理员 · 4' : '拥有者 · 5') : '默认',
+              label: managed ? (value.effective === 4 ? '管理员 · 4' : '拥有者 · 5') : '默认',
             },
-            ...(value.botId ? [0, 1, 2, 3] : [0]).map(
-              (n) => ({ value: String(n), label: String(n) }),
-            ),
+            ...(value.botId ? [0, 1, 2, 3] : [0]).map((n) => ({
+              value: String(n),
+              label: String(n),
+            })),
           ]}
           onChange={(level) => set('level', level === '' ? null : Number(level))}
         />
       </Row>
       {error ? <p role="alert">{error}</p> : null}
       <div className="ab-flex">
-        <Btn kind="primary" disabled={busy} onClick={() => write('save')}>
-          保存
-        </Btn>
+        {!managed && (
+          <Btn kind="primary" disabled={busy} onClick={() => write('save')}>
+            保存
+          </Btn>
+        )}
         <Btn disabled={busy} onClick={onClose}>
-          取消
+          {managed ? '返回' : '取消'}
         </Btn>
-        {existing ? (
+        {existing && !managed ? (
           <Btn disabled={busy} onClick={() => write('remove')}>
             移除记录
           </Btn>
@@ -104,7 +111,7 @@ export function IdentityDirectoryPage() {
     let timer: ReturnType<typeof setTimeout>
     const poll = async () => {
       const params = new URLSearchParams({
-        table:'users',
+        table: 'users',
         q,
         offset: String(offset),
         limit: String(pageSize),
@@ -135,7 +142,10 @@ export function IdentityDirectoryPage() {
       />
     )
   return (
-    <Card title="平台权限" desc="按机器人实例管理用户等级。群组和频道由平台黑白名单控制，生图、翻唱、视频等功能请在对应插件的过滤器中设置。">
+    <Card
+      title="平台权限"
+      desc="按机器人实例管理用户等级。群组和频道由平台黑白名单控制，生图、翻唱、视频等功能请在对应插件的过滤器中设置。"
+    >
       <div className="ab-flex">
         <input
           className="ab-input"
@@ -148,13 +158,7 @@ export function IdentityDirectoryPage() {
           }}
           data-empty={(q ?? '') === '' || undefined}
         />
-        <Btn
-          onClick={() =>
-            setEditor({ existing: false, value: empty() })
-          }
-        >
-          添加
-        </Btn>
+        <Btn onClick={() => setEditor({ existing: false, value: empty() })}>添加</Btn>
       </div>
       {error ? <p role="alert">{error}</p> : null}
       {!data ? (
@@ -171,7 +175,7 @@ export function IdentityDirectoryPage() {
           <small>{row.platform + ' · ' + (row.botId || '所有实例')}</small>
           <small>{'用户 · ' + row.id}</small>
           <Btn small onClick={() => setEditor({ existing: true, value: row })}>
-            {row.owner
+            {row.owner || row.level >= 4
               ? row.effective === 4
                 ? '管理员 · 4'
                 : '拥有者 · 5'

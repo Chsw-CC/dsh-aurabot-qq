@@ -38,6 +38,23 @@ function setup() {
   return { cfg, live, register, registry, where, turn, calls: () => calls }
 }
 
+test('内置媒体过滤器逐个检查发言者，工具展开与执行时仍复核', async () => {
+  const { cfg, register, where, turn, calls } = setup()
+  const media = register('imagegen')
+  media.source = 'builtin'
+  media.def.filter = true
+  cfg.pluginFilters = { imagegen: { expression: 'session.userId !== "blocked"' } }
+  const mixed = turn({ ...where, actors: () => ['alice', 'blocked'] })
+  assert.equal(mixed.get('aura-tool-base_imagegen'), undefined)
+  assert.doesNotMatch(mixed.get(loader).description, /imagegen/)
+  const allowed = turn()
+  assert.equal((await allowed.load('imagegen')).ok, true)
+  const draw = allowed.get('aura-tool-act_imagegen')
+  cfg.pluginFilters.imagegen.expression = 'session.userId !== "alice"'
+  assert.equal((await draw.execute({ input: 'hello' })).ok, false)
+  assert.equal(calls(), 0)
+})
+
 test('仅可见工具产生摘要，整批校验，不重复传 schema，热重载与卸载后旧句柄失效', async () => {
   const { turn, where, register, live, calls, registry } = setup()
   const room = turn()

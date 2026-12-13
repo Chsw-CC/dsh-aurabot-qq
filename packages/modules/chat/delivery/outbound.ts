@@ -534,7 +534,7 @@ export function createOutbound(deps: OutboundDeps) {
     return file.src
   }
 
-  async function sendReplyElements(chatId, elements, replyId, userId, sourceUserId, allowLocal = true) {
+  async function sendReplyElements(chatId, elements, replyId, userId, sourceUserId, allowLocal = true, allowVoice = true) {
     const cfg = getConfig()
     async function prepare(nodes) {
       const prepared = []
@@ -549,6 +549,11 @@ export function createOutbound(deps: OutboundDeps) {
               (Array.isArray(node.children) && node.children.length) ||
                 String(node.attrs?.content ?? node.attrs?.text ?? '').trim(),
             )
+          if (spokenVoice && !allowVoice) {
+            if(node.children?.length) prepared.push(...await prepare(node.children))
+            else prepared.push(text(String(node.attrs.content ?? node.attrs.text)))
+            continue
+          }
           if (
             ['image', 'file', 'video'].includes(node.type) ||
             (node.type === 'voice' && !spokenVoice)

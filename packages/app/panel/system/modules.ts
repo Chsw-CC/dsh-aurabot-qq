@@ -16,6 +16,7 @@ import { configRevision, publicConfig, mergeFromPanel } from '../../../../src/co
 import { toolInputError } from '../../../../src/tools/input-check.ts'
 import {
   matchesPluginFilter,
+  supportsPluginFilter,
   validateFilterExpression,
 } from '../../../../src/core/module/filter.ts'
 import {
@@ -499,8 +500,7 @@ export function registerModuleRoutes({
         false,
         (rec) =>
           (!input.instance || rec.key === input.instance) &&
-          (rec.source !== 'user' ||
-            rec.def.filter === false ||
+          (!supportsPluginFilter(rec.source === 'builtin', rec.def.filter) ||
             matchesPluginFilter(getConfig().pluginFilters?.[rec.moduleId], session)),
       ),
     )
@@ -579,7 +579,7 @@ export function registerModuleRoutes({
       }
     }
     const system = [
-      '你是 AuraBot 社区插件过滤规则生成器。根据用户的自然语言需求，仅输出一条合法的 JavaScript 布尔表达式（不要输出 if 关键字、不要输出代码块、不要输出任何解释或多余文字）。',
+      '你是 AuraBot 插件过滤规则生成器。根据用户的自然语言需求，仅输出一条合法的 JavaScript 布尔表达式（不要输出 if 关键字、不要输出代码块、不要输出任何解释或多余文字）。',
       '可用变量（均为 session 字段）：',
       '- session.isDirect：布尔值，true 表示私聊，false 表示群聊/频道',
       '- session.guildId：字符串，当前群组 ID（私聊时为空字符串）',

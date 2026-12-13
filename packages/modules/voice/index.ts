@@ -76,6 +76,7 @@ import { findFfmpeg } from '../../../src/core/message/media/img.ts'
 type AsPcmWavOptions = Partial<Record<'platform' | 'findFfmpegFn' | 'runFn', any>>
 type SpeakOptions = { useLocal?: boolean; bot?: BotRef }
 
+export const filter = true
 export const name = '语音'
 export const usage =
   '选择语音合成服务和音色，测试试听效果。关闭语音后，原本要朗读的回复会以文字发送。'

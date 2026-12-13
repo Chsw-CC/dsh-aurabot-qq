@@ -278,15 +278,15 @@ export async function autoClaimOnce(
   }
 }
 
-const claims = new WeakMap<object, {account: string; task: Promise<unknown>; retryAt: number}>()
+const claims = new WeakMap<object, { account: string; task: Promise<unknown>; retryAt: number }>()
 export async function claimForSpeech(scope: object, voice, log?) {
-  const config = {voice}
+  const config = { voice }
   if (!shouldAutoClaim(config)) return
-  const account = JSON.stringify([voice.breeze.siteUrl,voice.breeze.email])
+  const account = JSON.stringify([voice.breeze.siteUrl, voice.breeze.email])
   const current = claims.get(scope)
   if (current?.account === account && Date.now() < current.retryAt) return current.task
-  const task = autoClaimOnce(config, {log})
-  claims.set(scope, {account, task, retryAt:Date.now()+3600_000})
+  const task = autoClaimOnce(config, { log })
+  claims.set(scope, { account, task, retryAt: Date.now() + 3600_000 })
   await task
 }
 
