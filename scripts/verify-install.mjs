@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -62,6 +62,13 @@ async function activate() {
   const profile = createRequire(join(dir, 'package.json'))
   const entry = profile.resolve(expected.name)
   const installed = createRequire(entry)
+  if (process.env.EXPECTED_AURABOT_COMMIT) {
+    const root = join(profile.resolve(expected.name + '/package.json'), '..')
+    const file = existsSync(join(root, 'lib/packages/app/index.js')) ? 'lib/revision.txt' : 'src/core/runtime/revision.txt'
+    const revision = readFileSync(join(root, file), 'utf8').trim()
+    assert.equal(revision, process.env.EXPECTED_AURABOT_COMMIT)
+    console.log('Installed commit', revision)
+  }
   assert.equal(installed('cordis/package.json').version, expected.dependencies.cordis)
   const host = await import(pathToFileURL(entry))
   const client = profile.resolve(expected.name + '/client')

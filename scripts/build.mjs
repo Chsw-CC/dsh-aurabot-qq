@@ -86,6 +86,8 @@ process.on('exit', () => rmSync(staging, { recursive: true, force: true, maxRetr
 const STAGE = { lib: join(staging, 'lib'), dist: join(staging, 'dist') }
 mkdirSync(STAGE.lib, { recursive: true })
 mkdirSync(STAGE.dist, { recursive: true })
+if (process.env.GITHUB_ACTIONS && /^[a-f0-9]{40}$/.test(process.env.GITHUB_SHA || ''))
+  writeFileSync(join(STAGE.lib, 'revision.txt'), process.env.GITHUB_SHA)
 
 const history = join(ROOT, '..', 'dsh-aurabot-qq-docs', 'CHANGELOG.md')
 if (existsSync(history)) {

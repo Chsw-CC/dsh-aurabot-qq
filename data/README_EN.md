@@ -8,11 +8,13 @@ AuraBot is a cross-platform chatbot framework for DeepSeek Harness. Give your bo
 
 ## Quick start
 
-In DeepSeek Harness, open **Plugins → Add plugin**, paste the address below, then install and enable AuraBot. This link tracks V2 releases, including betas.
+In DeepSeek Harness, open **Plugins → Add plugin**, paste the address below, then install and enable the V2 development build. The desktop app needs no separate Git installation.
 
 ```text
-https://github.com/aureth-labs/dsh-aurabot/releases/download/v2-latest/aurabot.tgz
+https://github.com/aureth-labs/dsh-aurabot/archive/refs/heads/v2.tar.gz
 ```
+
+**Overview** checks for verified commits even when the version number stays the same. To roll back, choose a previous release under **Global settings → V2 framework version**.
 
 [Installation guide](https://aureth-labs.github.io/dsh-aurabot-qq-docs/guide/install-aurabot) · [Try the chat sandbox](https://aureth-labs.github.io/dsh-aurabot-qq-docs/guide/platforms/sandbox) · [Connect a platform](https://aureth-labs.github.io/dsh-aurabot-qq-docs/guide/platforms/)
 

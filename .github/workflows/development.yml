@@ -1,0 +1,100 @@
+name: Verify AuraBot development snapshot
+on:
+  push:
+    branches: [v2]
+    paths:
+      - 'src/**'
+      - 'packages/**'
+      - 'client/**'
+      - 'data/**'
+      - 'scripts/**'
+      - '*.mjs'
+      - 'package.json'
+      - 'pnpm-*.yaml'
+      - 'cordis.patch.yml'
+      - '.gitattributes'
+      - '.github/workflows/development.yml'
+      - '!**/README*.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/v2'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 101
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '12.29.0'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run check
+      - run: pnpm test test/modules/update-channel.test.js test/modules/source-runtime.test.js test/core/v1-rollback.test.js test/panel/host-owner.test.js
+      - name: Verify the exact GitHub archive with Harness
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/aurabot.tgz"
+          curl -fLsS --retry 3 "https://github.com/$GITHUB_REPOSITORY/archive/$GITHUB_SHA.tar.gz" -o "$archive"
+          npm install --prefix "$RUNNER_TEMP/harness" --ignore-scripts --no-audit --no-fund @deepseek-ai/dsh@latest
+          export DSH_BIN="$RUNNER_TEMP/harness/node_modules/@deepseek-ai/dsh/lib/bin.js"
+          EXPECTED_AURABOT_COMMIT="$GITHUB_SHA" node scripts/verify-install.mjs "$archive"
+          git log -100 --first-parent --format='%H %s' | jq -Rn '[inputs | {sha: .[:40], subject: .[41:161]}]' > "$RUNNER_TEMP/history.json"
+          jq --arg commit "$GITHUB_SHA" --arg sha256 "$(sha256sum "$archive" | cut -d' ' -f1)" \
+            --slurpfile history "$RUNNER_TEMP/history.json" --argjson size "$(stat -c%s "$archive")" \
+            '{name,version,commit:$commit,size:$size,sha256:$sha256,history:$history[0]}' package.json > development.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: development
+          path: development.json
+          retention-days: 1
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: aurabot-development-manifest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: development
+      - name: Publish the verified commit without changing versioned releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=v2-development
+          gh api "repos/$GH_REPO/releases?per_page=100" | jq '[.[] | select(.draft == false and (.tag_name | startswith("v2."))) |
+            {tag_name,prerelease,assets:[.assets[] | select(.name | endswith(".tgz")) | {name,state,browser_download_url,size,digest}]}]' > releases.json
+          jq --slurpfile releases releases.json '.releases = $releases[0]' development.json > merged.json
+          mv merged.json development.json
+          if assets=$(gh release view "$tag" --json assets); then
+            if jq -e 'any(.assets[]; .name == "development.json")' <<<"$assets" >/dev/null; then
+              gh release download "$tag" --pattern development.json --output previous.json
+              before=$(jq -er '.commit | select(test("^[a-f0-9]{40}$"))' previous.json)
+              status=$(gh api "repos/$GH_REPO/compare/$before...$GITHUB_SHA?per_page=1" --jq .status)
+              if [[ "$status" == behind ]]; then exit 0; fi
+              [[ "$status" == ahead || "$status" == identical ]]
+            fi
+            if ! gh release upload "$tag" development.json --clobber; then
+              if [[ -s previous.json ]]; then
+                mv previous.json development.json
+                gh release upload "$tag" development.json
+              fi
+              exit 1
+            fi
+          else
+            gh release create "$tag" development.json --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title 'AuraBot 开发版更新清单' --notes '仅用于开发版检查更新。安装请使用 README 中的源码压缩包地址。'
+          fi
+          gh release download "$tag" --pattern development.json --output verified.json
+          cmp development.json verified.json

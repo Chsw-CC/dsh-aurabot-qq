@@ -133,7 +133,8 @@ test('V2 同版本也重装，降级校验目标版本，不匹配时不会写�
       return {application: 'restart-required'}
     },
   }
-  const ctx = {get: key => key === 'pluginManager' ? manager : null}
+  const services = { pluginManager: manager, profileContext: { name: 'desktop' }, hmr: {} }
+  const ctx = {get: key => services[key]}
   const run = (wanted, actual = wanted) => rollbackV1(ctx, {}, () => {}, async () => ({file: 'test.tgz', version: actual}), wanted)
   assert.deepEqual(await run(version), {restart: true})
   await run('2.0.0-beta.30')

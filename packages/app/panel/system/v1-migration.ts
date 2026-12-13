@@ -1,6 +1,6 @@
 import { frameworkVersions } from '../../../../src/core/runtime/releases.ts'
+import { validCommit } from '../../../../src/core/runtime/update.ts'
 import { isHostOwner } from '../../../../src/core/runtime/host-owner.ts'
-import { downloadVerified } from './v1-rollback.ts'
 import { createHash } from 'node:crypto'
 import {
   oneBotAccountId,
@@ -10,7 +10,7 @@ import {
 import { importCards, scanV1 } from '../../../../src/core/store/migrations/v1.ts'
 import { applyServices } from '../../../../src/core/store/migrations/v1-services.ts'
 import { importHistory } from '../../../../src/core/store/migrations/v1-history.ts'
-import { rollbackV1, V1Unavailable } from './v1-rollback.ts'
+import { downloadVerified, rollbackV1, V1Unavailable } from './v1-rollback.ts'
 import {
   legacyRoot,
   v1Inventory,
@@ -32,6 +32,7 @@ export function registerV1Migration({
   http,
   ctx = undefined,
   prepareV1 = undefined,
+  checkUpdate = undefined,
   dataBusy = () => false,
   use,
   connections,
@@ -158,7 +159,17 @@ export function registerV1Migration({
       throw Error('当前有任务正在执行，请稍后重试')
     changingV2 = true
     try {
-      const target = (await frameworkVersions()).find((r) => r.version === body.version)
+      let target
+      if ('commit' in body) {
+        if (!validCommit(body.commit) || !checkUpdate) throw Error('请确认开发版提交')
+        const result = await checkUpdate({ force: true })
+        if (result.channel !== 'development' || !result.ok || !(result.newer || result.switchable) ||
+            result.commit !== body.commit || result.latest !== body.version)
+          throw Error('开发版目标已变化或暂时不可用，请重新检查更新')
+        target = { ...result, version: result.latest, url: result.download }
+      } else {
+        target = (await frameworkVersions()).find((r) => r.version === body.version)
+      }
       if (!target) throw Error('目标版本缺少可校验的 V2 发行包，当前版本未修改')
       const { restart } = await rollbackV1(
         ctx,
@@ -167,11 +178,13 @@ export function registerV1Migration({
         (mirrors, report) =>
           downloadVerified(mirrors, target.version, target.url, target.size, target.sha256, report),
         target.version,
+        target.commit,
       )
       if (restart) rollback = { phase: 'reload', busy: false, restart: true, startedAt: Date.now() }
       return {
         ok: true,
-        message: restart ? '安装完成，请重启 DSH' : '已安装 v' + target.version + '，请刷新控制台',
+        message: restart ? '安装完成，请重启 DSH' : '已安装 v' + target.version +
+          (target.commit ? ' · ' + target.commit.slice(0, 8) : '') + '，请刷新控制台',
       }
     } finally {
       changingV2 = false
