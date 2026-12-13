@@ -72,24 +72,24 @@ export class Context extends CordisContext {
     return value
   }
   get app() {
-    return this.root
+    return this[Context.root]
   }
   async start() {
-    if (!this.root.started) {
-      this.root.started = true
+    if (!this.app.started) {
+      this.app.started = true
       this.emit('ready')
     }
     await this.lifecycle.flush()
   }
   async stop() {
-    await this.root.fiber.dispose()
+    await this.app.fiber.dispose()
   }
   collect(label: string, cleanup: Function) {
     return this.fiber.effect(() => cleanup, label)
   }
   on(name: string, callback: Function, options?: any) {
     if (name === 'dispose') return this.collect(name, callback)
-    if (name === 'ready' && this.root.started) {
+    if (name === 'ready' && this.app.started) {
       let live = true
       queueMicrotask(() => {
         if (live) callback()

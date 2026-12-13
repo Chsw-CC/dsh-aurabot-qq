@@ -1379,7 +1379,7 @@ function installScopes(
     }
     view.provide = (name, service) => {
       const key = serviceKey(selection, name)
-      return selection[RuntimeContext.isolate][key] !== native.root[RuntimeContext.isolate][key]
+      return selection[RuntimeContext.isolate][key] !== native.app[RuntimeContext.isolate][key]
         ? view.set(name, service)
         : ctx.provide(name, service)
     }

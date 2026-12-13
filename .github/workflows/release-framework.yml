@@ -25,7 +25,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
       - name: Check package version
         id: version
         env:
@@ -48,11 +48,22 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm run check
           pnpm run build
+          git diff --exit-code --stat -- lib dist/client.js
+          test -z "$(git ls-files --others --exclude-standard -- lib dist/client.js)"
           pnpm pack --out "aurabot-$VERSION.tgz"
           tar tzf "aurabot-$VERSION.tgz" > "$RUNNER_TEMP/files"
           for path in index.mjs lib/packages/app/index.js dist/client.js dist/sdk/index.mjs dist/sdk/aurabot.d.ts cordis.patch.yml; do
             grep -Fx "package/$path" "$RUNNER_TEMP/files"
           done
+      - name: Verify clean Git and release installs with Harness
+        if: steps.version.outputs.version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          npm install --prefix "$RUNNER_TEMP/harness" --ignore-scripts --no-audit --no-fund @deepseek-ai/dsh@latest
+          export DSH_BIN="$RUNNER_TEMP/harness/node_modules/@deepseek-ai/dsh/lib/bin.js"
+          node scripts/verify-install.mjs "github:$GITHUB_REPOSITORY#$GITHUB_SHA"
+          node scripts/verify-install.mjs "aurabot-$VERSION.tgz"
       - uses: actions/upload-artifact@v4
         if: steps.version.outputs.version
         with:
