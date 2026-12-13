@@ -2,6 +2,8 @@ import { renderComponents } from '../../../src/core/module/context/application.t
 import { currentSendSession } from '../../../src/core/bot/send-events.ts'
 import { sandboxAdapterId } from '../../../src/core/bot/sandbox.ts'
 import { accountOwners } from '../../../src/core/config/owners.ts'
+import { permits } from '../../../src/core/config/permissions.ts'
+import { canDelegate, commandKey } from '../../../src/chat/policy/rules/delegation.ts'
 import { oneBotAccountId, oneBotModule } from '../../../src/core/config/state/onebot.ts'
 import type { IdentityDirectory } from '../../../src/core/store/identity.ts'
 import type { OwnerPairing } from '../../../src/core/bot/owner-pairing.ts'
@@ -98,6 +100,9 @@ export function createTransport({
     database ?? (() => null),
   )
   const pipeline = new Pipeline({
+    allowCommand: (session, info) => permits(getConfig(), session.authority, 'commands') &&
+      (info.authority < 4 || permits(getConfig(), session.authority, 'management') ||
+        (session.authority < 4 && canDelegate(getConfig(), session, commandKey(info)))),
     onError: ({ stage, error }) => log.warn('管线 ' + stage + ' 出错', String(error)),
     getCommandOverrides: () => getConfig().commands,
   })

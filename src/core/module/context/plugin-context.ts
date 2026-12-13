@@ -333,7 +333,7 @@ export function createPluginContext(
   value('accessOf', (session: Parameters<PluginContext['accessOf']>[0]) => {
     if (session.authority === 0) return 'blacklisted'
     const membership = listMembership(readRoot().inboundAccess, session.bot, session)
-    return membership === 'blacklisted' ? membership : session.authority >= 4 ? 'owner' : membership
+    return membership === 'blacklisted' ? membership : session.authority === 5 ? 'owner' : membership
   })
   value('lazy', (id: string) => lazyService(id))
   const generation = (name: 'generateImage' | 'generateVideo') => async (prompt, options?) => {
@@ -463,6 +463,12 @@ export function createPluginContext(
       import('../../../../packages/sdk/types/context.js').SubscriptionDispatcher | undefined
     if (!dispatcher) return undefined
     return {
+      register: (source) => {
+        lifetime.throwIfAborted()
+        api.assertActive?.()
+        api.onDispose(dispatcher.register(api.instanceId ?? api.id,source))
+      },
+      configured: (feature) => dispatcher.configured(api.instanceId ?? api.id,feature),
       publish: (notice) => {
         lifetime.throwIfAborted()
         api.assertActive?.()

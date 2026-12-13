@@ -1,3 +1,4 @@
+import { SubscriptionBoard } from '../../../packages/modules/subscriptions/web/Panel.tsx'
 import { VersionDialog } from '../../core/ui/VersionDialog.tsx'
 import { BilibiliAccounts } from '../bots/BilibiliAccounts.tsx'
 import { SchemaRows } from './SchemaRows.tsx'
@@ -1304,7 +1305,7 @@ function ExtPage({
       )}
       {visible.length > 0 ||
       (m.errors || []).length ||
-      (!m.panel && !m.usage && !m.configUnavailable) ? (
+      (m.id !== 'subscriptions' && !m.panel && !m.usage && !m.configUnavailable) ? (
         <Card
           title={embedded ? m.name : visible.length ? '插件配置' : '插件说明'}
           className="ab-schema-form"
@@ -1345,6 +1346,13 @@ function ExtPage({
           ) : null}
         </Card>
       ) : null}
+      {m.id === 'subscriptions' && m.running && (
+        <SubscriptionBoard
+          go={go}
+          toast={toast}
+          modules={st.modules}
+        />
+      )}
       {m.id === 'asr' && <Asr draft={draft} setDraft={setDraft} toast={toast} />}
       {m.id === 'http' && (
         <HttpRulesPanel

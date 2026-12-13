@@ -482,7 +482,7 @@ export function registerModuleRoutes({
         return owner ? rank : Math.min(rank, 1)
       },
     }
-    const fromOwner = () => session.authority >= 4
+    const fromOwner = () => session.authority === 5
     const level = fromOwner() && chat.kind === 'private' ? 'full' : 'social'
     const tools = await withSessionOwner(sessionId, fromOwner, async () =>
       mods.buildTools(
@@ -587,7 +587,7 @@ export function registerModuleRoutes({
       '- session.userId：字符串，发送者用户 ID',
       '- session.selfId：字符串，当前机器人自身 ID',
       '- session.platform：字符串，平台名（如 onebot、qq、telegram、sandbox）',
-      '- session.authority：数字 0~5（0 封禁，1 普通用户，4 管理员，5 主人）',
+      '- session.authority：数字 0~5（0 封禁，1 普通用户，2 熟人，3 信任成员，4 管理员，5 主人）。全局分级权限还会限制可用工具与指令。',
       '允许的语法：&&、||、!、===、!==、>=、<=、>、<、小括号、字符串/数字/布尔字面量、字面量数组 .includes(...)，以及字符串 .includes(...) / .startsWith(...) / .endsWith(...)。',
       '逻辑约定：表达式返回 true 表示放行并触发插件，返回 false 表示拦截不触发。',
       '示例 1：仅主人可用 -> session.authority >= 5',

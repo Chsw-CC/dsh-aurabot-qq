@@ -36,3 +36,7 @@ design
 /test/fixtures/memory-store/README.md
 
 V1-MIGRATION.md
+lib
+dist/client.js
+.build
+lib

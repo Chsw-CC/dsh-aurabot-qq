@@ -20,6 +20,13 @@ import { copyWorks, installSupplement } from '../../../../src/core/store/migrati
 import { queueReminders } from '../../../../src/core/store/migrations/v1-reminders.ts'
 import { personaDir } from '../../../../src/persona/personas.ts'
 
+function matchesRevision(previous: unknown, current: string, importing: boolean) {
+  if (previous === current) return true
+  if (!importing || typeof previous !== 'string' || !/^[a-f0-9]{64}\.[a-f0-9]{64}$/.test(previous))
+    return false
+  return previous.split('.')[0] === current.split('.')[0]
+}
+
 export function registerV1Migration({
   http,
   ctx = undefined,
@@ -77,7 +84,10 @@ export function registerV1Migration({
           works: { imagegen: [], 'video-out': [] },
         }
       }
-      const revision = createHash('sha256').update(JSON.stringify(source)).digest('hex')
+      const importRevision = createHash('sha256')
+        .update(JSON.stringify({ ...source, inventory: inventory.worksRevision }))
+        .digest('hex')
+      const revision = importRevision + '.' + inventory.revision
       return { ...source, revision }
     } catch {
       throw Error('无法读取 V1 数据，请关闭 V1 并检查配置、人格卡和记忆库后重试。')
@@ -234,8 +244,14 @@ export function registerV1Migration({
         additions,
         ownerQQ,
       } = await scan()
-      if (body.revision !== revision) throw Error('V1 数据已变化，请重新检测')
       if (ctx && !owner(req)) throw Error('请使用 DSH 所有者会话处理旧数据')
+      const importing = body.action === 'import' || body.action === undefined
+      if (!matchesRevision(body.revision, revision, importing))
+        throw Error(
+          importing
+            ? 'V1 待迁移内容已变化，本次未导入。请先关闭其他 V1 实例，点击「重新检测」后核对迁移内容。'
+            : 'V1 文件已变化，本次未执行操作。请先关闭其他 V1 实例，再点击「重新检测」。',
+        )
       if (body.action === 'clear' || body.action === 'rollback') {
         if (!ctx) throw Error('缺少所有者身份')
         if (!inventory.count || body.verify !== body.action)
