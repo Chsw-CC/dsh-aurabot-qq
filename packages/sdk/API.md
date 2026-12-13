@@ -143,6 +143,8 @@ export function apply(ctx: Ctx, config: { reply: string }) {
 
 `plugins` 可一次传多个 ID，多实例插件要保留概览中的 `@实例名`。加载入口由主框架提供，插件不要重复注册，也不需要额外调用顾问模型。不要把完整参数表重复写进概览、提示词或聊天记录。
 
+如果模型已经知道完整工具名和参数，可以直接调用 `aura-tool-steam_subscription` 等按需工具，首次使用和说明过期后都适用。直调不会展开同一插件的其他工具。框架每次都会复核当前会话、发言者权限和插件状态。插件仍需校验业务参数及来源消息。
+
 **如何判断是否省了 Token？** 在「概览 → 最近一次聊天请求」对比「常驻工具」「按需工具」「按需已加载」和「概览 Token」。节省量按本次请求与全量发送相比估算，已扣除加载入口和概览的开销。首次展开需要额外一步，后续请求也会带上已展开的定义，因此单次估算不能当作整段对话的实际账单。
 
 **插件作者如何选择展示方式？**
@@ -739,7 +741,7 @@ export async function readRanking(ctx: Ctx) {
 
 ### 统一订阅投递
 
-「订阅推送中心」是内置服务。接入时要分清两个问题。**哪些插件能提供推送？** 框架读取插件的服务依赖。**现在有哪些来源可以连线？** 画布读取运行中的插件实例注册的 `features`。
+「订阅推送中心」是内置服务。接入时要分清两个问题。**哪些插件能提供推送？** 框架读取插件的服务依赖。**哪些订阅正在投递？** 只读面板显示运行中的实例注册的来源及实际订阅会话。
 
 **第一步，声明依赖。** 在 `package.json` 的 `aurabot.requires` 中追加 `subscriptions`。下面只展示相关字段，保留原有依赖和其他配置。这样即使插件已安装但从未启动，框架也能从清单识别它。
 
@@ -757,35 +759,53 @@ export async function readRanking(ctx: Ctx) {
 - 可选依赖也参与识别。如果使用 `inject = { optional: ['subscriptions'] }`，注册前要检查 `ctx.subscriptions` 是否存在。推送是核心功能时，建议使用下例的必需依赖。
 - 插件名、市场分类和 `kind: "service"` 都不决定候选资格。面板只识别声明了订阅服务依赖的插件，无需单独登记插件 ID。
 
-**第二步，注册来源。** 在 `apply` 中调用 `ctx.subscriptions.register()`。画布按实例列出已注册的来源，按当前筛选结果统计 `features` 条数。仅声明依赖不会产生可连线的来源。停用插件会自动注销该实例，面板仍能显示已安装的候选插件。重新启用时使用相同的实例和来源 ID 才能沿用原有连线。
+**第二步，提供聊天工具。** 在配置页 usage 给出一句能直接仿用的示例。用 toolSummary 声明能力概览，将管理工具按需加载，避免普通聊天附带整组参数。先区分查询与订阅，分享链接或询问当前状态不能自动建立订阅。
 
-推送目标由中心管理。不要向用户索取目标 ID，也不要在服务停止或投递失败后自行发消息。
+以下是接入片段。saveBinding 由插件实现，按插件实例、来源、平台、机器人实例、登录账号、会话类型和会话 ID 幂等写入数据库。
 
 ~~~ts
-import { h, type Ctx } from 'aurabot'
+import { resolveSubscriptionTarget, subscriptionTargetFields, type Ctx, type Target } from 'aurabot'
 
-export const inject = ['subscriptions']
+export const inject = ['database', 'subscriptions']
+export const toolSummary = '为当前机器人添加商店播报。'
 
-export function apply(ctx: Ctx) {
-  const service = ctx.subscriptions!
-  service.register({
-    name: '商店更新',
-    features: [{ id: 'stock', name: '补货通知', description: '商品到货时推送库存变化' }],
-  })
-  ctx.on('stock/update', async (item) => {
-    if (!service.configured('stock')) return
-    const result = await service.publish({
-      feature: 'stock',
-      key: 'stock:' + item.eventId,
-      content: [h.text(item.title)],
-      expiresAt: item.time + 86400000,
-    })
-    if (!result.ok) ctx.logger.warn('补货通知未确认')
+export function registerTool(ctx: Ctx, saveBinding: (address: Target & { selfId: string }) => Promise<void>) {
+  ctx.tool(turn => {
+    if (!turn.session?.platformTurn || !(turn.session.authority >= 4)) return null
+    return {
+      name: 'stock_subscribe',
+      description: '仅在用户明确要求订阅时开通商店播报。',
+      properties: { ...subscriptionTargetFields },
+      required: ['messageId'],
+      async execute(args) {
+        const result = await resolveSubscriptionTarget(ctx, turn, args)
+        if (!result.ok) return result
+        if (!result.valid()) return { ok: false, message: '请求已失效。' }
+        await saveBinding({ ...result.target, selfId: result.selfId })
+        return { ok: true, message: result.label + '已订阅商店播报。' }
+      },
+    }
   })
 }
 ~~~
 
-示例中的 stock/update 表示业务事件，请接入自己的数据源。全服唯一的商店使用固定的 features 数组即可。configured(feature) 返回 true 表示有自定义连线，false 表示已暂停，undefined 表示沿用默认会话订阅。固定来源可以用 origins() 声明默认会话，没有默认会话时只向画布上的自定义目标发送。
+- messageId 必须来自本轮真实用户消息。destination 默认为 current，也可传 group 并填写原文中的 groupId，或传 private 指向请求者本人。不给模型提供 platform、botId、selfId 或 userId 参数。权限、账号和白名单在异步查询后仍需通过 result.valid() 复核。
+- 只在当前会话机器人上查群，不能替换为同平台另一账号。校验来源标识也要核对 result.request.text，避免把群号当作 UID 或好友码。另提供列出和退订工具。查询、添加、取消均按完整会话键隔离。
+
+**第三步，注册来源并投递。** 在 apply 中取得 const service = ctx.subscriptions!。固定商店可使用下面的形式，listBindings 读取上一步持久化的完整会话地址，event 是当前刷新事件。
+
+~~~ts
+service.register({
+  name: '商店',
+  features: [{ id: 'stock', name: '在售商品' }],
+  origins: listBindings,
+})
+ctx.on('shop/update', async event => {
+  for (const source of await listBindings()) {
+    await service.publish({ feature: 'stock', source, key: event.id, content: event.text })
+  }
+})
+~~~
 
 **按人订阅时，每个人是一个来源。** 在同一个插件实例中，使用稳定的 UP 主 UID 或 SteamID64 作为 feature 的一部分。昵称只用于显示。文字和图片、开始游戏和结束游戏都属于对应人的事件，不要用这些事件类型划分来源。
 
@@ -800,11 +820,10 @@ service.register({
 })
 ~~~
 
-上例替换固定来源注册。实际项目从数据库按插件实例和玩家 ID 分组，返回一个来源一条记录。features() 用于列出全部来源，features(id) 用于保存和投递前复查，支持异步返回。没有订阅时返回空数组，保留插件入口。
+上例替换固定来源注册。实际项目从数据库按插件实例和玩家 ID 分组，返回一个来源一条记录。features() 用于列出全部来源，features(id) 用于投递前复查，支持异步返回。没有订阅时返回空数组，保留插件入口。
 
 - id 使用如 steam:76561197960389184 的稳定值。name 显示昵称，identity 可显示完整账号，description 描述会推送什么。
 - origins 只放此人的订阅会话，每项包含 platform、botId、selfId、type 和 id。建议把持久的订阅记录主键作为 binding，退订后重新订阅应生成新的主键。
-- publish 的 feature 必须和来源 id 一致，source 填此来源的一个真实订阅会话。默认模式逐会话发布，仅投递到该会话。自定义模式由中心按这个来源的连线分发，同一事件复用同一个 key。不要自行广播或把所有人的会话合并。
+- publish 的 feature 必须和来源 id 一致，source 填此来源的一个真实订阅会话。每个真实订阅会话独立发布，中心仅向匹配的地址发送。不要自行广播或跨机器人转发。退订后同步移除相应待发项。
 
-
-只有白名单内的目标可以参与投递。每条连线独立判断概率，再逐个发送或随机抽取一个，重叠目标只发一次。相同事件重试必须复用 key，中心最多保存一天的选择和回执，过期后由来源停止重试。ok 为 true 也可能代表概率未命中或已处理，实际新增成功目标见 receipts。框架按账号重新检查白名单，离线或平台未确认时可在有效期内重试，未确认的消息仍可能重复。使用 `ctx.llm` 时框架会自动归属调用来源，开发者无需改写调用。
+中心在发送前复核白名单、登录账号、来源绑定和服务状态。相同事件重试复用 key。回执按实例、来源、会话和事件去重，最多保存一天。ok 为 true 也可能代表已经处理，实际新增成功目标见 receipts。平台没有确认时可能重复送达。使用 `ctx.llm` 时框架会自动归属调用来源，开发者无需改写调用。

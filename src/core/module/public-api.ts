@@ -1,3 +1,4 @@
+export { resolveSubscriptionTarget, subscriptionTargetFields } from './subscription-target.ts'
 export { defineTool } from './tool-definition.ts'
 export {
   Schema,

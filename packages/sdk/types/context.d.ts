@@ -77,6 +77,19 @@ export declare function defineTool<T>(spec: {
   run(args: T): unknown
 }): ToolSpec
 
+export interface SubscriptionSelection {
+  ok: true
+  target: Target
+  selfId: string
+  request: import('./commands.js').ToolSourceMessage
+  valid(): boolean
+  label: string
+}
+export declare const subscriptionTargetFields: Record<'messageId' | 'destination' | 'groupId', Record<string, unknown>>
+export declare function resolveSubscriptionTarget(
+  ctx: Ctx, turn: ToolContext, args: Record<string, unknown>,
+): Promise<SubscriptionSelection | { ok: false; message: string }>
+
 export interface SubscriptionFeature {
   id: string
   identity?: string
@@ -97,7 +110,7 @@ export interface SubscriptionSource {
 export interface SubscriptionNotice {
   key: string
   feature: string
-  source?: Target & { selfId: string }
+  source: Target & { selfId: string }
   content: ElementSource
   expiresAt?: number
 }
