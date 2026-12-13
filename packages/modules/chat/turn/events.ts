@@ -192,7 +192,6 @@ export function createTurnEvents({
           incomingReply: Boolean(st.turnToken),
           replyToken: st.turnToken,
           quoteIds: st.quoteIds,
-          autoReply: st.autoReply,
         }
         const delivery = chainSend(
           chatId,
@@ -237,7 +236,7 @@ export function createTurnEvents({
           const sourceUserIds = replySenders(st)
           const replyToken = st.turnToken
           const incomingReply = Boolean(replyToken)
-          const { quoteIds, autoReply } = st
+          const { quoteIds } = st
           chainSend(
             chatId,
             () =>
@@ -251,7 +250,6 @@ export function createTurnEvents({
                 sourceUserId,
                 sourceUserIds,
                 quoteIds,
-                autoReply,
               }),
             '分条发送出错：',
           ).then(recordReceipt('step:' + d.turn + ':' + d.step))
@@ -388,7 +386,6 @@ export function createTurnEvents({
       st.pendingMessageId = ''
       const sourceUserId = replyAuthor(st)
       const sourceUserIds = replySenders(st)
-      const autoReply = st.autoReply
       const onDelivered = st.onDelivered
       st.onDelivered = st.pendingOnDelivered || null
       st.pendingOnDelivered = null
@@ -398,7 +395,6 @@ export function createTurnEvents({
       const onTurnEnd = st.onTurnEnd
       st.onTurnEnd = st.pendingOnTurnEnd || null
       st.pendingOnTurnEnd = null
-      st.autoReply = null
       st.text = ''
       st.markerRetried = false
       st.missingReplyMarker = false
@@ -479,7 +475,6 @@ export function createTurnEvents({
         deliver(chatId, text, {
           rawReply,
           wantVoice,
-          autoReply,
           quoteIds,
           sourceUserId,
           sourceUserIds,

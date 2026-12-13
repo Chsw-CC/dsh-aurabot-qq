@@ -88,16 +88,14 @@ for (const chat of ['private:1#qq/adapter-onebot', 'group:2#qq/adapter-onebot'])
   test(`${chat}：0% 去掉所有标签，只发正文，标签不泄漏`, async (t) => {
     const s = setup(t, {}, { roll: 0 })
     await s.hub.deliver(chat, '今天真开心<sticker:开心>|||<sticker:卖萌>', {
-      autoReply: { mid: '9', uid: '3' },
+      quoteIds: ['9'],
+      sourceUserId: '3',
     })
     assert.equal(images(s).length, 0)
     assert.equal(words(s).trim(), '今天真开心')
     assert.equal(s.picks(), 0)
     assert.equal(s.draws(), 1)
-    if (chat.startsWith('group:')) {
-      assert.ok(s.segments().some((x) => x.type === 'reply' && String(x.data.id) === '9'))
-      assert.ok(s.segments().some((x) => x.type === 'at' && String(x.data.qq) === '3'))
-    }
+    assert.deepEqual(s.segments().map((part) => part.type), ['text'])
   })
 
 test('被拦的标签不会挤掉群回复正文，也不会被自动补图重新抽中', async (t) => {
@@ -243,8 +241,8 @@ test('实验豁免命中正文时不抽概率、不额外补图，原案例可�
   )
   await s.hub.deliver(
     'group:2#qq/adapter-onebot',
-    '我发的都是正经表情\n正经点是吧，行，看我给你整一个端庄版<sticker:无语>',
-    { simulate: true, autoReply: { mid: '9', uid: '3' } },
+    '<quote id="9"/>我发的都是正经表情\n正经点是吧，行，看我给你整一个端庄版<sticker:无语>',
+    { simulate: true, quoteIds: ['9'] },
   )
   assert.ok(words(s).includes('看我给你整一个端庄版'))
   assert.equal(images(s).length, 1)

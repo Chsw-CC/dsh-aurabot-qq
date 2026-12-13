@@ -524,8 +524,7 @@ test('群聊：没叫她不回；@她必回（群聊 preset，只有主人那一
   )
   assert.match(turn.userText, /今天天气不错/, '带上了群里刚才的聊天')
   const reply = sentTo('group', '555').at(-1).params.message
-  assert.equal(reply[0].type, 'reply', '回复引用了对方的消息')
-  assert.deepEqual(reply[1], { type: 'at', data: { qq: '777' } }, '回复真实 @ 对方')
+  assert.deepEqual(reply, text('在呀'), '被 @ 只触发回复，不自动引用或提及发言者')
   const agent = fake.agents.get(turn.sessionId)
   assert.ok(!agent.tools.has('aura-tool-qq_send_qzone'), '群聊会话没有发空间这类主人工具')
   assert.ok(!agent.tools.has('aura-tool-send_message'), '普通群友的请求不挂跨聊天发送工具')
@@ -666,26 +665,16 @@ test('群聊：她还在回上一段时新来的消息先攒着，回完再一�
   assert.ok(['补充一句A', '补充一句B', '补充一句C'].every((w) => mine[1].userText.includes(w)))
 })
 
-test('群聊被引用：引用她的消息后，回复引用并 @ 对方', async () => {
+test('群聊被引用仍能唤醒，模型的普通回复不附加引用或 @', async () => {
   const outgoing = await api.hub.sendText('group:555#qq/adapter-onebot', '前一条测试消息')
   const sentId = String(outgoing.message_id)
   const target = grp('555', '779', [{ type: 'reply', data: { id: sentId } }, ...text('谢谢你')])
   const n = sentTo('group', '555').length
   mock.push(target)
-  const msg = await until(
-    () =>
-      sentTo('group', '555')
-        .slice(n)
-        .find((m) =>
-          m.params.message.some(
-            (seg) => seg.type === 'reply' && seg.data.id === String(target.message_id),
-          ),
-        ),
-    20000,
-  )
-  const segs = msg.params.message
-  assert.deepEqual(segs[0], { type: 'reply', data: { id: String(target.message_id) } })
-  assert.deepEqual(segs[1], { type: 'at', data: { qq: '779' } })
+  await until(() => sentTo('group', '555').length > n, 20000)
+  const segs = sentTo('group', '555')[n].params.message
+  assert.ok(segs.some((seg) => seg.type === 'text' && seg.data.text.trim()))
+  assert.ok(segs.every((seg) => seg.type !== 'reply' && seg.type !== 'at'))
 })
 
 test('群聊引用回复：她写 <quote id="消息ID"/>，发出去的那条带上对应消息的引用', async () => {
@@ -704,7 +693,7 @@ test('群聊引用回复：她写 <quote id="消息ID"/>，发出去的那条带
     type: 'reply',
     data: { id: String(target.message_id) },
   })
-  assert.deepEqual(quoted.params.message[1], { type: 'at', data: { qq: '731' } })
+  assert.deepEqual(quoted.params.message.map((seg) => seg.type), ['reply', 'text'])
   assert.equal(quoted.params.message.at(-1).data.text.trim(), '收到这条啦')
   assert.equal(plain.params.message[0].type, 'text', '其余的照常发，不引用')
 })
@@ -2189,9 +2178,10 @@ test('#77 群里 at 标签和表情包同时出现：at 是真 @，表情包单�
     .map((c) => c.params.message)
   const atMsg = sent.find((m) => m.some((s) => s.type === 'at'))
   assert.ok(atMsg, '要有真 @ 消息：' + JSON.stringify(sent))
-  assert.ok(
-    atMsg.some((s) => s.type === 'at' && String(s.data.qq) === OWNER),
-    'at 目标是主人：' + JSON.stringify(atMsg),
+  assert.deepEqual(
+    sent.flat().filter((seg) => seg.type === 'at' || seg.type === 'reply'),
+    [{ type: 'at', data: { qq: OWNER } }],
+    '只提醒模型指定的人，不额外提醒或引用触发消息的群友',
   )
   assert.ok(
     sent.some((m) => m !== atMsg && m.some((s) => s.type === 'image')),

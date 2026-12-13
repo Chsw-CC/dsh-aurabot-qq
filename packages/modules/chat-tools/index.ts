@@ -471,7 +471,7 @@ export function apply(ctx, config) {
         tools.push(
           defineTool({
             name: 'send_message',
-            description: '向同账号下白名单内的其他私聊或群主动发消息（不用于回复当前聊天）。',
+            description: '向同账号下白名单内的其他私聊或群主动发消息（不用于回复当前聊天）。群内提醒某人用 <at id="用户ID"/>，纯文本 @昵称 不会提醒。',
             properties: {
               target: str('private:用户ID 或 group:群ID'),
               text: str(canSpeak ? '普通消息用 <message>…</message>；voice=true 时只填纯正文' : '消息内容用 <message>…</message>'),

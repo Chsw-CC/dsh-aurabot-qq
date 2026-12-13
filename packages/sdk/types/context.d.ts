@@ -99,13 +99,20 @@ export interface SubscriptionFeature {
 export interface SubscriptionSubject extends SubscriptionFeature {
   origins: Array<Target & { selfId: string; binding?: string }>
 }
+export interface SubscriptionCancellation {
+  feature: string
+  target: Target & { selfId: string }
+  binding: string
+  valid(): boolean
+}
 export interface SubscriptionSource {
+  cancel?(request: SubscriptionCancellation): Promise<{ ok: boolean; message: string }>
   name: string
   emptyHint?: string
   features:
     | SubscriptionFeature[]
     | ((id?: string) => SubscriptionSubject[] | Promise<SubscriptionSubject[]>)
-  origins?(): Promise<Array<Target & { selfId: string }>> | Array<Target & { selfId: string }>
+  origins?(): Promise<SubscriptionSubject['origins']> | SubscriptionSubject['origins']
 }
 export interface SubscriptionNotice {
   key: string

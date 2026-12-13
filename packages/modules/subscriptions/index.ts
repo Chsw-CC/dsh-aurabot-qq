@@ -1,3 +1,4 @@
+import { registerRecords, type Report } from './records.ts'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
@@ -14,6 +15,8 @@ import type {
   SubscriptionDispatcher,
 } from '../../sdk/types/context.js'
 
+export const toolSummary =
+  '查询本会话的订阅与播报记录，按引用或订阅编号取消某个来源。限本群群主或权限 4 及以上。'
 export const name = '订阅推送中心'
 export const description = '在聊天中管理订阅，在这里查看各来源实际推送到的白名单会话。'
 export const kind = 'service'
@@ -212,6 +215,15 @@ export function apply(ctx: PluginContext) {
   const sources = new Map<string, SubscriptionSource>()
   const plans = storage<Plan>(ctx.dataDir('routes.json'))
   const ledger = storage<Entry>(ctx.dataDir('dispatch.json'))
+  const record = registerRecords(
+    ctx,
+    sources,
+    storage<Report[]>(ctx.dataDir('reports.json')),
+    key,
+    listed,
+    readFeatures,
+    receivers,
+  )
   const panel = { access: 'panel' as const }
   const readTargets = createTargetReader(ctx)
   async function subscriptions(
@@ -342,7 +354,13 @@ export function apply(ctx: PluginContext) {
       if (!ctx.text.sent(result)) throw Error('未确认')
       row.done.push(destination)
       ledger.save()
-      return { ok: true, receipts: [{ target: t, ids: ids(result) }] }
+      const messageIds = ids(result)
+      try {
+        record(plugin, entry, t, messageIds)
+      } catch {
+        ctx.logger.warn('播报已发出，来源记录无法保存到磁盘。')
+      }
+      return { ok: true, receipts: [{ target: t, ids: messageIds }] }
     } catch {
       ctx.logger.warn(plugin + ' 订阅投递未确认，等待来源重试')
       return fail()

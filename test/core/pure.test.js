@@ -250,16 +250,17 @@ test('wantsVoice：明确要语音才算', async () => {
     assert.equal(wantsVoice(t), false, t)
 })
 
-test('引用回复：<reply:编号> 挂到下一条气泡上，一轮最多一条，写坏的标签去掉', async () => {
+test('引用回复：<reply:编号> 挂到下一条气泡上，不同气泡各自保留引用，写坏的标签去掉', async () => {
   const { parseReply } = await import('../../src/chat/reply/index.ts')
   assert.deepEqual(parseReply('<reply:3>粮收到 省着花\n刷视频那摊我少刷两条').items, [
     { kind: 'text', value: '粮收到 省着花', replyTo: '3' },
     { kind: 'text', value: '刷视频那摊我少刷两条' },
   ])
-  assert.equal(
-    parseReply('哈哈\n<reply:2>你说的那个|||<reply:5>还有这个').items.filter((i) => i.replyTo)
-      .length,
-    1,
+  assert.deepEqual(
+    parseReply('哈哈\n<reply:2>你说的那个|||<reply:5>还有这个').items
+      .map((i) => i.replyTo)
+      .filter(Boolean),
+    ['2', '5'],
   )
   assert.equal(parseReply('<reply:1><sticker:开心>').items[0].replyTo, '1')
   assert.deepEqual(parseReply('<reply:x>坏标签').items, [{ kind: 'text', value: '坏标签' }])
