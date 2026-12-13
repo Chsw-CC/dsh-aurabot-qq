@@ -69,6 +69,7 @@ process.once('beforeExit', () => {
 async function hostArgs(bin) {
   const args = [bin, '--profile', 'web']
   if (!dev) return args
+  args.unshift('--import', new URL('./builtin-resolution.mjs', import.meta.url).href)
   const root = join(import.meta.dirname, '..')
   const client = join(root, 'dist', 'client.js')
   if (!existsSync(client)) {

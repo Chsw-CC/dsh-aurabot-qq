@@ -13,7 +13,7 @@ import {
 } from 'node:fs'
 import { join, dirname, extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { resolveBuiltinImports } from './builtin-imports.mjs'
+import { compiledManifest, resolveBuiltinImports } from './builtin-imports.mjs'
 import { changelogSection } from '../src/core/runtime/update.ts'
 import { bundleClient } from './bundle-client.mjs'
 import { bundleSdk } from './bundle-sdk.mjs'
@@ -72,12 +72,8 @@ function copyAssets(from, to) {
     if (!isDecl(entry) && !COPY_EXT.has(extname(entry).toLowerCase())) continue
     mkdirSync(dirname(dst), { recursive: true })
     if (entry === 'package.json') {
-      const pkg = JSON.parse(readFileSync(src, 'utf8'))
-      if (pkg.aurabot?.kind === 'adapter' && pkg.main?.endsWith('.ts')) {
-        pkg.main = pkg.main.replace(/\.ts$/, '.js')
-        writeFileSync(dst, JSON.stringify(pkg, null, 2) + '\n')
-        continue
-      }
+      writeFileSync(dst, compiledManifest(readFileSync(src, 'utf8')))
+      continue
     }
     copyFileSync(src, dst)
   }

@@ -1,3 +1,4 @@
+import { permits } from '../../../../src/core/config/permissions.ts'
 import { consumeTurnRequest } from '../../../../src/core/pipeline/turn-request.ts'
 import { canCollectSticker } from '../../../../src/chat/policy/rules/sticker.ts'
 import { chatSettingsScope } from '../context/settings.ts'
@@ -72,7 +73,8 @@ export function createIncomingMessages({
     if (!account || (account.selfId && self && account.selfId !== self)) return
     activity.selfId = self || activity.selfId
     const cfg = getConfig()
-    const admin = session.authority >= 4
+    if (!permits(cfg, session.authority ?? 1, 'chat')) return
+    const admin = session.authority === 5
     const senderAuthority = Number(session.authority) || 0
     const senderRole = admin ? 'owner' : senderAuthority >= 3 ? 'admin' : 'member'
     const msg = parseInbound(session, faces.nameOf)

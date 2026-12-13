@@ -15,6 +15,7 @@ import {
   writeArchived,
 } from './nav-order.ts'
 import { MoreApps } from './nav-more.ts'
+import { attachSidebarResize } from './nav-resize.ts'
 import { useNavOrdering } from './nav-drag.ts'
 import React, { useState, useEffect, useRef } from './ui/react.ts'
 import { useNavMenu } from './nav-menu.ts'
@@ -167,7 +168,7 @@ const NAV_GROUPS = [
     id: 'services',
     label: '服务插件',
     icon: 'M7 18.5a5 5 0 0 1-.5-10 6.5 6.5 0 0 1 12.4 1.6 4.3 4.3 0 0 1-1.2 8.4z',
-    tabs: ['browser', 'ext:ffmpeg', 'voice', 'imagegen', 'video', 'song', 'ext:asr', 'local'],
+    tabs: ['browser', 'ext:ffmpeg', 'voice', 'imagegen', 'video', 'song', 'ext:asr', 'ext:subscriptions', 'local'],
   },
   {
     id: 'platform',
@@ -311,6 +312,22 @@ function revealNavEntry(scroll: HTMLElement, active: HTMLElement, collapsed: boo
   else if (target.bottom > bounds.bottom)
     scroll.scrollTop += Math.ceil(target.bottom - bounds.bottom) + gap
   return true
+}
+
+function SidebarResize({ mobile }: { mobile: boolean }) {
+  const ref = useRef(null as HTMLDivElement | null)
+  React.useLayoutEffect(() => attachSidebarResize(ref.current!, mobile), [mobile])
+  return (
+    <div
+      ref={ref}
+      className="v2-nav-resize"
+      role="separator"
+      aria-label="调整侧边栏宽度"
+      aria-orientation="vertical"
+      tabIndex={0}
+      title="拖动调整宽度，双击恢复默认。也可使用左右方向键"
+    />
+  )
 }
 
 function NavBar({
@@ -595,7 +612,7 @@ function NavBar({
               )}
             </span>
           )}
-          <span className="v2-label">{label}</span>
+          <span className="v2-label v2-nav-name"><span>{label}</span></span>
           {id === 'archive' && archivedTotal > 0 && (
             <small className="v2-archive-count">{archivedTotal}</small>
           )}
@@ -841,10 +858,14 @@ function NavBar({
             }}
           >
             {contents}
+            <SidebarResize mobile />
           </dialog>
         </React.Fragment>
       ) : (
-        contents
+        <>
+          {contents}
+          {!collapsed && <SidebarResize mobile={false} />}
+        </>
       )}
       <span className="v2-sr" aria-live="polite">
         {sorting.announcement}

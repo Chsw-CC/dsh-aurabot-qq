@@ -3,6 +3,7 @@ import { importLegacyTables } from './migrations/sqlite.ts'
 import type { TargetType } from '../../types/core/target.ts'
 import { listMembership, type InboundAccess } from '../../chat/inbound/filter/global-access.ts'
 import { accountOwners, isOwnerOf, type Owner } from '../config/owners.ts'
+import { permits } from '../config/permissions.ts'
 
 export type SubjectKind = 'user' | TargetType
 export interface SubjectKey {
@@ -181,7 +182,8 @@ export function createIdentityDirectory(
     ].filter((r): r is IdentityRow => r?.level != null)
   }
   function owner(key: SubjectKey) {
-    return key.kind === 'user' && isOwnerOf(config(), key.id, key.platform, key.botId)
+    return key.kind === 'user' && (isOwnerOf(config(), key.id, key.platform, key.botId) ||
+      accountOwners(config(), key.platform, key.botId).some(row => row.userId === key.id))
   }
   function level(key: SubjectKey): number {
     if (!db || closed) return 0
@@ -338,6 +340,7 @@ export function createIdentityDirectory(
       return update(
         (change) => {
           const rank = authority(scope, actor)
+          if (rank >= 4 && !permits(config(), rank, 'grants')) throw Error('当前等级已关闭下级授权')
           const previous = levels(key)
           const boundRank = owner(key)
             ? (accountOwners(config(), key.platform, key.botId).find((row) => row.userId === key.id)

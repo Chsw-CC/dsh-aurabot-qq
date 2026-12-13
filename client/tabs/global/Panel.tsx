@@ -1,4 +1,5 @@
 import { VersionDialog } from '../../core/ui/VersionDialog.tsx'
+import { availableFeatures, features, normalizePermissions, rankNames } from '../../../src/core/config/permissions.ts'
 import { GITHUB_MIRRORS, proxyOptions } from '../../../src/core/config/github-mirrors.ts'
 import React from '../../core/ui/react.ts'
 import { Schema, schemaToField } from '../../../src/core/config/shape/schema.ts'
@@ -17,6 +18,21 @@ const prefixField = schemaToField(
     .default([{ prefix: '' }, { prefix: '/' }])
     .role('table'),
   'commandPrefixes',
+)
+
+const delegatedField = schemaToField(
+  Schema.array(
+    Schema.object({
+      platform: Schema.string().title('平台').required(),
+      botId: Schema.string().title('机器人实例 ID').required(),
+      userId: Schema.string().title('管理员 ID').required(),
+      directory: Schema.string().title('可读取的目录').required(),
+      send: Schema.boolean().default(false).title('允许私发本人'),
+    }),
+  )
+    .default([])
+    .role('table'),
+  'delegatedFiles',
 )
 
 function OwnersField({ draft, setDraft, go }) {
@@ -437,7 +453,11 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
               ariaLabel="镜像线路"
               value={draft.github.proxies}
               options={GITHUB_MIRRORS.map(({ id, label }) => ({ value: id, label }))}
-              onChange={(values) => setDraft(setPath(draft, 'github.proxies', proxyOptions({ proxies: values }).proxies))}
+              onChange={(values) =>
+                setDraft(
+                  setPath(draft, 'github.proxies', proxyOptions({ proxies: values }).proxies),
+                )
+              }
             />
           </Row>
         )}
@@ -471,6 +491,68 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
         >
           {f.sw('middlewareAfterCommand')}
         </Row>
+      </Card>
+      <Card
+        title="分级权限"
+        desc="仅主人控制台可编辑。各级独立保存，仍受插件开关、指令权限和会话范围限制。"
+      >
+        {rankNames.map((name, rank) => {
+          const label = rank + ' 级 · ' + name
+          const key = 'level' + rank
+          return (
+            <Row
+              key={key}
+              label={label}
+              hint={
+                [
+                  '黑名单固定禁止访问。',
+                  '默认可聊天、搜索和处理自己的附件。',
+                  '默认增加绘图。',
+                  '默认增加视频与翻唱。',
+                  '可授予 1～3 级。未授权目录和原件修改须主人逐次审批，不能使用完整终端。',
+                  '完整本机工具还需要网页和三项文件权限。保留控制台管理权。',
+                ][rank]
+              }
+            >
+              <MultiSelect
+                ariaLabel={label}
+                disabled={rank === 0 || !network?.canEditPermissions}
+                value={normalizePermissions(draft.permissions)[key]}
+                options={availableFeatures(rank).map((value) => ({
+                  value,
+                  label: features[value],
+                }))}
+                onChange={(values) =>
+                  setDraft(
+                    setPath(
+                      draft,
+                      'permissions',
+                      normalizePermissions({
+                        ...draft.permissions,
+                        [key]: values,
+                      }),
+                    ),
+                  )
+                }
+              />
+            </Row>
+          )
+        })}
+        {network && !network.canEditPermissions && (
+          <div className="ab-muted">当前控制台身份只可查看权限。</div>
+        )}
+        {network?.canEditPermissions && (
+          <Row
+            label="4 级受托目录"
+            hint="可选。仅对指定机器人和管理员生效。目录内可免审批导入副本，勾选后还可私发给本人。修改原件始终需要审批。"
+          >
+            <SchemaField
+              field={delegatedField}
+              value={draft.delegatedFiles ?? []}
+              onChange={(rows) => setDraft(setPath(draft, 'delegatedFiles', rows))}
+            />
+          </Row>
+        )}
       </Card>
       <Card title="主人授权">
         <Row label="主人私聊的权限" hint="仅作用于主人私聊。群聊权限在「聊天」中配置。">
@@ -515,7 +597,7 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
         </Row>
         <Row
           label="在聊天里批准"
-          hint="回复「确认」批准这一次、回复「取消」拒绝；超时按不批。只认你的私聊回复，DSH 也能同时点。"
+          hint="Harness 请求可回复「确认」或「取消」。4 级文件申请仅接受主人私聊，批准时按提示填写操作码和完整路径。超时拒绝。"
         >
           {f.sw('approvalViaChat')}
         </Row>

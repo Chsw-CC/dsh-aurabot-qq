@@ -151,9 +151,13 @@ export function createTurnSubmission({
     }
     const imageReview =
       turnToken && !opts.suppressDelivery && content.some((block) => block.type === 'image')
-        ? prepareImages?.(content)
+        ? await prepareImages?.(content)
         : null
-    if (imageReview) content = imageReview.blocks
+    if (imageReview) {
+      checkTurn(chat.chatId, turnToken)
+      opts.assertAuthorized?.()
+      content = imageReview.blocks
+    }
     if (hooks?.prompt) {
       try {
         if (!opts.steer) hooks.clearTurnReminders?.(chat.chatId)
@@ -242,7 +246,7 @@ export function createTurnSubmission({
       return true
     })
     const classify =
-      imageReview?.count &&
+      imageReview?.needsReview &&
       origins.some((index) => index >= 0) &&
       content.filter((block) => block.type === 'image').length === imageReview.count
     if (classify) turnNotes.push(classifyImages)

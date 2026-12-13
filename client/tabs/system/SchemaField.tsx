@@ -1,3 +1,4 @@
+import { LinkInput } from '../../core/ui/LinkInput.tsx'
 import { PasswordInput } from '../../core/ui/PasswordInput.tsx'
 import { SchemaPath, PickerScope } from './SchemaPath.tsx'
 import { post } from '../../core/api/api.ts'
@@ -602,30 +603,16 @@ function FieldInput({ field, value, onChange, saved, accounts, siblings }: Props
         }
       />
     )
-  }
-  if (field.role === 'link' && field.type !== 'password') {
-    let href = ''
-    try {
-      const url = new URL(String(value || ''))
-      if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password)
-        href = url.href
-    } catch {}
-    return (
-      <div className="ab-link-field">
-        {input}
-        {href && (
-          <a
-            href={href}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={'访问' + label}
-            title="访问链接"
-          >
-            ↗
-          </a>
-        )}
-      </div>
-    )
+    if (
+      (field.type === 'text' || field.type === 'string' || field.role === 'link') &&
+      !['color', 'date', 'time', 'datetime', 'secret'].includes(field.role)
+    ) {
+      return (
+        <LinkInput value={value} label={label}>
+          {input}
+        </LinkInput>
+      )
+    }
   }
   return input
 }

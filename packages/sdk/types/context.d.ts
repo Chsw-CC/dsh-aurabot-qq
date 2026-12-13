@@ -77,17 +77,37 @@ export declare function defineTool<T>(spec: {
   run(args: T): unknown
 }): ToolSpec
 
+export interface SubscriptionFeature {
+  id: string
+  identity?: string
+  name: string
+  description?: string
+}
+export interface SubscriptionSubject extends SubscriptionFeature {
+  origins: Array<Target & { selfId: string; binding?: string }>
+}
+export interface SubscriptionSource {
+  name: string
+  emptyHint?: string
+  features:
+    | SubscriptionFeature[]
+    | ((id?: string) => SubscriptionSubject[] | Promise<SubscriptionSubject[]>)
+  origins?(): Promise<Array<Target & { selfId: string }>> | Array<Target & { selfId: string }>
+}
 export interface SubscriptionNotice {
   key: string
-  source: Target
+  feature: string
+  source?: Target & { selfId: string }
   content: ElementSource
   expiresAt?: number
 }
 export interface SubscriptionDelivery {
   ok: boolean
-  receipts: { target: Target; ids: string[] }[]
+  receipts: { target: Target & { selfId: string }; ids: string[] }[]
 }
 export interface SubscriptionDispatcher {
+  register(plugin: string, source: SubscriptionSource): () => void
+  configured(plugin: string, feature: string): boolean | undefined
   publish(
     plugin: string,
     notice: SubscriptionNotice,
@@ -179,7 +199,11 @@ interface AuraContext {
 
   readonly logger: Logger & ((name: string) => import('./platform.js').RuntimeLogger)
 
-  readonly subscriptions?: { publish(notice: SubscriptionNotice): Promise<SubscriptionDelivery> }
+  readonly subscriptions?: {
+    register(source: SubscriptionSource): void
+    configured(feature: string): boolean | undefined
+    publish(notice: SubscriptionNotice): Promise<SubscriptionDelivery>
+  }
   readonly scheduler: Scheduler
   setInterval(fn: () => unknown, ms: number, label?: string): () => void
   setTimeout(fn: () => unknown, ms: number): () => void
@@ -519,4 +543,5 @@ export interface PluginModule<C = any> {
   apply(ctx: Ctx, config: C): unknown
 }
 
-export type Dependencies = readonly string[] | Record<string, { required: boolean } | readonly string[]>
+export type Dependencies =
+  readonly string[] | Record<string, { required: boolean } | readonly string[]>

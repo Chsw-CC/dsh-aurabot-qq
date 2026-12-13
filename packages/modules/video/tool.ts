@@ -1,4 +1,5 @@
 import { isSandboxAccount } from '../../../src/core/config/owners.ts'
+import { permits } from '../../../src/core/config/permissions.ts'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
 import type { SessionLike } from '../../../src/types/core/session.ts'
 import type { Target } from '../../../src/types/core/target.ts'
@@ -97,12 +98,12 @@ export function registerVideoTool(
         (actors.length &&
           actors.every(
             (id) =>
-              ctx.services.get('identity-directory')?.level({
+              permits(ctx.root.config, ctx.services.get('identity-directory')?.level({
                 kind: 'user',
                 id: id,
                 platform: target.platform,
                 botId: target.botId,
-              }) >= 4,
+              }), 'media'),
           )) ||
         Boolean(delegated?.('video'))
       if (!allowed() || bot.status !== 'online') return []

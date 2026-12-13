@@ -53,7 +53,7 @@ export function VersionDialog({
         if (!busy) onClose()
       }}
       style={{
-        width: 'min(440px,92vw)',
+        width: 'min(480px,94vw)',
         boxSizing: 'border-box',
         overflowWrap: 'anywhere',
         maxHeight: '90dvh',
@@ -65,39 +65,42 @@ export function VersionDialog({
       }}
     >
       <h3 style={{ marginTop: 0 }}>{name} · 选择版本</h3>
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(2,minmax(0,1fr))',
-          gap: 14,
-          alignItems: 'center',
-        }}
-      >
+      <div className="ab-version-pair">
         <div>
-          当前版本<div style={{ overflowWrap: 'anywhere', marginTop: 8 }}>{current}</div>
+          当前版本
+          <div className="ab-version-value" title={current}>
+            {current || '未安装'}
+          </div>
         </div>
         <label>
           目标版本
-          <select
-            value={target}
-            className="ab-select"
-            style={{
-              display: 'block',
-              marginTop: 6,
-              width: '100%',
-              font: 'inherit',
-              padding: 6,
-              boxSizing: 'border-box',
-            }}
-            disabled={busy || !versions.length}
-            onChange={(e) => select(e.target.value)}
-          >
-            {versions.map((v) => (
-              <option key={v} value={v}>
-                {v}
-              </option>
-            ))}
-          </select>
+          <span className="ab-version-target">
+            <select
+              aria-label="目标版本"
+              title={target}
+              value={target}
+              className="ab-select ab-version-value"
+              disabled={busy || !versions.length}
+              onChange={(e) => select(e.target.value)}
+            >
+              {!versions.length && <option value="">{warning ? '暂无可选版本' : '读取中…'}</option>}
+              {versions.map((v) => (
+                <option key={v} value={v}>
+                  {v}
+                </option>
+              ))}
+            </select>
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16">
+              <path
+                d="M4 6l4 4 4-4"
+                stroke="currentColor"
+                fill="none"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </span>
         </label>
       </div>
       {capabilities && <p>市场列出的用途与权限 · {capabilities}</p>}

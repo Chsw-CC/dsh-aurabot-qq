@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { permits } from '../../../src/core/config/permissions.ts'
 import { resolve as probePath } from 'node:path'
 import { ROOT } from '../../../src/core/support/util/root.ts'
 import { canDelegate } from '../../../src/chat/policy/rules/delegation.ts'
@@ -164,7 +165,7 @@ export function apply(ctx) {
       const input = parseSingRequest(args)
       if (input.error || !input.song) return session.send(input.error || '请输入歌名')
       const permitted = () =>
-        !settings().ownerOnly ||
+        permits(ctx.root.config, session.authority,'media') && (!settings().ownerOnly ||
         (session.authority >= 4 &&
           ctx.services
             .get('identity-directory')
@@ -174,7 +175,7 @@ export function apply(ctx) {
               platform: session.bot.platform,
               botId: session.bot.id,
             }) >= 4) ||
-        canDelegate(ctx.root.config, session, 'sing')
+        canDelegate(ctx.root.config, session, 'sing'))
       const result = request(input, session.target, permitted, session.userId)
       return session.send(result.message)
     })

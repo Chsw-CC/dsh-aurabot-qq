@@ -1,4 +1,7 @@
 import { isPrivateRoom, isSharedRoom } from '../../../../src/core/bot/room.ts'
+import { isOwnerRoom } from '../../../../src/core/config/owners.ts'
+import { permits } from '../../../../src/core/config/permissions.ts'
+import { externalMedia } from './outbound.ts'
 
 import {
   cleanOutboundText,
@@ -178,6 +181,9 @@ export function createDeliver(deps: DeliverDeps) {
     if (isDisposed()) return
     const cfg = getConfig()
     const rawReply = String(opts.rawReply ?? text ?? '')
+    // Model markup must never bypass the file tool's recipient checks.
+    const allowLocal = !opts.modelReply || (isOwnerRoom(cfg, chatId) &&
+      cfg.ownerLevel === 'full' && permits(cfg, 5, 'localSend'))
     const token = opts.replyToken
     const endScene =
       opts.modelReply &&
@@ -451,6 +457,7 @@ export function createDeliver(deps: DeliverDeps) {
             replyId,
             userId,
             opts.sourceUserId || opts.autoReply?.uid,
+            allowLocal,
           )
           const words = it.value
             .filter((el) => el.type === 'text')
@@ -475,13 +482,14 @@ export function createDeliver(deps: DeliverDeps) {
         } else if (it.kind === 'sticker') await sendSticker(chatId, it.value, replyId, userId)
         else if (it.kind === 'file') {
           try {
+            if (!allowLocal && !externalMedia(it.value)) throw Error('本机附件请通过授权文件工具发送')
             await sendFile(chatId, it.value, it.name)
           } catch (error) {
             failures.push(error.message)
             log.warn(`附件未发送（file）：${error.message}`)
           }
         } else if (it.kind === 'image') {
-          if (localImageBlocked(chatId, it.value))
+          if ((!allowLocal && !externalMedia(it.value)) || localImageBlocked(chatId, it.value))
             log.warn(`${chatId}：回复里的本机图片不在允许的目录里，没发`)
           else await sendImage(chatId, it.value, replyId, userId)
         }
