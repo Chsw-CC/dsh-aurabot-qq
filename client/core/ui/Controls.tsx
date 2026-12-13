@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import React, { useState, useEffect, useRef } from './react.ts'
 import { CSS } from './base-styles.ts'
 import { get } from '../api/api.ts'
+import type { SecretField } from '../api/secret.ts'
 import { editJsonDialog } from './dialog.ts'
 import { getPath, pct, setPath } from './format.ts'
 import { settingsEqual } from './settings-equal.ts'
@@ -834,6 +835,7 @@ export function ResetValue({
   dirty = false,
   onUndo = undefined,
   value = undefined,
+  secret = undefined,
   onEditJson = undefined,
 }: {
   label: string
@@ -844,6 +846,7 @@ export function ResetValue({
   dirty?: boolean
   onUndo?: () => void
   value?: unknown
+  secret?: SecretField
   onEditJson?: (next: unknown) => void
 }) {
   const [open, setOpen] = useState(false)
@@ -876,7 +879,7 @@ export function ResetValue({
     cancelClose()
     setOpen(false)
     if (!onEditJson) return
-    const res = await editJsonDialog(label, value)
+    const res = await editJsonDialog(label, value, secret)
     if (res?.ok) onEditJson(res.value)
   }
 
@@ -932,7 +935,7 @@ export function ResetValue({
               onClick={handleEditJson}
             >
               <FieldMenuIcon kind="json" />
-              <span>编辑 JSON</span>
+              <span>编辑 JSON{secret ? '（明文）' : ''}</span>
             </button>
             <button
               type="button"
@@ -1009,6 +1012,11 @@ export function BoundField({ path, draft, setDraft, children }) {
     <ResetValue
       label={path}
       value={currentValue}
+      secret={
+        typeof getPath(draft, path + 'Set') === 'boolean'
+          ? { source: { path }, saved: getPath(draft, path + 'Set') }
+          : undefined
+      }
       onEditJson={(next) => setDraft(setPath(draft, path, next))}
       onUndo={hasBaseline ? undo : undefined}
       dirty={isDirty}

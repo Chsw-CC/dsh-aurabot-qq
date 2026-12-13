@@ -1264,6 +1264,7 @@ function ExtPage({
     <SchemaField
       moduleId={m.id}
       instanceId={instance}
+      botScope={activeBot?.key}
       siblings={effectiveDraftSettings}
       field={installedField(m.id, s)}
       accounts={st.connections}

@@ -52,6 +52,7 @@ interface Props {
   onChange: (value: unknown) => void
   moduleId?: string
   instanceId?: string
+  botScope?: string
   stepKey?: string | number | null
   saved?: boolean
   savedValue?: unknown
@@ -88,6 +89,7 @@ export function SchemaField({
   accounts = [],
   moduleId,
   instanceId,
+  botScope,
   stepKey,
   siblings,
   modifiedOverride = undefined,
@@ -97,6 +99,12 @@ export function SchemaField({
   const scope = moduleId
     ? { id: moduleId, instance: instanceId, trail: [field.key] }
     : parent && { ...parent, trail: [...parent.trail, stepKey === undefined ? field.key : stepKey] }
+  const secretSource =
+    field.type === 'password' || field.key === 'video.custom.headers'
+      ? scope
+        ? { module: scope.id, instance: scope.instance, key: field.key, botScope }
+        : { path: field.key }
+      : undefined
   const reset = () => (onReset ? onReset() : onChange(saved ? null : initial(field)))
   const hasSavedBaseline = savedValue !== undefined || onUndo !== undefined
   const defaultVal = field.default ?? initial(field)
@@ -110,6 +118,7 @@ export function SchemaField({
       disabled={field.disabled}
       label={field.label || field.key}
       value={value}
+      secret={secretSource && { source: secretSource, saved }}
       onEditJson={(next) => onChange(next)}
       onUndo={undo}
       dirty={isDirty}
@@ -121,6 +130,7 @@ export function SchemaField({
       }
     >
       <FieldInput
+        secretSource={secretSource}
         siblings={siblings}
         field={field}
         value={value}
@@ -227,7 +237,15 @@ function DynamicSelect({
   )
 }
 
-function FieldInput({ field, value, onChange, saved, accounts, siblings }: Props) {
+function FieldInput({
+  field,
+  value,
+  onChange,
+  saved,
+  accounts,
+  siblings,
+  secretSource,
+}: Props & { secretSource?: object }) {
   const scope = React.useContext(PickerScope)
   const label = field.label || field.key
   let input
@@ -247,14 +265,11 @@ function FieldInput({ field, value, onChange, saved, accounts, siblings }: Props
       />
     )
   }
-  if (field.type === 'password' || field.key === 'video.custom.headers') {
-    const source = scope
-      ? { module: scope.id, instance: scope.instance, key: field.key }
-      : { path: field.key }
+  if (secretSource) {
     const composite = field.fields || field.item
     return (
       <PasswordInput
-        source={source}
+        source={secretSource}
         saved={saved}
         value={value}
         onValue={onChange}
