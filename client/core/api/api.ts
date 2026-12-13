@@ -88,23 +88,33 @@ const panelGet = (p, opts) => {
   const timer = setTimeout(() => ctl.abort(), timeout)
   return fetch(API + p, { cache: 'no-store', signal: ctl.signal })
     .then(async (r) => {
+      if (r.status === 401 || r.status === 403)
+        return done({ ok: false, code: 'AUTH', message: '权限受限，当前身份没有打开面板的权限' })
+      if (r.status === 404)
+        return done({
+          ok: false,
+          code: 'CONNECT',
+          message: API + p + ' 返回 HTTP 404。请确认 AuraBot 已启用，刚安装或更新后请重启 Harness。',
+        })
       const data = await r.json().catch(() => null)
-      if (!data)
-        return done({ ok: false, code: 'CONNECT', message: '暂时连不上插件：响应不是合法 JSON' })
-      if (r.status === 503 && data.code === 'BOOTSTRAPPING')
+      if (r.status === 503 && data?.code === 'BOOTSTRAPPING')
         return done({
           ok: false,
           code: 'BOOTSTRAPPING',
           bootId: data.bootId,
           message: '插件正在启动',
         })
-      if (r.status === 401 || r.status === 403)
-        return done({ ok: false, code: 'AUTH', message: '权限受限：当前身份没有打开面板的权限' })
       if (!r.ok)
         return done({
           ok: false,
           code: 'CONNECT',
-          message: '暂时连不上插件（HTTP ' + r.status + '）',
+          message: API + p + ' 返回 HTTP ' + r.status + '，请检查 Harness 的插件启动日志。',
+        })
+      if (!data || typeof data !== 'object' || Array.isArray(data))
+        return done({
+          ok: false,
+          code: 'CONNECT',
+          message: API + p + ' 未返回预期的 JSON 数据，请检查插件是否已启动。',
         })
       return done(data)
     })
@@ -118,7 +128,7 @@ const panelGet = (p, opts) => {
       return done({
         ok: false,
         code: 'CONNECT',
-        message: '暂时连不上插件：' + (e && e.message ? e.message : e),
+        message: '无法访问 ' + API + p + '（' + (e?.message || e) + '），请检查 Harness 连接。',
       })
     })
 }

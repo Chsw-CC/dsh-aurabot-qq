@@ -615,14 +615,12 @@ function AurabotPage() {
       const [sr, cr] = await Promise.all([reload(), loadConfigDraft()])
       if (stopped) return
       if (!sr || sr.ok === false || !cr || cr.ok === false) {
-        const msg =
-          !sr || sr.ok === false
-            ? (sr && sr.message) || '读不到插件状态'
-            : (cr && cr.message) || '读不到插件配置'
+        const failed = !sr || sr.ok === false ? sr : cr
         setBootErr({
-          code: !sr || sr.ok === false ? 'STATE' : 'CONFIG',
-          message: msg,
+          code: failed?.code || (!sr || sr.ok === false ? 'STATE' : 'CONFIG'),
+          message: failed?.message,
         })
+        if (failed?.code === 'AUTH') return
         timer = setTimeout(attempt, delay)
         delay = Math.min(delay * 2, 4000)
         return
@@ -1117,10 +1115,10 @@ function AurabotPage() {
     const hintMap = {
       TIMEOUT: '连接插件用时较长，正在重新读取。',
       BOOTSTRAPPING: '插件正在启动：核心还没就绪，会自动重试。',
-      CONNECT: '暂时连不上插件：接口还没就绪或网络中断。',
+      CONNECT: bootErr?.message || '暂时连不上插件，请检查 Harness 连接。',
       AUTH: '权限受限：当前身份没有打开 Aurabot 面板的权限。',
-      STATE: '暂时读不到插件状态。',
-      CONFIG: '暂时读不到插件配置。',
+      STATE: bootErr?.message || '暂时读不到插件状态。',
+      CONFIG: bootErr?.message || '暂时读不到插件配置。',
     }
     const hint = bootErr ? hintMap[bootErr.code] || bootErr.message || '暂时连不上插件' : ''
     const canRetry = Boolean(bootErr && bootErr.code !== 'AUTH' && retryRef.current)

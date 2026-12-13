@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { createFakeDsh } from '../test/helpers/fake-dsh.js'
+import { resolveHarnessRuntime } from './resolve-harness.mjs'
+
+const input = process.argv[2]
+assert.ok(input, '请提供 github: 仓库地址或本地 .tgz 安装包')
+const spec = input.startsWith('github:') ? input : resolve(input)
+const expected = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+const runtime = await resolveHarnessRuntime()
+const harness = createRequire(runtime.bin)
+const load = (name) => import(pathToFileURL(harness.resolve('@deepseek-ai/' + name)))
+const home = mkdtempSync(join(tmpdir(), 'aurabot-install-'))
+const dir = join(home, 'profiles', 'desktop')
+process.env.DSH_HOME = home
+process.env.AURABOT_DATA_DIR = join(home, 'plugins-data', 'aurabot')
+delete process.env.AURABOT_DEV
+
+async function install() {
+  const { Context } = await load('cordis')
+  const { PluginManager } = await load('dsh-plugin-manager')
+  const ctx = new Context()
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'aurabot-verify', private: true }))
+  writeFileSync(join(dir, 'pnpm-workspace.yaml'), 'allowBuilds:\n  onnxruntime-node: false\n  protobufjs: false\n')
+  ctx.provide('loader', {})
+  ctx.provide('profileContext', {
+    name: 'desktop',
+    dir,
+    cwd: dir,
+    home,
+    patchPath: join(dir, 'cordis.patch.yml'),
+    installAnchor: harness.resolve('@deepseek-ai/dsh/package.json'),
+    startedBundles: [],
+    overlays: [],
+    overlayPaths: [],
+  })
+  const fiber = ctx.plugin(PluginManager, {
+    registry: 'https://registry.npmjs.org',
+    fallbackRegistries: [],
+    githubConnectionTimeoutMs: 30000,
+  })
+  try {
+    await fiber
+    const result = await ctx.get('pluginManager').installBundle(spec)
+    assert.ok(['applied', 'restart-required'].includes(result.application),
+      JSON.stringify(result.error) + ' ' + (result.packageResult?.output || '').slice(-1200))
+    assert.equal(result.bundle, expected.name)
+    assert.equal(result.version, expected.version)
+    console.log('Harness', runtime.version, spec, result.version, result.application)
+  } finally {
+    await fiber.dispose()
+  }
+}
+
+async function activate() {
+  const profile = createRequire(join(dir, 'package.json'))
+  const entry = profile.resolve(expected.name)
+  const installed = createRequire(entry)
+  assert.equal(installed('cordis/package.json').version, expected.dependencies.cordis)
+  assert.ok(existsSync(profile.resolve(expected.name + '/client')))
+  const host = await import(pathToFileURL(entry))
+  const fake = createFakeDsh({ brain: async () => assert.fail('启动检查不应调用模型') })
+  try {
+    const app = host.apply(fake.ctx)
+    await app.ready
+    const rows = app.modules.status()
+    assert.deepEqual(rows.filter((m) => m.error).map((m) => [m.id, m.error]), [])
+    for (const id of ['voice', 'database-sqlite', 'database', 'memory'])
+      assert.equal(rows.find((m) => m.id === id)?.running, 'builtin', id)
+    for (const path of ['/panel/bootstrap', '/panel/state', '/panel/config']) {
+      const response = await fake.call(path)
+      assert.equal(response.status, 200, path)
+      const data = response.json()
+      assert.equal(data.ok, true, path)
+      if (path === '/panel/bootstrap') assert.equal(data.version, expected.version)
+      console.log(path, response.status)
+    }
+    console.log(rows.length, '个模块，启动错误 0')
+  } finally {
+    await fake.dispose()
+  }
+}
+
+try {
+  await install()
+  await activate()
+} finally {
+  rmSync(home, { recursive: true, force: true, maxRetries: 3 })
+}

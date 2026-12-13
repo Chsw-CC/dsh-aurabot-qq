@@ -36,10 +36,15 @@ export async function startDatabase(
   const { Context } = Cordis as unknown as {
     Context: new () => {
       plugin(plugin: unknown, config?: object): Fiber
+      baseUrl: string
+      logger: unknown
+      provide(name: string, value: unknown): unknown
       database: Database
     }
   }
   const context = new Context()
+  context.baseUrl = import.meta.url
+  context.provide('logger', context.logger)
   let activeDriver: Adapter
   class Adapter extends SQLiteDriver {
     private pendingProfiles: Parameters<IdentityDirectory['publish']>[0] | null = null
