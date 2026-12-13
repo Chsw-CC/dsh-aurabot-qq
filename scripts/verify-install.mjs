@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -64,8 +65,22 @@ async function activate() {
   assert.equal(installed('cordis/package.json').version, expected.dependencies.cordis)
   assert.ok(existsSync(profile.resolve(expected.name + '/client')))
   const host = await import(pathToFileURL(entry))
+  const { Context } = await load('cordis')
+  const { WebServer } = await load('dsh-host-webserver')
+  const ctx = new Context()
+  const authorization = 'Bearer ' + randomUUID()
+  ctx.on('webserver/authorize', (request) => {
+    if (request.socket?.remoteAddress !== '127.0.0.1' || request.method !== 'GET'
+      || !request.url.pathname.startsWith('/aurabot/api/panel/')) return { kind: 'deny', status: 403 }
+    if (request.headers.authorization !== authorization) return { kind: 'deny', status: 401 }
+    return { kind: 'allow', peer: { signal: request.signal } }
+  })
+  const server = ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 })
   const fake = createFakeDsh({ brain: async () => assert.fail('启动检查不应调用模型') })
   try {
+    await server
+    fake.ctx.webServer = ctx.get('webServer')
+    const origin = fake.ctx.webServer.getOrigin()
     const app = host.apply(fake.ctx)
     await app.ready
     const rows = app.modules.status()
@@ -73,16 +88,24 @@ async function activate() {
     for (const id of ['voice', 'database-sqlite', 'database', 'memory'])
       assert.equal(rows.find((m) => m.id === id)?.running, 'builtin', id)
     for (const path of ['/panel/bootstrap', '/panel/state', '/panel/config']) {
-      const response = await fake.call(path)
+      const response = await fetch(origin + '/aurabot/api' + path, {
+        headers: { authorization },
+        signal: AbortSignal.timeout(8000),
+        redirect: 'error',
+      })
       assert.equal(response.status, 200, path)
-      const data = response.json()
+      const data = await response.json()
       assert.equal(data.ok, true, path)
       if (path === '/panel/bootstrap') assert.equal(data.version, expected.version)
       console.log(path, response.status)
     }
     console.log(rows.length, '个模块，启动错误 0')
   } finally {
-    await fake.dispose()
+    try {
+      await fake.dispose()
+    } finally {
+      await server.dispose()
+    }
   }
 }
 
