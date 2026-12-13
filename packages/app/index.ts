@@ -71,6 +71,7 @@ import { createLocal } from '../../src/local/index.ts'
 import { createSendEvents } from '../../src/core/bot/send-events.ts'
 import { roomOf } from '../../src/core/bot/room.ts'
 import { listHostModels } from '../../src/core/llm/catalog.ts'
+import { credentialFailure, resetModelAvailability } from '../../src/core/llm/availability.ts'
 import { defaultModel, type AskModelOptions } from '../../src/core/llm/index.ts'
 import { sandboxAdapterId } from '../../src/core/bot/sandbox.ts'
 import { acceptsInbound } from '../../src/chat/inbound/filter/global-access.ts'
@@ -456,15 +457,27 @@ function startAuraBot(ctx) {
     const catalog = mods?.services.get('llm')?.config?.model
     const out = catalog ? await catalog.list() : await listHostModels(ctx)
     if (current.signal.aborted) return []
-    if (out.length) modelCache = out
+    modelCache = out
     return out
   }
 
   let modelCache = null
   onRunning(() => {
-    const timer = setTimeout(() => void listModels().catch(() => {}), 3000)
+    const refresh = () => void listModels().catch(() => {})
+    let timer = setTimeout(refresh, 3000)
     timer.unref?.()
-    return () => clearTimeout(timer)
+    const invalidate = () => {
+      resetModelAvailability(ctx)
+      clearTimeout(timer)
+      timer = setTimeout(refresh, 250)
+      timer.unref?.()
+    }
+    const events = ['llm/adapters-updated', 'llm/models-updated', 'credentials/reference-updated', 'credentials/record-updated']
+    const off = events.map((name) => ctx.on(name, invalidate))
+    return () => {
+      clearTimeout(timer)
+      for (const dispose of off) dispose?.()
+    }
   })
 
   const use = (id) => mods?.use(id) || null
@@ -545,6 +558,7 @@ function startAuraBot(ctx) {
         (id) => hub.chatOfSession(id),
         (id) => ctx.sessions?.get(id)?.header?.parentSession,
         contextUsage.observe,
+        (provider, error) => credentialFailure(ctx, provider, error),
       ),
     ),
   )
@@ -939,6 +953,7 @@ function startAuraBot(ctx) {
     hub.dispose()
     bridge.refresh()
     modelCache = null
+    resetModelAvailability(ctx)
     modsReady = true
     return Promise.allSettled([released, adapterRegistry.stopAll(), autotelicAudit.dispose()])
   }
@@ -1316,7 +1331,7 @@ function startAuraBot(ctx) {
     pipeline,
   })
   registerBridgeRoutes({ http, getConfig, bridge })
-  registerModelRoutes({ http, listModels, generate, getConfig })
+  registerModelRoutes({ http, listModels, generate, getConfig, ctx })
   const { avatarInfo } = registerAvatarRoutes({ http, ROOT, log })
 
   const booted = startRuntime()

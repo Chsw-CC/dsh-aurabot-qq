@@ -1,4 +1,5 @@
 import { frameworkVersions } from '../../../../src/core/runtime/releases.ts'
+import { isHostOwner } from '../../../../src/core/runtime/host-owner.ts'
 import { downloadVerified } from './v1-rollback.ts'
 import { createHash } from 'node:crypto'
 import {
@@ -179,7 +180,7 @@ export function registerV1Migration({
   let running = false
   let rollback: { phase: string; busy: boolean; startedAt: number; restart?: boolean } | null = null
   const versionBusy = () => changingV2 || !!(rollback?.busy || rollback?.restart)
-  const owner = (req) => ctx?.get?.('connection')?.admit?.(req)?.peer?.principal?.kind === 'owner'
+  const owner = (req) => isHostOwner(ctx, req)
   function startRollback() {
     if (dataBusy()) throw Error('请先完成或取消数据重置或历史回滚。')
     if (hub.busy()) throw Error('请等待机器人空闲后再回退。')

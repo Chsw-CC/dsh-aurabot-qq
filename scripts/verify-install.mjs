@@ -70,17 +70,28 @@ async function activate() {
   const { WebServer } = await load('dsh-host-webserver')
   const ctx = new Context()
   const authorization = 'Bearer ' + randomUUID()
+  let webAuthorized = false
   ctx.on('webserver/authorize', (request) => {
     if (request.socket?.remoteAddress !== '127.0.0.1' || request.method !== 'GET'
-      || !request.url.pathname.startsWith('/aurabot/api/panel/')) return { kind: 'deny', status: 403 }
+      || !(request.url.pathname.startsWith('/aurabot/api/panel/') || request.url.pathname === '/aurabot/api/models'))
+      return { kind: 'deny', status: 403 }
     if (request.headers.authorization !== authorization) return { kind: 'deny', status: 401 }
-    return { kind: 'allow', peer: { signal: request.signal } }
+    webAuthorized = true
+    return { kind: 'allow', peer: { signal: request.signal, principal: { kind: 'owner' } } }
   })
   const server = ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 })
   const fake = createFakeDsh({ brain: async () => assert.fail('启动检查不应调用模型') })
   try {
     await server
     fake.ctx.webServer = ctx.get('webServer')
+    fake.ctx.provide('connection', {
+      admit(request) {
+        if (webAuthorized || request.headers.authorization !== authorization) return { rejection: 401 }
+        return { peer: { principal: { kind: 'owner' } } }
+      },
+    })
+    const listModels = fake.ctx.llm.listModels
+    fake.ctx.llm.listModels = async () => []
     const origin = fake.ctx.webServer.getOrigin()
     const app = host.apply(fake.ctx)
     await app.ready
@@ -88,7 +99,7 @@ async function activate() {
     assert.deepEqual(rows.filter((m) => m.error).map((m) => [m.id, m.error]), [])
     for (const id of ['voice', 'database-sqlite', 'database', 'memory'])
       assert.equal(rows.find((m) => m.id === id)?.running, 'builtin', id)
-    for (const path of ['/panel/bootstrap', '/panel/state', '/panel/config']) {
+    for (const path of ['/panel/bootstrap', '/panel/state', '/panel/config', '/panel/console-addresses', '/models', '/models?refresh=1']) {
       const response = await fetch(origin + '/aurabot/api' + path, {
         headers: { authorization },
         signal: AbortSignal.timeout(8000),
@@ -96,8 +107,18 @@ async function activate() {
       })
       assert.equal(response.status, 200, path)
       const data = await response.json()
-      assert.equal(data.ok, true, path)
+      if (path === '/panel/console-addresses') assert.equal(data.canEditPermissions, true, path)
+      else assert.equal(data.ok, true, path)
       if (path === '/panel/bootstrap') assert.equal(data.version, expected.version)
+      if (path === '/models') {
+        assert.deepEqual(data.list, [])
+        assert.match(data.issue, /暂无可用模型/)
+        fake.ctx.llm.listModels = listModels
+      }
+      if (path === '/models?refresh=1') {
+        assert.ok(data.list.length)
+        assert.equal(data.issue, undefined)
+      }
       console.log(path, response.status)
     }
     console.log(rows.length, '个模块，启动错误 0')
