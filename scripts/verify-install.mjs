@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -63,8 +63,9 @@ async function activate() {
   const entry = profile.resolve(expected.name)
   const installed = createRequire(entry)
   assert.equal(installed('cordis/package.json').version, expected.dependencies.cordis)
-  assert.ok(existsSync(profile.resolve(expected.name + '/client')))
   const host = await import(pathToFileURL(entry))
+  const client = profile.resolve(expected.name + '/client')
+  assert.match(readFileSync(client, 'utf8'), /window\.__ModuleLoader__\.load\(/)
   const { Context } = await load('cordis')
   const { WebServer } = await load('dsh-host-webserver')
   const ctx = new Context()

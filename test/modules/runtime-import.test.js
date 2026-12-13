@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { resolveBuiltinImports } from '../../scripts/builtin-imports.mjs'
@@ -16,12 +16,21 @@ test('开发编译和发行构建都将适配器入口指向 JavaScript', () => 
   assert.deepEqual(JSON.parse(code), { ...manifest, main: './src/plugin.js' })
 })
 
+test('内置插件从源码或构建目录加载时，aurabot 都解析到同一份公共接口', () => {
+  for (const ext of ['ts', 'js']) {
+    const code = resolveBuiltinImports(
+      'root',
+      'root/packages/modules/example/index.' + ext,
+      "import { h } from 'aurabot'",
+    )
+    assert.equal(code, 'import { h } from "../../../src/core/module/public-api.' + ext + '"')
+  }
+})
+
 test('AuraBot startup imports only the Cordis 4 runtime', (t) => {
   const home = mkdtempSync(join(tmpdir(), 'aurabot-startup-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))
-  const entries = ['./dev.mjs']
-  if (existsSync('lib/packages/app/index.js')) entries.push('./index.mjs')
-  for (const entry of entries) {
+  for (const entry of ['./dev.mjs', './index.mjs']) {
     const script = `
       import { registerHooks } from 'node:module'
       import { readFileSync } from 'node:fs'

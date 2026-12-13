@@ -10,11 +10,12 @@ export function compiledManifest(code) {
 
 export function resolveBuiltinImports(lib, file, code) {
   if (basename(file) === 'package.json') return compiledManifest(code)
-  if (!file.endsWith('.js') || !code.includes('aurabot')) return code
+  if (!/\.[jt]s$/.test(file) || !code.includes('aurabot')) return code
   const local = relative(lib, file).replaceAll('\\', '/')
   if (!local.startsWith('packages/modules/')) return code
   const program = parse(code, { sourceType: 'module', ecmaVersion: 'latest' })
-  const target = relative(dirname(file), join(lib, 'src/core/module/public-api.js')).replaceAll(
+  const api = file.endsWith('.ts') ? 'public-api.ts' : 'public-api.js'
+  const target = relative(dirname(file), join(lib, 'src/core/module', api)).replaceAll(
     '\\',
     '/',
   )
