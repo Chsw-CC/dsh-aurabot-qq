@@ -219,7 +219,7 @@ try {
     configure: process.argv.includes('--configure'),
     requireHarness: true,
   })
-  const rtInfo = `[dsh] 运行时：${formatRuntimeLabel(runtime)}`
+  const rtInfo = `[dsh] Harness ${runtime.version || runtime.bin} · 运行时：${formatRuntimeLabel(runtime)}`
   console.log(rtInfo)
   outLog?.write(rtInfo + '\n')
   const result = await startConsole(
