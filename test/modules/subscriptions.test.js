@@ -399,3 +399,46 @@ test('引用播报仅退当前账号会话的精确来源，支持多段、重�
   gate.groups = []
   assert.equal((await call('records')).ok, false)
 })
+
+test('按同一来源和事件只抽一次，重启后不补发给其他群，全部模式逐个送达', async (t) => {
+  const { ctx, gate, origin, delivered, send, off, plugin } = fixture(t)
+  off()
+  gate.groups.push({ platform: 'qq', id: '2' })
+  const rows = ['1', '2', '3'].map((id) => ({ ...origin, id, binding: 'g' + id, mode: 'one' }))
+  const register = () =>
+    ctx.api.register(plugin, {
+      name: '动态',
+      features: [{ id: 'feed', name: '动态' }],
+      origins: () => rows,
+    })
+  register()
+  const publish = (event, list = rows) =>
+    Promise.all(
+      list.map((source) =>
+        send(event, {
+          source,
+          distribution: { event, candidates: list.map((r) => r.binding) },
+        }),
+      ),
+    )
+  assert.equal((await send('no-batch', { source: rows[0] })).ok, false)
+  const result = await publish('video')
+  assert.deepEqual(
+    result.map((r) => r.ok),
+    [true, true, false],
+  )
+  assert.equal(result.flatMap((r) => r.receipts).length, 1)
+  assert.equal(delivered.length, 1)
+  apply(ctx)
+  register()
+  await publish('video', rows.slice().reverse())
+  assert.equal(delivered.length, 1)
+  await publish('specific', [rows[1]])
+  assert.deepEqual(delivered[1], ['qq', '2'])
+  for (const row of rows) row.mode = 'all'
+  await publish('next')
+  assert.deepEqual(delivered.slice(2), [
+    ['qq', '1'],
+    ['qq', '2'],
+  ])
+})

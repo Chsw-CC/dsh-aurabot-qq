@@ -1,5 +1,5 @@
 import { registerRecords, type Report } from './records.ts'
-import { createHash } from 'node:crypto'
+import { createHash, randomInt } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
@@ -31,6 +31,7 @@ type Plan = {
   bindings?: Record<string, string>
 }
 type Entry = {
+  chosen?: string
   expires: number
   done: string[]
   attempts: number
@@ -202,7 +203,7 @@ async function readFeatures(source: SubscriptionSource, id?: string) {
 }
 
 const dynamic = (entry: SubscriptionFeature): entry is SubscriptionSubject => 'origins' in entry
-type Receiver = Address & { binding?: string }
+type Receiver = SubscriptionSubject['origins'][number]
 
 async function receivers(
   source: SubscriptionSource,
@@ -284,6 +285,7 @@ export function apply(ctx: PluginContext) {
                 identity: entry.identity,
                 description: entry.description,
                 targets: [...new Set(targets.map(key))],
+                randomTargets: targets.filter((row) => row.mode === 'one').map(key),
                 paused,
                 legacy,
               }
@@ -331,6 +333,47 @@ export function apply(ctx: PluginContext) {
     const now = Date.now()
     const id = digest([plugin, n.feature, destination, n.key])
     for (const k in ledger.data) if (ledger.data[k].expires <= now) delete ledger.data[k]
+    const batch = n.distribution
+    if (
+      batch &&
+      (!Array.isArray(batch.candidates) || !t.binding || !batch.candidates.includes(t.binding))
+    )
+      return fail()
+    if (t.mode === 'one') {
+      if (!batch?.event) return fail()
+      const selection = digest([
+        'one',
+        plugin,
+        n.feature,
+        t.platform,
+        t.botId,
+        t.selfId,
+        batch.event,
+      ])
+      let draw = ledger.data[selection]
+      if (!draw) {
+        const eligible = targets.filter(
+          (row) =>
+            row.mode === 'one' &&
+            row.platform === t.platform &&
+            row.botId === t.botId &&
+            row.selfId === t.selfId &&
+            row.binding &&
+            batch.candidates.includes(row.binding),
+        )
+        if (!eligible.length) return fail()
+        const chosen = eligible[randomInt(eligible.length)]
+        draw = ledger.data[selection] = {
+          chosen: digest([key(chosen), chosen.binding]),
+          done: [],
+          attempts: 0,
+          retryAt: 0,
+          expires: Math.min(n.expiresAt ?? Infinity, now + 86400000),
+        }
+        ledger.save()
+      }
+      if (draw.chosen !== digest([destination, t.binding])) return { ok: true, receipts: [] }
+    }
     let row = ledger.data[id]
     if (!row) {
       row = ledger.data[id] = {

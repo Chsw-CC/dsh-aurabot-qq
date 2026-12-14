@@ -831,6 +831,12 @@ service.register({
 - origins 只放此人的订阅会话，每项包含 platform、botId、selfId、type 和 id。建议把持久的订阅记录主键作为 binding，退订后重新订阅应生成新的主键。
 - publish 的 feature 必须和来源 id 一致，source 填此来源的一个真实订阅会话。每个真实订阅会话独立发布，中心仅向匹配的地址发送。不要自行广播或跨机器人转发。退订后同步移除相应待发项。
 
+**同一来源投递到多个群。** 在订阅工具的 properties 中同时展开 `...subscriptionTargetFields` 和 `...subscriptionStrategyFields(ctx, turn)`。执行订阅时用 `subscriptionChange(ctx, turn, args, async (current, input, decide) => { … })` 包裹原操作。在回调内用 current 和 input 重新执行目标校验，用 `decide(来源名称, 订阅快照字符串, 是否新增且涉及多处)` 获取策略。调用 decide 前不能改库或关注账号。快照需包含稳定的来源 ID 和排序后的现有绑定及模式。
+
+- 用户未指定策略时，工具会返回 `needsStrategy`。先问用户全部发、随机一处还是只换目标。等原用户在原会话回答，使用同一订阅工具，传新消息的 messageId、confirmation 和 strategy。不要向群里展示确认码。确认限时 10 分钟，变更时重新核对权限与订阅快照。消息监听可在 `subscriptionReply(ctx, session)` 返回 true 时调用 `ctx.requestTurn(session)`，接住两分钟内首条简短答复。
+- `all` 为全部，`one` 为随机一处，`replace` 为只保留本次指定范围。插件在事务中只更新该实例、机器人账号和来源的相关订阅，清理失效待发任务。注册 origins 时将唯一的 binding 和 mode（one 或 all）一并传入。替换是一次操作，保留的目标使用 all。
+- 同一事件对每个符合条件的订阅分别 publish，均附上相同的 `distribution: { event, candidates }`。event 是稳定的事件 ID，candidates 为本次符合条件的 binding 数组。中心复核白名单和账号，对 one 只抽一次并持久化结果。未抽中或已投递会返回 `ok: true, receipts: []`，可推进进度，只有真实回执才能写入分享历史。不要把全体白名单当作订阅列表。
+
 **按引用定位和取消。** 每次新增订阅都生成独立、持久的 binding，例如 randomUUID()。退订再订时换新值。固定来源通过 origins 返回，动态来源放进每个 feature 的 origins。上例的 removeBinding 由插件实现，需在串行队列或事务内核对实例、来源、平台、机器人 ID、登录账号 selfId、会话类型、会话 ID 和 binding。写入前再次调用 valid()，删除对应订阅和待发任务。其他会话仍在订阅时，不要停止共享监听。未实现 cancel 或未提供 binding 时，中心只记录和展示来源。
 
 - 平台确认投递后，中心在 reports.json 保存插件实例、来源 ID、显示名、会话、时间、订阅引用和各段消息 ID，不复制播报正文。按中心保留最近 30 天内最多 5000 条，独立于一天的发送去重记录。
