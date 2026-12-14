@@ -11,6 +11,8 @@ import { resolveHarnessRuntime } from './resolve-harness.mjs'
 const input = process.argv[2]
 assert.ok(input, '请提供 github: 仓库地址、HTTPS 安装地址或本地 .tgz 安装包')
 const spec = /^(github:|https:\/\/)/.test(input) ? input : resolve(input)
+const expectedKind = process.argv[3]
+assert.ok(!expectedKind || ['source', 'release'].includes(expectedKind))
 const expected = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
 const runtime = await resolveHarnessRuntime()
 const harness = createRequire(runtime.bin)
@@ -53,8 +55,13 @@ async function install() {
     assert.equal(result.bundle, expected.name)
     assert.equal(result.version, expected.version)
     console.log('Harness', runtime.version, spec, result.version, result.application)
-    if (spec.endsWith('.tgz')) {
-      const root = join(dir, 'node_modules', expected.name)
+    const root = join(dir, 'node_modules', expected.name)
+    const kind = existsSync(join(root, 'lib/packages/app/index.js')) ? 'release' : 'source'
+    if (expectedKind) assert.equal(kind, expectedKind, '安装内容与预期包类型不符')
+    if (kind === 'source') {
+      for (const file of ['packages/app/index.ts', 'scripts/source-runtime.mjs', 'client/index.ts'])
+        assert.ok(existsSync(join(root, file)), '源码包缺少 ' + file)
+    } else {
       assert.ok(existsSync(join(root, 'lib/packages/modules/browser/puppeteer.mjs')))
       const installer = join(root, 'lib/packages/app/panel/system/v1-rollback.js')
       const { rollbackV1 } = await import(pathToFileURL(installer))
@@ -68,6 +75,8 @@ async function install() {
       )
       assert.ok(phases.includes('build'))
       assert.ok(existsSync(join(root, 'dist/client.js.inputs.json')))
+      const driver = await import(pathToFileURL(join(root, 'lib/packages/modules/browser/puppeteer.mjs')))
+      assert.equal(typeof driver.launch, 'function')
       console.log('Reinstalled', expected.version, phases.join(' → '))
     }
   } finally {

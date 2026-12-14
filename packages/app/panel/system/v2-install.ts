@@ -147,7 +147,7 @@ export function registerV2Install({ http, ctx, owner, getConfig, checkUpdate, bu
       task.restart = restart
       task.phase = 'done'
       task.message = restart
-        ? '安装完成，请重启 DSH'
+        ? '已安装 v' + target.version + '，请完全退出 DSH（包括系统托盘）后重新启动，加载新版本。'
         : '已安装 v' +
           target.version +
           (target.commit ? ' · ' + target.commit.slice(0, 8) : '') +

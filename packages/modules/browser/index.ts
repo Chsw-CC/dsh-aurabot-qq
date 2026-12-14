@@ -168,14 +168,22 @@ export function apply(ctx: PluginContext) {
     tools,
     checkService: () => status().found,
     async testService() {
-      const browser = await service.launch({ headless: true })
+      let stage = '启动浏览器'
+      let browser: Browser | undefined
       try {
+        browser = await service.launch({ headless: true })
+        stage = '新建页面'
         const page = await browser.newPage()
+        stage = '渲染测试页'
         await page.setContent('<body>AuraBot</body>')
+        stage = '截图'
         const png = await page.screenshot({ type: 'png', clip: { x: 0, y: 0, width: 100, height: 32 } })
         if (!png.length) throw Error('浏览器截图为空')
+      } catch (cause) {
+        const reason = cause instanceof Error ? cause.message : String(cause)
+        throw new Error('AuraBot v' + ctx.version + ' · ' + stage + '失败。' + reason, { cause })
       } finally {
-        await browser.close()
+        await browser?.close().catch(() => {})
       }
     },
   }
