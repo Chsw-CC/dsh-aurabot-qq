@@ -59,7 +59,7 @@ test('沙盒收发消息，批量加载后同一轮即可调用，后续会话�
   plugin('alpha', 'v1')
   plugin('bravo', 'v1')
   const traces = []
-  let messageId, groupTurn = false, cancelling = false
+  let messageId, groupTurn = false, cancelling = false, auditing = false
   const fake = createFakeDsh({
     brain: async ({ callTool, toolNames, offeredTools }) => {
       const agent = [...fake.agents.values()].find(a => a.tools.has(loader) &&
@@ -76,6 +76,11 @@ test('沙盒收发消息，批量加载后同一轮即可调用，后续会话�
         trace.answer = await callTool('aura-tool-alpha_query', { item: '货品' })
         if (external) trace.example = await callTool('aura-tool-auto_reply_check', { text: '测试' })
         fake.emit('llm/stream', { sessionId: agent.session.id, messages: [], tools: [...agent.tools.values()] }, async function* () {})
+      } else if (external && auditing) {
+        trace.catalog = await callTool(loader, { plugins: ['subscriptions'] })
+        trace.lookup = await callTool('aura-tool-subscription_records', { messageId })
+        trace.cleanup = await callTool('aura-tool-subscription_deduplicate', { messageId })
+        trace.check = await callTool('aura-tool-subscription_records', { messageId, mode: 'duplicates' })
       } else if (external && cancelling) {
         trace.lookup = await callTool('aura-tool-subscription_records', {messageId, mode:'recent'})
         trace.removed = await callTool('aura-tool-subscription_cancel', {messageId})
@@ -253,6 +258,27 @@ test('沙盒收发消息，批量加载后同一轮即可调用，后续会话�
     assert.equal(guest.receipt.loaded, 1)
     assert.deepEqual(guest.guestTools, ['aura-tool-roco_merchant_current'])
     const router = app.modules.services.require('subscriptions')
+    const target = panel.targets.find(t => t.key === shop.targets[0])
+    let bindings = ['A', 'B', 'C']
+    const stopAudit = router.register('sample-audit', {
+      name: '沙盒玩家',
+      features: [{ id: 'steam:C', name: 'C' }],
+      origins: () => bindings.map(binding => ({ ...target, binding })),
+      async deduplicate(request) {
+        assert.ok(request.valid())
+        assert.deepEqual(request.bindings, bindings)
+        bindings = ['C']
+        return { ok: true, removed: 2 }
+      },
+    })
+    auditing = true
+    const audit = await send('帮我梳理一下本群订阅，移除重复', '10001')
+    assert.equal(audit.lookup?.duplicateGroups, 1, JSON.stringify(audit))
+    assert.ok(audit.lookup.rows.some(r => r.feature === shop.id))
+    assert.equal(audit.cleanup?.removed, 2, JSON.stringify(audit.cleanup))
+    assert.equal(audit.check.total, 0)
+    auditing = false
+    stopAudit()
     const receipt = await router.publish('shangxueink/roco-merchant', {
       source: panel.targets.find(t=>t.key===shop.targets[0]), feature:shop.id,
       key:'stop-by-quote', content:'远行商人本轮商品已刷新',

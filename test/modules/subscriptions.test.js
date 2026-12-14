@@ -442,3 +442,122 @@ test('按同一来源和事件只抽一次，重启后不补发给其他群，�
     ['qq', '2'],
   ])
 })
+
+test('本群订阅按真实来源分页查重，移除重复不退订同名玩家或其他群', async (t) => {
+  const { ctx, bots, origin, off } = fixture(t)
+  off()
+  let rows = ['A', 'B', 'C'].map((binding) => ({ ...origin, binding, memberId: 'C' }))
+  rows.push({ ...origin, binding: 'another', id: '2' })
+  rows.push({ ...origin, binding: 'other-account', selfId: '101' })
+  const singles = Array.from({ length: 11 }, (_, i) => ({
+    id: 'steam:' + i,
+    name: '同名',
+    origins: [{ ...origin, binding: 'id-' + i }],
+  }))
+  const calls = []
+  ctx.api.register('steam@1', {
+    name: 'Steam',
+    features: () => [
+      ...singles,
+      { id: 'steam:C', identity: 'SteamID64 C', name: '同名', origins: rows },
+    ],
+    async deduplicate({ target, bindings, feature, valid }) {
+      assert.ok(valid())
+      assert.deepEqual(target, origin)
+      calls.push([feature, bindings])
+      rows = rows.filter((r) => !['A', 'B'].includes(r.binding))
+      return { ok: true, removed: 2 }
+    },
+    async cancel() {
+      throw Error('不能用逐条退订代替去重')
+    },
+  })
+  let text = '帮我梳理一下本群订阅，看看有没有重复'
+  let authority = 5
+  const turn = {
+    target: origin,
+    session: { bot: bots[0], platformTurn: true, authority: 5 },
+    selfId: '100',
+    sourceMessage: (id) => (id === 'request' ? { userId: 'C', authority, text } : undefined),
+  }
+  let awakened = 0
+  ctx.requestTurn = () => awakened++
+  ctx.events.message({ target: origin, userId: 'C', bot: bots[0], content: text })
+  assert.equal(awakened, 1)
+  const call = (name, args = {}) =>
+    ctx
+      .tools(turn)
+      .find((x) => x.name === 'subscription_' + name)
+      .execute({ messageId: 'request', ...args })
+  const first = await call('records')
+  assert.equal(first.total, 12)
+  assert.equal(first.subscriptions, 14)
+  assert.equal(first.hasMore, true)
+  assert.equal(first.redundant, 2)
+  assert.equal((await call('records', { page: 2 })).rows.length, 2)
+  const list = await call('records', { mode: 'duplicates' })
+  assert.equal(list.total, 1)
+  assert.equal(list.rows[0].identity, 'SteamID64 C')
+  assert.equal(list.rows[0].count, 3)
+  assert.equal(list.rows[0].subscriptions[0].memberId, 'C')
+  assert.equal((await call('deduplicate')).ok, false)
+  text = '不要移除重复订阅'
+  assert.equal((await call('deduplicate')).ok, false)
+  text = '只清理小鱼的重复订阅'
+  assert.equal((await call('deduplicate')).ok, false)
+  text = '帮我梳理一下本群订阅，移除重复'
+  assert.equal((await call('cancel', { ref: first.rows[0].ref })).ok, false)
+  assert.equal((await call('deduplicate', { groupId: '2' })).ok, false)
+  authority = 2
+  assert.equal((await call('deduplicate')).ok, false)
+  authority = 5
+  rows[0].memberId = 'B'
+  assert.equal((await call('deduplicate')).skippedCount, 1)
+  rows[0].memberId = 'C'
+  rows[0].mode = 'one'
+  assert.equal((await call('deduplicate')).skippedCount, 1)
+  rows[0].mode = 'all'
+  assert.deepEqual(calls, [])
+  assert.equal((await call('deduplicate')).removed, 2)
+  assert.equal((await call('deduplicate')).removed, 0)
+  assert.deepEqual(calls, [['steam:C', ['A', 'B', 'C']]])
+  assert.equal((await call('records')).redundant, 0)
+  assert.deepEqual(
+    rows.map((r) => r.binding),
+    ['C', 'another', 'other-account'],
+  )
+})
+
+test('读取失败的来源单列，未支持安全合并的插件不尝试退订', async (t) => {
+  const { ctx, bots, origin } = fixture(t)
+  ctx.api.register('broken', {
+    name: '不可用',
+    features() {
+      throw Error('private error')
+    },
+  })
+  let cancelled = false
+  ctx.api.register('other', {
+    name: '第三方',
+    features: [{ id: 'feed', name: '动态' }],
+    origins: () => ['x', 'y'].map((binding) => ({ ...origin, binding })),
+    cancel() {
+      cancelled = true
+    },
+  })
+  const tools = ctx.tools({
+    target: origin,
+    session: { bot: bots[0], platformTurn: true, authority: 5 },
+    selfId: '100',
+    sourceMessage: () => ({ userId: 'A', authority: 5, text: '清理重复订阅' }),
+  })
+  const run = (name) =>
+    tools.find((x) => x.name === 'subscription_' + name).execute({ messageId: 'r' })
+  const list = await run('records')
+  assert.equal(list.total, 3)
+  assert.deepEqual(list.unavailable, ['broken'])
+  const result = await run('deduplicate')
+  assert.equal(result.skippedCount, 1)
+  assert.equal(result.removed, 0)
+  assert.equal(cancelled, false)
+})

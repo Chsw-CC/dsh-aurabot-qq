@@ -1,22 +1,11 @@
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
-import { randomBytes } from 'node:crypto'
-import { setTimeout as delay } from 'node:timers/promises'
+import { Schema } from '../../../src/core/config/shape/schema.ts'
 import { qrSessions } from '../../qr-sessions.ts'
-import { startBiliQr, biliQrFailureMessage } from './qr.ts'
-import { accountFile, writeSession } from './session.ts'
-import { createBilibiliService } from './service.ts'
+import { startBiliQr, biliQrFailureMessage } from '../bilibili/qr.ts'
+import { accountFile, writeSession } from '../bilibili/session.ts'
+import { createBilibiliService } from '../bilibili/service.ts'
 
-export const name = '哔哩哔哩账号'
-export const kind = 'service'
-export const description =
-  '管理 B 站账号，为适配器和插件提供私信、评论、关注动态监听、动态发布和视频投稿。'
-export const usage =
-  '扫码添加账号后，可在「哔哩哔哩动态订阅」中订阅关注的博主。每个账号共用一次轮询，无需开启私信适配器。'
-export function panel(_react, _h, ui) {
-  return ui.BilibiliAccounts
-}
-
-export function apply(ctx: PluginContext) {
+export function registerBilibili(ctx: PluginContext) {
   const service = createBilibiliService(ctx)
   const { forget, ...provider } = service
   ctx.provide('bilibili', provider)
@@ -29,23 +18,17 @@ export function apply(ctx: PluginContext) {
       return { ok: true, instance: login.appId }
     })
   }
-  ctx.provide('bilibili-login', {
-    async issue(signal: AbortSignal) {
-      const ticket = startScan(randomBytes(16).toString('hex'))
-      const cancel = () => scans.cancel(ticket)
-      try {
-        for (let i = 0; i < 40; i++) {
-          await delay(250, undefined, { signal: AbortSignal.any([signal, ctx.signal]) })
-          const scan = scans.status(ticket)
-          if (scan.image) return { image: scan.image, cancel }
-          if (scan.phase === 'failed') break
-        }
-        throw Error('哔哩哔哩扫码暂不可用')
-      } catch (error) {
-        cancel()
-        throw error
-      }
-    },
+  ctx.schema.set('bilibili.accounts', () => {
+    const uids = service.accounts()
+    const label = !uids.length
+      ? '请先在平台账号管理登录 B 站'
+      : uids.length === 1
+        ? '自动使用唯一账号（UID ' + uids[0] + '）'
+        : '请选择来源账号'
+    return Schema.union([
+      Schema.const('').title(label),
+      ...uids.map((uid) => Schema.const(uid).title('UID ' + uid)),
+    ])
   })
   ctx.on('dispose', () => scans.dispose())
   ctx.server.get('/bilibili/accounts', () => ({ ok: true, accounts: service.accounts() }), {
@@ -79,4 +62,5 @@ export function apply(ctx: PluginContext) {
     },
     { access: 'panel' },
   )
+  return provider
 }

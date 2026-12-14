@@ -394,9 +394,6 @@ export function createPluginContext(
       client = {
         executablePath: () => service.executablePath(),
         touch: (page) => service.touch(page),
-        requestInteraction: (page, options) => service.requestInteraction(page, {
-          ...options, signal: options.signal ? AbortSignal.any([lifetime, options.signal]) : lifetime,
-        }),
         launch: (options = {}) =>
           scope.run((signal) => service.launch({ ...options, signal }), options.signal),
       }

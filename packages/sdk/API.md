@@ -18,9 +18,9 @@
 
 用 `ctx.on('dispose', cleanup)` 登记停用时要执行的回调。需要同时描述资源的创建和释放时，使用 `ctx.effect(setup)`。宿主立即调用 `setup`，并在停用时调用其返回的清理函数或对象的 `dispose()`。`ctx.setTimeout(fn, ms)` 和 `ctx.setInterval(fn, ms)` 注册的定时器随实例停用而取消。
 
-## 哔哩哔哩账号服务
+## 平台账号管理中的哔哩哔哩服务
 
-在服务「哔哩哔哩账号」中扫码，或沿用适配器已登录的 UID。声明 `export const inject = ['bilibili']` 后，插件可通过 `ctx.bilibili` 使用服务。关闭聊天适配器后，以下调用仍可使用。
+在「服务 → 平台账号管理 → 哔哩哔哩」中扫码，或沿用适配器已登录的 UID。声明 `export const inject = ['bilibili']` 后，插件可通过 `ctx.bilibili` 使用服务。关闭聊天适配器后，以下调用仍可使用。
 
 ```ts
 const service = ctx.bilibili!
@@ -735,13 +735,12 @@ export async function readRanking(ctx: Ctx) {
 }
 ~~~
 
-- 每个平台有独立的共享资料目录。同站同一时间只能执行一个任务，`withPage` 结束后框架回收浏览器。只传固定站点地址和受信任的脚本，不要把聊天内容拼进脚本，不要读取、转发或记录凭据。
-- `status(site)` 读取最近检查结果。`public` 只说明能读公开页面，`signedIn` 表示检测到账号标志。`login`、`verify`、`restricted` 分别表示需要登录、人工验证和网络受限。当 `pending` 为 `remote`，原页面仍在等待人工处理。新任务应跳过正在使用的平台并遵循 `retryAt`。
-- `withPage(site, read, ctx.signal, onBlocked)` 在原页面暂停，完成验证后继续。可选的第四个参数同步收到 `login` 或 `verify`，可提醒主人到面板处理。回调不应重开页面，异步通知发送前应复核 `interactionId` 是否仍有效。网络受限时等待冷却。
-- 其他网站可声明依赖 `puppeteer`，调用 `const ticket = ctx.puppeteer.requestInteraction(page, { title: '确认登录', signal: ctx.signal, check: async () => await page.evaluate(() => !!document.querySelector('[data-signed-in="true"]')) })`。将选择器换成本站真实的登录成功标志。使用本服务启动、具有固定视口的独立 HTTPS 页面。等待 `await ticket.done`，只在结果为 `completed` 时继续。其余结果为 `cancelled`、`timeout` 和 `closed`。可用 `ticket.cancel()` 取消。通用服务只交还控制权，调用者在 finally 中关闭自己创建的浏览器。
-- 使用已登录的所有者控制台，打开「平台账号管理 → 继续验证」，也可从「浏览器 → 远程浏览器」接管同一页面。Linux 无需桌面。在「全局设置 → 局域网访问」启用 DSH Pocket，打开显示的 HTTP 地址，按提示完成 Pocket 验证并登录 DSH 所有者控制台。远程浏览器复用该会话，无需单独配置 HTTPS。HTTP 不加密画面和输入，请仅在可信局域网使用。每个页面只允许一个窗口操作。手机可先放大，再用「移动画布」定位，点「恢复操作」后操作网页。收起窗口可重新接管，取消任务会结束本轮。空闲 5 分钟或累计 10 分钟后会话过期。
-- `check(site)` 主动检查，`openLogin(site)` 在 WebUI 开始或接回登录。让主人在「平台账号管理」扫码或亲自完成验证。不要向群聊发送登录二维码，不要向模型传入验证码、二维码或完整登录页。
-- B 站继续使用 `ctx.bilibili` 的多 UID 服务，也可通过 `ctx.platformAccounts.bilibili()` 取得同一个服务。先用 `accounts()` 确认配置的 UID，调用 `account(uid)` 取得该账号的业务接口。
+- 抖音、小红书、小黑盒、红果短剧只使用运行 AuraBot 的电脑上的可见浏览器。每个平台有独立的资料目录，单平台任务互斥。窗口可最小化，同一平台可复用空闲窗口。关闭窗口、浏览器服务回收闲置页或停用服务时释放资源。无桌面的服务器不建议启用。抖音和红果短剧可能频繁要求人机验证，网上冲浪默认仅勾选 B 站。
+- `status(site)` 的 `public` 只表示能读公开页面，`signedIn` 表示检测到账号标志。`pending === 'desktop'` 表示正在等待本机操作，`windowOpen` 表示窗口仍存在。新任务跳过忙碌、等待中的平台，并遵循 `retryAt`。
+- `withPage(site, read, ctx.signal, onBlocked)` 遇到登录或人机验证时保留原页面最多 10 分钟，验证完成后继续。第四个参数收到 `login` 或 `verify` 时可以私聊提醒主人。发送前复核等待状态和 `updated`，避免过时通知。网络受限时等待冷却。不要执行群友提供的脚本，不要读取、转发或记录凭据。
+- `check(site)` 检查状态，`openLogin(site)` 在宿主机打开登录页面或唤起等待中的窗口。由用户在宿主机完成操作。
+- B 站多账号由「平台账号管理」提供，保留原生扫码。依赖 `bilibili` 后可用 `ctx.bilibili`，也可通过 `ctx.platformAccounts.bilibili()` 取得同一个服务。调用 `accounts()` 查询可用 UID，用 `account(uid)` 取得业务接口。
+- 选择动态来源账号时使用 `accountUid: Schema.dynamic('bilibili.accounts').default('').title('动态来源账号')`。服务在打开下拉框时按最新登录状态生成候选项。使用前仍要核对 UID。空值仅在恰好一个账号时自动选择。多账号或原账号失效时请用户重新选择，不能擅自切换既有订阅。
 
 ### 统一订阅投递
 
@@ -845,7 +844,10 @@ service.register({
 
 - 平台确认投递后，中心在 reports.json 保存插件实例、来源 ID、显示名、会话、时间、订阅引用和各段消息 ID，不复制播报正文。按中心保留最近 30 天内最多 5000 条，独立于一天的发送去重记录。
 - 群主或权限 4 及以上的用户可查询或取消当前会话的来源。群主身份由当前机器人调用 getGuildMember 核实，不能借此添加订阅或更改其他群。
-- 模型按需使用 subscription_records，messageId 传本轮用户请求 ID。默认返回当前订阅，mode 为 recent 时按时间倒序查询播报，每页 10 条，page 从 1 开始。quoted 自动定位用户引用的那条播报。
+- 模型按需调用 subscription_records，只传本轮请求的 messageId 和可选的 mode、page。默认跨已注册插件列出本会话有权查看的来源。mode 取 duplicates 时只看重复来源，recent 按时间倒序查播报。每页 10 项，page 从 1 开始，hasMore 为真时继续翻页。quoted 可定位引用。total 是当前模式的总项数，subscriptions 是本会话订阅记录数，duplicateGroups 和 redundant 分别统计重复来源数与多出的记录数。unavailable 非空时说明清单不完整。
+- 只问「有没有重复」或「梳理订阅」时只读。明确说「帮我梳理一下本群订阅，移除重复」时，调用一次 subscription_deduplicate，参数只有原请求 messageId。汇报 removed，说明 skipped 和 unavailable，必要时用 duplicates 复查。不要按名称、订阅人、相似播报或时间猜测重复，不得用循环退订替代合并。
+- 中心按平台、机器人实例、登录账号、会话类型、会话 ID、来源插件实例、feature.id 判断重复。Steam 使用 SteamID64，B 站使用 UP 主 UID。origins 可提供 memberId 表示绑定的群成员，不要填代订者。相同玩家被多人订阅到同一群时复用已有绑定，另一个群单独保存。
+- 来源可实现 deduplicate({ feature, target, bindings, valid })，返回 Promise<{ ok: boolean; removed: number }>。在写入队列或事务里按当前目标和来源重读，逐项核对完整 binding 集合，写入前再调用 valid()。保留一条有效记录及必要业务状态，只删除同一目标的冗余记录。若快照过期，返回 { ok: false, removed: 0 }。暂停记录、绑定标识不明确、推送策略或成员绑定冲突、无安全合并接口时中心只报告，不替插件直接删库。
 - 明确要求停止时调用 subscription_cancel，引用场景只传当前请求的 messageId。无引用时先查询，再原样传回唯一匹配的 ref。同名先让用户确认。没有平台消息 ID、引用过期或遇到旧绑定，不能凭昵称、消息正文或模型猜测直接删除。
 
 中心在发送前复核白名单、登录账号、来源绑定和服务状态。相同事件重试复用 key。回执按实例、来源、会话和事件去重，最多保存一天。ok 为 true 也可能代表已经处理，实际新增成功目标见 receipts。平台没有确认时可能重复送达。使用 `ctx.llm` 时框架会自动归属调用来源，开发者无需改写调用。

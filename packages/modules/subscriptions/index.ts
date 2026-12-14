@@ -16,7 +16,7 @@ import type {
 } from '../../sdk/types/context.js'
 
 export const toolSummary =
-  '查询本会话的订阅与播报记录，按引用或订阅编号取消某个来源。限本群群主或权限 4 及以上。'
+  '汇总本会话所有订阅、查重和去重，查最近播报，按引用或编号取消单个来源。限本群群主或权限 4 及以上。'
 export const name = '订阅推送中心'
 export const description = '在聊天中管理订阅，在这里查看各来源实际推送到的白名单会话。'
 export const kind = 'service'
@@ -223,7 +223,7 @@ export function apply(ctx: PluginContext) {
     key,
     listed,
     readFeatures,
-    receivers,
+    async (plugin, source, entry) => (await subscriptions(plugin, source, entry)).records,
   )
   const panel = { access: 'panel' as const }
   const readTargets = createTargetReader(ctx)
@@ -255,8 +255,14 @@ export function apply(ctx: PluginContext) {
       }
     }
     const paused = (t: Receiver) => plan?.retired?.[key(t)] === (t.binding || key(t))
+    const records = rows.filter((t) => listed(ctx, t)).map((t) => ({ ...t, paused: paused(t) }))
+    const destinations = new Map<string, Receiver>()
+    for (const row of records) {
+      if (!row.paused && !destinations.has(key(row))) destinations.set(key(row), row)
+    }
     return {
-      targets: rows.filter((t) => !paused(t) && listed(ctx, t)),
+      records,
+      targets: [...destinations.values()],
       paused: rows.filter(paused).length,
       legacy: !!plan?.custom,
     }
@@ -284,7 +290,7 @@ export function apply(ctx: PluginContext) {
                 name: entry.name,
                 identity: entry.identity,
                 description: entry.description,
-                targets: [...new Set(targets.map(key))],
+                targets: targets.map(key),
                 randomTargets: targets.filter((row) => row.mode === 'one').map(key),
                 paused,
                 legacy,
