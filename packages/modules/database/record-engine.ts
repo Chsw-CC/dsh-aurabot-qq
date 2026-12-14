@@ -65,7 +65,8 @@ export async function startRecordDatabase(backend: RecordBackend, directory: Ide
           ...(sel === 'user'
             ? {
                 auth: item.effective,
-                channelId: Array.isArray(item.channelId) ? [...item.channelId] : [],
+                channelId: item.channelId ?? [],
+                channelNicknames: item.channelNicknames ?? [],
               }
             : {}),
         }

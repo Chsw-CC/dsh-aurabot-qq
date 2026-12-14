@@ -1,7 +1,17 @@
-import { existsSync, realpathSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import {
+  constants,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs'
+import { copyFile } from 'node:fs/promises'
+import { basename, dirname, join, resolve } from 'node:path'
 import { execFile } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { promisify } from 'node:util'
 import { ROOT } from '../../../../src/core/support/util/root.ts'
 import { dshHome } from '../../../../src/core/store/index.ts'
@@ -195,6 +205,49 @@ export async function downloadVerified(
   return { file, version }
 }
 
+function localBundle(profileDir: string) {
+  const manifest = JSON.parse(readFileSync(join(profileDir, 'package.json'), 'utf8'))
+  const spec = manifest.dependencies?.[name]
+  return typeof spec === 'string' && spec.startsWith('file:')
+    ? resolve(profileDir, spec.slice(5))
+    : ''
+}
+
+async function installFresh(
+  profileDir: string,
+  dir: string,
+  archive: string,
+  install: (file: string) => Promise<boolean>,
+) {
+  const previous = localBundle(profileDir)
+  const linked = lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink()
+  const oldRoot = linked && existsSync(dir) ? realpathSync.native(dir) : ''
+  const folder = resolve(profileDir, '.aurabot-install')
+  mkdirSync(folder, { recursive: true })
+  if (!lstatSync(folder).isDirectory()) throw Error('请检查配置档中的安装包目录。')
+  const file = join(folder, randomUUID() + '.tgz')
+  await copyFile(archive, file, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE)
+  try {
+    const restart = await install(file)
+    if (localBundle(profileDir) !== file || (oldRoot && realpathSync.native(dir) === oldRoot))
+      throw Error('DSH 仍在使用旧安装目录，未确认更新生效。请完全退出 DSH 后重试。')
+    if (
+      dirname(previous) === folder &&
+      /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.tgz$/.test(basename(previous))
+    ) {
+      try {
+        unlinkSync(previous)
+      } catch {}
+    }
+    return restart
+  } catch (error) {
+    try {
+      if (localBundle(profileDir) !== file) unlinkSync(file)
+    } catch {}
+    throw error
+  }
+}
+
 async function rebuildClient(dir: string, manifest: { files?: string[] }, report) {
   const script = 'scripts/source-runtime.mjs'
   if (manifest.files?.includes(script) || existsSync(join(dir, script))) {
@@ -269,33 +322,33 @@ export async function rollbackV1(
   let restart = false
   if (targetV2 || installed.version !== version) {
     report({ phase: 'install', version })
-    if (!hmr) {
-      const result = await retry<any>(async () => {
-        const requestId = control?.id
-        const canStop = requestId && typeof manager.cancelInstall === 'function'
-        const dispose =
-          canStop &&
-          ctx.on?.('plugin-manager/install-state', (event) => {
-            if (event?.requestId === requestId && event.phase === 'applying') control.bind()
-          })
-        try {
-          if (canStop) control.bind(() => manager.cancelInstall(requestId))
-          return await manager.installBundle(file, {
-            enabled: true,
-            expected: { name, version },
-            ...(requestId && { requestId }),
-          })
-        } finally {
-          control?.bind()
-          if (typeof dispose === 'function') dispose()
-        }
-      }, report)
-      if (result?.application === 'cancelled') throw new InstallCancelled()
-      if (!['applied', 'restart-required'].includes(result?.application))
-        throw Error(installError(result))
-      restart = result.application === 'restart-required'
-      if (!targetV2) return { restart }
-    } else {
+    const install = async (file: string) => {
+      if (!hmr) {
+        const result = await retry<any>(async () => {
+          const requestId = control?.id
+          const canStop = requestId && typeof manager.cancelInstall === 'function'
+          const dispose =
+            canStop &&
+            ctx.on?.('plugin-manager/install-state', (event) => {
+              if (event?.requestId === requestId && event.phase === 'applying') control.bind()
+            })
+          try {
+            if (canStop) control.bind(() => manager.cancelInstall(requestId))
+            return await manager.installBundle(file, {
+              enabled: true,
+              expected: { name, version },
+              ...(requestId && { requestId }),
+            })
+          } finally {
+            control?.bind()
+            if (typeof dispose === 'function') dispose()
+          }
+        }, report)
+        if (result?.application === 'cancelled') throw new InstallCancelled()
+        if (!['applied', 'restart-required'].includes(result?.application))
+          throw Error(installError(result))
+        return result.application === 'restart-required'
+      }
       await retry(
         () =>
           promisify(execFile)(
@@ -305,10 +358,16 @@ export async function rollbackV1(
           ),
         report,
       )
+      return false
+    }
+    if (targetV2) restart = await installFresh(profileDir, dir, file, install)
+    else {
+      restart = await install(file)
+      if (!hmr) return { restart }
     }
   }
   report({ phase: 'verify' })
-  const root = realpathSync(dir)
+  const root = realpathSync.native(dir)
   const actual = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
   if (
     actual.name !== name ||

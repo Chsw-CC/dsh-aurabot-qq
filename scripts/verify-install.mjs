@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -66,16 +75,30 @@ async function install() {
       const installer = join(root, 'lib/packages/app/panel/system/v1-rollback.js')
       const { rollbackV1 } = await import(pathToFileURL(installer))
       const phases = []
+      const before = realpathSync.native(root)
+      const browser = join(root, 'lib/packages/modules/browser/driver.js')
+      const pristine = readFileSync(browser)
+      const archive = join(home, 'aurabot.tgz')
+      if (/^https:\/\//.test(spec)) {
+        const response = await fetch(spec, { signal: AbortSignal.timeout(90000) })
+        assert.ok(response.ok)
+        writeFileSync(archive, Buffer.from(await response.arrayBuffer()))
+      }
+      writeFileSync(browser + '.stale', 'stale')
+      renameSync(browser + '.stale', browser)
       await rollbackV1(
         ctx,
         {},
         ({ phase }) => phases.push(phase),
-        async () => ({ file: spec, version: expected.version }),
+        async () => ({ file: existsSync(archive) ? archive : spec, version: expected.version }),
         expected.version,
       )
+      const after = realpathSync.native(root)
+      assert.deepEqual(readFileSync(browser), pristine, '同版重装未还原浏览器驱动')
       assert.ok(phases.includes('build'))
+      console.log('Browser driver restored', before !== after ? 'new root' : 'in place')
       assert.ok(existsSync(join(root, 'dist/client.js.inputs.json')))
-      const driver = await import(pathToFileURL(join(root, 'lib/packages/modules/browser/puppeteer.mjs')))
+      const driver = await import(pathToFileURL(join(after, 'lib/packages/modules/browser/puppeteer.mjs')))
       assert.equal(typeof driver.launch, 'function')
       console.log('Reinstalled', expected.version, phases.join(' → '))
     }
@@ -87,6 +110,8 @@ async function install() {
 async function activate() {
   const profile = createRequire(join(dir, 'package.json'))
   const entry = profile.resolve(expected.name)
+  const actualRoot = realpathSync.native(join(dir, 'node_modules', expected.name))
+  assert.equal(realpathSync.native(entry), join(actualRoot, expected.main))
   const installed = createRequire(entry)
   if (process.env.EXPECTED_AURABOT_COMMIT) {
     const root = join(profile.resolve(expected.name + '/package.json'), '..')

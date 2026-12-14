@@ -1,3 +1,5 @@
+import type { ChannelNickname } from './platform.js'
+
 export interface IdentityRecord {
   platform: string
   botId: string
@@ -9,7 +11,11 @@ export interface IdentityRecord {
 }
 declare module 'minato' {
   interface Tables {
-    user: IdentityRecord & { auth: number; channelId: string[] }
+    user: IdentityRecord & {
+      auth: number
+      channelId: string[]
+      channelNicknames: ChannelNickname[]
+    }
     channel: IdentityRecord & { assignee: string; flag: number }
   }
 }

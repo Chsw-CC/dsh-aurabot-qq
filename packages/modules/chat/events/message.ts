@@ -1,3 +1,4 @@
+import { toolSourceFields } from '../../../../src/core/llm/tool-source.ts'
 import { permits } from '../../../../src/core/config/permissions.ts'
 import { consumeTurnRequest } from '../../../../src/core/pipeline/turn-request.ts'
 import { canCollectSticker } from '../../../../src/chat/policy/rules/sticker.ts'
@@ -572,10 +573,7 @@ export function createIncomingMessages({
         source: {
           userId: msg.userId,
           authority: senderAuthority,
-          text: (session.elements || [])
-            .filter((el) => el.type === 'text')
-            .map((el) => String(el.attrs?.content ?? ''))
-            .join(''),
+          ...toolSourceFields(session.elements || [], session.bot?.selfId),
           ...(msg.replyId && !quoteDeleted && { replyId: msg.replyId }),
           ...(groupEntry?.verifiedBotQuote && { verifiedBotQuote: groupEntry.verifiedBotQuote }),
         },

@@ -95,13 +95,7 @@ export function createTurnQueue({
     wantVoice,
     mode = 'must',
     extra: {
-      source?: {
-        userId: string
-        text: string
-        authority: number
-        replyId?: string
-        verifiedBotQuote?: string
-      }
+      source?: import('../../../sdk/aurabot.js').ToolSourceMessage
       messageId?: string
       userText?: string
       forwardCaption?: string

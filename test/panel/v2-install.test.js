@@ -1,8 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { copyFileSync, mkdirSync, mkdtempSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
+import { join, relative } from 'node:path'
 import { ROOT } from '../../scripts/client-options.mjs'
 import { setTimeout as delay } from 'node:timers/promises'
 import { cleanupDir } from '../helpers/cleanup.js'
@@ -33,12 +42,20 @@ function setup(t) {
   write('dist/client.js', 'stale')
   write('index.mjs', '')
   write('cordis.patch.yml', '')
+  const profile = join(dir, 'profiles/desktop')
+  const manifest = join(profile, 'package.json')
+  writeFileSync(manifest, '{}')
+  function apply(file, application = 'restart-required') {
+    const spec = 'file:' + relative(profile, file).replaceAll('\\', '/')
+    writeFileSync(manifest, JSON.stringify({ dependencies: { 'dsh-aurabot-qq': spec } }))
+    return { application }
+  }
   const clients = { rebuilt: t.mock.fn() }
   const manager = {
     listBundles: () => [
       { name: 'dsh-aurabot-qq', version, installed: true, availability: 'profile' },
     ],
-    installBundle: t.mock.fn(() => ({ application: 'restart-required' })),
+    installBundle: t.mock.fn((file) => apply(file)),
   }
   const handlers = {}
   const settings = { proxyEnabled: false }
@@ -114,7 +131,7 @@ function setup(t) {
   const finish = () => poll((t) => !t.busy)
   return {
     settings, dir, manager, controls, fetcher, call, start, poll, finish, commit, busy,
-    root, write, clients, version,
+    root, write, clients, version, apply, profile,
   }
 }
 
@@ -167,10 +184,11 @@ test('下载重试期间取消立即停止，不会再发起安装', async (t) =
 
 test('DSH 支持安全取消时沿用同一请求 ID，等待恢复结果后才解除互斥', async (t) => {
   const { manager, call, start, poll, finish, busy } = setup(t)
-  let done, requestId
-  manager.installBundle = (_, opts) =>
+  let done, requestId, archive
+  manager.installBundle = (file, opts) =>
     new Promise((resolve) => {
       done = resolve
+      archive = file
       requestId = opts.requestId
     })
   manager.cancelInstall = async (id) => {
@@ -183,6 +201,7 @@ test('DSH 支持安全取消时沿用同一请求 ID，等待恢复结果后才�
   await poll((t) => t.phase === 'install' && t.cancellable)
   await call('cancel', { id: task.id })
   assert.equal((await finish()).phase, 'cancelled')
+  assert.equal(existsSync(archive), false)
   assert.equal(busy(), false)
 })
 
@@ -220,13 +239,13 @@ test('宿主正在应用或无取消能力时禁止打断，失败能定位安�
 })
 
 test('同版重装按目标源码重编译并刷新宿主，失败保留可用前端，不通知宿主', async (t) => {
-  const { root, write, clients, manager, call, version } = setup(t)
+  const { root, write, clients, manager, call, version, apply } = setup(t)
   for (const dir of ['client', 'scripts']) mkdirSync(join(root, dir))
   for (const file of ['client-options.mjs', 'source-runtime.mjs', 'builtin-imports.mjs'])
     copyFileSync(join(ROOT, 'scripts', file), join(root, 'scripts', file))
   const install = () => call('install', { version, confirm: true })
   const read = () => readFileSync(join(root, 'dist/client.js'), 'utf8')
-  manager.installBundle = () => ({ application: 'applied' })
+  manager.installBundle = (file) => apply(file, 'applied')
   write('client/index.ts', 'export default "fresh"')
   assert.equal((await install()).ok, true)
   assert.match(read(), /fresh/)
@@ -238,7 +257,7 @@ test('同版重装按目标源码重编译并刷新宿主，失败保留可用�
   assert.match(failed.message, /前端重新编译失败/)
   assert.equal(read(), valid)
   assert.equal(clients.rebuilt.mock.callCount(), 1)
-  manager.installBundle = () => ({ application: 'restart-required' })
+  manager.installBundle = (file) => apply(file)
   write('client/index.ts', 'export default "upgraded"')
   const restart = await install()
   assert.equal(restart.ok, true)
@@ -246,6 +265,45 @@ test('同版重装按目标源码重编译并刷新宿主，失败保留可用�
   assert.ok(restart.message.includes(version))
   assert.match(read(), /upgraded/)
   assert.equal(clients.rebuilt.mock.callCount(), 1)
+})
+
+test('同版重装复用校验过的下载内容，每次交给 DSH 新路径，只回收已替换的安装包', async (t) => {
+  const { manager, call, version, apply, fetcher, clients } = setup(t)
+  const files = []
+  const install = () => call('install', { version, confirm: true })
+  manager.installBundle = (file) => {
+    files.push(file)
+    assert.equal(readFileSync(file, 'utf8'), 'abcdefgh')
+    return apply(file, 'applied')
+  }
+  assert.ok((await install()).ok)
+  fetcher.download = () => assert.fail('已校验缓存不应重复下载')
+  assert.ok((await install()).ok)
+  assert.notEqual(files[0], files[1])
+  assert.equal(existsSync(files[0]), false)
+  assert.ok(existsSync(files[1]))
+  manager.installBundle = (file) => {
+    files.push(file)
+    return { application: 'restart-required', changed: false }
+  }
+  const result = await install()
+  assert.equal(result.ok, false)
+  assert.match(result.message, /旧安装目录/)
+  assert.ok(existsSync(files[1]))
+  assert.equal(existsSync(files[2]), false)
+  assert.equal(clients.rebuilt.mock.callCount(), 2)
+})
+
+test('DSH 更新了依赖记录但仍链接到旧目录时，不报成功也不删除正在引用的包', async (t) => {
+  const { profile, root, manager, call, version, clients } = setup(t)
+  const oldRoot = join(profile, 'old-install')
+  renameSync(root, oldRoot)
+  symlinkSync(oldRoot, root, 'junction')
+  const result = await call('install', { version, confirm: true })
+  assert.equal(result.ok, false)
+  assert.match(result.message, /旧安装目录/)
+  assert.ok(existsSync(manager.installBundle.mock.calls[0].arguments[0]))
+  assert.equal(clients.rebuilt.mock.callCount(), 0)
 })
 
 test('宿主报告安装完成但磁盘上版本不符时不执行前端编译', async (t) => {
