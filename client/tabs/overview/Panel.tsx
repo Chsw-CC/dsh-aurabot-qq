@@ -17,7 +17,7 @@ import {
 import { boundPersona } from '../../../src/persona/bindings.ts'
 import { confirmAction } from '../../core/ui/dialog.ts'
 import { useState, useEffect, useRef, Fragment } from '../../core/ui/react.ts'
-import { get, post } from '../../core/api/api.ts'
+import { get, panelGet, post } from '../../core/api/api.ts'
 import { timeAgo } from '../../core/ui/format.ts'
 import { modOn } from '../../core/nav.ts'
 import { LogLine } from '../../core/log.ts'
@@ -31,7 +31,9 @@ import styles from './panel.css'
 function UpdateNotes({ st }) {
   const [upd, setUpd] = useState(null)
   const [notes, setNotes] = useState(null)
-  const [checking, setChecking] = useState(false)
+  const [checkingSince, setCheckingSince] = useState(0)
+  const checking = checkingSince > 0
+  const checks = useRef(new Set<AbortController>())
   const update = useFrameworkInstall()
   const installing = update.busy
   const installed = update.task?.phase === 'done'
@@ -41,18 +43,26 @@ function UpdateNotes({ st }) {
     await update.start(upd.latest, upd.commit)
   }
   const refresh = async (force = false) => {
-    update.clear()
-    setChecking(true)
-    try {
-      setUpd(await get('/update/check' + (force ? '?force=1' : '')))
-    } catch {
-      setUpd({ current: st.version, message: '检查更新失败，请重试' })
-    } finally {
-      setChecking(false)
-    }
+    if (installing || installed || checks.current.size) return
+    if (force) update.clear()
+    const registry = checks.current
+    setCheckingSince(Date.now())
+    const result = await panelGet('/update/check' + (force ? '?force=1' : ''), {
+      timeout: 60000,
+      registry,
+    })
+    if (registry !== checks.current) return
+    setUpd({ current: st.version, ...result })
+    setCheckingSince(0)
   }
   useEffect(() => {
     void refresh()
+    return () => {
+      for (const check of checks.current) check.abort()
+      checks.current = new Set()
+    }
+  }, [st.version, st.config?.update?.channel])
+  useEffect(() => {
     let seen = null
     try {
       seen = localStorage.getItem('aurabot.seenVersion')
@@ -63,7 +73,7 @@ function UpdateNotes({ st }) {
         localStorage.setItem('aurabot.seenVersion', st.version)
       } catch (e) {}
     }
-  }, [st.version, st.config?.update?.channel])
+  }, [st.version])
   const dismiss = () => {
     try {
       localStorage.setItem('aurabot.seenVersion', st.version)
@@ -108,7 +118,7 @@ function UpdateNotes({ st }) {
           ) : null}
         </div>
       ) : null}
-      <FrameworkUpdate update={update} />
+      <FrameworkUpdate update={update} checkingSince={checkingSince} />
     </Fragment>
   )
 }

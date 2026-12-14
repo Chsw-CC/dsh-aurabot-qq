@@ -3,6 +3,7 @@ import { browserStatus } from '../../../src/core/runtime/browser.ts'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
 import type { Browser, LaunchOptions, Page } from 'puppeteer-core'
 import { createRemoteBrowser } from './remote.ts'
+import { browserDriver } from './driver.ts'
 import { createBrowserTools } from './tools.ts'
 
 export const kind = 'service'
@@ -69,7 +70,7 @@ export function apply(ctx: PluginContext) {
       if (!ctx.scope.isActive) throw Error('浏览器服务已停用')
       const selected = options.executablePath || service.executablePath()
       if (!selected) throw Error(status().message)
-      const { launch } = await import('puppeteer-core')
+      const { launch } = await browserDriver()
       if (!ctx.scope.isActive) throw Error('浏览器服务已停用')
       const browser = await launch({ ...options, executablePath: selected })
       if (!ctx.scope.isActive) {
@@ -169,7 +170,10 @@ export function apply(ctx: PluginContext) {
     async testService() {
       const browser = await service.launch({ headless: true })
       try {
-        await browser.version()
+        const page = await browser.newPage()
+        await page.setContent('<body>AuraBot</body>')
+        const png = await page.screenshot({ type: 'png', clip: { x: 0, y: 0, width: 100, height: 32 } })
+        if (!png.length) throw Error('浏览器截图为空')
       } finally {
         await browser.close()
       }
