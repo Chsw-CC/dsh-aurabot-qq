@@ -93,8 +93,21 @@ test('user.channelId 记录共同群组、去重、跨平台/跨机器人隔离�
     /所在群组/,
   )
 
+  const scope = { platform: 'qq', botId: 'bot-a' }
+  await assert.rejects(directory.markBots(scope, ['123', 'unknown'], true))
+  assert.equal(directory.isBot(scope, '123'), false)
+  await directory.markBots(scope, ['123', '123'], true)
+  await directory.observe(scope, { type: 'group', channelId: 'g1', userId: '123', userName: '新昵称' })
+  assert.equal(directory.isBot({ ...scope, botId: 'bot-b' }, '123'), false)
+  assert.equal((await engine.service.get('user', { ...scope, id: '123' }))[0].is_bot, true)
   await engine.close()
   engine = await startDatabase(backend, identityPath, directory)
+  assert.deepEqual(directory.botUsers(scope).map(row => row.id), ['123'])
+  await directory.markBots(scope, ['123'], false)
+  assert.equal(await directory.inferBot(scope, '123'), false)
+  await directory.observe(scope, { type:'group',channelId:'g1',userId:'123',author:{isBot:true} })
+  assert.equal(await directory.inferBot({ ...scope, botId: 'bot-b' }, '123'), true)
+  assert.equal(directory.isBot(scope, '123'), false)
   assert.deepEqual(
     (await engine.service.get('user', { platform: 'qq', botId: 'bot-a', id: '123' }))[0].channelId,
     ['g1', 'c2'],
@@ -145,6 +158,7 @@ test('旧版 SQLite 库缺少 channelId 列时自动补列并返回空数组', a
     id: '777',
   })
   assert.equal(legacyUser.name, '老用户')
+  assert.equal(legacyUser.is_bot, false)
   assert.deepEqual(legacyUser.channelNicknames, [])
   assert.deepEqual(legacyUser.channelId, [])
 

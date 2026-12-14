@@ -38,6 +38,7 @@ interface IdentityAccess {
       effective?: number
       seen: number
       channelId?: string[]
+      is_bot?: boolean
       channelNicknames?: ChannelNickname[]
     })[]
     more: boolean

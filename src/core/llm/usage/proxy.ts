@@ -38,6 +38,14 @@ export function modelProxy(llm, source: Attribution, observeChat?: (request: Cha
 }
 
 function modelRequest(options) {
+  if (Array.isArray(options.messages)) {
+    const snapshot = (m) => m.role === 'user' && m.source?.kind === 'runtime-context' && m.source.form === 'snapshot'
+    const last = options.messages.findLastIndex(snapshot)
+    if (last > 0 && options.messages.some((m, i) => i < last && snapshot(m))) {
+      const messages = options.messages.filter((m, i) => i >= last || !snapshot(m))
+      options = Object.freeze({ ...options, messages: Object.freeze(messages) })
+    }
+  }
   const hidden = new Set<string>()
   const active = new Set<string>()
   for (const tool of options.tools ?? []) {

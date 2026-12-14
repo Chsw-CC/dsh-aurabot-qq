@@ -20,7 +20,7 @@ export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>
   const resolvePainting = (chatId, ref): { path: string; prompt?: string } | null =>
     ctx.get('paintings')?.resolve(chatId, ref) ?? null
   ctx.tool(
-    ({ chat, sessionId, target }) => {
+    ({ chat, sessionId, target, session, actors }) => {
       if (!target || chat.kind === 'system') return []
       const bot = ctx.bots.get(target.botId, target.platform)
       if (!bot?.selfId || !libraries.live(bot, bot.selfId)) return []
@@ -51,10 +51,22 @@ export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>
         })
       }
       const current = chat.chatId
+      const levelOf = (id: string) => ctx.services?.get('identity-directory')?.level({
+        kind: 'user', id, platform: bot.platform, botId: bot.id,
+      })
+      const permitted = (min: number) => {
+        if (session?.platformTurn === false) return false
+        const ids = actors?.() ?? []
+        if (ids.length > 1) return false
+        if (ctx.turnFromOwner(sessionId)) return true
+        const id = ids[0] || session?.userId
+        return !!id && (!session?.userId || session.userId === id) &&
+          session?.authority >= min && (levelOf(id) ?? session.authority) >= min
+      }
       const canCollect = (userId: string, manual = false) =>
         canCollectSticker(
           ctx.root.config,
-          { kind: chat.kind, userId, platform: bot.platform, botId: bot.id },
+          { kind: chat.kind, userId, platform: bot.platform, botId: bot.id, authority: levelOf(userId) },
           manual,
         )
       const tools = []
@@ -189,6 +201,41 @@ export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>
             },
           }),
         )
+      }
+
+      if (ctx.root.config.stickers.enabled && libraries.of(bot).available(1).length) {
+        const idField = str('list_stickers 的准确 ID；用户明确指刚发的那张时可填 last，仅限当前聊天最近 15 分钟')
+        const find = (store, id) => id === 'last' ? store.lastSent(current) : String(id || '')
+        if (permitted(4)) tools.push(accountTool({
+          name: 'edit_sticker',
+          description: '用户纠正角色或要求修改已收藏表情时，原位修改标注，保留原图。可直接提供字段，或只填 hint 按原图和纠正重新识别。目标不明先核对。',
+          properties: {
+            id: idField, name: str('新名称'), description: str('画面描述'), subject: str('角色名'),
+            category: str('分类'), tags: { type: 'array', items: { type: 'string' } },
+            hint: str('请视觉模型按这条说明纠正，例如图中是米雪儿'),
+          },
+          required: ['id'],
+          async execute(args, { store, currentAccount }) {
+            if (!permitted(4)) return { ok: false, message: '需要权限 4' }
+            const id = find(store, args.id)
+            if (!id) return { ok: false, message: '请核对素材 ID' }
+            const r = args.hint ? await store.correct(id, String(args.hint), undefined, () => currentAccount() && permitted(4))
+              : store.edit(id, args)
+            return { ok: r.ok, message: r.ok ? '已更新 ' + [r.item.name, r.item.description, r.item.subject].filter(Boolean).join(' · ') : r.message }
+          },
+        }))
+        if (permitted(3)) tools.push(accountTool({
+          name: 'delete_sticker',
+          description: '仅在对方明确要求移除某一张表情时，从本账号表情库删除。不会删除平台收藏。不要猜测目标。',
+          properties: { id: idField }, required: ['id'],
+          async execute({ id }, { store }) {
+            if (!permitted(3)) return { ok: false, message: '需要权限 3' }
+            const key = find(store, id)
+            if (!key) return { ok: false, message: '没有刚发出的表情，请核对素材 ID' }
+            const r = await store.remove(key, { remote: false })
+            return { ok: r.ok, message: r.ok ? '已从本账号表情库移除' : r.reason }
+          },
+        }))
       }
 
       const saveProperties = {
@@ -340,6 +387,6 @@ export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>
 
       return tools
     },
-    ['send_sticker', 'list_stickers', 'sticker_detail', 'save_sticker', 'import_stickers'],
+    ['send_sticker', 'list_stickers', 'sticker_detail', 'edit_sticker', 'delete_sticker', 'save_sticker', 'import_stickers'],
   )
 }

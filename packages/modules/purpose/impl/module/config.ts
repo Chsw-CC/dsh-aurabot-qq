@@ -41,7 +41,7 @@ type PurposeConfigOptions = Partial<
 
 export const MINUTE = 60_000
 export const MOOD_PREFIX = '【系统提醒，不是主人说的话】（她主动找你）'
-export const SILENCE = '[沉默]'
+export const SILENCE = '/'
 
 export const clip = (text, max = 120) => {
   const s = String(text ?? '')
@@ -104,7 +104,7 @@ export function cleanReply(raw, options, cfg?) {
     }
   }
   s = cleanOutboundText(s, options).trim()
-  if (!s || s.replace(/\s/g, '').startsWith(SILENCE)) return ''
+  if (!s || s.trim() === SILENCE || s.replace(/\s/g, '').startsWith('[沉默]')) return ''
   return s
 }
 

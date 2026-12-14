@@ -39,3 +39,9 @@ test('语音里的沉默标记不会被念出来', () => {
   ])
   assert.deepEqual(parseReply('<voice>[沉默]</voice>'), { silent: true, items: [] })
 })
+
+test('仅裸斜杠作为沉默，保留消息内的斜杠和路径', () => {
+  assert.ok(parseReply(' / ').silent)
+  assert.deepEqual(texts(parseReply('<message>/</message>')), ['/'])
+  assert.deepEqual(texts(parseReply('<message>/help</message>')), ['/help'])
+})

@@ -188,6 +188,10 @@ export async function apply(ctx, config) {
       cardsDir,
       accountSelfId: (id, platform) => ctx.bots?.get(id, platform)?.selfId || '',
       selfIds: () => (ctx.bots?.list() ?? []).map((bot) => bot.selfId).filter(Boolean),
+      inferBot: async (scope, userId) => {
+        const identity = ctx.services?.get?.('identity-directory')
+        return await identity?.inferBot?.(scope, userId) ?? false
+      },
       userChannels: (userId: string, scope?: { platform?: string; botId?: string }) => {
         const identity = ctx.services?.get?.('identity-directory')
         if (!identity?.channelsOf) return []

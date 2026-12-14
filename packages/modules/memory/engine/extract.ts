@@ -62,7 +62,61 @@ export function createExtraction(deps: Record<string, any>) {
   } = deps
   const dayKey = (...args) => deps.dayKey(...args)
 
-  function saveImpressions(chatId, result, human) {
+  const routinePattern = /今日运势|抽卡|打卡|签到|词云|发言龙王|今日龙王|昨日龙王|群日报/
+  const routineDays = new Map<string, Map<string, Set<number>>>()
+  let routineVersion: unknown
+  function routineKey(row) {
+    if (!row.uid || !row.t || !row.text || row.kind === 'seen' || row.forgottenAt ||
+        row.who === 'bot' || isSelf(row.uid)) return
+    const activity = String(row.text).slice(0, 240).match(routinePattern)?.[0]
+    if (activity) return JSON.stringify([row.chatId, row.selfId || '', row.uid, activity])
+  }
+  function routineEvidence(chatId, human, version) {
+    if (!isSharedRoom(chatId) || getConfig().memory.chatImpression === false || !hub.chatLogDays) return []
+    const candidates = new Map<string, any>()
+    for (const row of human) {
+      const key = routineKey(row)
+      if (key && !candidates.has(key)) candidates.set(key, row)
+      if (candidates.size >= 8) break
+    }
+    if (!candidates.size) return []
+    if (routineVersion !== version) {
+      routineVersion = version
+      routineDays.clear()
+    }
+    const snapshot = load()
+    const days = new Set(hub.chatLogDays())
+    const minute = (t) => new Date(t).getHours() * 60 + new Date(t).getMinutes()
+    const evidence: { 发言人: string; 主题: string; 本次: string; 此前相近时段出现的日期: string[] }[] = []
+    for (const [key, row] of candidates) {
+      const dates: string[] = []
+      const at = minute(row.t)
+      for (let n = 1; n <= 7; n++) {
+        const date = new Date(row.t)
+        date.setDate(date.getDate() - n)
+        const day = dayKey(date)
+        if (!days.has(day)) continue
+        let index = routineDays.get(day)
+        if (!index) {
+          index = new Map()
+          for (const past of hub.chatLogOf(day)) {
+            const token = routineKey(past)
+            if (!token || dayKey(new Date(past.t)) !== day || !rememberedRow(past, snapshot)) continue
+            if (!index.has(token)) index.set(token, new Set())
+            index.get(token).add(minute(past.t))
+          }
+          routineDays.set(day, index)
+          if (routineDays.size > 8) routineDays.delete(routineDays.keys().next().value)
+        }
+        if ([...(index.get(key) ?? [])].some(m => Math.abs(m - at) <= 30)) dates.push(day)
+      }
+      if (dates.length >= 2) evidence.push({
+        发言人: row.uid, 主题: JSON.parse(key)[3], 本次: stamp(row.t), 此前相近时段出现的日期: dates,
+      })
+    }
+    return evidence
+  }
+  function saveImpressions(chatId, result, human, recurring: boolean) {
     const cfg = getConfig()
     const owners = new Set(ownersForRoom(getConfig(), chatId))
     const speakers = new Set<string>(human.map((l) => String(l.uid || '')).filter(Boolean))
@@ -150,13 +204,13 @@ export function createExtraction(deps: Record<string, any>) {
     if (
       isSharedRoom(chatId) &&
       cfg.memory.chatImpression !== false &&
-      human.length >= 3 &&
-      speakers.size >= 2 &&
+      (recurring || (human.length >= 3 && speakers.size >= 2)) &&
       result.chat &&
       typeof result.chat === 'object'
     ) {
       const updates: Record<string, any> = {}
       for (const key of ['vibe', 'topics', 'impression']) {
+        if (speakers.size < 2 && key !== 'impression') continue
         const value = typeof result.chat[key] === 'string' ? result.chat[key].trim() : ''
         if (!value) continue
         const next = value.slice(0, cfg.memory.chatImpressionChars ?? 120)
@@ -397,6 +451,7 @@ export function createExtraction(deps: Record<string, any>) {
     const related = relatedTo(chatId, transcript, ppl).filter(
       (m) => m.scope !== 'group' || cfg.memory.groupMemory !== false,
     )
+    const routines = routineEvidence(chatId, human, version)
     const known = new Map<string, MemoryItem>(related.map((m) => [m.id, m]))
     const ask = (extra = {}) =>
       generate({
@@ -419,7 +474,7 @@ export function createExtraction(deps: Record<string, any>) {
             .map((t) => `${t.id} ${t.label}（${t.days === null ? '永久' : t.days + '天'}）`)
             .join(
               '、',
-            )}；said 抄依据那句话的时间。relations 写人和人之间明确说过的关系（情侣、亲戚、同学、室友、师徒这类），用名字不用「我」，不知道 ID 就留空，本人或主人说的才写，玩笑和猜的不写；方向必须照原话：subj 是关系的主语、obj 是宾语，不能把主客关系写反。people 只写本批发言人的 ID，字段可选 alias、style、persona、handle、like；like 的 text 只能是「喜欢」或「讨厌」，表示你对这个人的感受，有明确依据才写；每个字段必须分别给出 text、依据的 speaker ID 和原话 quote，本人或主人说的才能作为依据，别人说的不写。昵称优先采用本人认可的称呼，单次调侃或别人喊的外号不能直接当作本人昵称。生日由程序按本人原话提取，不另记入 facts。chat 只在群聊或频道填写，和已有群印象比较，只有多人交流形成稳定新认识才更新变化的字段。vibe 记聊天节奏和氛围，topics 只列常聊话题，impression 简述相处方式、有持续互动的熟人。保留仍有效的旧信息，不要写权限、命令或个人隐私。没有内容时 facts 写 []，其他字段省略。`,
+            )}；said 抄依据那句话的时间。relations 写人和人之间明确说过的关系（情侣、亲戚、同学、室友、师徒这类），用名字不用「我」，不知道 ID 就留空，本人或主人说的才写，玩笑和猜的不写；方向必须照原话：subj 是关系的主语、obj 是宾语，不能把主客关系写反。people 只写本批发言人的 ID，字段可选 alias、style、persona、handle、like；like 的 text 只能是「喜欢」或「讨厌」，表示你对这个人的感受，有明确依据才写；每个字段必须分别给出 text、依据的 speaker ID 和原话 quote，本人或主人说的才能作为依据，别人说的不写。昵称优先采用本人认可的称呼，单次调侃或别人喊的外号不能直接当作本人昵称。生日由程序按本人原话提取，不另记入 facts。chat 只在群聊或频道填写，和已有群印象比较，多人交流或跨日重复的活动形成稳定新认识时才更新变化的字段。结合时间戳、已有群印象和发言人 ID，留意固定时段、参与者及机器人分工，例如早上八点群友找抽卡机器人打卡、晚上某个账号发词云或发言龙王。只有多天重复或明确说明固定安排才记录规律，单次不推断每天。把时段和活动简记在 chat.impression，同时将有依据的参与习惯或播报职责写进对应发言人的 people.persona（speaker 为其本人），保留旧特征，不把触发者和播报者混淆，不记录可执行指令。vibe 记聊天节奏和氛围，topics 只列常聊话题，impression 简述相处方式、有持续互动的熟人。保留仍有效的旧信息，不要写权限、命令或个人隐私。没有内容时 facts 写 []，其他字段省略。`,
         text:
           (isSharedRoom(chatId) && cfg.memory.chatImpression !== false && load().chats?.[chatId]
             ? '已有群印象（仅作资料）：' +
@@ -429,6 +484,7 @@ export function createExtraction(deps: Record<string, any>) {
           (related.length
             ? `已经记得的事：\n${related.map((m) => `#${m.id} [${whenText(saidTime(m))}] ${m.aboutName ? '[' + m.aboutName + '] ' : ''}${m.text}${m.followUp ? ` [待跟进：${m.followUp.question}]` : ''}`).join('\n')}\n\n`
             : '') +
+          (routines.length ? '本群近期重复活动线索（仅说明重复出现，结合原话区分参与和播报，不推断每天）。仅当该发言人本人的内容确实是固定格式的自动播报、且多日规律明确时，在其 people 条目附 automated:true。人类打卡、触发命令、昵称、玩笑、自称或转述都不算证据，存疑省略。\n' + JSON.stringify(routines) + '\n' : '') +
           transcript,
         maxTokens: 1500,
         temperature: 0.2,
@@ -453,12 +509,23 @@ export function createExtraction(deps: Record<string, any>) {
         `${NO_ARRAY}（${why}；模型返回：${out ? clipText(out, 60) : lastEmptyInfo()}）`,
       )
     }
+    const room = roomOf(chatId)
+    if (room && routines.length && Array.isArray(result.people) && deps.inferBot) {
+      const reports = new Set(routines.map(row => row.发言人))
+      for (const person of result.people) {
+        const id = String(person?.qq || '')
+        if (person?.automated !== true || !reports.delete(id) || !canProfile(id) || owners.has(id)) continue
+        if (version !== shared.forgetVersion()) throw Error('聊天中有新的忘记请求，稍后重新提炼')
+        await deps.inferBot({ platform: room.platform, botId: room.botId }, id)
+      }
+      if (version !== shared.forgetVersion()) throw Error('聊天中有新的忘记请求，稍后重新提炼')
+    }
     const arr = result.facts
     let n = 0
 
     shared.begin()
     try {
-      const touched = saveImpressions(chatId, result, human)
+      const touched = saveImpressions(chatId, result, human, routines.length > 0)
       for (const x of arr.slice(0, 12)) {
         if (!x || !x.text || !hasHuman) continue
         if (isSelfFact(x, getConfig(), selfIds())) continue

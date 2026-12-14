@@ -192,10 +192,10 @@ export function createBridge({
       const reply = await hub.runSystemTurn(
         'bridge',
         '联动',
-        `【系统提醒·来自联动接口】${prompt}\n${format}\n不想说就输出 [沉默]。`,
+        `【系统提醒·来自联动接口】${prompt}\n${format}\n不想说就输出 /。`,
       )
       const text = String(reply || '').trim()
-      if (dest && text && text !== '[沉默]') await hub.deliver(dest, text, { modelReply: true })
+      if (dest && text && text.trim() !== '/' && text !== '[沉默]') await hub.deliver(dest, text, { modelReply: true })
       return { ok: true, reply: text }
     },
 

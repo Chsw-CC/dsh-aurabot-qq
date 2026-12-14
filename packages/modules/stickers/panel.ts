@@ -46,7 +46,10 @@ export function stickerPanel(ctx, libraries: ReturnType<typeof stickerLibraries>
   })
   ctx.server.post('/sticker/rename', async (req) => {
     const b = await http.body(req)
-    return select(req).rename(b.md5, b.name, Array.isArray(b.tags) ? b.tags : undefined)
+    const store = select(req)
+    if (b.hint !== undefined)
+      return store.correct(b.md5, b.hint, b.expected, () => select(req) === store)
+    return store.edit(b.md5, b, b.expected)
   })
   ctx.server.post('/sticker/delete', async (req) => {
     const b = await http.body(req)

@@ -841,6 +841,7 @@ function startAuraBot(ctx) {
   mods.services.provide('autotelic-audit', autotelicAudit)
   mods.services.provide('session-authority', {
     read: directory.authority,
+    isBot: directory.isBot,
     displayName: directory.displayName,
     accepts: (
       scope: { platform: string; botId: string },

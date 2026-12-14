@@ -17,6 +17,7 @@ export const userIdentityFields = {
   ...identityFields,
   auth: 'integer',
   channelId: { type: 'json', initial: [] },
+  is_bot: { type: 'boolean', initial: false },
   channelNicknames: { type: 'json', initial: [] },
 } as const
 export const identityFieldsFor = (table: string): Record<string, any> =>

@@ -302,7 +302,7 @@ export const DEFAULTS = {
     reactChance: 0,
     reactMaxPerHour: 10,
     collect: true,
-    collectWho: 'owner',
+    collectWho: 'trusted',
     fromGroups: true,
     fromPrivate: true,
     maxPerHour: 20,

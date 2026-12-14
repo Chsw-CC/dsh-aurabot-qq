@@ -138,7 +138,7 @@ export function createDeliver(deps: DeliverDeps) {
             '你是文本净化器。用户会给你一段聊天回复，其中可能混入了传输协议标签（形如 <acp tokens="86" type="text" time="…">m01990</acp>）' +
             '或它们的残片（="text" time="…">>、6-11-22 17:26:55">）。\n' +
             '把这类标签、属性串、编号全部删掉，**其余内容一个字都不要改**：不改语气、不改措辞、不增删语义、不解释。\n' +
-            '删完如果什么都不剩，只输出 [沉默]。只输出净化后的正文本身。',
+            '删完如果什么都不剩，只输出 /。只输出净化后的正文本身。',
           text: String(beforeClean),
         }),
       )
@@ -155,7 +155,7 @@ export function createDeliver(deps: DeliverDeps) {
       }
       const cleaned = String(out).trim()
 
-      if (cleaned === '[沉默]' || !looksClean(text, cleaned)) {
+      if (cleaned === '/' || cleaned === '[沉默]' || !looksClean(text, cleaned)) {
         log.debug(`${chatId}：ACP 模型兜底结果不合格，用正则结果`)
         return text
       }

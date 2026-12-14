@@ -102,6 +102,8 @@ export function decideGroupReply(p) {
   const accept = (mode: string) => ({ reply: true, mode, reason: scene.reason })
   if (!p.fromOwner && guestQuietActive(p.now, pol.guestQuietFrom, pol.guestQuietTo))
     return quiet('对外静默窗口')
+  const weight = p.botSender && !p.addressed && !p.fromOwner ? 0.1 : 1
+  if (weight < 1 && (p.rand || Math.random)() >= weight) return quiet('机器人普通发言降权')
   const called = scene.kind === 'direct'
   if (called) {
     const times = (p.mustTimes || []).filter((t) => p.now - t < 3600_000)
@@ -146,7 +148,7 @@ export function engagedHint(run = 0) {
     run > 1
       ? `你已经连着接了 ${run - 1} 次，这期间没人叫你或回你，如果大家没接你的话可以自然停下。`
       : ''
-  return `（群里这段没直接叫你，但话题和你沾边。${said}有想搭的话就自然接一句；实在接不上或话题重复无聊时再回 [沉默]）`
+  return `（群里这段没直接叫你，但话题和你沾边。${said}有想搭的话就自然接一句；实在接不上或话题重复无聊时再回 /）`
 }
 
 export function sameNameNote(lines) {

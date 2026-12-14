@@ -675,7 +675,7 @@ export function createOutbound(deps: OutboundDeps) {
       { isCurrent },
     )
     if (!isCurrent() || !reallySent(receipt)) return false
-    stickers.markUsed?.(item.md5)
+    stickers.markUsed?.(item.md5, chatId)
     if (!activeCapture()) bump('stickers')
     return true
   }
