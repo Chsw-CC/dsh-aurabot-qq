@@ -34,9 +34,6 @@ export async function bundleDriver(file: string) {
 }
 
 async function isolatedDriver(): Promise<Driver> {
-  const packaged = new URL('./puppeteer.mjs', import.meta.url)
-  if (existsSync(packaged)) return import(packaged.href)
-
   const dir = await mkdtemp(join(tmpdir(), 'aurabot-puppeteer-'))
   try {
     const file = join(dir, 'puppeteer.mjs')
@@ -48,6 +45,9 @@ async function isolatedDriver(): Promise<Driver> {
 }
 
 async function load(): Promise<Driver> {
+  const packaged = new URL('./puppeteer.mjs', import.meta.url)
+  if (existsSync(packaged)) return import(packaged.href)
+  if (process.versions.electron) return isolatedDriver()
   try {
     return await import('puppeteer-core')
   } catch (error) {

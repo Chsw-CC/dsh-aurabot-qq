@@ -65,8 +65,8 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/harness" --ignore-scripts --no-audit --no-fund @deepseek-ai/dsh@latest
           export DSH_BIN="$RUNNER_TEMP/harness/node_modules/@deepseek-ai/dsh/lib/bin.js"
           export EXPECTED_AURABOT_COMMIT="$GITHUB_SHA"
-          node scripts/verify-install.mjs "https://github.com/$GITHUB_REPOSITORY/archive/$GITHUB_SHA.tar.gz"
-          node scripts/verify-install.mjs "aurabot-$VERSION.tgz"
+          node scripts/verify-install.mjs "https://github.com/$GITHUB_REPOSITORY/archive/$GITHUB_SHA.tar.gz" source
+          node scripts/verify-install.mjs "aurabot-$VERSION.tgz" release
       - uses: actions/upload-artifact@v4
         if: steps.version.outputs.version
         with:
@@ -94,6 +94,24 @@ jobs:
 
   # 自动发版使用 GITHUB_TOKEN，不会再次触发 release.published。
   # 已有版本也允许重试补齐缺失附件，安装包和已有附件保持不变。
+  refresh-releases:
+    needs: [build, publish]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.build.outputs.tag && (needs.publish.result == 'success' || needs.publish.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    concurrency: aurabot-development-manifest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Refresh verified release list without changing the development commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: bash .github/scripts/publish-development.sh --refresh-releases
+
   attach-model:
     needs: [build, publish]
     if: >-

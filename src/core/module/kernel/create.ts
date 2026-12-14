@@ -306,6 +306,7 @@ export function createModules({
     },
     join(storageRoot(), 'mappings', 'service-health.json'),
     (error) => log.warn('服务状态映射未保存', error),
+    version,
   )
   const testedOnEnable = new WeakSet<ModuleRecord>()
   function testEnabledServices(before, after) {
