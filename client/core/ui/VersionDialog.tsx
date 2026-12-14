@@ -1,19 +1,29 @@
 import React, { useState, useEffect, useRef } from './react.ts'
 import { get, post } from '../api/api.ts'
+import { FrameworkUpdate, useFrameworkInstall } from './FrameworkUpdate.tsx'
 import { Btn } from './ui.ts'
 export function VersionDialog({
   name,
   current,
   plugin = null,
   capabilities = '',
-  onConfirm,
+  onConfirm = null,
+  onInstalled = null,
   onClose,
 }) {
   const dialog = useRef(null as HTMLDialogElement | null)
   const [versions, setVersions] = useState([] as string[])
   const [target, select] = useState('')
   const [warning, warn] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [pluginBusy, setBusy] = useState(false)
+  const update = useFrameworkInstall(!plugin)
+  const busy = pluginBusy || update.busy
+  useEffect(() => {
+    if (update.task?.phase === 'done') {
+      onInstalled?.(update.task.message)
+      onClose()
+    }
+  }, [update.task?.phase])
   useEffect(() => {
     let alive = true
     const element = dialog.current
@@ -78,12 +88,18 @@ export function VersionDialog({
             <select
               aria-label="目标版本"
               title={target}
-              value={target}
+              value={update.busy ? update.task.version : target}
               className="ab-select ab-version-value"
               disabled={busy || !versions.length}
-              onChange={(e) => select(e.target.value)}
+              onChange={(e) => {
+                update.clear()
+                select(e.target.value)
+              }}
             >
               {!versions.length && <option value="">{warning ? '暂无可选版本' : '读取中…'}</option>}
+              {update.busy && !versions.includes(update.task.version) && (
+                <option value={update.task.version}>{update.task.version}</option>
+              )}
               {versions.map((v) => (
                 <option key={v} value={v}>
                   {v}
@@ -110,28 +126,33 @@ export function VersionDialog({
           : '仅支持 DSH 配置档安装。更换版本将重载框架，历史版本可能无法读取新版数据。'}
         请先备份。
       </p>
-      {warning && <p role="alert">{warning}</p>}
-      <div className="ab-flex" style={{ justifyContent: 'flex-end' }}>
-        <Btn disabled={busy} kind="ghost" onClick={onClose}>
-          取消
-        </Btn>
-        <Btn
-          disabled={!target || busy}
-          kind="primary"
-          onClick={async () => {
-            setBusy(true)
-            try {
-              await onConfirm(target)
-              onClose()
-            } catch (e) {
-              warn(e.message || '安装失败，请检查当前版本')
-              setBusy(false)
-            }
-          }}
-        >
-          {busy ? '正在安装…' : !target && !warning ? '读取中…' : action}
-        </Btn>
-      </div>
+      {warning && !update.busy && <p role="alert">{warning}</p>}
+      {!plugin && <FrameworkUpdate update={update} />}
+      {!update.busy && (
+        <div className="ab-flex" style={{ justifyContent: 'flex-end' }}>
+          <Btn disabled={busy} kind="ghost" onClick={onClose}>
+            取消
+          </Btn>
+          <Btn
+            disabled={!target || busy}
+            kind="primary"
+            onClick={async () => {
+              warn('')
+              if (!plugin) return update.start(target)
+              setBusy(true)
+              try {
+                await onConfirm(target)
+                onClose()
+              } catch (e) {
+                warn(e.message || '安装失败，请检查当前版本')
+                setBusy(false)
+              }
+            }}
+          >
+            {busy ? '正在安装…' : !target && !warning ? '读取中…' : action}
+          </Btn>
+        </div>
+      )}
     </dialog>
   )
 }

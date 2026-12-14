@@ -1,5 +1,4 @@
-import { frameworkVersions } from '../../../../src/core/runtime/releases.ts'
-import { validCommit } from '../../../../src/core/runtime/update.ts'
+import { registerV2Install } from './v2-install.ts'
 import { isHostOwner } from '../../../../src/core/runtime/host-owner.ts'
 import { createHash } from 'node:crypto'
 import {
@@ -10,7 +9,7 @@ import {
 import { importCards, scanV1 } from '../../../../src/core/store/migrations/v1.ts'
 import { applyServices } from '../../../../src/core/store/migrations/v1-services.ts'
 import { importHistory } from '../../../../src/core/store/migrations/v1-history.ts'
-import { downloadVerified, rollbackV1, V1Unavailable } from './v1-rollback.ts'
+import { rollbackV1, V1Unavailable } from './v1-rollback.ts'
 import {
   legacyRoot,
   v1Inventory,
@@ -145,55 +144,15 @@ export function registerV1Migration({
     }
   })
 
-  let changingV2 = false
-  http.route('/panel/v2/versions', async (req) => {
-    if (!owner(req)) throw Error('需要 DSH 所有者权限')
-    const rows = await frameworkVersions()
-    return { ok: true, versions: rows.map((r) => r.version) }
-  })
-  http.route('/panel/v2/install', async (req) => {
-    if (req.method !== 'POST' || !owner(req)) throw Error('需要所有者提交安装确认')
-    const body = await http.readBody(req)
-    if (body.confirm !== true || typeof body.version !== 'string') throw Error('请确认所选版本')
-    if (running || versionBusy() || dataBusy() || hub.busy())
-      throw Error('当前有任务正在执行，请稍后重试')
-    changingV2 = true
-    try {
-      let target
-      if ('commit' in body) {
-        if (!validCommit(body.commit) || !checkUpdate) throw Error('请确认开发版提交')
-        const result = await checkUpdate({ force: true })
-        if (result.channel !== 'development' || !result.ok || !(result.newer || result.switchable) ||
-            result.commit !== body.commit || result.latest !== body.version)
-          throw Error('开发版目标已变化或暂时不可用，请重新检查更新')
-        target = { ...result, version: result.latest, url: result.download }
-      } else {
-        target = (await frameworkVersions()).find((r) => r.version === body.version)
-      }
-      if (!target) throw Error('目标版本缺少可校验的 V2 发行包，当前版本未修改')
-      const { restart } = await rollbackV1(
-        ctx,
-        getConfig().github,
-        () => {},
-        (mirrors, report) =>
-          downloadVerified(mirrors, target.version, target.url, target.size, target.sha256, report),
-        target.version,
-        target.commit,
-      )
-      if (restart) rollback = { phase: 'reload', busy: false, restart: true, startedAt: Date.now() }
-      return {
-        ok: true,
-        message: restart ? '安装完成，请重启 DSH' : '已安装 v' + target.version +
-          (target.commit ? ' · ' + target.commit.slice(0, 8) : '') + '，请刷新控制台',
-      }
-    } finally {
-      changingV2 = false
-    }
-  })
   let running = false
   let rollback: { phase: string; busy: boolean; startedAt: number; restart?: boolean } | null = null
-  const versionBusy = () => changingV2 || !!(rollback?.busy || rollback?.restart)
   const owner = (req) => isHostOwner(ctx, req)
+  const v1Busy = () => !!(rollback?.busy || rollback?.restart)
+  const v2Busy = registerV2Install({
+    http, ctx, owner, getConfig, checkUpdate,
+    busy: () => running || v1Busy() || dataBusy() || hub.busy(),
+  })
+  const versionBusy = () => v2Busy() || v1Busy()
   function startRollback() {
     if (dataBusy()) throw Error('请先完成或取消数据重置或历史回滚。')
     if (hub.busy()) throw Error('请等待机器人空闲后再回退。')

@@ -62,13 +62,13 @@ export function createUpdateChecker({
 }: Options) {
   const currentCommit = validCommit(commit) ? commit : ''
   const cache = new Map<Channel, { until: number; value: Promise<Release> }>()
-  async function lookup(mode: Channel): Promise<Release> {
+  async function lookup(mode: Channel, signal?: AbortSignal): Promise<Release> {
     const result: Release = {
       current: pkg.version, currentCommit, latest: '', newer: false, channel: mode, ok: true,
     }
     const read = async (url: string) => {
       const response = await fetchImpl(url, {
-        signal: AbortSignal.timeout(12000), headers: { 'Cache-Control': 'no-cache' },
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(12000)]) : AbortSignal.timeout(12000), headers: { 'Cache-Control': 'no-cache' },
       })
       if (!response.ok) throw Error('HTTP ' + response.status)
       return response.json()
@@ -123,12 +123,14 @@ export function createUpdateChecker({
           String(row.commit?.message || '').split('\n')[0].slice(0, 120)).filter(Boolean),
       }
     } catch (error) {
+      signal?.throwIfAborted()
       log?.debug('GitHub 更新检查失败', String(error))
       return { ...result, ok: false, message: '暂时无法检查更新，请检查 GitHub 连接后重试' }
     }
   }
-  return async function check({ force = false } = {}) {
+  return async function check({ force = false, signal }: { force?: boolean; signal?: AbortSignal } = {}) {
     const mode = channel()
+    if (signal) return lookup(mode, signal)
     const old = cache.get(mode)
     if (old && (old.until === Infinity || (!force && old.until > Date.now()))) return old.value
     const entry = { until: Infinity, value: lookup(mode) }
