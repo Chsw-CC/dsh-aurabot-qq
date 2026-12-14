@@ -1,7 +1,6 @@
 import { PlatformAccountsPanel } from '../../../packages/modules/platform-accounts/web/Panel.tsx'
 import { SubscriptionBoard } from '../../../packages/modules/subscriptions/web/Panel.tsx'
 import { VersionDialog } from '../../core/ui/VersionDialog.tsx'
-import { BilibiliAccounts } from '../bots/BilibiliAccounts.tsx'
 import { SchemaRows } from './SchemaRows.tsx'
 import type { BotScopeOption } from './BotScopeBar.tsx'
 import { PersonaMarket } from './PersonaMarket.tsx'
@@ -1026,7 +1025,6 @@ function ExtPanel({
           return body === undefined ? get(base + p) : post(base + p, body)
         }
         const ui = {
-          ...(m.id === 'bilibili' && { BilibiliAccounts }),
           ...(m.id === 'ffmpeg' && { FfmpegPanel: createFfmpegView(call) }),
           usePanelStyle,
           Card,

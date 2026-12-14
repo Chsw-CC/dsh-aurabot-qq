@@ -122,7 +122,9 @@ export interface SubscriptionFeature {
   description?: string
 }
 export interface SubscriptionSubject extends SubscriptionFeature {
-  origins: Array<Target & { selfId: string; binding?: string; mode?: 'one' | 'all' }>
+  origins: Array<
+    Target & { selfId: string; binding?: string; mode?: 'one' | 'all'; memberId?: string }
+  >
 }
 export interface SubscriptionCancellation {
   feature: string
@@ -130,7 +132,11 @@ export interface SubscriptionCancellation {
   binding: string
   valid(): boolean
 }
+export interface SubscriptionDeduplication extends Omit<SubscriptionCancellation, 'binding'> {
+  bindings: string[]
+}
 export interface SubscriptionSource {
+  deduplicate?(request: SubscriptionDeduplication): Promise<{ ok: boolean; removed: number }>
   cancel?(request: SubscriptionCancellation): Promise<{ ok: boolean; message: string }>
   name: string
   emptyHint?: string
@@ -431,10 +437,6 @@ interface AuraContext {
   readonly database: import('minato').Database | undefined
 
   readonly puppeteer: {
-    requestInteraction(
-      page: import('./services.js').BrowserPage,
-      options: import('./services.js').BrowserInteractionOptions,
-    ): import('./services.js').BrowserInteraction
     executablePath(): string
     launch<B = ManagedBrowser>(options?: object): Promise<B>
     touch(page: object): void

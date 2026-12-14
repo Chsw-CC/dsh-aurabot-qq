@@ -12,23 +12,19 @@ declare const document: {
 export const sites = {
   抖音: {
     home: 'https://www.douyin.com/',
-    qr: '[class*="login"] [class*="qrcode"] img, [class*="login"] canvas[class*="qr"], #login-pannel img[src^="data:image/png"]',
     profile: '[data-e2e="user-info"] a[href*="/user/"], [data-e2e="user-avatar"]',
   },
   小红书: {
     home: 'https://www.xiaohongshu.com/explore',
-    qr: '.login-container img.qrcode-img, .login-container .qrcode img, .login-modal img.qrcode-img',
     profile:
       '.user.side-bar-component a[href*="/user/profile/"], .side-bar a[href*="/user/profile/"]',
   },
   小黑盒: {
     home: 'https://www.xiaoheihe.cn/app/bbs/home',
-    qr: 'canvas.website-login__qr-canvas',
     profile: 'nav .nav-actions [class*="avatar"], nav .nav-actions a[href*="/user/"]',
   },
   红果短剧: {
     home: 'https://hongguoduanju.com/rank/hot-drama',
-    qr: 'img.web-login-scan-code__content__qrcode-wrapper__qrcode',
     profile: 'header [class*="avatar"]',
   },
 } as const

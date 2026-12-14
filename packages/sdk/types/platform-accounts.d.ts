@@ -5,8 +5,8 @@ export interface PlatformAccountStatus {
   state: AccountState
   updated: number
   busy: boolean
-  pending: 'qr' | 'remote' | null
-  interactionId?: string
+  pending: 'desktop' | null
+  windowOpen: boolean
   retryAt: number
 }
 export interface PlatformPage {

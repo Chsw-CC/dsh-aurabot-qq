@@ -23,6 +23,12 @@ export const subscriptionTargetFields = {
   },
 }
 
+export function subscriptionAudit(text: string) {
+  return /去重|查重|重复(?:的)?(?:订阅|推送|播报)|(?:订阅|推送|播报).*重复/.test(
+    text.replace(/\s+/g, ''),
+  )
+}
+
 export async function resolveSubscriptionTarget(
   ctx: Ctx,
   turn: ToolContext,
@@ -67,6 +73,10 @@ export async function resolveSubscriptionTarget(
     )
   }
   if (!authorized()) return fail('权限等级不够或会话已变更，管理订阅需要权限 4 或以上。')
+  if (subscriptionAudit(request.text))
+    return fail(
+      '请用 subscription_records 查询重复项，明确要求移除重复时用 subscription_deduplicate，不能逐项退订。',
+    )
   const groupId = String(args.groupId ?? '').trim()
   const mode = args.destination ?? (groupId ? 'group' : 'current')
   if (

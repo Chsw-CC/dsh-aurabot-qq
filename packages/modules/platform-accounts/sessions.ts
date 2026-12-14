@@ -1,6 +1,6 @@
 import { rmSync } from 'node:fs'
 import { setTimeout as delay } from 'node:timers/promises'
-import type { BrowserInteraction } from '../../sdk/types/services.js'
+
 import type { Browser, Page } from 'puppeteer-core'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
 import type {
@@ -12,7 +12,7 @@ import type {
 import { assertSite, checkOrigin, inspect, prepareLogin, sites } from './sites.ts'
 
 const reasons = {
-  login: '需要扫码登录',
+  login: '请在宿主机浏览器登录',
   verify: '需要在浏览器完成人工验证',
   restricted: '当前网络访问受限，暂不重试',
 }
@@ -28,10 +28,14 @@ export class AccountRequired extends Error {
 type Session = {
   browser: Browser
   page: Page
-  mode: 'read' | 'qr' | 'remote'
-  interaction?: BrowserInteraction
-  cancel?: () => void
+  waiting: boolean
+  stop: AbortController
 }
+
+export function desktopAvailable() {
+  return process.platform !== 'linux' || !!(process.env.DISPLAY || process.env.WAYLAND_DISPLAY)
+}
+
 export function createSessions(ctx: PluginContext) {
   const active = new Map<BrowserPlatform, Session>()
   const locks = new Set<BrowserPlatform>()
@@ -56,16 +60,15 @@ export function createSessions(ctx: PluginContext) {
   }
   function status(site: BrowserPlatform): PlatformAccountStatus {
     assertSite(site)
-    const interactionId = active.get(site)?.interaction?.id
-    const mode = active.get(site)?.mode
+    const current = active.get(site)
     return {
       site,
       state: 'unknown',
       updated: 0,
       retryAt: 0,
       ...states.get(site),
-      pending: interactionId ? 'remote' : mode === 'qr' ? mode : null,
-      interactionId,
+      pending: current?.waiting ? 'desktop' : null,
+      windowOpen: !!current,
       busy: locks.has(site),
     }
   }
@@ -89,33 +92,38 @@ export function createSessions(ctx: PluginContext) {
   async function close(site: BrowserPlatform) {
     const s = active.get(site)
     if (!s) return
-    s.interaction?.cancel()
-    s.cancel?.()
+    s.stop.abort()
     await s.browser.close().catch(() => {})
     if (active.get(site) === s) active.delete(site)
   }
-  async function start(site: BrowserPlatform, mode: Session['mode']) {
+  async function start(site: BrowserPlatform) {
+    const current = active.get(site)
+    if (current && !current.page.isClosed() && !current.stop.signal.aborted) {
+      ctx.puppeteer.touch(current.page)
+      return current
+    }
+    if (current) await close(site)
+    if (!desktopAvailable()) throw Error('宿主机没有可用桌面，请在图形桌面环境中启动 AuraBot')
     if (!ctx.puppeteer) throw Error('请启用内置浏览器服务')
     const browser = await ctx.puppeteer.launch({
-      headless: true,
+      headless: false,
       userDataDir: directory(site),
-      defaultViewport: { width: 1280, height: 800 },
+      defaultViewport: null,
       args: ['--mute-audio'],
     })
     try {
       ctx.signal.throwIfAborted()
       const page = (await browser.pages())[0] || (await browser.newPage())
-      const s: Session = { browser, page, mode }
+      ctx.signal.throwIfAborted()
+      const s: Session = { browser, page, waiting: false, stop: new AbortController() }
       active.set(site, s)
       browser.once('disconnected', () => {
-        s.cancel?.()
+        s.stop.abort()
         if (active.get(site) === s) active.delete(site)
       })
-      if (mode === 'qr') {
-        s.cancel = ctx.setTimeout(async () => {
-          if (active.get(site) === s) await close(site)
-        }, 180000)
-      }
+      page.once('close', () => {
+        if (!s.stop.signal.aborted && active.get(site) === s) void close(site)
+      })
       return s
     } catch (error) {
       await browser.close().catch(() => {})
@@ -130,44 +138,49 @@ export function createSessions(ctx: PluginContext) {
     await delay(1600, undefined, { signal: ctx.signal })
     return inspect(site, page)
   }
-  function handoff(
+  async function waitForDesktop(
     site: BrowserPlatform,
-    s: Session,
+    session: Session,
     reason: 'login' | 'verify',
     signal?: AbortSignal,
+    onBlocked?: (state: 'login' | 'verify') => void,
   ) {
-    if (s.interaction) return s.interaction
-    let clearSince = 0
+    const stop = AbortSignal.any([ctx.signal, session.stop.signal, ...(signal ? [signal] : [])])
+    const deadline = Date.now() + 10 * 60_000
     let needsLogin = reason === 'login'
-    const ticket = ctx.puppeteer.requestInteraction(s.page, {
-      title: site + (needsLogin ? ' · 账号登录' : ' · 人工验证'),
-      signal,
-      async check() {
-        const state = await inspect(site, s.page)
-        if (state === 'restricted') {
-          mark(site, state)
-          ticket.cancel()
-          return false
-        }
+    let clearSince = 0
+    session.waiting = true
+    mark(site, reason)
+    try {
+      try {
+        onBlocked?.(reason)
+      } catch {}
+      while (Date.now() < deadline) {
+        stop.throwIfAborted()
+        ctx.puppeteer.touch(session.page)
+        await delay(1500, undefined, { signal: stop })
+        const state = await inspect(site, session.page).catch(() => 'unknown' as const)
+        stop.throwIfAborted()
+        if (state === 'restricted') guard(site, state)
         if (state === 'login') needsLogin = true
-        if (state !== 'signedIn' && (state !== 'public' || needsLogin)) {
+        if (state === 'signedIn' || (state === 'public' && !needsLogin)) {
+          if (clearSince && Date.now() - clearSince >= 1000) {
+            mark(site, state)
+            return
+          }
+          clearSince = Date.now()
+        } else {
           clearSince = 0
-          return false
+          if ((state === 'login' || state === 'verify') && status(site).state !== state)
+            mark(site, state)
         }
-        if (!clearSince) clearSince = Date.now()
-        if (Date.now() - clearSince < 900) return false
-        mark(site, state)
-        return true
-      },
-    })
-    s.cancel?.()
-    s.interaction = ticket
-    void ticket.done.then(async () => {
-      if (s.interaction === ticket) s.interaction = undefined
-      if (s.mode !== 'read' && active.get(site) === s) await close(site)
-    })
-    return ticket
+      }
+      throw new AccountRequired(site, reason)
+    } finally {
+      session.waiting = false
+    }
   }
+
   async function withPage<T>(
     site: BrowserPlatform,
     read: (page: PlatformPage) => Promise<T>,
@@ -176,24 +189,15 @@ export function createSessions(ctx: PluginContext) {
   ) {
     return lock(site, async () => {
       signal?.throwIfAborted()
-      if (active.has(site)) throw Error(site + ' 登录中，请先完成验证并检查状态')
-      const session = await start(site, 'read')
-      const { page, browser } = session
+      if (active.get(site)?.waiting) throw Error(site + ' 请先在宿主机窗口完成验证')
+      const session = await start(site)
+      const { page } = session
       let interruptions = 0
       let destination = ''
       async function ensure(state: AccountState) {
         if (state !== 'login' && state !== 'verify') return guard(site, state)
-        mark(site, state)
-        if (++interruptions > 3 || !ctx.puppeteer?.requestInteraction)
-          throw new AccountRequired(site, state)
-        const ticket = handoff(site, session, state, signal)
-        try {
-          onBlocked?.(state)
-        } catch {}
-        const result = await ticket.done
-        signal?.throwIfAborted()
-        ctx.signal.throwIfAborted()
-        if (result !== 'completed') throw new AccountRequired(site, state)
+        if (++interruptions > 3) throw new AccountRequired(site, state)
+        await waitForDesktop(site, session, state, signal, onBlocked)
         if (
           destination &&
           (new URL(page.url()).pathname !== new URL(destination).pathname ||
@@ -204,7 +208,7 @@ export function createSessions(ctx: PluginContext) {
         }
       }
       const abort = () => {
-        void browser.close().catch(() => {})
+        if (active.get(site) === session) void close(site)
       }
       signal?.addEventListener('abort', abort, { once: true })
       try {
@@ -275,6 +279,9 @@ export function createSessions(ctx: PluginContext) {
         try {
           value = await read(scoped)
         } catch (error) {
+          signal?.throwIfAborted()
+          ctx.signal.throwIfAborted()
+          session.stop.signal.throwIfAborted()
           if (
             !(error instanceof AccountRequired) &&
             !page.isClosed() &&
@@ -293,106 +300,61 @@ export function createSessions(ctx: PluginContext) {
         signal?.throwIfAborted()
         ctx.signal.throwIfAborted()
         return value
+      } catch (error) {
+        if (active.get(site) === session && !session.stop.signal.aborted) await close(site)
+        throw error
       } finally {
         signal?.removeEventListener('abort', abort)
-        await close(site)
       }
     })
   }
-  async function login(site: BrowserPlatform, mode: 'remote' | 'qr') {
-    if (active.get(site)?.interaction) {
-      if (mode === 'remote') return
-      throw Error('请在远程窗口完成验证')
-    }
-    return lock(site, async () => {
-      await close(site)
-      const session = await start(site, mode)
-      const { page } = session
+
+  async function openLogin(site: BrowserPlatform) {
+    assertSite(site)
+    const current = active.get(site)
+    if (current && (current.waiting || status(site).state === 'signedIn'))
+      return current.page.bringToFront()
+    await lock(site, async () => {
+      const session = await start(site)
       try {
+        const { page } = session
+        await page.bringToFront()
         await navigate(site, page, sites[site].home)
-        await delay(1800, undefined, { signal: ctx.signal })
         const state = mark(site, await prepareLogin(site, page))
         if (state === 'restricted') guard(site, state)
-        if (mode === 'remote' || state === 'verify') {
-          if (state === 'signedIn') {
-            await close(site)
-            return
-          }
-          handoff(site, session, state === 'verify' ? 'verify' : 'login')
-          return
+        if (state === 'login' || state === 'verify') {
+          void waitForDesktop(site, session, state).catch(async () => {
+            if (active.get(site) === session && !session.stop.signal.aborted) await close(site)
+          })
         }
-        if (state === 'signedIn') throw Error(site + ' 已登录')
-        if (state !== 'login') guard(site, state)
-        const code = await page
-          .waitForSelector(sites[site].qr, { visible: true, timeout: 7000 })
-          .catch(() => null)
-        checkOrigin(site, page.url())
-        const result = await inspect(site, page)
-        if (result === 'verify') {
-          mark(site, result)
-          handoff(site, session, 'verify')
-          return
-        }
-        if (result !== 'login') guard(site, result)
-        const box = await code?.boundingBox()
-        if (
-          !code ||
-          !box ||
-          box.width < 90 ||
-          box.width > 480 ||
-          Math.abs(box.height - box.width) > 8
-        )
-          throw Error('未找到登录二维码，请在平台账号管理打开远程窗口')
-        const image = await code.screenshot({ type: 'png', encoding: 'base64' })
-        const poll = ctx.setInterval(
-          async () => {
-            if (active.get(site)?.page !== page || page.isClosed()) {
-              poll()
-              return
-            }
-            if (locks.has(site)) return
-            await lock(site, async () => {
-              const next = await inspect(site, page).catch(() => 'unknown' as const)
-              if (next === 'signedIn' || next === 'verify' || next === 'restricted') {
-                mark(site, next)
-                poll()
-                if (next === 'verify') handoff(site, session, 'verify')
-                else await close(site)
-              }
-            })
-          },
-          4000,
-          site + ' 扫码状态',
-        )
-        page.once('close', () => poll())
-        return 'data:image/png;base64,' + image
       } catch (error) {
         await close(site)
         throw error
       }
     })
   }
+
   async function check(site: BrowserPlatform) {
-    if (active.get(site)?.interaction) return status(site)
+    if (active.get(site)?.waiting) return status(site)
     await lock(site, async () => {
       const existing = active.get(site)
-      const { page } = existing ?? (await start(site, 'read'))
+      const session = await start(site)
       try {
-        if (!existing) await navigate(site, page, sites[site].home)
-        await delay(1200, undefined, { signal: ctx.signal })
-        const state = mark(site, await inspect(site, page))
-        if (existing && (state === 'signedIn' || state === 'public')) await close(site)
+        const state =
+          existing === session
+            ? await inspect(site, session.page)
+            : await navigate(site, session.page, sites[site].home)
+        mark(site, state)
       } finally {
-        if (!existing) await close(site)
+        if (existing !== session) await close(site)
       }
     })
     return status(site)
   }
+
   async function clear(site: BrowserPlatform, forget = false) {
-    if (!forget && active.get(site)?.interaction) {
-      active.get(site)?.interaction.cancel()
-      return
-    }
+    assertSite(site)
+    if (!forget && active.get(site)?.waiting) return close(site)
     return lock(site, async () => {
       await close(site)
       if (forget) {
@@ -402,14 +364,5 @@ export function createSessions(ctx: PluginContext) {
     })
   }
   ctx.on('dispose', () => Promise.allSettled([...active.keys()].map(close)))
-  return {
-    status,
-    withPage,
-    check,
-    clear,
-    login,
-    openLogin: async (site: BrowserPlatform) => {
-      await login(site, 'remote')
-    },
-  }
+  return { status, withPage, check, clear, openLogin }
 }
