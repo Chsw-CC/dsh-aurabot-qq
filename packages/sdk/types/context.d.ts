@@ -85,11 +85,36 @@ export interface SubscriptionSelection {
   valid(): boolean
   label: string
 }
-export declare const subscriptionTargetFields: Record<'messageId' | 'destination' | 'groupId', Record<string, unknown>>
+export declare const subscriptionTargetFields: Record<
+  'messageId' | 'destination' | 'groupId',
+  Record<string, unknown>
+>
 export declare function resolveSubscriptionTarget(
-  ctx: Ctx, turn: ToolContext, args: Record<string, unknown>,
+  ctx: Ctx,
+  turn: ToolContext,
+  args: Record<string, unknown>,
 ): Promise<SubscriptionSelection | { ok: false; message: string }>
 
+export type SubscriptionDecision = (
+  label: string,
+  snapshot: string,
+  multiple: boolean,
+) => 'one' | 'all' | 'replace' | undefined
+export declare function subscriptionReply(ctx: Ctx, session: Session): boolean
+export declare function subscriptionStrategyFields(
+  ctx: Ctx,
+  turn: ToolContext,
+): Record<'strategy' | 'confirmation', Record<string, unknown>>
+export declare function subscriptionChange<T>(
+  ctx: Ctx,
+  turn: ToolContext,
+  args: Record<string, unknown>,
+  apply: (
+    turn: ToolContext,
+    args: Record<string, unknown>,
+    decide: SubscriptionDecision,
+  ) => Promise<T>,
+): Promise<T | { ok: false; message: string; needsStrategy?: boolean; confirmation?: string }>
 export interface SubscriptionFeature {
   id: string
   identity?: string
@@ -97,7 +122,7 @@ export interface SubscriptionFeature {
   description?: string
 }
 export interface SubscriptionSubject extends SubscriptionFeature {
-  origins: Array<Target & { selfId: string; binding?: string }>
+  origins: Array<Target & { selfId: string; binding?: string; mode?: 'one' | 'all' }>
 }
 export interface SubscriptionCancellation {
   feature: string
@@ -115,6 +140,7 @@ export interface SubscriptionSource {
   origins?(): Promise<SubscriptionSubject['origins']> | SubscriptionSubject['origins']
 }
 export interface SubscriptionNotice {
+  distribution?: { event: string; candidates: string[] }
   key: string
   feature: string
   source: Target & { selfId: string }
@@ -405,7 +431,10 @@ interface AuraContext {
   readonly database: import('minato').Database | undefined
 
   readonly puppeteer: {
-    requestInteraction(page: import('./services.js').BrowserPage, options: import('./services.js').BrowserInteractionOptions): import('./services.js').BrowserInteraction
+    requestInteraction(
+      page: import('./services.js').BrowserPage,
+      options: import('./services.js').BrowserInteractionOptions,
+    ): import('./services.js').BrowserInteraction
     executablePath(): string
     launch<B = ManagedBrowser>(options?: object): Promise<B>
     touch(page: object): void

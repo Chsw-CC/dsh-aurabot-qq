@@ -1,8 +1,12 @@
+import { randomUUID } from 'node:crypto'
 import type {
   Ctx,
   ToolContext,
   Target,
   SubscriptionSelection,
+  SubscriptionDecision,
+  ToolSourceMessage,
+  Session,
 } from '../../../packages/sdk/aurabot.js'
 
 export const subscriptionTargetFields = {
@@ -117,4 +121,145 @@ export async function resolveSubscriptionTarget(
   if (!valid()) return fail('权限、白名单或机器人已变更。')
   const label = personal ? '你的私聊' : (target.type === 'channel' ? '频道 ' : '群 ') + target.id
   return { ok: true as const, target, selfId, request, valid, label }
+}
+
+function scopeOf(room: Target, selfId: string, userId: string) {
+  return JSON.stringify([room.platform, room.botId, selfId, room.type, room.id, userId])
+}
+
+export function subscriptionReply(ctx: Ctx, session: Session) {
+  if (!session.target || !session.userId || !(session.authority >= 4)) return false
+  const pending = questions
+    .get(ctx)
+    ?.get(scopeOf(session.target, session.bot.selfId, session.userId))
+  if (!pending || pending.promptUntil <= Date.now() || session.messageId === pending.args.messageId)
+    return false
+  pending.promptUntil = 0
+  return true
+}
+
+export function subscriptionStrategyFields(ctx: Ctx, turn: ToolContext) {
+  const user = turn.session?.userId
+  const pending =
+    user && turn.target && turn.selfId
+      ? questions.get(ctx)?.get(scopeOf(turn.target, turn.selfId, user))
+      : undefined
+  const hint =
+    pending && pending.expires > Date.now()
+      ? ' 当前用户有待确认的订阅，仅当新消息明确回答刚才的策略问题时，传确认码 ' +
+        pending.token +
+        '。'
+      : ''
+  return {
+    strategy: {
+      type: 'string',
+      enum: ['all', 'one', 'replace'],
+      description:
+        '同一来源多个目标时必须由用户明确选择。all 全部推送，one 每次随机一处，replace 移除该来源原有目标、仅保留本次指定范围。仅在用户明确指定时填写。未明确时省略，按返回的问题询问，不可自行选择或同轮重试。',
+    },
+    confirmation: {
+      type: 'string',
+      description:
+        '用户回答上次策略问题时填此前返回的确认码，并传新回答的 messageId 和 strategy，无需重填原订阅参数。不要向用户展示确认码。' +
+        hint,
+    },
+  }
+}
+
+type Pending = {
+  promptUntil: number
+  token: string
+  expires: number
+  args: Record<string, unknown>
+  request: ToolSourceMessage
+  snapshot: string
+}
+const questions = new WeakMap<Ctx, Map<string, Pending>>()
+class Question extends Error {
+  readonly snapshot: string
+  constructor(snapshot: string, label: string) {
+    super(
+      label +
+        '涉及多个推送目标。尚未修改。请先询问用户：要全部推送、每次随机选一个，还是只改到本次指定的目标？等用户回答后再调用本工具。',
+    )
+    this.snapshot = snapshot
+  }
+}
+export async function subscriptionChange<T>(
+  ctx: Ctx,
+  turn: ToolContext,
+  args: Record<string, unknown>,
+  apply: (
+    turn: ToolContext,
+    args: Record<string, unknown>,
+    decide: SubscriptionDecision,
+  ) => Promise<T>,
+) {
+  const msgId = String(args.messageId ?? '')
+  const msg = turn.sourceMessage?.(msgId)
+  const room = turn.target
+  const fail = (message: string) => ({ ok: false as const, message })
+  if (
+    !room ||
+    !msg?.userId ||
+    !turn.session?.platformTurn ||
+    !turn.selfId ||
+    !(Math.min(turn.session.authority, msg.authority) >= 4)
+  )
+    return fail('权限等级不够或请求失效，请使用本轮权限 4 或以上用户的真实消息。')
+  const scope = scopeOf(room, turn.selfId, msg.userId)
+  const pending = questions.get(ctx) ?? new Map<string, Pending>()
+  questions.set(ctx, pending)
+  for (const [k, q] of pending) if (q.expires <= Date.now()) pending.delete(k)
+  const prior = pending.get(scope)
+  const strategy = args.strategy
+  if (strategy !== undefined && strategy !== 'all' && strategy !== 'one' && strategy !== 'replace')
+    return fail('推送策略无效，未修改。')
+  let current = turn
+  let input = args
+  const confirming = args.confirmation !== undefined
+  if (confirming) {
+    if (!prior || !strategy || prior.token !== args.confirmation || msgId === prior.args.messageId)
+      return fail('确认已失效或不属于本次请求，请重新提出订阅。')
+    pending.delete(scope)
+    input = { ...prior.args, strategy, messageId: msgId }
+    current = {
+      ...turn,
+      get session() {
+        return turn.session
+      },
+      selfId: turn.selfId,
+      target: room,
+      sourceMessage(id) {
+        const live = turn.sourceMessage?.(id)
+        if (id !== msgId || !live || live.text !== msg.text || live.userId !== msg.userId) return
+        return { ...prior.request, authority: Math.min(prior.request.authority, live.authority) }
+      },
+    }
+  } else if (prior?.args.messageId === msgId && strategy) {
+    return fail('请等待用户回答上一条策略问题，不得替用户决定。')
+  }
+  const decide: SubscriptionDecision = (label, snapshot, multiple) => {
+    if ((confirming && prior?.snapshot !== snapshot) || (multiple && !strategy))
+      throw new Question(snapshot, label)
+    return strategy === 'one' || strategy === 'all' || strategy === 'replace' ? strategy : undefined
+  }
+  try {
+    const result = await apply(current, input, decide)
+    if (!confirming && pending.get(scope) === prior) pending.delete(scope)
+    return result
+  } catch (e) {
+    if (!(e instanceof Question)) throw e
+    const token = randomUUID().slice(0, 12)
+    if (pending.size >= 256) pending.delete(pending.keys().next().value!)
+    pending.set(scope, {
+      token,
+      promptUntil: Date.now() + 120000,
+      expires: Date.now() + 600000,
+      snapshot: e.snapshot,
+      args: { ...input, strategy: undefined },
+      request: confirming ? prior!.request : { ...msg },
+    })
+    return { ...fail(e.message), needsStrategy: true, confirmation: token }
+  }
 }

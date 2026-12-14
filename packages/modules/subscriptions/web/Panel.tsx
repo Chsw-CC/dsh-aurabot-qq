@@ -19,6 +19,7 @@ type Feature = {
   identity?: string
   description?: string
   targets: string[]
+  randomTargets?: string[]
   paused: number
   legacy: boolean
 }
@@ -175,7 +176,9 @@ export function SubscriptionBoard({
       <div className="sp-help">
         <Icon id="feed" />
         <div>
-          在聊天里 @机器人 管理订阅。权限 4 及以上可指定本群、同一机器人的其他白名单群或自己的私聊。
+          在聊天里 @机器人
+          管理订阅。同一来源可全部推送、每次随机选一个或更换目标。网上冲浪由主人订阅，默认发主人私聊。其他来源需权限
+          4 及以上。
           <small>
             群主或权限 4 及以上的用户可以引用播报说「以后别播这个了」，仅取消本群的对应来源。
           </small>
@@ -237,6 +240,7 @@ export function SubscriptionBoard({
                         <TargetName target={t} />
                         <small>
                           {types[t.type]} · {t.platform} / {t.botId} · {t.selfId}
+                          {f.randomTargets?.includes(t.key) ? ' · 随机选一' : ' · 每次推送'}
                         </small>
                       </div>
                       {!t.online && <small>离线</small>}
