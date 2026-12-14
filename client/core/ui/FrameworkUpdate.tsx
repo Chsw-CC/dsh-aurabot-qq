@@ -1,6 +1,17 @@
 import React, { useEffect, useRef, useState } from './react.ts'
 import { panelGet, post } from '../api/api.ts'
 import { Btn } from './ui.ts'
+import { copy } from './format.ts'
+
+export function SourceUpgrade({ toast }) {
+  const command = 'pnpm run upgrade'
+  return (
+    <div className="ab-flex">
+      <span>先停止开发实例，在主框架根目录运行 <code>{command}</code></span>
+      <Btn small onClick={() => copy(command, toast, '已复制更新命令')}>复制命令</Btn>
+    </div>
+  )
+}
 
 const path = '/panel/v2/install'
 const labels = {

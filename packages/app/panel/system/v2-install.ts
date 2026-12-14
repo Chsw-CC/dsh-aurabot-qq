@@ -76,6 +76,8 @@ export function registerV2Install({ http, ctx, owner, getConfig, checkUpdate, bu
     if (!owner(req)) throw Error('需要 DSH 所有者权限')
     if (req.method === 'GET') return { ok: true, task: current ? { ...current.task } : null }
     if (req.method !== 'POST') throw Error('需要所有者提交安装确认')
+    if (process.env.AURABOT_DEV === '1')
+      throw Error('请停止开发实例，在主框架根目录运行 pnpm run upgrade。')
     const body = await http.readBody(req)
     if (body.confirm !== true || typeof body.version !== 'string') throw Error('请确认所选版本')
     if (current?.task.busy || current?.task.restart || busy())

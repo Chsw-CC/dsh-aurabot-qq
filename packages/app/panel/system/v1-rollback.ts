@@ -297,7 +297,7 @@ export async function rollbackV1(
   )
     throw Error(
       targetV2
-        ? '仅支持在 Harness 配置档内更换版本，本地开发请使用 Git。'
+        ? '仅支持在 Harness 配置档内更换版本。本地开发请停止实例，在主框架根目录运行 pnpm run upgrade。'
         : '源码或外部启动器无法自动回退，请关闭 V2 并启动原 V1。',
     )
 

@@ -31,11 +31,12 @@ const web = 'https://github.com/' + repo
 const api = 'https://api.github.com/repos/' + repo
 export const developmentManifest = web + '/releases/download/v2-development/development.json'
 export const validCommit = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{40}$/.test(v)
-type Channel = 'development' | 'stable'
+type Channel = 'development' | 'stable' | 'source'
 interface Options {
   pkg: { name: string; version: string }
   log?: { debug(...args: unknown[]): void }
   fetchImpl?: typeof fetch
+  sourceHead?: (signal?: AbortSignal) => Promise<string>
   channel?: () => Channel
   commit?: string
 }
@@ -58,7 +59,7 @@ interface Release {
 }
 
 export function createUpdateChecker({
-  pkg, log, fetchImpl = fetch, channel = () => 'development', commit = '',
+  pkg, log, sourceHead, fetchImpl = fetch, channel = () => 'development', commit = '',
 }: Options) {
   const currentCommit = validCommit(commit) ? commit : ''
   const cache = new Map<Channel, { until: number; value: Promise<Release> }>()
@@ -68,12 +69,42 @@ export function createUpdateChecker({
     }
     const read = async (url: string) => {
       const response = await fetchImpl(url, {
-        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(12000)]) : AbortSignal.timeout(12000), headers: { 'Cache-Control': 'no-cache' },
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(12000)]) : AbortSignal.timeout(12000), headers: { 'Cache-Control': 'no-cache', 'User-Agent': 'AuraBot-Update' },
       })
       if (!response.ok) throw Error('HTTP ' + response.status)
       return response.json()
     }
+    const compare = async (target: string, next: Release) => {
+      const range = currentCommit + '...' + target
+      const diff = await read(api + '/compare/' + range + '?per_page=10') as {
+        status: string; ahead_by: number; commits: { commit: { message: string } }[]
+      }
+      if (diff.status === 'behind') return { ...result, message: mode === 'source' ? '本地提交领先于 GitHub v2' : '本地提交领先于已验证的开发版' }
+      if (diff.status !== 'ahead' || !Number.isSafeInteger(diff.ahead_by) || diff.ahead_by < 1)
+        return { ...result, message: mode === 'source' ? '本地历史与 GitHub v2 已分叉，无法自动快进' : '无法确认提交先后，请在全局设置中选择发行版本' }
+      return {
+        ...next, newer: true, releases: web + '/compare/' + range, count: diff.ahead_by,
+        changes: (diff.commits || []).slice(0, 3).map((row) =>
+          String(row.commit?.message || '').split('\n')[0].slice(0, 120)).filter(Boolean),
+      }
+    }
     try {
+      if (mode === 'source') {
+        if (!currentCommit) return { ...result, ok: false, message: '无法读取本地提交，请检查 Git 和 v2 源码仓库' }
+        const sha = await sourceHead?.(signal)
+        if (!validCommit(sha)) throw Error('无效的 v2 分支提交')
+        if (sha === currentCommit) return { ...result, message: '已是 GitHub v2 最新提交' }
+        try {
+          return await compare(sha, { ...result, commit: sha })
+        } catch (error) {
+          signal?.throwIfAborted()
+          log?.debug('GitHub 提交比较失败', String(error))
+          return {
+            ...result, ok: false, commit: sha, releases: web + '/compare/' + currentCommit + '...' + sha,
+            message: 'GitHub v2 提交为 ' + sha.slice(0, 8) + '，暂时无法确认提交先后',
+          }
+        }
+      }
       if (mode === 'stable') {
         const rows = await read(api + '/releases?per_page=100') as { tag_name: string; draft: boolean; prerelease: boolean }[]
         const latest = rows
@@ -111,17 +142,7 @@ export function createUpdateChecker({
           changes: history.slice(0, Math.min(3, index)).map((row) =>
             String(row?.subject || '').slice(0, 120)).filter(Boolean),
         }
-      const diff = await read(api + '/compare/' + range + '?per_page=10') as {
-        status: string; ahead_by: number; commits: { commit: { message: string } }[]
-      }
-      if (diff.status === 'behind') return { ...result, message: '本地提交领先于已验证的开发版' }
-      if (diff.status !== 'ahead' || !Number.isSafeInteger(diff.ahead_by) || diff.ahead_by < 1)
-        return { ...result, message: '无法确认提交先后，请在全局设置中选择发行版本' }
-      return {
-        ...next, newer: true, releases: web + '/compare/' + range, count: diff.ahead_by,
-        changes: (diff.commits || []).slice(0, 3).map((row) =>
-          String(row.commit?.message || '').split('\n')[0].slice(0, 120)).filter(Boolean),
-      }
+      return await compare(target, next)
     } catch (error) {
       signal?.throwIfAborted()
       log?.debug('GitHub 更新检查失败', String(error))

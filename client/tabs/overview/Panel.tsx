@@ -1,4 +1,4 @@
-import { FrameworkUpdate, useFrameworkInstall } from '../../core/ui/FrameworkUpdate.tsx'
+import { FrameworkUpdate, SourceUpgrade, useFrameworkInstall } from '../../core/ui/FrameworkUpdate.tsx'
 import { sandboxAdapterId } from '../../../src/core/bot/sandbox.ts'
 import React from '../../core/ui/react.ts'
 import {
@@ -28,14 +28,15 @@ import { UsageSummary } from './usage.ts'
 import { ModelAvailability } from '../../core/ui/ModelAvailability.tsx'
 import { DebugChat } from '../system/system.ts'
 import styles from './panel.css'
-function UpdateNotes({ st }) {
+function UpdateNotes({ st, toast }) {
   const [upd, setUpd] = useState(null)
   const [notes, setNotes] = useState(null)
   const [checkingSince, setCheckingSince] = useState(0)
   const checking = checkingSince > 0
   const checks = useRef(new Set<AbortController>())
-  const update = useFrameworkInstall()
+  const update = useFrameworkInstall(!st.sourceCheckout)
   const installing = update.busy
+  const source = st.sourceCheckout || upd?.channel === 'source'
   const installed = update.task?.phase === 'done'
   const install = async () => {
     const target = 'v' + upd.latest + (upd.commit ? ' · ' + upd.commit.slice(0, 8) : '')
@@ -97,7 +98,7 @@ function UpdateNotes({ st }) {
       {upd ? (
         <div className={upd.newer ? 'ab-note' : 'ab-release-version'}>
           <b>{'当前 v' + upd.current + (upd.currentCommit ? ' · ' + upd.currentCommit.slice(0, 8) : '')}</b>
-          {upd.channel && (upd.channel === 'development' ? ' · 开发版通道' : ' · 正式版通道')}
+          {source ? ' · 本地源码' : upd.channel && (upd.channel === 'development' ? ' · 开发版通道' : ' · 正式版通道')}
           {upd.message && ' · ' + upd.message}
           {upd.latest && !upd.commit && !upd.newer && ' · 最新正式版 v' + upd.latest}
           <Btn small kind="ghost" disabled={checking || installing || installed} onClick={() => refresh(true)}>
@@ -106,16 +107,22 @@ function UpdateNotes({ st }) {
           {upd.newer || upd.switchable ? (
             <div className="ab-small">
               {upd.count ? '新增 ' + upd.count + ' 次提交 · ' : ''}
-              {'v' + upd.latest + (upd.commit ? ' · ' + upd.commit.slice(0, 8) : '')}
+              {source && upd.commit ? 'GitHub v2 · ' + upd.commit.slice(0, 8) : 'v' + upd.latest + (upd.commit ? ' · ' + upd.commit.slice(0, 8) : '')}{' '}
               {upd.changes?.map((change, i) => <div key={i}>{change}</div>)}
               <a href={upd.releases} target="_blank" rel="noopener noreferrer">
                 查看变更 ↗
               </a>
-              <Btn small disabled={checking || installing || installed} onClick={install}>
-                {installing ? '正在安装…' : upd.switchable ? '切换到开发版' : '立即更新'}
-              </Btn>
+              {!source && (
+                <Btn small disabled={checking || installing || installed} onClick={install}>
+                  {installing ? '正在安装…' : upd.switchable ? '切换到开发版' : '立即更新'}
+                </Btn>
+              )}
             </div>
           ) : null}
+          {source && !upd.ok && upd.releases && (
+            <a href={upd.releases} target="_blank" rel="noopener noreferrer">查看变更 ↗</a>
+          )}
+          {source && (upd.newer || !upd.ok) && <SourceUpgrade toast={toast} />}
         </div>
       ) : null}
       <FrameworkUpdate update={update} checkingSince={checkingSince} />
@@ -198,7 +205,7 @@ function Overview({ st, boot, toast, go, reload, lastSyncAt, onAddBot, runState,
         runState={runState}
         toggleRuntime={toggleRuntime}
       />
-      <UpdateNotes st={st} />
+      <UpdateNotes st={st} toast={toast} />
       {cfg.enabled ? <ModelAvailability /> : null}
       {!cfg.enabled ? (
         <div className="ab-note warn">机器人总开关已关闭。所有插件、聊天沙盒、定时任务和模型调用均已停止。重新开启后按原配置恢复。</div>

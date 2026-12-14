@@ -1030,6 +1030,7 @@ function startAuraBot(ctx) {
     return {
       ok: true,
       version: VERSION,
+      sourceCheckout: process.env.AURABOT_DEV === '1',
       startedAt: STARTED_AT,
       apiVersion: API_VERSION,
       config: publicConfig(cfg, mods?.fields),

@@ -24,6 +24,8 @@ https://github.com/aureth-labs/dsh-aurabot/archive/refs/heads/v2.tar.gz
 
 本地执行 `pnpm install` 会从 npm 的 `latest` 和 `next` 中选取较新的 Harness 正式版或 RC 版。用 `pnpm dev` 启动。指定 `DSH_BIN` 可固定入口，设置 `AURABOT_SKIP_HARNESS_UPDATE=1` 可跳过更新。
 
+更新本地框架时，先停止实例，再在主框架根目录执行 `pnpm run upgrade`。完成后用 `pnpm dev` 启动。
+
 - [写第一个插件](https://aureth-labs.github.io/dsh-aurabot-qq-docs/dev/first-plugin)，或查阅 [API 3 手册](packages/sdk/API.md)。
 - [搭建开发环境](https://aureth-labs.github.io/dsh-aurabot-qq-docs/dev/develop-framework)，在本地调试主框架和控制台。
 - 提交代码或文档前，看看[贡献指南](https://aureth-labs.github.io/dsh-aurabot-qq-docs/dev/contributing)。
