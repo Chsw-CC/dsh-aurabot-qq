@@ -90,7 +90,7 @@ function SecretEditor({
       {conceal && (
         <button
           type="button"
-          className="ab-btn ab-secret-toggle"
+          className="ab-secret-toggle"
           aria-label={label}
           title={label}
           aria-pressed={visible}

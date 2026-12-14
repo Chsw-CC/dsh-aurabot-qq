@@ -935,7 +935,7 @@ export function ResetValue({
               onClick={handleEditJson}
             >
               <FieldMenuIcon kind="json" />
-              <span>编辑 JSON{secret ? '（明文）' : ''}</span>
+              <span>编辑 JSON</span>
             </button>
             <button
               type="button"
