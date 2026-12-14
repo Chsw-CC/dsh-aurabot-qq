@@ -116,3 +116,34 @@ test('发行列表限流时只接受清单内来源和摘要均有效的历史�
   })
   assert.deepEqual(await frameworkVersions(), [{ version, url, size: 123, sha256: next.sha256 }])
 })
+
+test('本地开发直接比较 GitHub v2，版本号相同也能提示新提交，绝不生成安装目标', async () => {
+  const source = (revision) => createUpdateChecker({
+    pkg, commit: revision, channel: () => 'source',
+    sourceHead: async () => next.commit,
+    fetchImpl: async (url) => {
+      assert.ok(url.endsWith('/compare/' + commit + '...' + next.commit + '?per_page=10'))
+      return Response.json({ status: 'ahead', ahead_by: 1, commits: [{ commit: { message: '更新' } }] })
+    },
+  })()
+  const current = await source(next.commit)
+  assert.match(current.message, /最新提交/)
+  assert.equal(current.newer, false)
+  const newer = await source(commit)
+  assert.equal(newer.newer, true)
+  assert.equal(newer.commit, next.commit)
+  assert.equal(newer.download, undefined)
+  assert.equal(newer.switchable, undefined)
+  assert.deepEqual(newer.changes, ['更新'])
+  const unknown = await source('')
+  assert.equal(unknown.switchable, undefined)
+  assert.match(unknown.message, /无法读取本地提交/)
+  const limited = await createUpdateChecker({
+    pkg, commit, channel: () => 'source',
+    sourceHead: async () => next.commit,
+    fetchImpl: async () => new Response(null, { status: 403 }),
+  })()
+  assert.equal(limited.commit, next.commit)
+  assert.equal(limited.newer, false)
+  assert.match(limited.message, /无法确认提交先后/)
+})

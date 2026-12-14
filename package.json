@@ -21,6 +21,7 @@
     "pnpm:devPreinstall": "node scripts/sync-harness.mjs",
     "build": "node scripts/with-dsh-node.mjs scripts/build.mjs",
     "dev": "node scripts/dsh.mjs dev",
+    "upgrade": "node scripts/upgrade.mjs",
     "clone": "node scripts/with-dsh-node.mjs scripts/clone.mjs",
     "new": "node scripts/with-dsh-node.mjs scripts/new.mjs",
     "start": "node scripts/dsh.mjs start",

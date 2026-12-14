@@ -1,5 +1,5 @@
 import { createUpdateChecker, changelogSection } from '../../../../src/core/runtime/update.ts'
-import { installedCommit } from '../../../../src/core/runtime/revision.ts'
+import { checkoutCommit, installedCommit, latestCheckoutCommit } from '../../../../src/core/runtime/revision.ts'
 import { join } from 'node:path'
 import { existsSync, readFileSync } from 'node:fs'
 import { moveWorkspace, grantOwner } from '../../../../src/core/runtime/workspace-move.ts'
@@ -8,9 +8,11 @@ import { workspaceDirOf } from '../../../../src/core/config/workspace.ts'
 export function registerUpdateRoutes({ PKG, log, getConfig, http, ROOT, VERSION }) {
   const { route, query, readBody } = http
 
+  const source = process.env.AURABOT_DEV === '1'
   const check = createUpdateChecker({
-    pkg: PKG, log, commit: installedCommit(ROOT),
-    channel: () => getConfig().update?.channel === 'stable' ? 'stable' : 'development',
+    pkg: PKG, log, commit: source ? checkoutCommit(ROOT) : installedCommit(ROOT),
+    sourceHead: (signal) => latestCheckoutCommit(ROOT, signal),
+    channel: () => source ? 'source' : getConfig().update?.channel === 'stable' ? 'stable' : 'development',
   })
   route('/update/check', (req) => check({ force: query(req).force === '1' }))
   route('/changelog', async () => {

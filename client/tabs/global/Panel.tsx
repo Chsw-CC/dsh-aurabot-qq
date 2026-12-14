@@ -1,3 +1,4 @@
+import { SourceUpgrade } from '../../core/ui/FrameworkUpdate.tsx'
 import { VersionDialog } from '../../core/ui/VersionDialog.tsx'
 import { availableFeatures, features, normalizePermissions, rankNames } from '../../../src/core/config/permissions.ts'
 import { GITHUB_MIRRORS, proxyOptions } from '../../../src/core/config/github-mirrors.ts'
@@ -646,14 +647,28 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
         </Row>
       </Card>
       <HistoryRollback toast={toast} />
-      <MaintenanceActions toast={toast} />
-      <Card
-        title="V2 框架版本"
-        desc="从 GitHub Releases 选择版本回退或重装。重装只使用所选发行包的内容，不包含发版后的改动。请先备份。"
-      >
-        <Btn onClick={() => setVersions(true)}>选择版本</Btn>
-      </Card>
-      {versions && (
+      {st.sourceCheckout ? (
+        <>
+          <ResetData toast={toast} disabled={false} />
+          <Card
+            title="V2 框架版本"
+            desc="本地源码跟随 GitHub v2 分支。更新会安装锁定的依赖并重新构建。完成后运行 pnpm dev 启动。"
+          >
+            <SourceUpgrade toast={toast} />
+          </Card>
+        </>
+      ) : (
+        <>
+          <MaintenanceActions toast={toast} />
+          <Card
+            title="V2 框架版本"
+            desc="从 GitHub Releases 选择版本回退或重装。重装只使用所选发行包的内容，不包含发版后的改动。请先备份。"
+          >
+            <Btn onClick={() => setVersions(true)}>选择版本</Btn>
+          </Card>
+        </>
+      )}
+      {!st.sourceCheckout && versions && (
         <VersionDialog
           name="AuraBot"
           current={st.version}
