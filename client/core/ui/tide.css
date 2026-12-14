@@ -412,3 +412,16 @@
   .ab-root .v2-nav footer{gap:2px;padding-inline:0}
   .ab-root .v2-nav .v2-foot-actions .v2-item>button{width:28px}
 }
+.ab-root .ab-update-progress{margin:14px 0 0;padding:14px 16px;border:1px solid var(--t-line);border-radius:12px;background:var(--t-tint);font-variant-numeric:tabular-nums}
+.ab-root .ab-update-line{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px 12px;overflow-wrap:anywhere}
+.ab-root .ab-update-line b{color:var(--ab-sea)}
+.ab-root .ab-update-line.ab-small{color:var(--sub)}
+.ab-root .ab-update-track{height:8px;background:var(--t-line-strong);border-radius:8px;overflow:hidden;margin:12px 0 8px}
+.ab-root .ab-update-track i{display:block;height:100%;border-radius:inherit;background:var(--ab-sea,#405da4);transition:width .25s ease}
+.ab-root[data-reduced-motion] .ab-update-track .pending{animation:none}
+.ab-root .ab-update-track .pending{width:34%;animation:ab-update-pulse 1.25s ease-in-out infinite alternate}
+.ab-root .ab-update-actions{display:flex;justify-content:flex-end;margin-top:12px}
+.ab-root .ab-update-result{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.65}
+.ab-root .ab-update-result[role=alert]{color:var(--danger,#bb4838)}
+@keyframes ab-update-pulse{to{transform:translateX(194%)}}
+@media(prefers-reduced-motion:reduce){.ab-root .ab-update-track .pending{animation:none}.ab-root .ab-update-track i{transition:none}}

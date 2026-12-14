@@ -53,7 +53,7 @@ export function registerConfigRoutes({
     if (req.method !== 'POST') return { ok: false, message: '请使用 POST' }
     const body = await readBody(req)
     if (restarting) return { ok: true, bootId, pending: true, restarting }
-    if (versionBusy()) return { ok: false, message: '正在回退到 V1，暂时无法变更数据。' }
+    if (versionBusy()) return { ok: false, message: '正在更换框架版本，暂时无法变更数据。' }
     if (archiving) return { ok: false, message: '正在归档 Harness 会话，请稍候' }
     if (body?.cancel === true) {
       cancelReset()
@@ -107,7 +107,7 @@ export function registerConfigRoutes({
     if (req.method !== 'POST') return { ok: false, message: '请使用 POST' }
     const body = await readBody(req)
     if (restarting) return { ok: true, bootId, pending: true, restarting }
-    if (versionBusy()) return { ok: false, message: '正在回退到 V1，暂时无法变更数据。' }
+    if (versionBusy()) return { ok: false, message: '正在更换框架版本，暂时无法变更数据。' }
     if (archiving) return { ok: false, message: '正在归档 Harness 会话，请稍候' }
     if (body?.cancel === true) {
       cancelRollback()

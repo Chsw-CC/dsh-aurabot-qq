@@ -658,11 +658,7 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
           name="AuraBot"
           current={st.version}
           onClose={() => setVersions(false)}
-          onConfirm={async (version) => {
-            const r = await post('/panel/v2/install', { version, confirm: true })
-            if (!r.ok) throw Error(r.message)
-            toast(r.message)
-          }}
+          onInstalled={toast}
         />
       )}
     </div>

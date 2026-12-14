@@ -1,3 +1,4 @@
+import { FrameworkUpdate, useFrameworkInstall } from '../../core/ui/FrameworkUpdate.tsx'
 import { sandboxAdapterId } from '../../../src/core/bot/sandbox.ts'
 import React from '../../core/ui/react.ts'
 import {
@@ -31,22 +32,16 @@ function UpdateNotes({ st }) {
   const [upd, setUpd] = useState(null)
   const [notes, setNotes] = useState(null)
   const [checking, setChecking] = useState(false)
-  const [installing, setInstalling] = useState(false)
-  const [result, setResult] = useState(null)
+  const update = useFrameworkInstall()
+  const installing = update.busy
+  const installed = update.task?.phase === 'done'
   const install = async () => {
     const target = 'v' + upd.latest + (upd.commit ? ' · ' + upd.commit.slice(0, 8) : '')
     if (!(await confirmAction('确认安装 ' + target + '？请先备份。安装会重载框架，可能需要重启 Harness。'))) return
-    setInstalling(true)
-    try {
-      setResult(await post('/panel/v2/install', {
-        version: upd.latest, confirm: true, ...(upd.commit && { commit: upd.commit }),
-      }))
-    } finally {
-      setInstalling(false)
-    }
+    await update.start(upd.latest, upd.commit)
   }
   const refresh = async (force = false) => {
-    setResult(null)
+    update.clear()
     setChecking(true)
     try {
       setUpd(await get('/update/check' + (force ? '?force=1' : '')))
@@ -95,7 +90,7 @@ function UpdateNotes({ st }) {
           {upd.channel && (upd.channel === 'development' ? ' · 开发版通道' : ' · 正式版通道')}
           {upd.message && ' · ' + upd.message}
           {upd.latest && !upd.commit && !upd.newer && ' · 最新正式版 v' + upd.latest}
-          <Btn small kind="ghost" disabled={checking || installing || result?.ok} onClick={() => refresh(true)}>
+          <Btn small kind="ghost" disabled={checking || installing || installed} onClick={() => refresh(true)}>
             {checking ? '检查中…' : '检查更新'}
           </Btn>
           {upd.newer || upd.switchable ? (
@@ -106,14 +101,14 @@ function UpdateNotes({ st }) {
               <a href={upd.releases} target="_blank" rel="noopener noreferrer">
                 查看变更 ↗
               </a>
-              <Btn small disabled={checking || installing || result?.ok} onClick={install}>
+              <Btn small disabled={checking || installing || installed} onClick={install}>
                 {installing ? '正在安装…' : upd.switchable ? '切换到开发版' : '立即更新'}
               </Btn>
-              {result && <div role="status">{result.message || '安装失败，请重新检查更新'}</div>}
             </div>
           ) : null}
         </div>
       ) : null}
+      <FrameworkUpdate update={update} />
     </Fragment>
   )
 }

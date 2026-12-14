@@ -10,6 +10,11 @@ import { proxyOptions } from '../../../../src/core/config/github-mirrors.ts'
 import { compareVersions } from '../../../../src/core/runtime/update.ts'
 import { installedCommit } from '../../../../src/core/runtime/revision.ts'
 import { githubDownload } from '../../../../src/core/net/github-download.ts'
+import { installError } from './install-error.ts'
+
+export class InstallCancelled extends Error {}
+export type CancelInstall = () => Promise<{ status: string }>
+type InstallControl = { id: string; bind: (cancel?: CancelInstall) => void }
 
 const name = 'dsh-aurabot-qq'
 const repo = 'aureth-labs/dsh-aurabot'
@@ -31,14 +36,16 @@ function transient(error) {
   )
 }
 
-async function retry<T>(run: () => Promise<T>, report, wait = delay) {
+async function retry<T>(run: () => Promise<T>, report, wait = delay, signal?: AbortSignal) {
   for (let attempt = 1; ; attempt++) {
+    signal?.throwIfAborted()
     try {
       return await run()
     } catch (error) {
+      signal?.throwIfAborted()
       if (attempt >= 3 || !transient(error)) throw error
       report({ retry: attempt + 1 })
-      await wait(1000 * attempt)
+      await wait(1000 * attempt, undefined, { signal })
       report({ retry: 0 })
     }
   }
@@ -115,7 +122,9 @@ export async function downloadVerified(
   report,
   wait = delay,
   mirrorOnly = false,
+  signal?: AbortSignal,
 ) {
+  signal?.throwIfAborted()
   const cache = join(dshHome(), 'cache', 'aurabot')
   const file = join(cache, 'aurabot-' + version + '-' + sha256 + '.tgz')
   const valid = (buf) =>
@@ -124,40 +133,77 @@ export async function downloadVerified(
   const archive = await retry(
     async () => {
       let received = 0
+      let finished = false
+      const streams = new Map<Response, number>()
+      const progress = () => {
+        if (finished || !streams.size) return
+        const best = Math.max(...streams.values())
+        if (best === received) return
+        received = best
+        report({ phase: 'download', received, total })
+      }
       report({ phase: 'download', received, total })
-      return githubDownload(
-        { fetcher: fetch, mirrors, mirrorOnly },
-        url,
-        { signal: AbortSignal.timeout(90000) },
-        async (response) => {
-          if (!response.ok || !response.body) throw Error('HTTP ' + response.status)
-          const chunks = []
-          let bytes = 0
-          for await (const chunk of response.body) {
-            bytes += chunk.length
-            if (bytes > total) throw Error('安装包大小异常')
-            chunks.push(chunk)
-            if (bytes > received) {
-              received = bytes
-              report({ phase: 'download', received, total })
-            }
-          }
-          if (bytes < total) throw Error('安装包下载中断')
-          const buf = Buffer.concat(chunks)
-          if (!valid(buf)) throw Error('安装包校验失败')
-          return buf
-        },
+      const idle = new AbortController()
+      const timer = setTimeout(
+        () => idle.abort(new DOMException('下载超时', 'TimeoutError')),
+        90000,
       )
+      const transfer = signal ? AbortSignal.any([signal, idle.signal]) : idle.signal
+      try {
+        return await githubDownload(
+          { fetcher: fetch, mirrors, mirrorOnly },
+          url,
+          { signal: transfer },
+          async (response) => {
+            if (!response.ok || !response.body) throw Error('HTTP ' + response.status)
+            streams.set(response, 0)
+            try {
+              const chunks = []
+              let bytes = 0
+              for await (const chunk of response.body) {
+                transfer.throwIfAborted()
+                bytes += chunk.length
+                if (bytes > total) throw Error('安装包大小异常')
+                chunks.push(chunk)
+                if (signal && !finished) timer.refresh()
+                streams.set(response, bytes)
+                progress()
+              }
+              if (bytes < total) throw Error('安装包下载中断')
+              const buf = Buffer.concat(chunks)
+              if (!valid(buf)) throw Error('安装包校验失败')
+              finished = true
+              return buf
+            } finally {
+              streams.delete(response)
+              if (!transfer.aborted) progress()
+            }
+          },
+        )
+      } finally {
+        finished = true
+        clearTimeout(timer)
+      }
     },
     report,
     wait,
+    signal,
   )
+  signal?.throwIfAborted()
   mkdirSync(cache, { recursive: true })
   writeFileSync(file, archive)
   return { file, version }
 }
 
-export async function rollbackV1(ctx, mirrors, report, prepare = prepareRollback, targetV2 = '', commit = '') {
+export async function rollbackV1(
+  ctx,
+  mirrors,
+  report,
+  prepare = prepareRollback,
+  targetV2 = '',
+  commit = '',
+  control?: InstallControl,
+) {
   const manager = ctx?.get?.('pluginManager', false)
   const installed = (await manager?.listBundles?.())?.find((row) => row.name === name)
   if (
@@ -166,7 +212,11 @@ export async function rollbackV1(ctx, mirrors, report, prepare = prepareRollback
     (!installed.version?.startsWith('2.') && !supported(installed.version)) ||
     process.env.AURABOT_DEV === '1'
   )
-    throw Error(targetV2 ? '仅支持在 Harness 配置档内更换版本，本地开发请使用 Git。' : '源码或外部启动器无法自动回退，请关闭 V2 并启动原 V1。')
+    throw Error(
+      targetV2
+        ? '仅支持在 Harness 配置档内更换版本，本地开发请使用 Git。'
+        : '源码或外部启动器无法自动回退，请关闭 V2 并启动原 V1。',
+    )
 
   const hostProfile = ctx.get('profileContext', false)
   const profile = hostProfile?.name || process.env.DSH_PROFILE || 'web'
@@ -189,12 +239,29 @@ export async function rollbackV1(ctx, mirrors, report, prepare = prepareRollback
   if (targetV2 || installed.version !== version) {
     report({ phase: 'install', version })
     if (!hmr) {
-      const result = await retry<any>(
-        () => manager.installBundle(file, { enabled: true, expected: { name, version } }),
-        report,
-      )
+      const result = await retry<any>(async () => {
+        const requestId = control?.id
+        const canStop = requestId && typeof manager.cancelInstall === 'function'
+        const dispose =
+          canStop &&
+          ctx.on?.('plugin-manager/install-state', (event) => {
+            if (event?.requestId === requestId && event.phase === 'applying') control.bind()
+          })
+        try {
+          if (canStop) control.bind(() => manager.cancelInstall(requestId))
+          return await manager.installBundle(file, {
+            enabled: true,
+            expected: { name, version },
+            ...(requestId && { requestId }),
+          })
+        } finally {
+          control?.bind()
+          if (typeof dispose === 'function') dispose()
+        }
+      }, report)
+      if (result?.application === 'cancelled') throw new InstallCancelled()
       if (!['applied', 'restart-required'].includes(result?.application))
-        throw Error('DSH 未能安装所选版本。' + (result?.error?.code || ''))
+        throw Error(installError(result))
       if (commit && installedCommit(dir) !== commit)
         throw Error('安装后的提交标识与所选版本不符，请检查 Harness 安装目录')
       return { restart: result.application === 'restart-required' }
@@ -218,8 +285,8 @@ export async function rollbackV1(ctx, mirrors, report, prepare = prepareRollback
     (commit
       ? ['index.mjs', 'scripts/source-runtime.mjs', 'packages/app/index.ts', 'cordis.patch.yml']
       : targetV2
-      ? ['index.mjs', 'dist/client.js', 'cordis.patch.yml']
-      : ['src/host.js', 'client/client.js', 'cordis.patch.yml', 'assets/dafeiyu.jpg']
+        ? ['index.mjs', 'dist/client.js', 'cordis.patch.yml']
+        : ['src/host.js', 'client/client.js', 'cordis.patch.yml', 'assets/dafeiyu.jpg']
     ).some((f) => !existsSync(join(dir, f)))
   )
     throw Error('安装结果与目标版本不符')

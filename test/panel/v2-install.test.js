@@ -1,0 +1,206 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { mkdtempSync, existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { setTimeout as delay } from 'node:timers/promises'
+import { cleanupDir } from '../helpers/cleanup.js'
+import { registerV2Install } from '../../packages/app/panel/system/v2-install.ts'
+import { installError } from '../../packages/app/panel/system/install-error.ts'
+
+function setup(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'aurabot-v2-install-'))
+  for (const [key, value] of Object.entries({ DSH_HOME: dir, AURABOT_DEV: '0' })) {
+    const before = process.env[key]
+    process.env[key] = value
+    t.after(() => {
+      if (before === undefined) delete process.env[key]
+      else process.env[key] = before
+    })
+  }
+  t.after(() => cleanupDir(dir))
+  const version = '2.0.0-beta.36'
+  const commit = 'a'.repeat(40)
+  const payload = 'abcdefgh'
+  const sha256 = createHash('sha256').update(payload).digest('hex')
+  const manager = {
+    listBundles: () => [
+      { name: 'dsh-aurabot-qq', version, installed: true, availability: 'profile' },
+    ],
+    installBundle: t.mock.fn(() => ({ application: 'restart-required' })),
+  }
+  const handlers = {}
+  const settings = { proxyEnabled: false }
+  const controls = {}
+  const ctx = {
+    get: (k) => ({ pluginManager: manager, profileContext: { name: 'desktop' } })[k],
+    on: (key, fn) => {
+      controls[key] = fn
+      return () => delete controls[key]
+    },
+  }
+  const url =
+    'https://github.com/aureth-labs/dsh-aurabot/releases/download/v' +
+    version +
+    '/aurabot-' +
+    version +
+    '.tgz'
+  const listing = [
+    {
+      tag_name: 'v' + version,
+      assets: [
+        {
+          name: 'aurabot-' + version + '.tgz',
+          size: payload.length,
+          digest: 'sha256:' + sha256,
+          state: 'uploaded',
+          browser_download_url: url,
+        },
+      ],
+    },
+  ]
+  const fetcher = { download: () => new Response(payload) }
+  t.mock.method(globalThis, 'fetch', async (address, init) =>
+    address.startsWith('https://api.github.com/')
+      ? Response.json(listing)
+      : fetcher.download(init.signal),
+  )
+  const busy = registerV2Install({
+    http: {
+      route: (url, fn) => {
+        handlers[url] = fn
+      },
+      readBody: async (req) => req.body,
+    },
+    ctx,
+    owner: (r) => r.owner,
+    getConfig: () => ({ github: settings }),
+    busy: () => false,
+    checkUpdate: async () => ({
+      channel: 'development',
+      ok: true,
+      newer: true,
+      latest: version,
+      commit,
+      sha256,
+      size: 8,
+      download: url,
+    }),
+  })
+  const call = (route, body, owner = true) =>
+    handlers['/panel/v2/' + route]({ owner, method: body ? 'POST' : 'GET', body })
+  const start = (options = {}) =>
+    call('install', { version, confirm: true, background: true, ...options })
+  const poll = async (predicate) => {
+    for (let i = 0; i < 200; i++) {
+      const { task } = await call('install')
+      if (predicate(task)) return task
+      await delay(5)
+    }
+    assert.fail('更新状态超时 ' + JSON.stringify(await call('install')))
+  }
+  const finish = () => poll((t) => !t.busy)
+  return { settings, dir, manager, controls, fetcher, call, start, poll, finish, commit, busy }
+}
+
+test('开发版多线路下载展示真实字节，禁止访客和旧任务取消，取消后没有缓存和安装', async (t) => {
+  const { settings, dir, manager, fetcher, call, start, poll, finish, commit, busy } = setup(t)
+  Object.assign(settings, { proxyEnabled: true, proxies: ['hk'] })
+  const signals = []
+  fetcher.download = (signal) =>
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          signals.push(signal)
+          controller.enqueue(Buffer.from('abcd'))
+          signal.addEventListener('abort', () => controller.error(signal.reason), { once: true })
+        },
+      }),
+    )
+  const { task } = await start({ commit })
+  const status = await poll((t) => t.received === 4)
+  assert.equal(status.total, 8)
+  assert.equal(status.cancellable, true)
+  assert.equal(signals.length, 2)
+  await assert.rejects(start(), /任务/)
+  await assert.rejects(call('install', null, false), /所有者/)
+  await assert.rejects(call('cancel', { id: task.id }, false), /所有者/)
+  await assert.rejects(call('cancel', { id: 'stale' }), /结束/)
+  await call('cancel', { id: task.id })
+  assert.equal((await finish()).phase, 'cancelled')
+  assert.ok(signals.every((s) => s.aborted))
+  assert.equal(manager.installBundle.mock.callCount(), 0)
+  assert.equal(existsSync(join(dir, 'cache', 'aurabot')), false)
+  assert.equal(busy(), false)
+  fetcher.download = () => new Response('abcdefgh')
+  await start()
+  assert.equal((await finish()).restart, true)
+  assert.equal(manager.installBundle.mock.callCount(), 1)
+})
+
+test('下载重试期间取消立即停止，不会再发起安装', async (t) => {
+  const { start, call, fetcher, finish, poll } = setup(t)
+  fetcher.download = t.mock.fn(() => {
+    throw Error('fetch failed')
+  })
+  const { task } = await start()
+  await poll((t) => t.retry === 2)
+  await call('cancel', { id: task.id })
+  assert.equal((await finish()).phase, 'cancelled')
+  assert.equal(fetcher.download.mock.callCount(), 1)
+})
+
+test('DSH 支持安全取消时沿用同一请求 ID，等待恢复结果后才解除互斥', async (t) => {
+  const { manager, call, start, poll, finish, busy } = setup(t)
+  let done, requestId
+  manager.installBundle = (_, opts) =>
+    new Promise((resolve) => {
+      done = resolve
+      requestId = opts.requestId
+    })
+  manager.cancelInstall = async (id) => {
+    assert.equal(id, requestId)
+    assert.ok(busy())
+    done({ application: 'cancelled' })
+    return { status: 'cancelled' }
+  }
+  const { task } = await start()
+  await poll((t) => t.phase === 'install' && t.cancellable)
+  await call('cancel', { id: task.id })
+  assert.equal((await finish()).phase, 'cancelled')
+  assert.equal(busy(), false)
+})
+
+test('宿主正在应用或无取消能力时禁止打断，失败能定位安装日志并隐藏凭据', async (t) => {
+  const { manager, controls, call, start, poll, finish } = setup(t)
+  let done
+  manager.installBundle = () =>
+    new Promise((resolve) => {
+      done = resolve
+    })
+  for (const supported of [false, true]) {
+    if (supported) manager.cancelInstall = async () => assert.fail('不得调用取消')
+    const { task } = await start()
+    await poll((t) => t.phase === 'install')
+    if (supported)
+      controls['plugin-manager/install-state']({ requestId: task.id, phase: 'applying' })
+    await assert.rejects(call('cancel', { id: task.id }), /无法取消/)
+    done({
+      application: 'failed',
+      error: { code: 'operation-error', diagnostic: 'EPERM rename token=secret1234' },
+      packageResult: { logPath: 'pnpm.log' },
+    })
+    const result = await finish()
+    assert.equal(result.phase, 'failed')
+    assert.match(result.message, /文件被占用/)
+    assert.match(result.message, /EPERM/)
+    assert.match(result.message, /pnpm.log/)
+    assert.doesNotMatch(result.message, /secret1234/)
+  }
+  assert.match(
+    installError({ packageResult: { kind: 'network', output: 'fetch failed' } }),
+    /npm 源/,
+  )
+  assert.match(installError({ packageResult: { timedOut: true } }), /超时/)
+})
