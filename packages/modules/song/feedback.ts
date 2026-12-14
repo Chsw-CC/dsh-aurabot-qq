@@ -8,7 +8,7 @@ export function failPrompt(title, why) {
     '- 可以说得含糊、可以撒个娇、可以说回头再试；别编一个具体的技术理由',
     '- 不要出现路径、英文报错、错误码、额度数字',
     '- 只输出这一句话，别加引号，别解释你在做什么',
-    '- 实在不想说，就只输出 [沉默]',
+    '- 实在不想说，就只输出 /',
   ].join('\n')
 }
 
@@ -23,7 +23,7 @@ export function cleanFailLine(text) {
       .split(/\r?\n/)
       .map((line) => line.replace(/^[\s>*#-]+/, '').trim())
       .find(Boolean) || ''
-  if (!first || SILENT.test(first)) return ''
+  if (!first || first === '/' || SILENT.test(first)) return ''
   const line = first
     .replace(/^(?:大肥鱼|小鲸鱼|鲸鱼娘|我)\s*[：:]\s*/, '')
     .replace(/^[「"'“”『』]+|[」"'“”『』]+$/g, '')

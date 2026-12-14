@@ -396,9 +396,9 @@ export function normalize(raw: RawConfig | null | undefined): AurabotConfig {
   c.stickers.reactMaxPerHour = num(c.stickers.reactMaxPerHour, 10, 0, BIG)
   c.stickers.react = bool(c.stickers.react, true)
   Reflect.deleteProperty(c.stickers, 'faces')
-  c.stickers.collectWho = ['owner', 'all', 'privateWhitelist'].includes(c.stickers.collectWho)
+  c.stickers.collectWho = ['trusted', 'owner', 'all', 'privateWhitelist'].includes(c.stickers.collectWho)
     ? c.stickers.collectWho
-    : 'owner'
+    : 'trusted'
   delete (c.stickers as RawConfig).collectMode
   c.stickers.maxPerHour = num(c.stickers.maxPerHour, 20, 0, BIG)
   c.stickers.maxLibrary = num(c.stickers.maxLibrary, 300, 1, BIG)

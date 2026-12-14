@@ -577,7 +577,7 @@ test('翻唱失败那句话：让她自己说，提示词带上歌名和真实�
   assert.ok(p.includes('《雨爱》'))
   assert.ok(p.includes('翻唱环境不完整'))
   assert.ok(p.includes('不要念出来'))
-  assert.ok(p.includes('[沉默]'))
+  assert.ok(p.includes('只输出 /'))
 })
 
 test('翻唱失败那句话：清洗只留一句口语，[沉默] 和念了内部信息的都当没说话', async () => {
@@ -588,6 +588,7 @@ test('翻唱失败那句话：清洗只留一句口语，[沉默] 和念了内�
   )
   assert.equal(cleanFailLine('大肥鱼：刚没唱成，回头再试试？'), '刚没唱成，回头再试试？')
   assert.equal(cleanFailLine('**好，我记下了。**'), '好，我记下了。')
+  assert.equal(cleanFailLine('/'), '')
   assert.equal(cleanFailLine('[沉默]'), '')
   assert.equal(cleanFailLine('（沉默）'), '')
   assert.equal(cleanFailLine('   '), '')

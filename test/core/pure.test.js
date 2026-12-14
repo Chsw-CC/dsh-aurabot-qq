@@ -388,7 +388,7 @@ test('人设识图模型：旧配置、脏值、两半选择与面板合并', as
 test('群聊：接话提示告诉她连着说了几次，让她自己停', () => {
   assert.doesNotMatch(engagedHint(1), /连着接了/)
   assert.match(engagedHint(3), /连着接了 2 次/)
-  assert.match(engagedHint(3), /\[沉默\]/)
+  assert.match(engagedHint(3), /再回 \//)
 })
 
 test('parseMessageEvent：群聊 @ 别人保留目标账号', () => {

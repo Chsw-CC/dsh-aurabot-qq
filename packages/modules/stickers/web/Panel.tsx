@@ -25,6 +25,7 @@ const REACT_MOOD_BANDS = [
 ]
 
 const collectors = [
+  { value: 'trusted', label: '权限 4 及以上' },
   { value: 'owner', label: '仅主人' },
   { value: 'all', label: '全部人' },
   { value: 'privateWhitelist', label: '私聊白名单的人' },
@@ -663,30 +664,34 @@ function StickerCell({
   selected,
   onToggle,
 }) {
-  const [name, setName] = useState(it.name || '')
-  const tagText = (it.tags || []).join(' ')
-  const [tags, setTags] = useState(tagText)
-
-  useEffect(() => {
-    setName(it.name || '')
-  }, [it.name])
-  useEffect(() => {
-    setTags((it.tags || []).join(' '))
-  }, [(it.tags || []).join(' ')])
-  const save = async (body, label) => {
-    const r = await post(scoped('/sticker/rename'), { md5: it.md5, ...body })
-    toast(
-      r.ok ? label + '改好了' : '没改成：' + (r.message || '找不到这张表情'),
-      r.ok ? 'ok' : 'err',
-    )
-    if (r.ok) {
-      if (onEdited) onEdited(it.md5, body)
+  const [draft, setDraft] = useState(null)
+  const [hint, setHint] = useState('')
+  const [busy, setBusy] = useState(false)
+  const fields = { name: '名称', description: '画面描述', subject: '角色或主体', category: '用途或情绪', tags: '标签（空格分隔）' }
+  const begin = () => setDraft({
+    name: it.name || '', description: it.description || '', subject: it.subject || '',
+    category: it.category || '', tags: (it.tags || []).join(' '), expected: it.edited || it.revision || '',
+  })
+  const close = () => { setDraft(null); setHint('') }
+  async function save(ai: boolean) {
+    if (busy || !draft) return
+    setBusy(true)
+    try {
+      const body = ai ? { hint: hint.trim(), expected: draft.expected }
+        : { ...draft, tags: draft.tags.split(/[\s,，、#]+/).filter(Boolean) }
+      const r = await post(scoped('/sticker/rename'), { md5: it.md5, ...body })
+      if (!r.ok) return toast(r.message || '无法修改表情', 'err')
+      if (onEdited) onEdited(it.md5, r.item)
       else onChanged()
-    }
+      close()
+      toast('已更新这张表情', 'ok')
+    } catch {
+      toast('未能保存，请检查连接后重试', 'err')
+    } finally { setBusy(false) }
   }
   return (
     <div
-      className={cx('ab-sticker', picking && 'pick', selected && 'on')}
+      className={cx('ab-sticker', draft && !picking && 'editing', picking && 'pick', selected && 'on')}
       onClick={picking ? () => onToggle(it.md5) : undefined}
       title={picking ? (selected ? '再点一下取消选中' : '点一下选中这张') : undefined}
     >
@@ -695,50 +700,39 @@ function StickerCell({
         alt={it.description || it.name || '表情'}
         loading="lazy"
       />
-      <small className="ab-muted">{[it.category, it.description, it.subject].filter(Boolean).join(' · ') || '尚无画面索引'}</small>
-      {picking ? <span className="ck">{selected ? '✓' : ''}</span> : null}
-      <input
-        className="nm"
-        value={name}
-        data-empty={!name || undefined}
-        placeholder="未命名（点这里改）"
-        title="名字 / 备注，最多 12 字"
-        maxLength={12}
-        readOnly={Boolean(picking)}
-        tabIndex={picking ? -1 : undefined}
-        onChange={(e) => setName(e.target.value)}
-        onBlur={() => {
-          if (!picking && name !== (it.name || '')) save({ name }, '名字')
-        }}
-      />
-      <input
-        className="tg"
-        value={tags}
-        data-empty={!tags || undefined}
-        placeholder="加标签，空格隔开"
-        title="标签，空格或逗号隔开，最多 5 个"
-        readOnly={Boolean(picking)}
-        tabIndex={picking ? -1 : undefined}
-        onChange={(e) => setTags(e.target.value)}
-        onBlur={() => {
-          if (!picking && tags.trim() !== tagText)
-            save(
-              {
-                tags: tags
-                  .split(/[\s,，、#]+/)
-                  .map((x) => x.trim())
-                  .filter(Boolean)
-                  .slice(0, 5),
-              },
-              '标签',
-            )
-        }}
-      />
+      {picking && <span className="ck">{selected ? '✓' : ''}</span>}
+      {draft && !picking ? (
+        <div className="sticker-editor">
+          {Object.entries(fields).map(([key, label]) => (
+            <label key={key}>{label}
+              <input className="ab-input" value={draft[key]} disabled={busy}
+                maxLength={({ name: 12, description: 80, subject: 24, category: 12 })[key] || 60}
+                onChange={e => setDraft({ ...draft, [key]: e.target.value })} />
+            </label>
+          ))}
+          <div className="ab-flex">
+            <Btn small disabled={busy} onClick={() => save(false)}>保存</Btn>
+            <Btn small kind="ghost" disabled={busy} onClick={close}>取消</Btn>
+          </div>
+          <label>按已保存的标注纠正
+            <textarea className="ab-input" rows={2} maxLength={300} placeholder="例如，抱着礼盒的是米雪儿" value={hint}
+              disabled={busy} onChange={e => setHint(e.target.value)} />
+          </label>
+          <Btn small disabled={!hint.trim() || busy} onClick={() => save(true)}>{busy ? '处理中…' : 'AI 纠正这张'}</Btn>
+        </div>
+      ) : (
+        <>
+          <strong className="nm">{it.name || '未命名'}</strong>
+          <small className="ab-muted">{[it.subject, it.description, it.category, ...(it.tags || [])].filter(Boolean).join(' · ') || '尚无画面索引'}</small>
+          {!picking && <Btn small onClick={begin}>编辑标注</Btn>}
+        </>
+      )}
       {picking ? null : (
         <button
           type="button"
           className="ab-btn sm danger x"
-          title="删除"
+          title="删除" aria-label="删除表情"
+          disabled={busy}
           onClick={async () => {
             if (!(await confirmAction('删掉这张表情？（平台收藏里也会删）'))) return
             const r = await post(scoped('/sticker/delete'), { md5: it.md5 })

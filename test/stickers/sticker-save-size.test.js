@@ -46,7 +46,7 @@ const segOf = (buf) => ({
   attrs: { src: 'data:image/png;base64,' + buf.toString('base64') },
 })
 
-function fixture({ recent = [], uploadBytes = 0, bots, source, providers } = {}) {
+function fixture({ authority = 5, recent = [], uploadBytes = 0, bots, source, providers } = {}) {
   const cfg = {
     owners: [{ platform: 'qq', userId: String(OWNER) }],
     stickers: {
@@ -68,7 +68,7 @@ function fixture({ recent = [], uploadBytes = 0, bots, source, providers } = {})
     ...hostCtx({
       bots,
       hub: {
-        turnSendersAllOwner: () => true,
+        turnSendersAllOwner: () => authority === 5,
         recentImages: () =>
           recent.map((entry) => ({ ...entry, element: entry.seg, sticker: true })),
         stickerOf: () => recent[0]?.seg || null,
@@ -104,7 +104,7 @@ function fixture({ recent = [], uploadBytes = 0, bots, source, providers } = {})
   const available = (bot = api.bots.list()[0]) =>
     builders.flatMap((b) => {
       const chat = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot` }
-      return b({ chat, target: stickerTarget(chat, bot), level: 'full', sessionId: 'test' })
+      return b({ chat, target: stickerTarget(chat, bot), level: 'full', sessionId: 'test', session: { authority, userId: OWNER }, actors: () => [OWNER] })
     })
   const tool = (name, bot) => resolveTurnTool(available(bot), name)
   const guidance = () => {
@@ -122,7 +122,7 @@ test('空库仅保留收藏，首张入库后恢复提示和工具，删空后�
     for (const name of ['list_stickers', 'send_sticker', 'sticker_detail'])
       assert.equal(Boolean(f.tool(name)), enabled, name)
     assert.equal(f.guidance().includes('<sticker id="素材ID"/>'), enabled)
-    if (!enabled) assert.equal(f.guidance(), '')
+    if (!enabled) assert.match(f.guidance(), /没有任何表情包可以发送/)
   }
   check(false)
   const { item } = await f.store.addFromBuffer(pngOf(99, 82), { name: '猫咪打招呼' })
@@ -397,4 +397,25 @@ test('宿主 fetch 与项目连接器不兼容时，手动、自动收藏与面�
   assert.match(failed.sampleError, /404/)
   assert.equal(f.store.library().items.length, 3)
   assert.equal(hostFetch.mock.callCount(), 0)
+})
+
+test('按发言人权限在本聊天纠正、删除刚发出的单张表情', async () => {
+  for (const authority of [2, 3, 4, 5]) {
+    const f = fixture({ authority })
+    const { item } = await f.store.addFromBuffer(pngOf(99, 50 + authority), { name: '兔子' })
+    const edit = f.tool('edit_sticker')
+    const remove = f.tool('delete_sticker')
+    assert.equal(Boolean(edit), authority >= 4)
+    assert.equal(Boolean(remove), authority >= 3)
+    if (!remove) continue
+    f.store.markUsed(item.md5, 'group:other')
+    assert.equal((await remove.execute({ id: 'last' })).ok, false)
+    f.store.markUsed(item.md5, 'private:' + OWNER + '#qq/adapter-onebot')
+    if (edit) {
+      assert.equal((await edit.execute({ id: 'last', name: '米雪儿', subject: '米雪儿' })).ok, true)
+      assert.match(f.guidance(), /米雪儿/)
+    }
+    assert.equal((await remove.execute({ id: 'last' })).ok, true)
+    assert.ok(!f.guidance().includes(item.md5))
+  }
 })

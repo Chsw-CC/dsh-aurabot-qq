@@ -89,6 +89,7 @@ export async function startDatabase(
           'entry.name,entry.nickname,entry.seen' +
           (table === 'user'
             ? ",effective_auth(entry.platform,entry.botId,entry.kind,entry.id) AS auth," +
+              "COALESCE(entry.is_bot,0) AS is_bot," +
               "COALESCE(entry.channelId,'[]') AS channelId," +
               "COALESCE(entry.channelNicknames,'[]') AS channelNicknames"
             : '') +

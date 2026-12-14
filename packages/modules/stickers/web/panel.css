@@ -41,3 +41,49 @@
 .sticker-probabilities td:last-child {
   font-variant-numeric: tabular-nums;
 }
+
+.ab-stickers-panel .ab-sticker {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  align-self: start;
+}
+.ab-sticker .sticker-editor,
+.ab-sticker .sticker-editor label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.ab-sticker .sticker-editor label {
+  font-size: 12px;
+  color: var(--ab-dim);
+}
+.ab-sticker .sticker-editor .ab-input {
+  min-width: 0;
+  width: 100%;
+  min-height: 32px;
+  padding: 6px;
+  box-sizing: border-box;
+}
+.ab-sticker .sticker-editor textarea {
+  resize: vertical;
+}
+.ab-sticker .sticker-editor .ab-flex {
+  flex-wrap: wrap;
+}
+
+.ab-stickers-panel .ab-stickers {
+  container-type: inline-size;
+}
+.ab-stickers-panel .ab-sticker.editing {
+  border-color: var(--ab-sea);
+  padding: 12px;
+}
+.ab-stickers-panel .ab-sticker.editing img {
+  max-width: 144px;
+  align-self: center;
+}
+@container (min-width: 234px) {
+  .ab-stickers-panel .ab-sticker.editing {
+    grid-column: span 2;
+  }
+}

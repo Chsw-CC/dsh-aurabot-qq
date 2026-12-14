@@ -56,7 +56,7 @@ export function parseReply(text, options) {
           insideCode(code, offset, offset + tag.length) ? tag : '\n',
         )
         .trim()
-  if (isSilence(raw)) return { silent: true, items: [] }
+  if (raw === '/' || isSilence(raw)) return { silent: true, items: [] }
 
   if (options?.voice === true) {
     const speech = /<message\b/i.test(raw)

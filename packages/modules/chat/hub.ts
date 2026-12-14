@@ -804,6 +804,8 @@ export function createHub({
     groups,
     turnGuard,
     policy: {
+      currentLevel: (bot, id) => services?.('identity-directory')?.level?.({ platform: bot.platform, botId: bot.id, kind: 'user', id }),
+      isBot: (bot, id) => services?.('session-authority')?.isBot?.({ platform: bot.platform, botId: bot.id }, id),
       chatPace,
       clearMute,
       isMuted,

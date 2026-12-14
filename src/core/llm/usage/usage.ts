@@ -113,6 +113,8 @@ const TOOL_MODULES = {
   collect_sticker: 'stickers',
   add_sticker: 'stickers',
   edit_sticker: 'stickers',
+  delete_sticker: 'stickers',
+  set_user_bot: 'owner-commands',
   save_sticker: 'stickers',
   import_stickers: 'stickers',
   lookup_meme: 'meme-wiki',

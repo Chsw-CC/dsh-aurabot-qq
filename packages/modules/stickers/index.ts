@@ -36,9 +36,13 @@ export function apply(ctx: PluginContext) {
         ? 3
         : 0) + (item.tags?.some((tag) => tag && query.includes(tag)) ? 1 : 0)
     const candidates = libraries.of(bot).available(8, score)
-    if (!candidates.length) return content
+    if (!candidates.length) {
+      ctx.reminder.turn(info.chat.chatId, '当前账号没有任何表情包可以发送。即使对方索要，也不要尝试发送表情包、编造素材或输出表情标签。')
+      return content
+    }
     const catalog = candidates.map(({ md5: id, name, description, category, subject, tags }) => ({
       id,
+      name,
       description: description || name,
       category,
       subject,

@@ -14,6 +14,7 @@ declare module 'minato' {
     user: IdentityRecord & {
       auth: number
       channelId: string[]
+      is_bot: boolean
       channelNicknames: ChannelNickname[]
     }
     channel: IdentityRecord & { assignee: string; flag: number }

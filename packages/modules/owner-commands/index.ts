@@ -204,7 +204,34 @@ export function apply(ctx) {
         if (reply) await session.send(reply)
       })
   }
-  ctx.toolSummary?.('按管理者要求切换聊天活跃度或思考档位、管理主动联系名单、重置会话或记忆。')
+  ctx.tool(({ target, sessionId, session }) => {
+    const directory = ctx.services?.get('identity-directory')
+    const permitted = () => session?.authority === 5 && ctx.turnFromOwner(sessionId)
+    if (!target || !directory || !permitted()) return []
+    const scope = { platform: target.platform, botId: target.botId }
+    return [ctx.defineTool({
+      name: 'set_user_bot',
+      description: '主人明确指出哪些用户是机器人时，按真实 userId 批量标记；误标时可恢复为真人。无法确定 ID 先询问。list 查询当前实例，标记只降低群聊接话概率，不封禁。',
+      properties: {
+        action: { type: 'string', enum: ['mark', 'unmark', 'list'] },
+        ids: { type: 'array', items: { type: 'string' }, maxItems: 50 },
+      },
+      required: ['action'],
+      async execute({ action, ids }) {
+        if (!permitted()) return { ok: false, message: '需要主人确认' }
+        if (action === 'list') return { ok: true, users: directory.botUsers(scope) }
+        if ((action !== 'mark' && action !== 'unmark') || !Array.isArray(ids) || ids.some(id => typeof id !== 'string'))
+          return { ok: false, message: '请核对操作和用户 ID' }
+        try {
+          const changed = await directory.markBots(scope, ids, action === 'mark')
+          return { ok: true, ids: changed, is_bot: action === 'mark' }
+        } catch (error) {
+          return { ok: false, message: error.message }
+        }
+      },
+    })]
+  }, ['set_user_bot'])
+  ctx.toolSummary?.('当主人指出机器人账号时调用 set_user_bot 标记、取消或查询。按管理者要求切换聊天活跃度或思考档位、管理主动联系名单、重置会话或记忆。')
   ctx.tool(
     ({ session, sessionId, actors, target, chat }) => {
       const permitted = () => permits(ctx.root.config, session?.authority, 'management') &&

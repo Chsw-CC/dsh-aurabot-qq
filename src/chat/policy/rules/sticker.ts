@@ -3,7 +3,7 @@ import { listMembership } from '../../inbound/filter/global-access.ts'
 
 export function canCollectSticker(
   cfg,
-  sender: { kind: string; userId: string; platform: string; botId: string },
+  sender: { kind: string; userId: string; platform: string; botId: string; authority?: number },
   manual = false,
 ) {
   const settings = cfg.stickers
@@ -14,6 +14,7 @@ export function canCollectSticker(
       : sender.kind === 'private' && settings.fromPrivate)
   )
     return false
+  if (settings.collectWho === 'trusted' && (sender.authority ?? 0) >= 4) return true
   if (settings.collectWho === 'all') return true
   if (settings.collectWho === 'privateWhitelist') {
     return (

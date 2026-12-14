@@ -77,7 +77,8 @@ export function createIncomingMessages({
     if (!permits(cfg, session.authority ?? 1, 'chat')) return
     const admin = session.authority === 5
     const senderAuthority = Number(session.authority) || 0
-    const senderRole = admin ? 'owner' : senderAuthority >= 3 ? 'admin' : 'member'
+    const botSender = !admin && Boolean(policy.isBot?.(session.bot, session.userId) ?? session.author?.isBot)
+    const senderRole = admin ? 'owner' : botSender ? 'bot' : senderAuthority >= 3 ? 'admin' : 'member'
     const msg = parseInbound(session, faces.nameOf)
     if (msg.userId === activity.selfId) return
     const limits = mediaLimits(cfg.media)
@@ -146,9 +147,10 @@ export function createIncomingMessages({
       groupBuf.set(msg.chatId, buf)
     }
 
-    if (allowed.allowed && msg.stickers.length && canCollectSticker(cfg, msg)) {
+    if (allowed.allowed && msg.stickers.length && canCollectSticker(cfg, { ...msg, authority: senderAuthority })) {
       const stillEligible = () =>
-        currentMedia() === account && !wasCleared() && canCollectSticker(getConfig(), msg)
+        currentMedia() === account && !wasCleared() &&
+        canCollectSticker(getConfig(), { ...msg, authority: policy.currentLevel?.(session.bot, msg.userId) ?? senderAuthority })
       account.stickers.remember(msg.chatId, msg.stickers)
       for (const sticker of msg.stickers) {
         void stickers
@@ -398,6 +400,8 @@ export function createIncomingMessages({
       const continuing = collecting.some((batch) => batch.sceneId === scene.sceneId)
       const decision = decideGroupReply({
         policy: pol,
+        botSender,
+        addressed: Boolean(msg.mentioned || quotedBot),
         scene,
         continuing,
         now,

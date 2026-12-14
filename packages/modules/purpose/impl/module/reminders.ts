@@ -272,7 +272,7 @@ export function createReminders({
       return true
     }
     const cfg = getConfig()
-    const prompt = `${currentTimeLine(new Date(Date.now()))}\n【系统提醒，不是${cfg.ownerName || '主人'}说的话】你在${formatTime(row.createdAt)}记下了念头「${row.note}」。现在是复看时间。${row.completeWhen ? '这件事的结束条件：' + JSON.stringify(row.completeWhen) + '。' : ''}先看原话之后的私聊：已有结果、已经问过或对方不想谈就保持沉默。普通告别不用追问。值得开口才用 <message> 和 </message> 写一句当前想说的话，否则只回 [沉默]。`
+    const prompt = `${currentTimeLine(new Date(Date.now()))}\n【系统提醒，不是${cfg.ownerName || '主人'}说的话】你在${formatTime(row.createdAt)}记下了念头「${row.note}」。现在是复看时间。${row.completeWhen ? '这件事的结束条件：' + JSON.stringify(row.completeWhen) + '。' : ''}先看原话之后的私聊：已有结果、已经问过或对方不想谈就保持沉默。普通告别不用追问。值得开口才用 <message> 和 </message> 写一句当前想说的话，否则只回 /。`
     const turn = {}
     const room = personRoom(cfg, row.owner)
     let raw: string

@@ -21,6 +21,8 @@ interface IdentityRow extends SubjectKey {
   level: number | null
   seen: number
   channelId: string[]
+  botReviewed: boolean
+  is_bot: boolean
   channelNicknames: ChannelNickname[]
 }
 type Scope = Pick<SubjectKey, 'platform' | 'botId'>
@@ -30,7 +32,7 @@ type Incoming = {
   userId: string
   userName?: string
   memberName?: string
-  author?: { name?: string; nick?: string }
+  author?: { isBot?: boolean; name?: string; nick?: string }
   channelName?: string
 }
 type OwnerConfig = { owners?: Owner[]; inboundAccess?: InboundAccess }
@@ -52,6 +54,8 @@ export const identityModel = {
   level: { type: 'integer', nullable: true, initial: null },
   seen: 'double',
   channelId: { type: 'json', initial: [] },
+  botReviewed: { type: 'boolean', initial: false },
+  is_bot: { type: 'boolean', initial: false },
   channelNicknames: { type: 'json', initial: [] },
 } as const
 export const identityKeys = ['platform', 'botId', 'kind', 'id'] as const
@@ -120,6 +124,8 @@ export function createIdentityDirectory(
           level: null,
           seen: 0,
           channelId: [],
+          botReviewed: false,
+          is_bot: false,
           channelNicknames: [],
           ...rows.get(id),
           ...key,
@@ -147,6 +153,7 @@ export function createIdentityDirectory(
           seen: row.seen || 0,
           level: !version && row.kind === 'user' && row.level > 3 ? 3 : row.level,
           channelId: normalizeChannelIds(row.channelId),
+          is_bot: row.is_bot === true || row.is_bot === 1,
           channelNicknames: normalizeNicknames(row.channelNicknames),
         },
       ])
@@ -171,6 +178,7 @@ export function createIdentityDirectory(
     for (const entry of entries)
       rows.set(keyOf(entry), {
         ...entry,
+        is_bot: Boolean(entry.is_bot),
         channelId: normalizeChannelIds(entry.channelId),
         channelNicknames: normalizeNicknames(entry.channelNicknames),
       })
@@ -212,11 +220,12 @@ export function createIdentityDirectory(
   function flushObservations(queued: Observation[], change: (key: SubjectKey, patch: Patch) => void) {
     const seen = Date.now()
     const pending = new Map<string, { key: SubjectKey; patch: Patch }>()
-    function observeRow(key: SubjectKey, name: string, member?: ChannelNickname) {
+    function observeRow(key: SubjectKey, name: string, member?: ChannelNickname, bot = false) {
       const token = keyOf(key)
       const current = rows.get(token)
       const patch = pending.get(token)?.patch ?? {}
       if (name && name !== (patch.name ?? current?.name)) patch.name = name
+      if (bot && !current?.botReviewed && !current?.is_bot && !owner(key)) patch.is_bot = true
       if (member) {
         const { channelId, type, nickname } = member
         const ids = patch.channelId ?? current?.channelId ?? []
@@ -243,6 +252,7 @@ export function createIdentityDirectory(
         { ...scope, kind: 'user', id: userId },
         channelLabel(account, userId),
         shared && channelId ? { type, channelId, nickname } : undefined,
+        message.author?.isBot === true,
       )
       observeRow({ ...scope, kind: type, id: channelId }, channelLabel(message.channelName, channelId))
     }
@@ -352,6 +362,35 @@ export function createIdentityDirectory(
     publish,
     authority,
     level,
+    isBot(scope: Scope, id: string) {
+      return rows.get(keyOf({ ...scope, kind: 'user', id }))?.is_bot === true
+    },
+    botUsers(scope: Scope) {
+      return [...rows.values()].filter(row => row.kind === 'user' && row.platform === scope.platform &&
+        row.botId === scope.botId && row.is_bot).map(({ id, name }) => ({ id, name }))
+    },
+    inferBot(scope: Scope, id: string) {
+      return update(change => {
+        const key: SubjectKey = { platform: scope.platform, botId: scope.botId, kind: 'user', id }
+        const user = rows.get(keyOf(key))
+        if (!user || user.is_bot || user.botReviewed || owner(key) || level(key) !== 1) return false
+        change(key, { is_bot: true })
+        return true
+      })
+    },
+    markBots(scope: Scope, ids: string[], value: boolean) {
+      return update(change => {
+        const unique = [...new Set(ids)]
+        if (!unique.length || unique.length > 50 || typeof value !== 'boolean') throw Error('请提供 1 到 50 个用户 ID 和机器人标记')
+        for (const id of unique) {
+          const key: SubjectKey = { ...scope, kind: 'user', id }
+          if (!id || !rows.has(keyOf(key)) || (value && owner(key))) throw Error('仅能标记当前实例见过的非主人账号，请先核对用户 ID')
+          const current = rows.get(keyOf(key))
+          if (current?.is_bot !== value || !current?.botReviewed) change(key, { is_bot: value, botReviewed: true })
+        }
+        return unique
+      })
+    },
     displayName(key: SubjectKey) {
       const row = rows.get(keyOf(key))
       return row?.nickname || row?.alias || row?.name || ''

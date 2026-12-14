@@ -99,6 +99,7 @@ export function createMemoryStore({
   blocked = null,
   accountSelfId = (_botId: string, _platform: string) => '',
   selfIds = () => [],
+  inferBot = async (_scope: { platform: string; botId: string }, _userId: string) => false,
   userChannels = (_userId: string, _scope?: { platform?: string; botId?: string }): string[] => [],
 }) {
   const isSelf = (id) => Boolean(id) && selfIds().includes(String(id))
@@ -1167,6 +1168,7 @@ export function createMemoryStore({
   })
   let consolidation: ReturnType<typeof createConsolidation>
   const consolidationDeps = {
+    inferBot,
     syncCard,
     isSelf,
     hintCache,

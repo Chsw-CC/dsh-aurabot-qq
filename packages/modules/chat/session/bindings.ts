@@ -325,7 +325,7 @@ export function createSessionBindings({
             if (chat.kind === 'group') parts.push(groupReadingGuide)
             if (chat.kind === 'private' || chat.kind === 'group') {
               parts.push(
-                '【回复格式】请使用 Satori <message>...</message> XML 块包裹要发送的回复；块外文字不会发送。这是回复的第一原则，也可以避免你误把思考内容当作回复发送。',
+                '【回复格式】请使用 Satori <message>...</message> XML 块包裹要发送的回复；块外文字不会发送。沉默时不输出或只写 /，不加 XML。',
               )
             }
             try {

@@ -190,10 +190,10 @@ export function createGroupPromptBuilder(deps: GroupPromptDeps) {
     ].reverse()
     const targetIds = called.map((row) => row.mid).filter(validId)
     const hint = scene
-      ? `（${mode === 'interject' ? '没人叫你，可以旁听。' : '看完这一段再回。'}本轮关注 ${targetIds.join('、') || '最新来话'}：${scene.reason}。按当前人格和人格补全看谁在接谁。指向不清时可以只接确定的那句，或输出 [沉默]。需要等某人回答或发图时，在答复标记内、最后一个 </message> 后附 <await-reply user="对方的userId" kind="message"/> 或 kind="image"；仅在实际开口索要时使用。本段已谈完可在最后一个 </message> 后附 <end-dialogue/>。）`
+      ? `（${mode === 'interject' ? '没人叫你，可以旁听。' : '看完这一段再回。'}本轮关注 ${targetIds.join('、') || '最新来话'}：${scene.reason}。按当前人格和人格补全看谁在接谁。指向不清时可以只接确定的那句，或输出 /。需要等某人回答或发图时，在答复标记内、最后一个 </message> 后附 <await-reply user="对方的userId" kind="message"/> 或 kind="image"；仅在实际开口索要时使用。本段已谈完可在最后一个 </message> 后附 <end-dialogue/>。）`
       : mode === 'engaged'
         ? engagedHint(groupEngagedRun.get(chat.chatId) || 0)
-        : '（看完这段再决定是否回应；旁听时只回 [沉默]。）'
+        : '（看完这段再决定是否回应；旁听时只回 /。）'
     const visibleIds = new Set([...older, ...fresh].map((entry) => entry.mid).filter(validId))
     const timeline = history.length
       ? '【会话线索，按发生顺序；待定消息可能在回答别人】\n' +

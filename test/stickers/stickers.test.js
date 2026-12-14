@@ -223,3 +223,37 @@ test('同账号的聊天、并发上传及重启复用一次识别，其他账�
   assert.match(await review(open('乙')), /乙挥手/)
   assert.equal(calls, 2)
 })
+
+test('单张纠正结合原标注和原图，保留原文件，过期 AI 结果不覆盖手动修改', async t => {
+  const input = gif(2)
+  let calls = 0
+  let unblock
+  const store = createStickerStore({
+    dsh: {}, log, getConfig: () => normalize({model:{vision:'on'},stickers:{caption:false}}),
+    directory: mkdtempSync(join(tmpdir(), 'sticker-correct-')),
+    grid: async () => ({buffer:Buffer.from('preview'),mediaType:'image/jpeg',cols:3,rows:3}),
+    generate: async ({text, images}) => {
+      calls++
+      assert.match(text,/米雪儿/)
+      assert.equal(images.length,1)
+      if (calls === 1) assert.match(text,/兔子/)
+      else await new Promise(resolve => {unblock=resolve})
+      return JSON.stringify({name:'米雪儿跑路',description:'米雪儿抱着礼盒飞快地跑开了',subject:'米雪儿',tags:['礼盒'],category:'开心'})
+    }
+  })
+  t.after(()=>store.dispose())
+  const {item} = await store.addFromBuffer(input,{name:'兔子',upload:false})
+  const r=await store.correct(item.md5,'图中是米雪儿',item.revision)
+  assert.equal(r.ok,true,r.message)
+  assert.equal(r.item.name,'米雪儿跑路')
+  assert.equal(r.item.description,'米雪儿抱着礼盒飞快地跑开了')
+  assert.equal((await store.recognize(input)).subject,'米雪儿')
+  assert.equal(calls,1)
+  const pending=store.correct(item.md5,'米雪儿抱着的是礼物')
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.equal(store.edit(item.md5,{name:'手动纠正'},r.item.edited).ok,true)
+  unblock()
+  assert.equal((await pending).ok,false)
+  assert.equal(store.library().items[0].name,'手动纠正')
+  assert.equal(store.library().items.length,1)
+})

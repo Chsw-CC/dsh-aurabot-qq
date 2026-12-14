@@ -306,6 +306,8 @@ test('旧 records 缺少群名片时保留群列表，并在后续消息中补�
   await engine.close()
   const tables = records.load()
   for (const table of tables.filter((table) => ['identity_subject', 'user'].includes(table.name))) {
+    delete table.fields.is_bot
+    for (const row of table.rows) delete row.is_bot
     delete table.fields.channelNicknames
     for (const row of table.rows) delete row.channelNicknames
   }
@@ -314,9 +316,12 @@ test('旧 records 缺少群名片时保留群列表，并在后续消息中补�
   const user = async () => (await engine.service.get('user', { ...scope, id: 'u' }))[0]
   assert.deepEqual((await user()).channelId, ['001'])
   assert.deepEqual((await user()).channelNicknames, [])
+  assert.equal((await user()).is_bot, false)
+  await directory.markBots(scope, ['u'], true)
   await directory.observe(scope, { ...msg, memberName: '群名片' })
   await engine.close()
   engine = await open(records)
+  assert.equal((await user()).is_bot, true)
   assert.deepEqual((await user()).channelNicknames, [
     { type: 'group', channelId: '001', nickname: '群名片' },
   ])
