@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { ROOT } from '../../scripts/client-options.mjs'
 import { setTimeout as delay } from 'node:timers/promises'
 import { cleanupDir } from '../helpers/cleanup.js'
+import { find, findAll, loadPanel } from '../helpers/panel-render.js'
 import { registerV2Install } from '../../packages/app/panel/system/v2-install.ts'
 import { installError } from '../../packages/app/panel/system/install-error.ts'
 
@@ -255,4 +256,25 @@ test('宿主报告安装完成但磁盘上版本不符时不执行前端编译',
   assert.equal(result.ok, false)
   assert.match(result.message, /安装结果与目标版本不符/)
   assert.equal(clients.rebuilt.mock.callCount(), 0)
+})
+
+test('概览检查更新使用不定进度，恢复安装任务时优先展示真实下载进度', () => {
+  const { render } = loadPanel(['FrameworkUpdate'])
+  const checkingSince = Date.now()
+  const draw = (task, since = checkingSince) =>
+    render('FrameworkUpdate', { update: { task }, checkingSince: since }).tree
+  const bars = (tree) => findAll(tree, (el) => el.props.role === 'progressbar')
+  const checking = draw(null)
+  assert.equal(bars(checking).length, 1)
+  assert.equal(bars(checking)[0].props['aria-label'], '正在检查更新')
+  assert.equal(bars(checking)[0].props['aria-valuenow'], undefined)
+  assert.equal(find(checking, (el) => el.type === 'button'), null)
+  const active = draw({
+    id: 'job', version: '2.0.0', phase: 'download', busy: true, cancellable: true,
+    startedAt: checkingSince, received: 39, total: 100,
+  })
+  assert.equal(bars(active).length, 1)
+  assert.equal(bars(active)[0].props['aria-valuenow'], 39)
+  assert.ok(find(active, (el) => el.type === 'button' && !el.props.disabled))
+  assert.equal(bars(draw(null, 0)).length, 0)
 })

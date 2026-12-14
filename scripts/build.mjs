@@ -17,6 +17,7 @@ import { compiledManifest, resolveBuiltinImports } from './builtin-imports.mjs'
 import { changelogSection } from '../src/core/runtime/update.ts'
 import { bundleClient } from './bundle-client.mjs'
 import { bundleSdk } from './bundle-sdk.mjs'
+import { bundleDriver } from '../packages/modules/browser/driver.ts'
 import { bundleAdapters } from './bundle-adapters.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -113,6 +114,7 @@ resolveBuiltins(join(STAGE.lib, 'packages/modules'))
 
 tsc('tsconfig.types.json', STAGE.lib)
 await bundleClient(join(STAGE.dist, 'client.js'))
+await bundleDriver(join(STAGE.lib, 'packages/modules/browser/puppeteer.mjs'))
 await bundleAdapters(ROOT, join(STAGE.dist, 'adapters'))
 await bundleSdk(ROOT, join(STAGE.dist, 'sdk'))
 

@@ -4,6 +4,7 @@ import { Btn } from './ui.ts'
 
 const path = '/panel/v2/install'
 const labels = {
+  checking: '正在检查更新',
   resolve: '正在获取版本信息',
   check: '正在检查安装环境',
   download: '正在下载更新包',
@@ -96,10 +97,18 @@ function size(n: number) {
   return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.floor(n / 1024) + ' KB'
 }
 
-export function FrameworkUpdate({ update }) {
-  const { task, busy, stopping, notice, cancel } = update
+export function FrameworkUpdate({ update, checkingSince = 0 }) {
+  const { stopping, notice, cancel } = update
+  const checking = !update.task && !!checkingSince
+  const task = update.task || (checking && { phase: 'checking', busy: true, startedAt: checkingSince })
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    if (!checking) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [checking])
   if (!task) return null
-  if (!busy)
+  if (!task.busy)
     return (
       <p className="ab-update-result" role={task.phase === 'failed' ? 'alert' : 'status'}>
         {task.message}
@@ -110,14 +119,14 @@ export function FrameworkUpdate({ update }) {
     downloading && task.total
       ? Math.min(100, Math.floor((100 * task.received) / task.total))
       : undefined
-  const elapsed = Math.max(0, Math.floor((Date.now() - task.startedAt) / 1000))
+  const elapsed = Math.max(0, Math.floor(((checking ? now : Date.now()) - task.startedAt) / 1000))
   const label = task.retry ? '正在重试 · 第 ' + task.retry + ' 次' : labels[task.phase]
   const locked = task.id && !task.cancellable && task.phase !== 'cancelling'
   return (
     <section className="ab-update-progress" aria-label="框架更新">
       <div className="ab-update-line">
         <strong role="status">{label}</strong>
-        <b>{percent === undefined ? 'v' + task.version : percent + '%'}</b>
+        {!checking && <b>{percent === undefined ? 'v' + task.version : percent + '%'}</b>}
       </div>
       <div
         className="ab-update-track"
@@ -142,8 +151,8 @@ export function FrameworkUpdate({ update }) {
         </span>
         {downloading && <span>已用时 {elapsed} 秒</span>}
       </div>
-      {notice && <div role="status">{notice}</div>}
-      {!locked && (
+      {!checking && notice && <div role="status">{notice}</div>}
+      {!checking && !locked && (
         <div className="ab-update-actions">
           <Btn small disabled={!task.cancellable || stopping} onClick={cancel}>
             {stopping || task.phase === 'cancelling' ? '正在取消…' : '取消更新'}

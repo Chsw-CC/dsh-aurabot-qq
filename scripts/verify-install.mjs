@@ -55,6 +55,7 @@ async function install() {
     console.log('Harness', runtime.version, spec, result.version, result.application)
     if (spec.endsWith('.tgz')) {
       const root = join(dir, 'node_modules', expected.name)
+      assert.ok(existsSync(join(root, 'lib/packages/modules/browser/puppeteer.mjs')))
       const installer = join(root, 'lib/packages/app/panel/system/v1-rollback.js')
       const { rollbackV1 } = await import(pathToFileURL(installer))
       const phases = []
