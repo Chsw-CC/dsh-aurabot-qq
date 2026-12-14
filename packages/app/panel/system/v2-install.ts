@@ -18,6 +18,7 @@ type Progress = {
     | 'download'
     | 'install'
     | 'verify'
+    | 'build'
     | 'reload'
     | 'done'
     | 'failed'
