@@ -195,6 +195,36 @@ export async function downloadVerified(
   return { file, version }
 }
 
+async function rebuildClient(dir: string, manifest: { files?: string[] }, report) {
+  const script = 'scripts/source-runtime.mjs'
+  if (manifest.files?.includes(script) || existsSync(join(dir, script))) {
+    report({ phase: 'build' })
+    try {
+      await promisify(execFile)(
+        process.execPath,
+        [
+          '--input-type=module',
+          '--eval',
+          "import { buildClient } from './scripts/source-runtime.mjs'; await buildClient({ force: true })",
+        ],
+        {
+          cwd: dir,
+          env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+          windowsHide: true,
+          timeout: 150000,
+        },
+      )
+    } catch (error) {
+      const reason = error.killed
+        ? '编译超时'
+        : String(error.stderr || error.message).trim().slice(0, 500)
+      throw Error('版本已安装，但控制台前端重新编译失败，请检查安装目录和依赖后重试。' + reason)
+    }
+  }
+  if (!existsSync(join(dir, 'dist/client.js')))
+    throw Error('安装后未找到控制台前端文件，请重新安装。')
+}
+
 export async function rollbackV1(
   ctx,
   mirrors,
@@ -236,6 +266,7 @@ export async function rollbackV1(
   const { file, version } = await prepare(mirrors, report)
   if (targetV2 ? version !== targetV2 || !version.startsWith('2.') : !supported(version))
     throw Error('无效的回退版本')
+  let restart = false
   if (targetV2 || installed.version !== version) {
     report({ phase: 'install', version })
     if (!hmr) {
@@ -262,43 +293,49 @@ export async function rollbackV1(
       if (result?.application === 'cancelled') throw new InstallCancelled()
       if (!['applied', 'restart-required'].includes(result?.application))
         throw Error(installError(result))
-      if (commit && installedCommit(dir) !== commit)
-        throw Error('安装后的提交标识与所选版本不符，请检查 Harness 安装目录')
-      return { restart: result.application === 'restart-required' }
+      restart = result.application === 'restart-required'
+      if (!targetV2) return { restart }
+    } else {
+      await retry(
+        () =>
+          promisify(execFile)(
+            process.execPath,
+            [bin, 'plugin', '--profile', profile, 'add', file, '--ignore-scripts'],
+            { windowsHide: true, timeout: 180000 },
+          ),
+        report,
+      )
     }
-    await retry(
-      () =>
-        promisify(execFile)(
-          process.execPath,
-          [bin, 'plugin', '--profile', profile, 'add', file, '--ignore-scripts'],
-          { windowsHide: true, timeout: 180000 },
-        ),
-      report,
-    )
   }
   report({ phase: 'verify' })
-  const actual = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
+  const root = realpathSync(dir)
+  const actual = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
   if (
     actual.name !== name ||
     actual.version !== version ||
-    (commit && installedCommit(dir) !== commit) ||
+    (commit && installedCommit(root) !== commit) ||
     (commit
       ? ['index.mjs', 'scripts/source-runtime.mjs', 'packages/app/index.ts', 'cordis.patch.yml']
       : targetV2
-        ? ['index.mjs', 'dist/client.js', 'cordis.patch.yml']
+        ? ['index.mjs', 'cordis.patch.yml']
         : ['src/host.js', 'client/client.js', 'cordis.patch.yml', 'assets/dafeiyu.jpg']
-    ).some((f) => !existsSync(join(dir, f)))
+    ).some((f) => !existsSync(join(root, f)))
   )
     throw Error('安装结果与目标版本不符')
+  if (targetV2) await rebuildClient(root, actual, report)
+  if (restart) return { restart }
   report({ phase: 'reload' })
   try {
-    const result = await hmr.runExclusive(() => hmr.reconcileProfile(['aurabot']))
-    return {
-      restart: !!(
+    const clients = targetV2 ? ctx.get('clientModules', false) : undefined
+    if (hmr) {
+      const result = await hmr.runExclusive(() => hmr.reconcileProfile(['aurabot']))
+      restart = !!(
         result?.restartReason ||
         result?.pending?.some((row) => row.url?.includes('/dsh-aurabot-qq/'))
-      ),
+      )
     }
+    if (!restart) await clients?.rebuilt?.(name)
+    return { restart }
   } catch {
     return { restart: true }
   }

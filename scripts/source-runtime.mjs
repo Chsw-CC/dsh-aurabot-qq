@@ -20,14 +20,16 @@ function fingerprint(inputs, bundle) {
   return hash.digest('hex')
 }
 
-export async function buildClient() {
+export async function buildClient({ force = false } = {}) {
   const output = join(ROOT, 'dist', 'client.js')
   const cache = output + '.inputs.json'
-  try {
-    const { inputs, digest } = JSON.parse(readFileSync(cache, 'utf8'))
-    if (Array.isArray(inputs) && inputs.length && fingerprint(inputs, readFileSync(output)) === digest)
-      return false
-  } catch {}
+  if (!force) {
+    try {
+      const { inputs, digest } = JSON.parse(readFileSync(cache, 'utf8'))
+      if (Array.isArray(inputs) && inputs.length && fingerprint(inputs, readFileSync(output)) === digest)
+        return false
+    } catch {}
+  }
   const temporary = output + '.tmp-' + randomUUID()
   const meta = temporary + '.meta'
   const stamp = temporary + '.inputs'

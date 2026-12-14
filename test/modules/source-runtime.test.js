@@ -22,6 +22,8 @@ test('源码版按实际前端依赖复用缓存，失败时保留可用产物',
   assert.equal(await buildClient(), true)
   assert.match(output(), /\.first/)
   assert.equal(await buildClient(), false)
+  assert.equal(await buildClient({ force: true }), true)
+  assert.equal(await buildClient(), false)
   write('packages/theme.css', '.other {}')
   assert.equal(await buildClient(), true)
   assert.match(output(), /\.other/)

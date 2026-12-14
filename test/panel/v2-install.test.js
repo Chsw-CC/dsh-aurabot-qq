@@ -1,16 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, existsSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
+import { ROOT } from '../../scripts/client-options.mjs'
 import { setTimeout as delay } from 'node:timers/promises'
 import { cleanupDir } from '../helpers/cleanup.js'
 import { registerV2Install } from '../../packages/app/panel/system/v2-install.ts'
 import { installError } from '../../packages/app/panel/system/install-error.ts'
 
 function setup(t) {
-  const dir = mkdtempSync(join(tmpdir(), 'aurabot-v2-install-'))
+  mkdirSync(join(ROOT, '.build'), { recursive: true })
+  const dir = mkdtempSync(join(ROOT, '.build', 'aurabot-v2-install-'))
   for (const [key, value] of Object.entries({ DSH_HOME: dir, AURABOT_DEV: '0' })) {
     const before = process.env[key]
     process.env[key] = value
@@ -24,6 +25,14 @@ function setup(t) {
   const commit = 'a'.repeat(40)
   const payload = 'abcdefgh'
   const sha256 = createHash('sha256').update(payload).digest('hex')
+  const root = join(dir, 'profiles/desktop/node_modules/dsh-aurabot-qq')
+  mkdirSync(join(root, 'dist'), { recursive: true })
+  const write = (file, text) => writeFileSync(join(root, file), text)
+  write('package.json', JSON.stringify({ name: 'dsh-aurabot-qq', version }))
+  write('dist/client.js', 'stale')
+  write('index.mjs', '')
+  write('cordis.patch.yml', '')
+  const clients = { rebuilt: t.mock.fn() }
   const manager = {
     listBundles: () => [
       { name: 'dsh-aurabot-qq', version, installed: true, availability: 'profile' },
@@ -34,7 +43,8 @@ function setup(t) {
   const settings = { proxyEnabled: false }
   const controls = {}
   const ctx = {
-    get: (k) => ({ pluginManager: manager, profileContext: { name: 'desktop' } })[k],
+    get: (k) =>
+      ({ pluginManager: manager, profileContext: { name: 'desktop' }, clientModules: clients })[k],
     on: (key, fn) => {
       controls[key] = fn
       return () => delete controls[key]
@@ -101,7 +111,10 @@ function setup(t) {
     assert.fail('更新状态超时 ' + JSON.stringify(await call('install')))
   }
   const finish = () => poll((t) => !t.busy)
-  return { settings, dir, manager, controls, fetcher, call, start, poll, finish, commit, busy }
+  return {
+    settings, dir, manager, controls, fetcher, call, start, poll, finish, commit, busy,
+    root, write, clients, version,
+  }
 }
 
 test('开发版多线路下载展示真实字节，禁止访客和旧任务取消，取消后没有缓存和安装', async (t) => {
@@ -203,4 +216,43 @@ test('宿主正在应用或无取消能力时禁止打断，失败能定位安�
     /npm 源/,
   )
   assert.match(installError({ packageResult: { timedOut: true } }), /超时/)
+})
+
+test('同版重装按目标源码重编译并刷新宿主，失败保留可用前端，不通知宿主', async (t) => {
+  const { root, write, clients, manager, call, version } = setup(t)
+  for (const dir of ['client', 'scripts']) mkdirSync(join(root, dir))
+  for (const file of ['client-options.mjs', 'source-runtime.mjs', 'builtin-imports.mjs'])
+    copyFileSync(join(ROOT, 'scripts', file), join(root, 'scripts', file))
+  const install = () => call('install', { version, confirm: true })
+  const read = () => readFileSync(join(root, 'dist/client.js'), 'utf8')
+  manager.installBundle = () => ({ application: 'applied' })
+  write('client/index.ts', 'export default "fresh"')
+  assert.equal((await install()).ok, true)
+  assert.match(read(), /fresh/)
+  assert.deepEqual(clients.rebuilt.mock.calls[0].arguments, ['dsh-aurabot-qq'])
+  const valid = read()
+  write('client/index.ts', 'export const =')
+  const failed = await install()
+  assert.equal(failed.ok, false)
+  assert.match(failed.message, /前端重新编译失败/)
+  assert.equal(read(), valid)
+  assert.equal(clients.rebuilt.mock.callCount(), 1)
+  manager.installBundle = () => ({ application: 'restart-required' })
+  write('client/index.ts', 'export default "upgraded"')
+  const restart = await install()
+  assert.equal(restart.ok, true)
+  assert.match(restart.message, /重启/)
+  assert.match(read(), /upgraded/)
+  assert.equal(clients.rebuilt.mock.callCount(), 1)
+})
+
+test('宿主报告安装完成但磁盘上版本不符时不执行前端编译', async (t) => {
+  const { root, write, clients, call, version } = setup(t)
+  write('package.json', JSON.stringify({ name: 'dsh-aurabot-qq', version: '2.0.0-beta.31' }))
+  mkdirSync(join(root, 'scripts'))
+  write('scripts/source-runtime.mjs', 'throw Error("unexpected build")')
+  const result = await call('install', { version, confirm: true })
+  assert.equal(result.ok, false)
+  assert.match(result.message, /安装结果与目标版本不符/)
+  assert.equal(clients.rebuilt.mock.callCount(), 0)
 })

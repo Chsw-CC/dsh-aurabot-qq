@@ -53,6 +53,22 @@ async function install() {
     assert.equal(result.bundle, expected.name)
     assert.equal(result.version, expected.version)
     console.log('Harness', runtime.version, spec, result.version, result.application)
+    if (spec.endsWith('.tgz')) {
+      const root = join(dir, 'node_modules', expected.name)
+      const installer = join(root, 'lib/packages/app/panel/system/v1-rollback.js')
+      const { rollbackV1 } = await import(pathToFileURL(installer))
+      const phases = []
+      await rollbackV1(
+        ctx,
+        {},
+        ({ phase }) => phases.push(phase),
+        async () => ({ file: spec, version: expected.version }),
+        expected.version,
+      )
+      assert.ok(phases.includes('build'))
+      assert.ok(existsSync(join(root, 'dist/client.js.inputs.json')))
+      console.log('Reinstalled', expected.version, phases.join(' → '))
+    }
   } finally {
     await fiber.dispose()
   }
