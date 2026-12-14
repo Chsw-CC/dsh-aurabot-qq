@@ -110,7 +110,7 @@ export function editJsonDialog(
     const head = document.createElement('div')
     head.className = 'ab-json-dialog-head'
     const h3 = document.createElement('h3')
-    h3.textContent = secret ? '编辑 JSON · 密码明文' : '编辑 JSON'
+    h3.textContent = '编辑 JSON'
     const closeBtn = document.createElement('button')
     closeBtn.type = 'button'
     closeBtn.className = 'ab-json-dialog-close'
@@ -205,13 +205,13 @@ export function editJsonDialog(
     }
     if (secret && isStoredSecret(secret.saved, initialValue)) {
       textarea.disabled = copyBtn.disabled = saveBtn.disabled = true
-      textarea.placeholder = '正在读取已保存的密码…'
+      textarea.placeholder = '正在读取已保存的值…'
       readPanelSecret(secret.source, controller.signal)
         .then(display)
         .catch(() => {
           if (!dialog.open) return
           textarea.placeholder = ''
-          err.textContent = '无法读取已保存的密码，请检查访问权限后重试。'
+          err.textContent = '无法读取已保存的值，请检查访问权限后重试。'
         })
     } else display(initialValue)
   })
