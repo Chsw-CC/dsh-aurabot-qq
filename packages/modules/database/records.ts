@@ -17,6 +17,7 @@ export const userIdentityFields = {
   ...identityFields,
   auth: 'integer',
   channelId: { type: 'json', initial: [] },
+  channelNicknames: { type: 'json', initial: [] },
 } as const
 export const identityFieldsFor = (table: string): Record<string, any> =>
   table === 'user' ? userIdentityFields : identityFields

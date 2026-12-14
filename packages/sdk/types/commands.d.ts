@@ -44,6 +44,7 @@ export interface CommandBuilder {
 }
 
 export interface ToolSourceMessage {
+  readonly mentionIds?: readonly string[]
   readonly userId: string
   readonly text: string
   readonly authority: number

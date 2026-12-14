@@ -403,7 +403,11 @@ export async function apply(ctx: Context) {
 }
 ```
 
-`ctx.model.extend` 与 `ctx.database.extend` 注册同一份模型。驱动支持主键、索引、投影、分页、聚合、联表、`upsert` 和 `withTransaction`。在事务回调内使用传入的数据库对象执行操作。插件可扩展内置的 `user` 和 `channel` 表。匹配实际身份时同时指定 `platform`、`botId`、`kind` 和 `id`。平台名称随收到的消息更新，`user.channelId`（`string[]`）自动记录该用户与当前机器人共同所在的群组/频道 ID 列表，修改 `nickname` 设置称呼，管理权限遵守私聊验证规则。
+`ctx.model.extend` 与 `ctx.database.extend` 注册同一份模型。驱动支持主键、索引、投影、分页、聚合、联表、`upsert` 和 `withTransaction`。在事务回调内使用传入的数据库对象执行操作。插件可扩展内置的 `user` 和 `channel` 表。匹配实际身份时同时指定 `platform`、`botId`、`kind` 和 `id`。平台名称随收到的消息更新。修改 `nickname` 可设置称呼，管理权限遵守私聊验证规则。
+
+`user.channelId` 继续返回群组和频道 ID 的字符串数组。`user.channelNicknames` 是只读数组，每项包含 `type`（`group` 或 `channel`）、`channelId` 和 `nickname`。先按 `platform + botId + kind: 'user' + id` 查用户，再按目标类型和 ID 取该群的名片。`channel.name` 是群或频道名称，`user.nickname` 是自定义称呼。不要用「主人」或其他群的名片代替当前群的成员名片。旧库自动补字段，可在后续消息中逐群补齐。适配器可在 `InboundMessage.memberName` 提供成员名片。
+
+工具可通过 `where.sourceMessage?.(messageId)?.mentionIds` 读取原消息中直接 @ 的其他用户 ID，不包含机器人自身、全体成员和引用内容。绑定账号时请核对原消息中的明确指示，不能默认把订阅发起人当作被订阅的玩家。
 
 
 ### 编写存储驱动

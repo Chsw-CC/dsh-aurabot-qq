@@ -32,6 +32,8 @@ export function inboundOf(event: MessageEvent): InboundMessage {
     guildId: groupId,
     ...(groupId && event.group_name && { channelName: event.group_name }),
     userName: event.sender?.card || event.sender?.nickname || userId,
+    ...(event.sender?.nickname && { author: { id: userId, name: event.sender.nickname } }),
+    ...(groupId && event.sender?.card && { memberName: event.sender.card }),
     messageId: event.message_id == null ? undefined : String(event.message_id),
     timestamp: event.time ? event.time * 1000 : undefined,
     elements: fromOneBot(event.message),
