@@ -7,7 +7,6 @@ const operations: Record<string, readonly string[]> = {
   sing: ['convertSpeech'],
   convertSpeech: ['convertSpeech'],
   transcribe: ['transcribe'],
-  silk: ['encode', 'decode', 'transfer'],
   http: ['fetch'],
   ffmpeg: ['run'],
   puppeteer: ['render', 'launch', 'page'],

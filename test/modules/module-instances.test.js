@@ -14,7 +14,6 @@ import { join } from 'node:path'
 import { Schema } from '../../src/core/config/shape/schema.ts'
 import { createModules } from '../../src/core/module/index.ts'
 
-import * as silk from '../../packages/modules/silk/index.ts'
 import { setTimeout as delay } from 'node:timers/promises'
 
 const silent = { info() {}, debug() {}, warn() {}, error() {} }
@@ -75,7 +74,6 @@ test('冷启动、重载和重复保存不实测；手动开启和测试均实�
     tests = 0
   let issue = false
   const f = fixture(t, {}, [
-    { ...silk, id: 'silk' },
     {
       id: 'broken',
       kind: 'service',

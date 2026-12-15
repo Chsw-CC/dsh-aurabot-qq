@@ -214,9 +214,10 @@ test('宿主正在应用或无取消能力时禁止打断，失败能定位安�
       done = resolve
     })
   for (const supported of [false, true]) {
+    done = undefined
     if (supported) manager.cancelInstall = async () => assert.fail('不得调用取消')
     const { task } = await start()
-    await poll((t) => t.phase === 'install')
+    await poll((t) => t.phase === 'install' && typeof done === 'function')
     if (supported)
       controls['plugin-manager/install-state']({ requestId: task.id, phase: 'applying' })
     await assert.rejects(call('cancel', { id: task.id }), /无法取消/)

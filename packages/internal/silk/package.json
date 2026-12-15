@@ -1,0 +1,7 @@
+{
+  "name": "@aurabot-internal/silk",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "main": "index.js"
+}

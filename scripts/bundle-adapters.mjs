@@ -33,6 +33,8 @@ async function bundleSandboxWeb(root, source, target) {
 }
 
 export async function bundleAdapters(root, output) {
+  const silk = join(root, 'node_modules/silk-wasm')
+  const alias = { 'silk-wasm': join(silk, 'lib/index.mjs') }
   for (const folder of [
     'qq/onebot-v11',
     'qq/onebot-notrainmeow',
@@ -50,6 +52,7 @@ export async function bundleAdapters(root, output) {
     await mkdir(target, { recursive: true })
     await build({
       entryPoints: [join(source, manifest.main)],
+      alias,
       outfile: join(target, 'index.js'),
       bundle: true,
       platform: 'node',
@@ -73,6 +76,21 @@ export async function bundleAdapters(root, output) {
           : join(source, 'src/protocol/LICENSE.txt'),
         join(target, 'LICENSE.upstream.txt'),
       )
+    }
+    if (folder.startsWith('qq/'))
+      await copyFile(join(silk, 'LICENSE'), join(target, 'LICENSE.silk-wasm.txt'))
+    if (folder === 'qq/onebot-v11' || folder === 'qq/qq-official') {
+      await copyFile(join(silk, 'lib/silk.wasm'), join(target, 'silk.wasm'))
+      await build({
+        entryPoints: [join(root, 'packages/internal/silk/codec.mjs')],
+        alias,
+        outfile: join(target, 'codec.mjs'),
+        platform: 'node',
+        format: 'esm',
+        target: 'node22',
+        bundle: true,
+        legalComments: 'none',
+      })
     }
     if (folder === 'sandbox') await bundleSandboxWeb(root, source, target)
   }

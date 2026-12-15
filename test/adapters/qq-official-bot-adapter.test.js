@@ -318,22 +318,20 @@ test('生图内容在单聊和群聊先上传再发送，保留图文顺序和�
   }
 })
 
-test('QQ 语音能力与编码器随 Silk 服务热启停', async (t) => {
-  let ready = false
+test('QQ 配有内部语音编码器时直接提供语音能力，无需注册独立服务', async (t) => {
   const { spec, runtime, requests } = createHarness(undefined, {
-    voiceData: async () => 'ABCD',
-    voiceAvailable: () => ready,
+    voiceData: async (url) => {
+      assert.equal(url, 'base64://ABCD')
+      return 'ABCD'
+    },
   })
   const bot = await spec.connect({}, runtime)
   t.after(() => spec.disconnect(bot, {}))
-  for (ready of [false, true, false]) {
-    assert.equal(bot.supports('voice'), ready)
+  assert.equal(bot.supports('voice'), true)
+  for (const voice of ['<voice url="base64://ABCD"/>', '<voice><silk url="base64://ABCD"/></voice>']) {
     requests.length = 0
-    await bot.sendPrivateMessage('u', [{ type: 'voice', attrs: { url: 'base64://ABCD' } }])
-    assert.equal(
-      requests.some((r) => r.url.endsWith('/files') && r.body.file_type === 3),
-      ready,
-    )
+    await bot.sendPrivateMessage('u', voice)
+    assert.ok(requests.some((r) => r.url.endsWith('/files') && r.body.file_type === 3))
   }
 })
 

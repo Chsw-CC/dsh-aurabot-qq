@@ -16,7 +16,6 @@ export type { QQOfficialMessageParams } from './bot.ts'
 export interface QQOfficialBotSpecOptions {
   voiceData?: (source: string) => Promise<string>
   markdownEnabled?: boolean
-  voiceAvailable?: () => boolean
   appId?: string
   clientSecret?: string
 
@@ -65,7 +64,6 @@ export function createQQOfficialBotSpec(defaults: QQOfficialBotSpecOptions = {})
       const bot = new QQOfficialBot({
         api,
         voiceData: defaults.voiceData,
-        voiceAvailable: defaults.voiceAvailable,
         markdownEnabled: config.markdownEnabled,
         log: { warn: (...args) => runtime.log(args.map(String).join(' ')) },
       })
