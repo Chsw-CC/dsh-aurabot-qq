@@ -6,7 +6,7 @@ export interface SilkAudioResult {
   duration: number
 }
 
-export interface SilkService {
+export interface SilkCodec {
   encode(input: AudioInput, sampleRate: number): Promise<SilkAudioResult>
   decode(input: AudioInput, sampleRate: number): Promise<SilkAudioResult>
   getDuration(data: AudioInput, frameMs?: number): number

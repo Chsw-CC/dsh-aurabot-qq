@@ -8,6 +8,12 @@ export function hasVoiceText(source: string): boolean {
   return VOICE_TAG_RE.test(String(source ?? ''))
 }
 
+export function voiceUrl(element: Element): string {
+  const nested = element.children?.find((child) => child.type === 'silk')
+  const { url, file, src } = (nested ?? element).attrs
+  return String(url || file || src || (nested && toText(nested.children ?? [])) || '').trim()
+}
+
 function voiceTextOf(element: Element): string {
   const children = String(toText(element.children ?? [])).trim()
   if (children) return children
@@ -31,7 +37,7 @@ export async function resolveVoice(
         )
         continue
       }
-      if (element.attrs.url || element.attrs.file) {
+      if (voiceUrl(element)) {
         out.push(element)
         continue
       }
@@ -59,7 +65,7 @@ export function needsVoiceResolve(source: ElementSource): boolean {
   const list = Array.isArray(source) ? source : source ? [source] : []
   return list.some(function check(element): boolean {
     if (!isElement(element)) return false
-    if (element.type === 'voice' && !element.attrs.url && !element.attrs.file) return true
+    if (element.type === 'voice' && !voiceUrl(element)) return true
     return (element.children ?? []).some(check)
   })
 }

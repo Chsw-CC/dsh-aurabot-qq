@@ -47,13 +47,13 @@ test('服务显式报告未就绪时显示失败', async () => {
   assert.equal(health.state('svc'), 'failed')
 })
 
-test('修改其他服务配置不会重测 Silk，旧实例的检测不能覆盖新结果', async () => {
+test('修改其他服务配置不会重测示例服务，旧实例的检测不能覆盖新结果', async () => {
   const config = { local: {}, ext: {} }
   let finish
   let calls = 0
   const live = new Map([
     [
-      'silk',
+      'sample-service',
       {
         def: { kind: 'service' },
         exports: {
@@ -68,17 +68,17 @@ test('修改其他服务配置不会重测 Silk，旧实例的检测不能覆盖
     ],
   ])
   const health = serviceHealth(live, () => config)
-  const previous = health.test('silk')
+  const previous = health.test('sample-service')
   config.local.image = true
   config.ext['dsh-image'] = { enabled: true }
   health.refresh()
   assert.equal(calls, 1)
-  live.set('silk', { def: { kind: 'service' }, exports: { serviceReady: () => true } })
-  assert.equal((await health.test('silk')).ok, true)
+  live.set('sample-service', { def: { kind: 'service' }, exports: { serviceReady: () => true } })
+  assert.equal((await health.test('sample-service')).ok, true)
   finish(false)
   assert.equal((await previous).ok, false)
-  assert.equal(health.state('silk'), 'ready')
-  assert.equal(health.reason('silk'), undefined)
+  assert.equal(health.state('sample-service'), 'ready')
+  assert.equal(health.reason('sample-service'), undefined)
 })
 
 test('新内核复用同配置的磁盘记录，配置变化、重叠请求和实例隔离', async (t) => {

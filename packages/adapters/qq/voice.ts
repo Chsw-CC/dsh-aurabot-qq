@@ -3,22 +3,24 @@ import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { fileLimitBytes } from '../../../src/core/message/media/limits.ts'
+import { h, type Element } from '../../../src/core/message/element/element.ts'
+import { voiceUrl } from '../../../src/core/message/element/voice-element.ts'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
 
-export async function qqVoiceData(
-  ctx: PluginContext,
-  source: string,
-  format: 'silk' | 'original' = 'silk',
-): Promise<string> {
-  const silk = ctx.silk
-  if (!silk && format === 'silk') throw Error('请启用「Silk 注册」服务后发送 QQ 语音')
+export function silkVoice(url: string): Element {
+  return h('voice', {}, [h('silk', { url })])
+}
+
+export async function qqVoiceData(ctx: PluginContext, voice: Element): Promise<string> {
+  const source = voiceUrl(voice)
+  const encode = voice.children?.some((child) => child.type === 'silk')
   const limit = fileLimitBytes(ctx.root.config)
   let file = source.startsWith('file:') ? fileURLToPath(source) : source
   let temp: string | undefined
   try {
     let bytes: Buffer | undefined
     if (isAbsolute(file)) {
-      if (format === 'original') {
+      if (!encode) {
         const info = await stat(file)
         if (!info.isFile() || !info.size || info.size > limit) throw Error('音频为空或超过文件大小上限')
         bytes = await readFile(file)
@@ -35,12 +37,14 @@ export async function qqVoiceData(
     }
     if (bytes) {
       if (!bytes.length || bytes.length > limit) throw Error('音频为空或超过文件大小上限')
-      if (format === 'original') return bytes.toString('base64')
+      if (!encode) return bytes.toString('base64')
       temp = file = ctx.tempDir(randomUUID() + '.audio')
       await mkdir(dirname(temp), { recursive: true })
       await writeFile(temp, bytes, { flag: 'wx' })
     }
-    return (await readFile(await silk.transfer(file))).toString('base64')
+    if (!encode) throw Error('没有可发送的音频数据')
+    const { silkCodec } = await import('../../internal/silk/index.ts')
+    return (await readFile(await silkCodec(ctx).transfer(file))).toString('base64')
   } finally {
     if (temp) await rm(temp, { force: true })
   }

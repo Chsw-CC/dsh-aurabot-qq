@@ -5,6 +5,7 @@ import {
   type ElementSource,
 } from '../../../../../src/core/message/element/element.ts'
 
+import { voiceUrl } from '../../../../../src/core/message/element/voice-element.ts'
 import { isStickerSegment } from './message/parse.ts'
 import { oneBotSegments, type OneBotSegment } from './cq.ts'
 export type { OneBotSegment } from './cq.ts'
@@ -115,7 +116,9 @@ export function toOneBot(source: ElementSource): OneBotSegment[] {
       element.type === 'video' ||
       element.type === 'file'
     ) {
-      const url = String(element.attrs.url ?? element.attrs.file ?? '')
+      const url = element.type === 'voice'
+        ? voiceUrl(element)
+        : String(element.attrs.url ?? element.attrs.file ?? '')
       const file = url.replace(/^data:[\w.+/-]+;base64,/i, 'base64://')
       if (element.type === 'image' && String(element.attrs.sticker) === 'true') {
         const summary = String(element.attrs.alt || '[表情]')

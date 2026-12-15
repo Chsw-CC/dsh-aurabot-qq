@@ -441,7 +441,6 @@ interface AuraContext {
     launch<B = ManagedBrowser>(options?: object): Promise<B>
     touch(page: object): void
   } | null
-  readonly silk: import('./platform.js').SilkService | null
   readonly python: {
     ensureUv(options?: { executable?: string; signal?: AbortSignal }): Promise<string>
     detect(options?: {

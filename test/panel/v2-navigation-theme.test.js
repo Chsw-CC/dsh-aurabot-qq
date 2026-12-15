@@ -22,7 +22,7 @@ test('只自动收纳已正常运行且检测通过的内置环境服务', () =>
     serviceState: 'configured',
     id: 'browser',
   }
-  for (const id of ['browser', 'ffmpeg', 'silk', 'python']) {
+  for (const id of ['browser', 'ffmpeg', 'python']) {
     assert.equal(environmentReady({ ...base, id }), true)
     assert.equal(environmentReady({ ...base, id, serviceState: 'ready' }), true)
   }

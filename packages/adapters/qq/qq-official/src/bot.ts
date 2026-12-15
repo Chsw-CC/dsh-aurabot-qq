@@ -8,6 +8,7 @@ import type {
 } from '../../../../../src/types/adapter/bot.ts'
 import type { QQOpenApi } from './common/openapi.ts'
 import { Bot, BotStateError } from '../../../../../src/core/bot/index.ts'
+import { voiceUrl } from '../../../../../src/core/message/element/voice-element.ts'
 import { MessageEncoder } from '../../../../../src/core/message/element/encoder.ts'
 import { readImageSource } from '../../../messaging.ts'
 import { mimeOf } from '../../../../../src/core/message/media/inspect.ts'
@@ -35,7 +36,6 @@ export interface QQOfficialBotInit {
   api: QQOpenApi
   voiceData?: (source: string) => Promise<string>
   markdownEnabled?: boolean
-  voiceAvailable?: () => boolean
   selfId?: string
   id?: string
   log?: { warn: (...args: any[]) => void }
@@ -60,7 +60,6 @@ export class QQOfficialBot extends Bot {
   declare readonly replyElements?: ReplyElements
   private readonly api: QQOpenApi
   private readonly voiceData?: QQOfficialBotInit['voiceData']
-  private readonly voiceAvailable?: () => boolean
   private readonly key: string
   private readonly log?: { warn: (...args: any[]) => void }
   private readonly incoming = new AsyncLocalStorage<
@@ -77,7 +76,6 @@ export class QQOfficialBot extends Bot {
     this.api = init.api
     if (init.markdownEnabled) this.replyElements = markdownElement
     this.voiceData = init.voiceData
-    this.voiceAvailable = init.voiceAvailable
     this.self = init.selfId ?? ''
     this.key = init.id ?? 'qq-official-bot'
     this.log = init.log
@@ -148,7 +146,7 @@ export class QQOfficialBot extends Bot {
   }
 
   private get canSendVoice() {
-    return Boolean(this.voiceData) && (this.voiceAvailable?.() ?? true)
+    return Boolean(this.voiceData)
   }
 
   dispatch(message: InboundMessage, deliver: () => void): void {
@@ -261,7 +259,9 @@ class QQOfficialMessageEncoder extends MessageEncoder {
     }
     const type = mediaType(element.type, this.voiceEnabled)
     if (type) {
-      const source = String(element.attrs.url || element.attrs.file || element.attrs.src || '')
+      const source = type === 'voice'
+        ? voiceUrl(element)
+        : String(element.attrs.url || element.attrs.file || element.attrs.src || '')
       await this.flushText()
       let file_info: string
       try {

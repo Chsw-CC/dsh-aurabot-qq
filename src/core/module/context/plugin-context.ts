@@ -364,7 +364,6 @@ export function createPluginContext(
     generateVideo: generation('generateVideo'),
   })
   getter('voice', () => services?.get('voice') ?? null)
-  getter('silk', () => services?.get('silk') ?? null)
   getter('sing', () => services?.get('sing') ?? null)
   const model = new Proxy(native.model, {
     get(target, key) {

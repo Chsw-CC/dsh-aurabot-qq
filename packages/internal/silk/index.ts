@@ -1,18 +1,13 @@
-import { existsSync } from 'node:fs'
 import { Worker } from 'node:worker_threads'
 import { randomUUID, createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, stat, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, stat, rename, rm, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { getDuration, getWavFileInfo, isSilk, isWav } from 'silk-wasm'
-import { buildWav } from '../../../src/core/message/media/wav.ts'
 import { fileLimitBytes } from '../../../src/core/message/media/limits.ts'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
-import type { SilkAudioResult, SilkService } from '../../../src/types/plugin/silk.ts'
+import type { SilkAudioResult, SilkCodec } from './types.ts'
 
-export const name = 'Silk 注册'
-export const usage = '启用后，QQ 语音发送可以使用本服务把本地音频转换为 **SILK** 格式。'
-export const kind = 'service'
-export const description = '将本地音频转为 QQ 可发送的腾讯 SILK 语音。'
+const codecs = new WeakMap<PluginContext, SilkCodec>()
 
 function runCodec(
   operation: 'encode' | 'decode',
@@ -54,8 +49,11 @@ function nativeWav(audio: Buffer) {
   )
 }
 
-export function apply(ctx: PluginContext) {
-  async function convert(file: string, outputDir?: string) {
+export function silkCodec(ctx: PluginContext): SilkCodec {
+  const existing = codecs.get(ctx)
+  if (existing) return existing
+
+  async function convert(file: string) {
     if (!isAbsolute(file)) throw Error('Silk 需要本地文件的绝对路径')
     const info = await stat(file)
     if (!info.isFile() || !info.size || info.size > fileLimitBytes(ctx.root.config))
@@ -71,7 +69,7 @@ export function apply(ctx: PluginContext) {
       if (offset === 10 || offset !== audio.length) throw Error('SILK 帧不完整')
       return file
     }
-    const dir = outputDir ?? ctx.tempDir('encoded')
+    const dir = ctx.tempDir('silk-encoded')
     await mkdir(dir, { recursive: true })
     const output = join(dir, createHash('sha256').update(audio).digest('hex') + '.silk')
     try {
@@ -129,7 +127,7 @@ export function apply(ctx: PluginContext) {
     )
     return next
   }
-  const silk: SilkService = {
+  const silk: SilkCodec = {
     encode: (input, rate) =>
       enqueue(() => ctx.scope.run((signal) => runCodec('encode', input, rate, signal))),
     decode: (input, rate) =>
@@ -140,22 +138,6 @@ export function apply(ctx: PluginContext) {
     isWav,
     transfer: (file) => enqueue(() => convert(file)),
   }
-  ctx.provide('silk', silk)
-  return {
-    checkService: () => existsSync(new URL('./codec.mjs', import.meta.url)),
-    async testService() {
-      const cache = ctx.tempDir('encoded')
-      await mkdir(cache, { recursive: true })
-      const dir = await mkdtemp(join(cache, 'probe-'))
-      try {
-        const file = join(dir, 'sample.wav')
-        await writeFile(file, buildWav(new Int16Array(480), 24000))
-        const output = await convert(file, dir)
-
-        if ((await convert(output, dir)) !== output) throw Error('编码结果不是有效的腾讯 SILK 文件')
-      } finally {
-        await rm(dir, { recursive: true, force: true })
-      }
-    },
-  }
+  codecs.set(ctx, silk)
+  return silk
 }
