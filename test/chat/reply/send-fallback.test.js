@@ -148,7 +148,21 @@ test('语音合成失败时仍然回落到文字', async (t) => {
   assert.equal(result.failed, 0)
 })
 
-test('语音传不上去：网关报 highway 失败（带 timeout 字样）也改发文字，语音等够两分钟', async (t) => {
+test('NotRainMeow 明确报上传前解码失败时仅补一次文字，普通回执超时不补发', async (t) => {
+  const timeout = 'send reply 213 timed out after 30000 ms'
+  const failure = 'NotRainMeow.Media.DecodeSilk failed: ' + timeout
+  for (const [message, uncertain, count] of [[failure, false, 2], [failure, true, 1], [timeout, false, 1]]) {
+    const s = setup(t, new OneBotError('send_group_msg', {
+      status: 'failed', retcode: 1200, message,
+    }, { uncertain }))
+    await s.hub.deliver('group:9#qq/adapter-onebot', '<voice>你好</voice>')
+    assert.equal(s.calls.length, count)
+    assert.equal(s.calls[0].params.message[0].type, 'record')
+    if (count === 2) assert.equal(s.calls[1].params.message.at(-1).type, 'text')
+  }
+})
+
+test('语音传不上去：网关报 highway 失败（带 timeout 字样）也改发文字，语音沿用适配器超时', async (t) => {
   const s = setup(
     t,
     new OneBotError('send_private_msg', {
@@ -159,7 +173,7 @@ test('语音传不上去：网关报 highway 失败（带 timeout 字样）也�
   )
   const result = await s.hub.deliver('private:1#qq/adapter-onebot', '<voice>你好</voice>')
   assert.equal(s.calls[0].params.message[0].type, 'record')
-  assert.equal(s.calls[0].opts?.timeoutMs, 120000)
+  assert.equal(s.calls[0].opts?.timeoutMs, undefined)
   assert.equal(s.calls.at(-1).params.message.at(-1).type, 'text')
   assert.equal(result.failed || 0, 0)
 })

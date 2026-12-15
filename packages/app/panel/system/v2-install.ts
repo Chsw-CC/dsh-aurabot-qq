@@ -5,6 +5,7 @@ import { redact } from '../../../../src/core/support/log/redact.ts'
 import {
   downloadVerified,
   rollbackV1,
+  runningInstallation,
   InstallCancelled,
   type CancelInstall,
 } from './v1-rollback.ts'
@@ -12,6 +13,8 @@ import {
 type Progress = {
   id: string
   version: string
+  installedCommit?: string
+  commit?: string
   phase:
     | 'resolve'
     | 'check'
@@ -31,12 +34,14 @@ type Progress = {
   total?: number
   retry?: number
   restart?: boolean
+  pendingReload?: boolean
   message?: string
 }
 
 export function registerV2Install({ http, ctx, owner, getConfig, checkUpdate, busy }) {
   type Job = { task: Progress; controller: AbortController; cancel?: CancelInstall }
   let current: Job | undefined
+  const active = runningInstallation(ctx)
 
   http.route('/panel/v2/versions', async (req) => {
     if (!owner(req)) throw Error('需要 DSH 所有者权限')
@@ -74,7 +79,7 @@ export function registerV2Install({ http, ctx, owner, getConfig, checkUpdate, bu
 
   http.route('/panel/v2/install', async (req) => {
     if (!owner(req)) throw Error('需要 DSH 所有者权限')
-    if (req.method === 'GET') return { ok: true, task: current ? { ...current.task } : null }
+    if (req.method === 'GET') return { ok: true, active, task: current ? { ...current.task } : null }
     if (req.method !== 'POST') throw Error('需要所有者提交安装确认')
     if (process.env.AURABOT_DEV === '1')
       throw Error('请停止开发实例，在主框架根目录运行 pnpm run upgrade。')
@@ -85,6 +90,7 @@ export function registerV2Install({ http, ctx, owner, getConfig, checkUpdate, bu
     const task: Progress = {
       id: randomUUID(),
       version: body.version,
+      ...(validCommit(body.commit) && { commit: body.commit }),
       phase: 'resolve',
       busy: true,
       cancellable: true,
@@ -146,14 +152,14 @@ export function registerV2Install({ http, ctx, owner, getConfig, checkUpdate, bu
         },
       )
 
+      const revision = task.installedCommit ? ' · ' + task.installedCommit.slice(0, 8) : ''
       task.restart = restart
+      task.pendingReload = !restart
       task.phase = 'done'
-      task.message = restart
-        ? '已安装 v' + target.version + '，请完全退出 DSH（包括系统托盘）后重新启动，加载新版本。'
-        : '已安装 v' +
-          target.version +
-          (target.commit ? ' · ' + target.commit.slice(0, 8) : '') +
-          '，请刷新控制台'
+      task.message =
+        '已安装到磁盘 v' + target.version + revision + '。' +
+        (restart ? 'DSH 要求重启。' : '尚未确认后台已切换。') +
+        '请完全退出 DSH（包括系统托盘）后重新启动，再到「概览」核对运行版本。仅刷新页面无法重启后台。'
     }
     const completion = install()
       .catch((error) => {

@@ -17,6 +17,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { cleanupDir } from '../helpers/cleanup.js'
 import { find, findAll, loadPanel } from '../helpers/panel-render.js'
 import { registerV2Install } from '../../packages/app/panel/system/v2-install.ts'
+import { runningInstallation } from '../../packages/app/panel/system/v1-rollback.ts'
 import { installError } from '../../packages/app/panel/system/install-error.ts'
 
 function setup(t) {
@@ -131,7 +132,7 @@ function setup(t) {
   const finish = () => poll((t) => !t.busy)
   return {
     settings, dir, manager, controls, fetcher, call, start, poll, finish, commit, busy,
-    root, write, clients, version, apply, profile,
+    root, write, clients, version, apply, profile, ctx,
   }
 }
 
@@ -315,6 +316,31 @@ test('宿主报告安装完成但磁盘上版本不符时不执行前端编译',
   assert.equal(result.ok, false)
   assert.match(result.message, /安装结果与目标版本不符/)
   assert.equal(clients.rebuilt.mock.callCount(), 0)
+})
+
+test('同版本安装不能只看宿主 applied，旧后台提示重启，重连核对安装标识和提交', async (t) => {
+  const { manager, apply, start, finish, ctx, root, write, commit, version, call, busy } = setup(t)
+  mkdirSync(join(root, 'lib/packages/app'), { recursive: true })
+  write('lib/packages/app/index.js', '')
+  write('lib/revision.txt', commit)
+  manager.installBundle = (file) => apply(file, 'applied')
+  await start()
+  const task = await finish()
+  assert.equal(task.restart, false)
+  assert.equal(task.pendingReload, true)
+  assert.equal(busy(), false)
+  assert.match(task.message, /尚未确认后台/)
+  assert.match(task.message, /aaaaaaaa/)
+  assert.equal((await call('install')).active, undefined)
+  const active = runningInstallation(ctx, root)
+  assert.deepEqual(active, { id: task.id, version, commit })
+  assert.equal(runningInstallation(ctx, ROOT), undefined)
+  const { panelTest } = loadPanel(['reconnectedInstall'])
+  const check = panelTest.reconnectedInstall
+  assert.equal(check(task, active).phase, 'done')
+  for (const patch of [{ id: 'old' }, { version: '2.0.0' }, { commit: '' }])
+    assert.equal(check(task, { ...active, ...patch }).phase, 'failed')
+  assert.equal(check(task, null).phase, 'failed')
 })
 
 test('概览检查更新使用不定进度，恢复安装任务时优先展示真实下载进度', () => {

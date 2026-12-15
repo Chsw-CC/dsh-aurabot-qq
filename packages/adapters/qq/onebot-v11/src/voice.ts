@@ -1,6 +1,16 @@
+import { isAbsolute } from 'node:path'
+import type { PluginContext } from '../../../../../src/types/plugin/ctx.ts'
+import { qqVoiceData } from '../../voice.ts'
 import { fetchImage } from '../../../../../src/core/net/index.ts'
 import type { Element } from '../../../../../src/types/core/element.ts'
 import type { OneBotBot } from './bot.ts'
+
+export async function recordFile(ctx: PluginContext, source: string, mode: 'external' | 'notrainmeow') {
+  if (!isAbsolute(source) && !/^(?:file:|https?:\/\/|base64:\/\/|data:)/i.test(source)) return source
+  if (mode === 'external' && !ctx.silk) return source
+  const format = mode === 'notrainmeow' ? 'original' : 'silk'
+  return 'base64://' + (await qqVoiceData(ctx, source, format))
+}
 
 export function voiceSource(bot: OneBotBot) {
   return (element: Element, messageId?: string) => ({

@@ -420,7 +420,7 @@ export function createOutbound(deps: OutboundDeps) {
         chatId,
         [voicePart(b64)],
         `[语音·${engine}] ${body.slice(0, 40)}`,
-        { throwOnError: true, timeoutMs: FILE_TIMEOUT_MS, spoken: body },
+        { throwOnError: true, spoken: body },
       )
       if (r || !getConfig().enabled) {
         if (extras && voiceCfg.emojiSeparate !== false) {
