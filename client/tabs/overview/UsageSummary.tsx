@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from '../../core/ui/react.ts'
 import { DateRange } from './date-range.ts'
 import { API, CACHE_TTL } from '../../core/api/api.ts'
 import { Btn, Card, Seg } from '../../core/ui/ui.ts'
-import { DailyColumns, TokenDonut, dayKeys } from './UsageCharts.tsx'
+import { DailyColumns, UsageBreakdown, dayKeys } from './UsageCharts.tsx'
+import { pluginSettingsTab, internalFeatures, pluginTab } from '../../core/nav.ts'
 import styles from './usage.css'
 
 const choices = [
@@ -103,7 +104,22 @@ function ChatContextUsage({ sample }) {
   )
 }
 
-export function UsageSummary() {
+export function usageSources(rows, st, go) {
+  const modules = new Map<string, any>((st.modules || []).map((m) => [m.id, m]))
+  return rows.map((row) => {
+    const id = row.moduleId || row.key
+    const mod = modules.get(id)
+    const tab = pluginTab(id)
+    const known = typeof tab === 'string' && (mod || !tab.startsWith('ext:'))
+    const open =
+      known && !internalFeatures.has(id)
+        ? () => go(pluginSettingsTab(id, mod?.kind, st))
+        : undefined
+    return { ...row, label: id === 'chat' ? '聊天' : mod?.name || row.key, open }
+  })
+}
+
+export function UsageSummary({ st, go }) {
   const [range, setRange] = useState('today'),
     [from, setFrom] = useState(today),
     [to, setTo] = useState(today)
@@ -150,6 +166,7 @@ export function UsageSummary() {
     range === 'custom'
       ? result?.query === query && value?.current
       : value?.ranges[range === '7' ? 'last7' : range]
+  const details = range === '7' ? value?.current : current
   const error = failure?.day === day && failure.query === query && failure.message
 
   const yesterday = dayKeys(earliest, day).at(-2) || day
@@ -193,21 +210,12 @@ export function UsageSummary() {
         <p role="alert">请填写有效的起止日期。</p>
       ) : current ? (
         <div className="ab-usage-body">
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,310px),1fr))',
-              gap: 16,
-            }}
-          >
-            <TokenDonut totals={current} runs={current.runs || 0} hitRate={hit(current)} />
-            {result?.query === query && (
-              <Sources
-                rows={(range === '7' ? value.current : current)?.byModule || []}
-                total={current.totalTokens}
-              />
-            )}
-          </div>
+          <UsageBreakdown
+            totals={current}
+            rows={usageSources(details?.byModule || [], st, go)}
+            chatParts={details?.chatParts}
+            hitRate={hit(current)}
+          />
           {byDay ? (
             <DailyColumns keys={keys} byDay={byDay} selected={selected} today={day} />
           ) : null}
@@ -220,52 +228,5 @@ export function UsageSummary() {
       {!invalid && error && <p role="alert">{error}</p>}
       {value && <ChatContextUsage sample={value.latestContext} />}
     </Card>
-  )
-}
-
-function Sources({ rows, total }) {
-  if (!total || !rows.length) return null
-  let at = 0
-  const slices = rows.map(({ key, runs, totalTokens }, i) => {
-    const color = 'hsl(' + Math.round((i * 137.508 + 203) % 360) + ' 58% 52%)'
-    const from = at
-    const share = (100 * totalTokens) / total
-    at += share
-    return { key, runs, totalTokens, color, share, stop: color + ' ' + from + '% ' + at + '%' }
-  })
-  return (
-    <section aria-label="各插件 Token 用量">
-      <b>调用来源占比</b>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginTop: 12 }}>
-        <div
-          aria-hidden="true"
-          style={{
-            flex: '0 0 92px',
-            height: 92,
-            borderRadius: '50%',
-            background: 'conic-gradient(' + slices.map((s) => s.stop).join(',') + ')',
-            maskImage: 'radial-gradient(circle, transparent 43%, black 45%)',
-          }}
-        />
-        <div style={{ flex: 1, minWidth: 0, maxHeight: 170, overflow: 'auto' }}>
-          {slices.map((s) => (
-            <div
-              key={s.key}
-              style={{
-                borderLeft: '3px solid ' + s.color,
-                paddingLeft: 8,
-                marginBottom: 8,
-                overflowWrap: 'anywhere',
-              }}
-            >
-              {s.key} · {s.share.toFixed(1)}%
-              <div className="ab-muted ab-small">
-                {s.totalTokens.toLocaleString()} Token · {s.runs.toLocaleString()} 次
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </section>
   )
 }

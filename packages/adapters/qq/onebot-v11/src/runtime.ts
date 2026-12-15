@@ -121,8 +121,10 @@ export function applyOneBotAdapter(
     ctx.instanceId,
     ctx.root.config.modules?.[options.adapterName]?.legacyOneBotInstances,
   )
-  const warmup = createWarmup(() => activeConfig.wsUrl, ctx.logger, (probe) =>
-    ctx.setInterval(probe, 2000, 'OneBot 本机网关预热探测'),
+  const warmup = createWarmup(
+    () => activeConfig.wsUrl,
+    ctx.logger,
+    (probe) => ctx.setInterval(probe, 2000, 'OneBot 本机网关预热探测'),
   )
   registerOneBotPanel(
     ctx,
@@ -179,7 +181,7 @@ export function applyOneBotAdapter(
             ? false
             : activeConfig.imageTransport === 'path' ||
               ctx.root.config.files?.imageByPath !== false,
-        recordFile: (source) => recordFile(ctx, source, options.mode),
+        recordFile: (source, release) => recordFile(ctx, source, options.mode, release),
         endpoint: () => activeConfig,
         expectedAccount: () => activeConfig.selfId || undefined,
         enabled: () => true,

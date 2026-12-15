@@ -206,3 +206,178 @@ test('媒体服务重复轮询同一任务只入账一次，未返回 token 的�
   assert.equal((await snap()).runs - before.runs, 1)
   assert.equal((await snap()).tokens - before.tokens, 10)
 })
+
+test('社区插件的 ctx.ask、ctx.llm 和后台任务按插件合并，老的自驱实例归入自主计划', async () => {
+  const { createPluginContext } = await import('../../src/core/module/context/plugin-context.ts')
+  const dsh = fakeDsh([
+    { type: 'text-delta', text: '回答', index: 0 },
+    { type: 'usage', usage: { inputTokens: 120, outputTokens: 30 } },
+    { type: 'finish', reason: { kind: 'stop' } },
+  ])
+  const generate = () =>
+    askModel(dsh, {
+      text: 'test',
+      module: 'background',
+      model: { provider: 'local', model: 'test' },
+    })
+  const id = 'shangxueink/bilibili-browse'
+  const ctx = createPluginContext(
+    {
+      id,
+      instanceId: id + '@demo',
+      ask: generate,
+      settings: () => ({}),
+      log: {},
+      onDispose() {},
+      on: () => () => {},
+    },
+    { llm: { generate } },
+  )
+  await Promise.all([ctx.ask('test'), ctx.llm.generate({ text: 'test' })])
+  usage.recordSessionUsage('browse', 'system:ext-' + id + ':task#qq/adapter-onebot', {
+    seq: 1,
+    type: 'assistant/message',
+    data: { turn: 1, step: 1, usage: { inputTokens: 50 } },
+  })
+  for (const task of ['intent', 'gate', 'review', 'act']) {
+    usage.recordUsage({
+      module: 'autotelic-' + task + ':' + task + '#qq/adapter-onebot（后台）',
+      usage: { inputTokens: 10 },
+    })
+  }
+  const { modules } = await snap()
+  const row = modules.find((r) => r.moduleId === id)
+  assert.equal(row.totalTokens, 350)
+  assert.equal(row.runs, 3)
+  assert.equal(modules.find((r) => r.moduleId === 'autotelic').totalTokens, 40)
+  assert.equal(usage.moduleLabel('purpose-score:score#qq/adapter-onebot（后台）'), '目的引擎')
+  assert.equal(usage.moduleLabel('system:ext-@author/plugin@one:key#qq/bot'), '@author/plugin')
+  assert.equal(usage.moduleLabel('chat-tools'), '聊天')
+})
+
+test('聊天请求只结算一次，分项含缓存与输出，区间加总守恒且不落聊天原文', async () => {
+  const { sessionStreamProxy } = await import('../../src/core/llm/usage/proxy.ts')
+  const context = createContextUsage(
+    () => [],
+    undefined,
+    () => '独特人设',
+  )
+  const before = await snap()
+  const chat = 'group:1#qq/demo'
+  const hook = sessionStreamProxy(
+    () => chat,
+    undefined,
+    context.observe,
+    undefined,
+    undefined,
+    context.remember,
+  )
+  const session = { id: 'room' }
+  const request = {
+    sessionId: session.id,
+    toolHistory: { tools: [], updates: [] },
+    system: '系统指令独特人设',
+    messages: [
+      { role: 'user', source: { kind: 'runtime-context' }, content: '环境' },
+      {
+        role: 'user',
+        source: { kind: 'aurabot' },
+        content: [
+          { type: 'text', text: '<message>群友原文</message><message role="bot">自己</message>' },
+        ],
+      },
+      { role: 'assistant', content: '旧回答' },
+    ],
+    tools: [{ name: 'shell' }],
+  }
+  const actual = { inputTokens: 200, cacheReadTokens: 300, cacheWriteTokens: 10, outputTokens: 19 }
+  const stream = hook(request, async function* () {
+    yield { type: 'usage', usage: actual }
+  })
+  for await (const _ of stream) {
+  }
+  const event = { seq: 1, type: 'assistant/message', data: { turn: 1, step: 1, usage: actual } }
+  const parts = context.settle(session, event)
+  assert.equal(parts.speakers, 2)
+  assert.equal(parts.persona, 2)
+  assert.equal(parts.system, 3)
+  usage.recordSessionUsage(session.id, chat, { ...event, parts })
+  const after = await snap()
+  assert.equal(after.tokens - before.tokens, 529)
+  assert.equal(after.runs - before.runs, 1)
+  const r = await usage.usageReport()
+  for (const range of [r.current, r.ranges.today]) {
+    assert.ok(range.chatParts.persona && range.chatParts.history && range.chatParts.tools)
+    assert.equal(
+      Object.values(range.chatParts).reduce((sum, n) => sum + n, 0),
+      range.byModule.find((m) => m.key === '聊天').totalTokens,
+    )
+    assert.doesNotMatch(JSON.stringify(range), /群友原文|独特人设/)
+  }
+  const fallback = context.settle(
+    {
+      id: 'fallback',
+      requestHeader: () => ({ config: { system: request.system }, tools: request.tools }),
+      deriveMessages: () => [...request.messages, { role: 'assistant', content: '刚收到的结果' }],
+    },
+    event,
+  )
+  assert.deepEqual(fallback, parts)
+})
+
+test('插件并发复用同一请求服务时独立归属，命中缓存已包含在输入中', async () => {
+  const { providerFetch } = await import('../../src/core/llm/usage/proxy.ts')
+  const { caller } = await import('../../src/core/llm/caller.ts')
+  const request = providerFetch({ module: '生图' }, async () =>
+    Response.json({
+      usage: {
+        prompt_tokens: 100,
+        prompt_tokens_details: { cached_tokens: 40 },
+        completion_tokens: 6,
+      },
+    }),
+  )
+  const names = ['community/first', 'community/second']
+  await Promise.all(
+    names.map((name) =>
+      caller.run(name + '@one', async () => {
+        const response = await request('https://example.invalid')
+        await response.json()
+      }),
+    ),
+  )
+  const { modules } = await snap()
+  for (const name of names) {
+    const row = modules.find((m) => m.moduleId === name)
+    assert.equal(row.cachedTokens, 40)
+    assert.equal(row.totalTokens, 106)
+    assert.equal(row.runs, 1)
+  }
+})
+
+test('工具后续调用按注册插件归属，旧聊天输入不补造分项', async () => {
+  const get = async () => (await usage.usageReport({ range: 'today' })).current
+  const before = await get()
+  const emit = (event) => usage.recordSessionUsage('stats-tool-owner', 'group:1#qq/demo', event)
+  emit({
+    seq: 1,
+    type: 'tool/call',
+    owner: 'community/feed',
+    data: { name: 'bili_watch', turn: 1 },
+  })
+  emit({
+    seq: 2,
+    type: 'assistant/message',
+    data: { turn: 1, step: 2, usage: { inputTokens: 76 } },
+  })
+  emit({
+    seq: 3,
+    type: 'assistant/message',
+    data: { turn: 2, step: 1, usage: { inputTokens: 45, outputTokens: 8 } },
+  })
+  const after = await get()
+  assert.equal(after.byModule.find((row) => row.moduleId === 'community/feed').totalTokens, 76)
+  assert.equal(after.chatParts.unknown - before.chatParts.unknown, 45)
+  assert.equal(after.chatParts.output - before.chatParts.output, 8)
+  assert.equal(after.totalTokens - before.totalTokens, 129)
+})

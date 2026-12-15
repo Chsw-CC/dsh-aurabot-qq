@@ -1,3 +1,5 @@
+import { usageAccount } from './account.ts'
+import type { ChatParts } from './context.ts'
 import { bindDatabaseStore } from '../../store/database-binding.ts'
 import type { Database } from 'minato'
 import { dataDir, ensureDir } from '../../store/index.ts'
@@ -20,6 +22,9 @@ export interface ModelUsage {
 }
 
 export interface UsageRow {
+  account?: string
+  cycle?: number
+  parts?: ChatParts
   at: number
   module: string
   chat: string
@@ -39,7 +44,7 @@ export interface SessionCursor {
   at: number
   model: string
   provider: string
-  last: { turn?: number; step?: number; id: string } | null
+  last: { turn?: number; step?: number; id: string; parts?: ChatParts } | null
   tool?: { module: string; turn?: number } | null
 }
 
@@ -57,6 +62,8 @@ interface SessionEventData {
 }
 
 interface SessionEvent {
+  owner?: string
+  parts?: ChatParts
   seq: number
   time?: number
   type: string
@@ -64,11 +71,15 @@ interface SessionEvent {
 }
 
 const MODULE_LABELS = {
+  chat: '聊天',
+  autotelic: '自主计划',
+  asr: '语音识别',
   memory: '记忆',
   mood: '心情',
   diary: '空间日记',
   purpose: '目的引擎',
-  'purpose-nudge': '目的引擎（追问）',
+  llm: '模型',
+  logger: '日志',
   stickers: '表情包',
   imagegen: '生图',
   bili: '刷 B 站',
@@ -77,7 +88,6 @@ const MODULE_LABELS = {
   song: '翻唱',
   profile: '改资料',
   contacts: '好友申请',
-  'chat-tools': '聊天工具',
   'qzone-social': '空间互动',
   browser: '浏览器',
   'meme-wiki': '梗知识库',
@@ -88,7 +98,6 @@ const MODULE_LABELS = {
   bridge: '联动接口',
   'bili-vision': 'B 站看画面',
   persona: '人格生成',
-  'model-ping': '模型测试',
   background: '其他后台任务',
 }
 
@@ -135,12 +144,24 @@ const TOOL_MODULES = {
 export function moduleLabel(key: unknown): string {
   const s = String(key || '').trim()
   if (!s) return '其他后台任务'
-  if (s.startsWith('system:')) {
-    const id = s.slice(7).replace(/^ext-/, '')
-    return (MODULE_LABELS[id] || id) + '（后台）'
-  }
   if (/^(?:private|group|channel):/.test(s)) return '聊天'
-  return MODULE_LABELS[s] || s
+  const background = s.startsWith('system:') || s.endsWith('（后台）') || s.includes('#')
+  const raw = background
+    ? s
+        .replace(/^system:(?:ext-)?/, '')
+        .replace(/（后台）$/, '')
+        .split(/[:#]/, 1)[0]
+    : s
+  const id = raw.replace(/([^@])@[^@]*$/, '$1')
+  if (id.startsWith('autotelic-')) return MODULE_LABELS.autotelic
+  if (['purpose-nudge', 'purpose-score', 'purpose-broker', '目的引擎（追问）'].includes(id))
+    return MODULE_LABELS.purpose
+  if (id === 'model-ping' || id === '模型测试') return MODULE_LABELS.llm
+  if (id === '行为查询') return MODULE_LABELS.logger
+  if (id === 'acp-sanitize' || id === 'chat-tools' || id === '聊天工具') return MODULE_LABELS.chat
+  if (id === '语音合成') return MODULE_LABELS.voice
+  if (id === '视频' || id === 'video-selfview') return MODULE_LABELS.video
+  return Object.hasOwn(MODULE_LABELS, id) ? MODULE_LABELS[id] : id || OTHER_BACKGROUND
 }
 
 export const OTHER_BACKGROUND = '其他后台任务'
@@ -155,7 +176,7 @@ const LEGACY_MODULES = {
 export function moduleOf(row: UsageRow | null | undefined): string {
   const m = String(row?.module || '').trim()
   if (!m) return OTHER_BACKGROUND
-  return LEGACY_MODULES[m] || m
+  return Object.hasOwn(LEGACY_MODULES, m) ? LEGACY_MODULES[m] : moduleLabel(m)
 }
 
 function totalsOf(rows: UsageRow[]) {
@@ -190,13 +211,68 @@ function groupBy(rows: UsageRow[], keyOf: (row: UsageRow) => string) {
     .map(([key, rs]) => ({ key, ...totalsOf(rs) }))
     .sort((a, b) => b.totalTokens - a.totalTokens || a.key.localeCompare(b.key))
 }
+const moduleIds = new Map(Object.entries(MODULE_LABELS).map(([id, label]) => [label, id]))
+
+function chatBreakdown(rows: UsageRow[]) {
+  const result = {
+    system: 0,
+    persona: 0,
+    speakers: 0,
+    history: 0,
+    tools: 0,
+    other: 0,
+    unknown: 0,
+    output: 0,
+  }
+  const keys = ['system', 'persona', 'speakers', 'history', 'tools', 'other'] as const
+  for (const row of rows) {
+    if (moduleOf(row) !== '聊天') continue
+    const input = count(row.in) + count(row.cached) + count(row.written)
+    result.output += count(row.out)
+    const total = keys.reduce((sum, key) => sum + count(row.parts?.[key]), 0)
+    if (!total) {
+      result.unknown += input
+      continue
+    }
+    let cumulative = 0
+    let allocated = 0
+    for (const key of keys) {
+      cumulative += count(row.parts?.[key])
+      const next = Math.round(input * (cumulative / total))
+      result[key] += next - allocated
+      allocated = next
+    }
+  }
+  return result
+}
+
+function breakdown(rows: UsageRow[]) {
+  const byModule = groupBy(rows, moduleOf).map((row) => ({
+    ...row,
+    moduleId: moduleIds.get(row.key) || row.key,
+  }))
+  return { byModule, chatParts: chatBreakdown(rows) }
+}
+
+let loginOf: ((platform: string, botId: string) => string) | undefined
+
+export function usageOwner(chat = '') {
+  return usageAccount(chat, loginOf)
+}
+
+export function resetUsage(keys: Set<string>) {
+  return enqueue((store) => store.reset(keys))
+}
+
 export const drainUsage = () => pending
 export function closeUsage() {
+  loginOf = undefined
   active = undefined
   return pending
 }
 
-export function initUsage(database: () => Database | null) {
+export function initUsage(database: () => Database | null, login?: typeof loginOf) {
+  loginOf = login
   active = bindDatabaseStore(database, async (db) => {
     const store = await openUsage(db, ensureDir(dataDir()))
     await store.prune(dayStart(beijingDayKey(Date.now())) - (KEEP_DAYS - 1) * DAY_MS)
@@ -224,6 +300,8 @@ function enqueue<T>(run: (store: Store) => Promise<T>) {
 }
 
 export interface RecordUsageOptions {
+  account?: string
+  parts?: ChatParts
   module?: string
   task?: string
   chat?: string
@@ -237,18 +315,22 @@ export interface RecordUsageOptions {
 async function persistUsage(
   store: Pick<Store, 'put' | 'module'>,
   {
+    account,
     module = '其他后台任务',
     task = '',
     chat = '',
     provider = '',
     model = '',
     usage,
+    parts,
     at = Date.now(),
     id = '',
   }: RecordUsageOptions = {},
+  mayReplace = false,
 ): Promise<UsageRow | null> {
   if (!store || !usage || !Number.isFinite(at)) return null
   const row: UsageRow = {
+    account,
     at,
     module,
     chat: String(chat || ''),
@@ -267,15 +349,17 @@ async function persistUsage(
     !(id && (await store.module(id)) !== undefined)
   )
     return null
+  if (parts && moduleOf(row) === '聊天') row.parts = parts
   if (task) row.task = task
   if (id) row.id = id
-  await store.put(row)
+  await store.put(row, mayReplace)
   return row
 }
 
 export function recordUsage(options: RecordUsageOptions = {}) {
   const at = options.at ?? Date.now()
-  return enqueue((store) => persistUsage(store, { ...options, at }))
+  const account = usageOwner(options.chat)
+  return enqueue((store) => persistUsage(store, { ...options, at, account }, Boolean(options.id)))
 }
 
 export function recordRetrievalUsage(
@@ -295,7 +379,11 @@ export function recordSessionUsage(
 ): void {
   if (!active || !sessionId || !event || !Number.isSafeInteger(event.seq)) return
   if (!observed.has(event.type)) return
-  void enqueue((store) => store.transaction((tx) => fold(tx, sessionId, chat, event, target)))
+  if (!Number.isFinite(event.time)) event = { ...event, time: Date.now() }
+  const account = usageOwner(chat)
+  void enqueue((store) =>
+    store.transaction((tx) => fold(tx, sessionId, chat, event, target, account)),
+  )
 }
 
 const observed = new Set([
@@ -313,6 +401,7 @@ async function fold(
   chat: string,
   event: SessionEvent,
   target: { model?: string; provider?: string },
+  account: string,
 ) {
   const old = await store.cursor(sessionId)
   if (old && event.seq <= old.seq) return
@@ -329,7 +418,12 @@ async function fold(
     if (cfg?.provider) c.provider = cfg.provider
     if (cfg?.model) c.model = cfg.model
   }
-  if (event.type === 'tool/call') c.tool = { module: moduleOfTool(d.name), turn: d.turn }
+  if (event.type === 'tool/call') {
+    c.tool = {
+      module: event.owner ? moduleLabel(event.owner) : moduleOfTool(d.name),
+      turn: d.turn,
+    }
+  }
   if (event.type === 'llm/retry-started' && c.last?.turn === d.turn && c.last?.step === d.step)
     c.last = null
   if (
@@ -351,17 +445,24 @@ async function fold(
         : (replaces ? await store.module(id) : '') ||
           (!chat.startsWith('system:') && c.tool && c.tool.turn === d.turn ? c.tool.module : '') ||
           moduleLabel(chat)
-      await persistUsage(store, {
-        id,
-        chat,
-        module,
-        model: summary ? d.model || '' : c.model || target.model || '',
-        provider: summary ? d.provider || '' : c.provider || target.provider || '',
-        usage,
-        at: c.at,
-      })
+      const parts = event.parts || (replaces ? c.last.parts : undefined)
+      await persistUsage(
+        store,
+        {
+          account,
+          parts,
+          id,
+          chat,
+          module,
+          model: summary ? d.model || '' : c.model || target.model || '',
+          provider: summary ? d.provider || '' : c.provider || target.provider || '',
+          usage,
+          at: c.at,
+        },
+        Boolean(replaces),
+      )
       if (!summary) {
-        c.last = { turn: d.turn, step: d.step, id }
+        c.last = { turn: d.turn, step: d.step, id, parts }
         c.tool = null
       }
     }
@@ -424,7 +525,7 @@ export async function usageReport({
         key,
         {
           ...totalsOf(selected),
-          ...((id === 'today' || id === 'yesterday') && { byModule: groupBy(selected, moduleOf) }),
+          ...((id === 'today' || id === 'yesterday') && breakdown(selected)),
         },
       ]
     }),
@@ -434,14 +535,14 @@ export async function usageReport({
     range,
     days: KEEP_DAYS,
     startedAt: store?.startedAt,
-    firstRecordAt: (await store?.first()) ?? null,
+    firstRecordAt: days.length ? days.reduce((min, row) => Math.min(min, row.at), Infinity) : null,
     writeFailed,
     ranges,
     current: {
       ...totalsOf(rows),
       byChat: groupBy(rows.filter(conversation), (row) => row.chat),
       background: totalsOf(rows.filter((row) => !conversation(row))),
-      byModule: groupBy(rows, moduleOf),
+      ...breakdown(rows),
       byMemoryTask: groupBy(
         rows.filter((row) => moduleOf(row) === '记忆'),
         (row) => row.task || '未细分',

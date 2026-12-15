@@ -6,7 +6,7 @@ import { clientBundleText, injectExports, PanelScript } from '../helpers/client-
 import { find, findAll } from '../helpers/panel-render.js'
 
 const CLIENT = () =>
-  injectExports(clientBundleText(), '{ panelTest: { AurabotPage, TABS, nativePages } }')
+  injectExports(clientBundleText(), '{ panelTest: { AurabotPage, TABS, nativePages, UsageBreakdown, distribution, usageSources } }')
 
 function makeReact() {
   let slots = []
@@ -452,4 +452,50 @@ test('TABS 每个 id 都在 body 映射里有落点（防「映射到不存在�
   for (const tab of TABS) {
     assert.equal(typeof nativePages[tab.id], 'function', tab.id + ' 应注册页面组件')
   }
+})
+
+test('概览用量图保留所有来源，扇区合并后占比守恒，空数据不产生无效坐标', () => {
+  const p = loadPanel()
+  const rows = Array.from({ length: 13 }, (_, i) => ({
+    key: 'plugin-' + i, totalTokens: i ? 1 : 9988, runs: i + 1,
+  }))
+  const result = p.panelTest.distribution(rows.map(row => ({ ...row, value: row.totalTokens })))
+  assert.equal(result.total, 10000)
+  assert.equal(result.arcs.length, 2)
+  assert.equal(result.arcs.at(-1).value, 12)
+  const even = p.panelTest.distribution(rows.map(row => ({ ...row, value: 20 })))
+  assert.equal(even.arcs.length, 8)
+  assert.equal(even.arcs.at(-1).value, 120)
+  assert.ok(Math.abs(result.arcs.reduce((n, a) => n + a.length, 0) - 100) < 1e-6)
+  const { tree } = p.render('UsageBreakdown', {
+    totals: { promptTokens: 9000, cachedTokens: 8000, completionTokens: 1000, runs: 91 },
+    rows, hitRate: '88.9%',
+  })
+  assert.match(text(tree), /plugin-12/)
+  assert.match(text(tree), /88.9%/)
+  assert.match(text(tree), /91 次调用/)
+  const empty = p.render('UsageBreakdown', { totals: {}, rows: [], hitRate: '—' })
+  assert.match(text(empty.tree), /暂无记录/)
+  assert.match(text(empty.tree), /0\s*暂无记录/)
+  assert.doesNotMatch(JSON.stringify(empty.tree), /NaN|Infinity/)
+})
+
+test('用量来源使用插件显示名称并打开内置或社区配置，已卸载项不跳转', () => {
+  const p = loadPanel()
+  const id = 'shangxueink/bilibili-browse'
+  const modules = [
+    { id, name: '网上冲浪' },
+    { id: 'autotelic', name: '自主计划' },
+  ]
+  const tabs = []
+  const rows = p.panelTest.usageSources(
+    ['chat', id, 'autotelic', 'removed'].map((moduleId) => ({ key: moduleId, moduleId })),
+    { modules },
+    (tab) => tabs.push(tab),
+  )
+  assert.equal(rows[1].label, '网上冲浪')
+  assert.equal(rows[2].label, '自主计划')
+  assert.equal(rows[3].open, undefined)
+  for (const row of rows.slice(0, 3)) row.open()
+  assert.deepEqual(tabs, ['group', 'ext:' + id, 'autotelic'])
 })

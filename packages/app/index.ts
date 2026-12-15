@@ -82,7 +82,8 @@ import { prepareStorage } from '../../src/core/store/layout.ts'
 import { dataDir, ensureDir } from '../../src/core/store/index.ts'
 import { sessionStreamProxy } from '../../src/core/llm/usage/proxy.ts'
 import { createContextUsage } from '../../src/core/llm/usage/context.ts'
-import { initUsage, usageReport, closeUsage } from '../../src/core/llm/usage/usage.ts'
+import { resetKeys } from '../../src/core/llm/usage/account.ts'
+import { initUsage, usageReport, closeUsage, usageOwner, resetUsage } from '../../src/core/llm/usage/usage.ts'
 import { createBotsAccessor } from '../../src/core/bot/instance/registry.ts'
 import { registerDebugRoutes } from './debug.ts'
 import {
@@ -315,7 +316,10 @@ function startAuraBot(ctx) {
   }
   secrets()
   seedPersonas(true)
-  initUsage(() => mods?.services.get('database') ?? null)
+  initUsage(
+    () => mods?.services.get('database') ?? null,
+    (platform, id) => botRegistry.get(id, platform)?.selfId || '',
+  )
 
   const variable = (n, fn) =>
     onRunning(
@@ -550,6 +554,11 @@ function startAuraBot(ctx) {
   const contextUsage = createContextUsage(
     () => mods.registeredNames(),
     (id) => mods.toolCounts(id),
+    (id) => {
+      const persona = id && hub.personaOf(id)
+      return persona ? currentPersonaText(persona) : ''
+    },
+    (id) => usageOwner(id ? hub.chatOfSession(id) : ''),
   )
   onRunning(() =>
     ctx.on(
@@ -560,6 +569,7 @@ function startAuraBot(ctx) {
         contextUsage.observe,
         (provider, error) => credentialFailure(ctx, provider, error),
         request => ctx.llm.stream(request),
+        contextUsage.remember,
       ),
     ),
   )
@@ -969,8 +979,23 @@ function startAuraBot(ctx) {
 
   onRunning(() => {
     const off = ctx.on('session/event', (session, event) => {
+      let enriched = event
       try {
-        hub.onSessionEvent(session, event)
+        if (
+          (event?.type === 'assistant/message' || event?.type === 'assistant/attempt') &&
+          /^(group|channel|private):/.test(hub.chatOfSession(session.id))
+        ) {
+          const parts = contextUsage.settle(session, event)
+          if (parts) enriched = { ...event, parts }
+        } else if (event?.type === 'tool/call' && typeof event.data?.name === 'string') {
+          const owner = mods.toolOwner(event.data.name)
+          if (owner) enriched = { ...event, owner }
+        }
+      } catch (error) {
+        log.warn('会话用量归类失败：', error.message)
+      }
+      try {
+        hub.onSessionEvent(session, enriched)
       } catch (error) {
         log.warn('会话事件处理出错：', error.message)
       }
@@ -1246,6 +1271,18 @@ function startAuraBot(ctx) {
   })
   const checkUpdate = registerUpdateRoutes({ PKG, log, getConfig, http, ROOT, VERSION })
   const { connectionProblem } = registerDiagnostics({
+    resetCounters: async (account) => {
+      const single = !configuredConnections().some(
+        (row) =>
+          row.instance !== sandboxAdapterId &&
+          row.platform !== 'sandbox' &&
+          (row.platform !== account.platform || row.id !== account.botId),
+      )
+      const keys = resetKeys(account, single)
+      if (!(await resetUsage(keys))) return false
+      contextUsage.reset(keys)
+      return true
+    },
     http,
     getConfig,
     connections: () => adapterRegistry.connections(),

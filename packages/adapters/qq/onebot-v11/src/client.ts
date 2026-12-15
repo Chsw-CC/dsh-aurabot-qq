@@ -68,8 +68,11 @@ function deliveryOutcome(
   const reason = data?.message || data?.wording || message
   if (
     (rejected || data?.status === 'failed') &&
-    /^NotRainMeow\.Media\.DecodeSilk failed: send reply \d+ timed out after \d+ ms$/i.test(reason)
-  ) return 'rejected'
+    /^NotRainMeow\.Media\.(?:Probe|DecodeSilk) failed: send reply \d+ timed out after \d+ ms$/i.test(
+      reason,
+    )
+  )
+    return 'rejected'
   if (rejected && /highway|upload/i.test(reason)) return 'rejected'
   if (/超时|timeout|timed?\s*out/i.test(reason)) return 'unknown'
   return transport || data?.status === 'failed' || rejected ? 'rejected' : 'unknown'

@@ -148,10 +148,11 @@ test('语音合成失败时仍然回落到文字', async (t) => {
   assert.equal(result.failed, 0)
 })
 
-test('NotRainMeow 明确报上传前解码失败时仅补一次文字，普通回执超时不补发', async (t) => {
+test('NotRainMeow 明确报上传前探测或解码失败时仅补一次文字，普通回执超时不补发', async (t) => {
   const timeout = 'send reply 213 timed out after 30000 ms'
   const failure = 'NotRainMeow.Media.DecodeSilk failed: ' + timeout
-  for (const [message, uncertain, count] of [[failure, false, 2], [failure, true, 1], [timeout, false, 1]]) {
+  const probe = 'NotRainMeow.Media.Probe failed: ' + timeout
+  for (const [message, uncertain, count] of [[probe, false, 2], [probe, true, 1], [failure, false, 2], [failure, true, 1], [timeout, false, 1]]) {
     const s = setup(t, new OneBotError('send_group_msg', {
       status: 'failed', retcode: 1200, message,
     }, { uncertain }))

@@ -1,3 +1,4 @@
+import type { RecordResolver } from './voice.ts'
 import { OneBotBot } from './bot.ts'
 import { createOneBotClient } from './client.ts'
 import type { VoiceResolver } from '../../../../../src/core/message/element/voice-element.ts'
@@ -10,7 +11,7 @@ interface ConnectionOptions {
   expectedAccount(): string | undefined
   enabled(): boolean
   speak?: VoiceResolver
-  recordFile?: VoiceResolver
+  recordFile?: RecordResolver
   log: {
     info(message: string): void
     warn(message: string, detail?: unknown): void

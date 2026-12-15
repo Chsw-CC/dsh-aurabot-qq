@@ -5,7 +5,7 @@ import { roomKey } from '../../../../src/core/bot/room.ts'
 
 const READY = new Set(['online'])
 
-export function registerDiagnostics({ http, getConfig, connections, mods, hub }) {
+export function registerDiagnostics({ http, getConfig, connections, mods, hub, resetCounters = undefined }) {
   const { route, readBody } = http
   const moduleOf = (instance: string) => String(instance || '').split('@')[0]
 
@@ -85,12 +85,20 @@ export function registerDiagnostics({ http, getConfig, connections, mods, hub })
 
   route('/sessions/reset', async (req) => {
     if (req.method !== 'POST') return { ok: false, message: '请使用 POST' }
-    const { platform, botId, selfId } = await readBody(req)
+    const { platform, botId, selfId, resetUsage } = await readBody(req)
     const bot = connections().find((row) => row.platform === platform && row.id === botId)
     if (!platform || !botId || !bot || (selfId && selfId !== bot.selfId)) {
       return { ok: false, message: '请选择一个已接入的机器人账号' }
     }
-    return hub.resetSessions({ platform, botId, selfId: bot.selfId })
+    const account = { platform, botId, selfId: bot.selfId }
+    const result = await hub.resetSessions(account)
+    if (!result.ok || resetUsage !== true) return result
+    const current = connections().find((row) => row.platform === platform && row.id === botId)
+    if (!current || current.selfId !== account.selfId)
+      return { ok: false, message: '会话已归档，登录账号已变化，未重置用量。' }
+    if (!(await resetCounters?.(account)))
+      return { ok: false, message: '会话已归档，Token 用量重置失败。请检查数据库后重试。' }
+    return { ...result, message: result.message + '。本地 Token 统计已归零。' }
   })
   return { connectionProblem }
 }

@@ -136,6 +136,7 @@ function Overview({ st, boot, toast, go, reload, lastSyncAt, onAddBot, runState,
   const [fetchedMoodBots, setFetchedMoodBots] = useState(null)
   const [selectedOwners, setSelectedOwners] = useState({})
   const [busyKey, setBusyKey] = useState('')
+  const [usageRevision, resetUsageView] = useState(0)
 
   useEffect(() => {
     if (!moodEnabled) return
@@ -159,7 +160,11 @@ function Overview({ st, boot, toast, go, reload, lastSyncAt, onAddBot, runState,
     if (!row.isOnline || busyKey) return
     if (
       !(await confirmAction(
-        '重新开始「' + row.displayName + '」的所有会话？该账号的旧会话会归档。',
+        '重新开始「' + row.displayName + '」的所有会话？旧会话将归档，' +
+          (botRows.length === 1
+            ? '全部本地 Token 用量和插件占比将归零。'
+            : '该机器人的本地 Token 用量和插件占比将归零，其他机器人不受影响。') +
+          '模型服务商已产生的账单不变。',
       ))
     )
       return
@@ -169,9 +174,13 @@ function Overview({ st, boot, toast, go, reload, lastSyncAt, onAddBot, runState,
         platform: row.platform,
         botId: row.botId,
         selfId: row.selfId,
+        resetUsage: true,
       })
       toast(result.message || (result.ok ? '已重新开始会话' : '操作失败'), result.ok ? 'ok' : 'err')
-      if (result.ok && typeof reload === 'function') await reload()
+      if (result.ok) {
+        resetUsageView((value) => value + 1)
+        if (typeof reload === 'function') await reload()
+      }
     } catch (error) {
       toast(error.message || '操作失败', 'err')
     } finally {
@@ -381,7 +390,7 @@ function Overview({ st, boot, toast, go, reload, lastSyncAt, onAddBot, runState,
                           <Btn
                             small
                             disabled={!row.isOnline || Boolean(busyKey)}
-                            title={resetDisabledReason || '归档该机器人的旧会话并重新开始'}
+                            title={resetDisabledReason || '归档该机器人的旧会话并重置本地 Token 统计'}
                             onClick={() => restartSessions(row)}
                           >
                             {busyKey === 'reset:' + row.key ? '处理中…' : '重新开始会话'}
@@ -415,7 +424,7 @@ function Overview({ st, boot, toast, go, reload, lastSyncAt, onAddBot, runState,
           </Card>
         </div>
         <div className="ab-bento-usage">
-          <UsageSummary />
+          <UsageSummary key={usageRevision} st={st} go={go} />
         </div>
         <div className="ab-bento-logs">
           <RecentLogs go={go} />

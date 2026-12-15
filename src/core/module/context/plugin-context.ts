@@ -340,7 +340,7 @@ export function createPluginContext(
     api.assertActive?.()
     const provider = services?.require(name)
     if (typeof provider?.generate !== 'function') throw new Error('缺少生成服务 ' + name)
-    const result = await provider.generate(prompt, options)
+    const result = await caller.run(api.instanceId ?? api.id, () => provider.generate(prompt, options))
     api.assertActive?.()
     if (services.get(name) !== provider) throw new Error('生成服务已经重新加载')
     return result
@@ -442,7 +442,7 @@ export function createPluginContext(
 
   value('proactive', api.proactive)
   value('background', { think: api.think, cooldown: api.thinkCooldown })
-  value('ask', (options: any) => api.ask(options))
+  value('ask', (options: any) => caller.run(api.instanceId ?? api.id, () => api.ask(options)))
   value('think', (prompt: string, options?: ThinkOptions) =>
     api.think(prompt, options).then((out: unknown) => String(out ?? '')),
   )
@@ -474,9 +474,9 @@ export function createPluginContext(
       register: (source) => {
         lifetime.throwIfAborted()
         api.assertActive?.()
-        api.onDispose(dispatcher.register(api.instanceId ?? api.id,source))
+        api.onDispose(dispatcher.register(api.instanceId ?? api.id, source))
       },
-      configured: (feature) => dispatcher.configured(api.instanceId ?? api.id,feature),
+      configured: (feature) => dispatcher.configured(api.instanceId ?? api.id, feature),
       publish: (notice) => {
         lifetime.throwIfAborted()
         api.assertActive?.()

@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import type { Database } from 'minato'
 import { importLegacyTables } from '../../store/migrations/sqlite.ts'
 import { beijingDayKey } from './day.ts'
+import { legacyAccount } from './account.ts'
 import type { UsageRow, SessionCursor } from './usage.ts'
 
 declare module 'minato' {
@@ -16,9 +17,17 @@ declare module 'minato' {
 export const count = (v: unknown) =>
   typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : 0
 
-function records(db: Database) {
+function records(db: Database, cycles = new Map<string, number>()) {
   return {
-    async put(row: UsageRow) {
+    async put(row: UsageRow, mayReplace = false) {
+      let account = row.account ?? legacyAccount(row.chat)
+      if (mayReplace && row.id && cycles.size) {
+        const [prior] = await db.get('usage_entry', { id: row.id }, ['chat', 'account', 'cycle'])
+        if (prior) {
+          account = prior.account ?? legacyAccount(prior.chat)
+          if ((prior.cycle || 0) !== (cycles.get(account) || 0)) return
+        }
+      }
       await db.upsert('usage_entry', [
         {
           id: row.id || randomUUID(),
@@ -33,6 +42,9 @@ function records(db: Database) {
           written: count(row.written),
           runs: count(row.runs) || 1,
           task: row.task || '',
+          parts: row.parts ?? null,
+          account,
+          cycle: cycles.get(account) || 0,
         },
       ])
     },
@@ -62,6 +74,9 @@ export async function openUsage(db: Database, dir: string) {
       written: 'double',
       runs: 'double',
       task: 'text',
+      parts: { type: 'json', nullable: true },
+      account: { type: 'text', nullable: true },
+      cycle: { type: 'double', nullable: true },
     },
     { primary: 'id', indexes: ['at'] },
   )
@@ -114,17 +129,42 @@ export async function openUsage(db: Database, dir: string) {
       await tx.create('usage_meta', { key: 'started', value: Date.now() })
   })
   let pruned = 0
+  const cycles = new Map<string, number>()
+  const prefix = 'reset:'
+  for (const { key, value } of await db.get('usage_meta', {})) {
+    if (key.startsWith(prefix)) cycles.set(key.slice(prefix.length), value)
+  }
+  let startedAt = (await db.get('usage_meta', { key: 'started' }))[0].value
   return {
-    ...records(db),
+    ...records(db, cycles),
     transaction: (fn: (store: ReturnType<typeof records>) => Promise<void>) =>
-      db.withTransaction((tx) => fn(records(tx))),
-    startedAt: (await db.get('usage_meta', { key: 'started' }))[0].value,
-    rows: (a: number, b: number) => db.get('usage_entry', { at: { $gte: a, $lte: b } }),
-    async first() {
-      return (
-        (await db.get('usage_entry', {}, { sort: { at: 'asc' }, limit: 1, fields: ['at'] }))[0]
-          ?.at ?? null
-      )
+      db.withTransaction((tx) => fn(records(tx, cycles))),
+    get startedAt() {
+      return startedAt
+    },
+    async reset(keys: Set<string>) {
+      const at = Date.now()
+      const updates = [...keys].map((key) => ({
+        key: prefix + key,
+        value: Math.max(at, (cycles.get(key) || 0) + 1),
+      }))
+      if (keys.has('')) updates.push({ key: 'started', value: at })
+      await db.withTransaction(async (tx) => {
+        await tx.upsert('usage_meta', updates)
+      })
+      for (const { key, value } of updates) {
+        if (key === 'started') startedAt = value
+        else cycles.set(key.slice(prefix.length), value)
+      }
+      return true
+    },
+    async rows(a: number, b: number) {
+      const rows = await db.get('usage_entry', { at: { $gte: a, $lte: b } })
+      if (!cycles.size) return rows
+      return rows.filter((row) => {
+        const key = row.account ?? legacyAccount(row.chat)
+        return (row.cycle || 0) === (cycles.get(key) || 0)
+      })
     },
     async prune(cut: number) {
       if (cut <= pruned) return

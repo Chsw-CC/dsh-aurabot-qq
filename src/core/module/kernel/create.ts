@@ -363,6 +363,7 @@ export function createModules({
   }
   const {
     toolCatalog,
+    toolOwner,
     registeredNames,
     registeredToolNames,
     validateTools,
@@ -1752,6 +1753,7 @@ export function createModules({
     toolCatalog: () => toolCatalog(core.bots?.list() || []),
     chatTools,
     toolCounts,
+    toolOwner,
     registeredNames,
     builtinInventory,
     setBuiltinInstalled,

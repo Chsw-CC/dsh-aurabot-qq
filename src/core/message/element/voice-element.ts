@@ -9,9 +9,11 @@ export function hasVoiceText(source: string): boolean {
 }
 
 export function voiceUrl(element: Element): string {
-  const nested = element.children?.find((child) => child.type === 'silk')
-  const { url, file, src } = (nested ?? element).attrs
-  return String(url || file || src || (nested && toText(nested.children ?? [])) || '').trim()
+  const { url, file, src } = element.attrs
+  if (url || file || src) return String(url || file || src).trim()
+  if (!element.children?.every((child) => child.type === 'text')) return ''
+  const body = toText(element.children).trim()
+  return /^(?:https?:\/\/|file:\/\/\/|base64:\/\/|data:[^,;]+;base64,)\S+$/i.test(body) ? body : ''
 }
 
 function voiceTextOf(element: Element): string {
