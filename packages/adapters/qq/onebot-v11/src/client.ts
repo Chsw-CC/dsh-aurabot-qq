@@ -13,6 +13,7 @@ interface ErrorData {
 
 type CallOptions = Partial<Record<'timeoutMs' | 'retries', any>>
 
+const DEFAULT_CALL_TIMEOUT_MS = 5 * 60_000
 const RECONNECT_MIN = 2000
 const RECONNECT_MAX = 30000
 
@@ -181,7 +182,7 @@ export function createOneBotClient({
   async function call(
     action,
     params = {},
-    { timeoutMs = 30000, retries = retryDelays.length }: CallOptions = {},
+    { timeoutMs = DEFAULT_CALL_TIMEOUT_MS, retries = retryDelays.length }: CallOptions = {},
   ) {
     if (explicitlyStopped) throw new OneBotError(action, { message: 'QQ 网关客户端已停止' })
     const ep0 = endpoint()

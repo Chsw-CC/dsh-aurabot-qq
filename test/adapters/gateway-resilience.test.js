@@ -2,9 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { startMockOneBot } from '../helpers/mock-onebot.js'
 
-const { createOneBotClient, OneBotError, messageDedupeKey } = await import(
-  '../../packages/adapters/qq/onebot-v11/src/client.ts'
-)
+const { createOneBotClient, OneBotError, messageDedupeKey } =
+  await import('../../packages/adapters/qq/onebot-v11/src/client.ts')
 
 const silent = { info() {}, warn() {}, debug() {}, error() {} }
 
@@ -178,6 +177,60 @@ test('业务错误不重试（retcode 不为 0 直接抛）', async () => {
     assert.equal(h.calls.length, 1, '业务错误只调一次')
   } finally {
     h.restore()
+  }
+})
+
+test('OneBot HTTP 默认等待五分钟，显式超时仍优先，回执不明时不重发', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const h = client(
+    async (_, { signal }) =>
+      new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+      }),
+  )
+  try {
+    const first = h.c.call('send_group_msg', {})
+    const second = h.c.call('get_login_info', {}, { timeoutMs: 4000 })
+    t.mock.timers.tick(4000)
+    await assert.rejects(second, /超时/)
+    t.mock.timers.tick(295999)
+    assert.equal(h.calls[0].init.signal.aborted, false)
+    t.mock.timers.tick(1)
+    await assert.rejects(first, { outcome: 'unknown', message: 'send_group_msg 失败：超时' })
+    assert.equal(h.calls.length, 2)
+  } finally {
+    h.restore()
+  }
+})
+
+test('OneBot WebSocket 私聊发送同样默认等待五分钟', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const requests = []
+  const original = globalThis.WebSocket
+  globalThis.WebSocket = class {
+    readyState = 1
+    send(request) {
+      requests.push(JSON.parse(request))
+    }
+    close() {}
+  }
+  const c = createOneBotClient({ endpoint: () => ({ wsUrl: 'ws://localhost' }), log: silent })
+  try {
+    c.start()
+    const result = c.call('send_private_msg', {})
+    let expired = false
+    result.catch(() => {
+      expired = true
+    })
+    t.mock.timers.tick(299999)
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.equal(expired, false)
+    t.mock.timers.tick(1)
+    await assert.rejects(result, { outcome: 'unknown', message: 'send_private_msg 失败：超时' })
+    assert.equal(requests.length, 1)
+  } finally {
+    c.stop()
+    globalThis.WebSocket = original
   }
 })
 
