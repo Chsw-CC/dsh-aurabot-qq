@@ -1,15 +1,13 @@
-import { isAbsolute } from 'node:path'
 import type { PluginContext } from '../../../../../src/types/plugin/ctx.ts'
 import { oneBotAccountId } from '../../../../../src/core/config/state/onebot.ts'
 import type { AdapterSpec } from '../../../../../src/types/adapter/adapter.ts'
 import { faceService, stickerService } from '../../../../../src/core/message/media/sticker.ts'
 import { Schema } from '../../../../../src/core/config/shape/schema.ts'
-import { qqVoiceData } from '../../voice.ts'
 import { createOneBotConnection } from './connection.ts'
 import { createFaces } from './face/index.ts'
 import { stickerSource } from './stickers.ts'
 import { createForwardExpansion } from './message/project.ts'
-import { voiceSource } from './voice.ts'
+import { recordFile, voiceSource } from './voice.ts'
 import { chatNotice, oneBotNotice } from './notices.ts'
 import { inboundOf, isMessageEvent } from './inbound.ts'
 import type { OneBotBot } from './bot.ts'
@@ -181,11 +179,7 @@ export function applyOneBotAdapter(
             ? false
             : activeConfig.imageTransport === 'path' ||
               ctx.root.config.files?.imageByPath !== false,
-        recordFile: async (source) =>
-          ctx.silk &&
-          (isAbsolute(source) || /^(?:file:|https?:\/\/|base64:\/\/|data:)/i.test(source))
-            ? 'base64://' + (await qqVoiceData(ctx, source))
-            : source,
+        recordFile: (source) => recordFile(ctx, source, options.mode),
         endpoint: () => activeConfig,
         expectedAccount: () => activeConfig.selfId || undefined,
         enabled: () => true,

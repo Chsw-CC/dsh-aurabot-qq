@@ -213,11 +213,34 @@ function localBundle(profileDir: string) {
     : ''
 }
 
+function profileDirectory(ctx) {
+  const host = ctx?.get?.('profileContext', false)
+  return host?.dir || join(dshHome(), 'profiles', host?.name || process.env.DSH_PROFILE || 'web')
+}
+
+const installationFile = /^([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})\.tgz$/
+
+export function runningInstallation(ctx, root = ROOT) {
+  try {
+    const profile = profileDirectory(ctx)
+    const file = localBundle(profile)
+    if (dirname(file) !== join(profile, '.aurabot-install')) return
+    const id = installationFile.exec(basename(file))?.[1]
+    if (!id || realpathSync.native(join(profile, 'node_modules', name)) !== realpathSync.native(root))
+      return
+    const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+    return { id, version, commit: installedCommit(root) }
+  } catch {
+    return
+  }
+}
+
 async function installFresh(
   profileDir: string,
   dir: string,
   archive: string,
   install: (file: string) => Promise<boolean>,
+  id: string = randomUUID(),
 ) {
   const previous = localBundle(profileDir)
   const linked = lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink()
@@ -225,16 +248,14 @@ async function installFresh(
   const folder = resolve(profileDir, '.aurabot-install')
   mkdirSync(folder, { recursive: true })
   if (!lstatSync(folder).isDirectory()) throw Error('请检查配置档中的安装包目录。')
-  const file = join(folder, randomUUID() + '.tgz')
+  if (!installationFile.test(id + '.tgz')) throw Error('安装任务标识无效')
+  const file = join(folder, id + '.tgz')
   await copyFile(archive, file, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE)
   try {
     const restart = await install(file)
     if (localBundle(profileDir) !== file || (oldRoot && realpathSync.native(dir) === oldRoot))
       throw Error('DSH 仍在使用旧安装目录，未确认更新生效。请完全退出 DSH 后重试。')
-    if (
-      dirname(previous) === folder &&
-      /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.tgz$/.test(basename(previous))
-    ) {
+    if (dirname(previous) === folder && installationFile.test(basename(previous))) {
       try {
         unlinkSync(previous)
       } catch {}
@@ -304,7 +325,7 @@ export async function rollbackV1(
   const hostProfile = ctx.get('profileContext', false)
   const profile = hostProfile?.name || process.env.DSH_PROFILE || 'web'
   const hmr = profile === 'desktop' ? undefined : ctx.get('hmr', false)
-  const profileDir = hostProfile?.dir || join(dshHome(), 'profiles', profile)
+  const profileDir = profileDirectory(ctx)
   const dir = join(profileDir, 'node_modules', name)
   const bin = process.argv[1]
   if (
@@ -360,7 +381,7 @@ export async function rollbackV1(
       )
       return false
     }
-    if (targetV2) restart = await installFresh(profileDir, dir, file, install)
+    if (targetV2) restart = await installFresh(profileDir, dir, file, install, control?.id)
     else {
       restart = await install(file)
       if (!hmr) return { restart }
@@ -381,7 +402,10 @@ export async function rollbackV1(
     ).some((f) => !existsSync(join(root, f)))
   )
     throw Error('安装结果与目标版本不符')
-  if (targetV2) await rebuildClient(root, actual, report)
+  if (targetV2) {
+    report({ installedCommit: installedCommit(root) })
+    await rebuildClient(root, actual, report)
+  }
   if (restart) return { restart }
   report({ phase: 'reload' })
   try {

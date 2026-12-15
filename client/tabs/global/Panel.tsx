@@ -662,7 +662,7 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
           <MaintenanceActions toast={toast} />
           <Card
             title="V2 框架版本"
-            desc="从 GitHub Releases 选择版本回退或重装。重装只使用所选发行包的内容，不包含发版后的改动。请先备份。"
+            desc="从 GitHub Releases 选择版本回退或重装。重装不包含发版后的提交。要获取最新改动，请在「概览」检查开发版更新。请先备份。"
           >
             <Btn onClick={() => setVersions(true)}>选择版本</Btn>
           </Card>

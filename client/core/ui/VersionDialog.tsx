@@ -19,7 +19,7 @@ export function VersionDialog({
   const [pluginBusy, setBusy] = useState(false)
   const update = useFrameworkInstall(!plugin)
   const busy = pluginBusy || update.busy
-  const restart = !plugin && !!update.task?.restart
+  const restart = !plugin && !update.busy && !!(update.task?.restart || update.task?.pendingReload)
   useEffect(() => {
     if (update.task?.phase === 'done' && !restart) {
       onInstalled?.(update.task.message)
@@ -127,10 +127,10 @@ export function VersionDialog({
       </div>
       {capabilities && <p>市场列出的用途与权限 · {capabilities}</p>}
       <p className="ab-muted">
-        {!plugin && current === target && !restart && '重新安装仅恢复当前版本，不包含后续版本的修复。'}
+        {!plugin && current === target && !restart && '重新安装会覆盖为同版本的固定发行包，可能退回较早的提交。要获取最新修复，请在「概览」检查开发版更新。'}
         {plugin
           ? '社区插件未经人工审核。安装会覆盖本地文件，旧版本可能不兼容现有数据。'
-          : '仅支持 DSH 配置档安装。更换版本将重载框架，历史版本可能无法读取新版数据。'}
+          : '仅支持 DSH 配置档安装。安装后可能需要完全退出并重启 DSH。历史版本可能无法读取新版数据。'}
         请先备份。
       </p>
       {warning && !restart && !update.busy && <p role="alert">{warning}</p>}

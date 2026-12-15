@@ -10,6 +10,7 @@ import { ServiceRegistry } from '../../src/core/service/registry.ts'
 import { apply } from '../../packages/modules/silk/index.ts'
 import { qqVoiceData } from '../../packages/adapters/qq/voice.ts'
 import { QQOfficialBot } from '../../packages/adapters/qq/qq-official/src/bot.ts'
+import { recordFile } from '../../packages/adapters/qq/onebot-v11/src/voice.ts'
 import { OneBotBot } from '../../packages/adapters/qq/onebot-v11/src/bot.ts'
 
 test('真实音频编码、缓存、私聊和群语音上传以及 OneBot 的录音段', async (t) => {
@@ -56,6 +57,18 @@ test('真实音频编码、缓存、私聊和群语音上传以及 OneBot 的录
   const voiceData = (source) => qqVoiceData(ctx, source)
   const expected = silk.toString('base64')
   assert.equal(await voiceData('base64://' + wav.toString('base64')), expected)
+  const original = wav.toString('base64')
+  const managed = {
+    root: ctx.root,
+    media: { download: t.mock.fn(async () => wav) },
+    silk: { transfer: () => assert.fail('托管网关不应预先转成 SILK') },
+  }
+  for (const source of [input, 'base64://' + original, 'data:audio/wav;base64,' + original, 'https://example.org/sample.wav'])
+    assert.equal(await recordFile(managed, source, 'notrainmeow'), 'base64://' + original)
+  assert.equal(await recordFile(ctx, input, 'external'), 'base64://' + expected)
+  assert.equal(await recordFile(ctx, 'opaque-id', 'notrainmeow'), 'opaque-id')
+  assert.equal(managed.media.download.mock.callCount(), 1)
+  await assert.rejects(recordFile(managed, 'base64://', 'notrainmeow'), /音频为空/)
   const sent = []
   const api = {
     async request(method, path, body) {

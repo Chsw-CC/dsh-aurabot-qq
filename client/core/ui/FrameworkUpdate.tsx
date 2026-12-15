@@ -26,6 +26,22 @@ const labels = {
   cancelling: '正在取消更新',
 }
 
+export function reconnectedInstall(task, active) {
+  const commit = task.commit || task.installedCommit
+  if (
+    active?.id === task.id &&
+    active.version === task.version &&
+    (!commit || active.commit === commit)
+  ) {
+    const revision = active.commit ? ' · ' + active.commit.slice(0, 8) : ''
+    return { phase: 'done', message: '已连接到新安装的后台 v' + active.version + revision + '，请刷新控制台。' }
+  }
+  return {
+    phase: 'failed',
+    message: '更新期间后台连接已切换，未能确认目标版本已加载。请完全退出 DSH（包括系统托盘）后重启，在「概览」核对版本和提交。',
+  }
+}
+
 export function useFrameworkInstall(enabled = true) {
   const [task, setTask] = useState(null)
   const [notice, setNotice] = useState('')
@@ -35,7 +51,7 @@ export function useFrameworkInstall(enabled = true) {
     if (!enabled) return
     let live = true
     void panelGet(path, {}).then((r) => {
-      if (live && !started.current && (r.task?.busy || r.task?.restart)) setTask(r.task)
+      if (live && !started.current && (r.task?.busy || r.task?.restart || r.task?.pendingReload)) setTask(r.task)
     })
     return () => {
       live = false
@@ -48,6 +64,7 @@ export function useFrameworkInstall(enabled = true) {
     let timer
     let live = true
     let lost = 0
+    let appliedAt = 0
     async function poll() {
       const data = await panelGet(path, {})
       if (!live) return
@@ -62,11 +79,20 @@ export function useFrameworkInstall(enabled = true) {
         }
         setNotice('暂时无法读取进度，正在重新连接…')
       } else if (data.task?.id !== id) {
-        setTask({ phase: 'failed', message: '更新会话已变更，请刷新控制台并核对当前版本。' })
+        setNotice('')
+        setTask((previous) => previous?.id === id ? reconnectedInstall(previous, data.active) : previous)
         return
       } else {
         if (lost || !data.task.busy) setNotice('')
         lost = 0
+        if (data.task.pendingReload) {
+          if (!appliedAt) appliedAt = Date.now()
+          if (Date.now() - appliedAt < 3000) {
+            setTask({ ...data.task, busy: true, phase: 'reload' })
+            timer = setTimeout(poll, 500)
+            return
+          }
+        }
         setTask(data.task)
         if (!data.task.busy) return
       }
