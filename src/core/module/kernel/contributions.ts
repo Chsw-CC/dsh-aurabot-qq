@@ -167,6 +167,20 @@ export function createContributions(
     return claims.get(rec)?.get(builder)
   }
 
+  function toolOwner(name: string) {
+    const full = withAuraToolPrefix(name)
+    for (const rec of live.values()) {
+      if (
+        rec.tools.some((builder) => registeredToolNames(rec, builder)?.has(full)) ||
+        rec.dshTools?.some((tool) => withAuraToolPrefix(tool.name) === full) ||
+        (rec.tools.length &&
+          Array.isArray(rec.def.toolNames) &&
+          rec.def.toolNames.some((tool) => withAuraToolPrefix(tool) === full))
+      )
+        return rec.moduleId
+    }
+  }
+
   function registeredNames() {
     const names = new Set<string>()
     for (const rec of live.values()) {
@@ -356,6 +370,7 @@ export function createContributions(
   return {
     ...createChatTools(getConfig, collect, note),
     toolCatalog,
+    toolOwner,
     registeredNames,
     registeredToolNames,
     validateTools,

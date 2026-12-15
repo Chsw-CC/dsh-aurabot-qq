@@ -25,16 +25,17 @@ export async function readAudio(url: string, media: string) {
   })
 }
 
-function audioFormat(bytes: Buffer) {
+export function audioFormat(bytes: Buffer, fallback?: string) {
   const magic = bytes.toString('latin1', 0, 16)
   if (magic.startsWith('RIFF') && magic.slice(8, 12) === 'WAVE') return 'wav'
   if (magic.startsWith('OggS')) return 'ogg'
   if (magic.startsWith('fLaC')) return 'flac'
   if (magic.startsWith('ID3') || (bytes[0] === 255 && (bytes[1] & 224) === 224)) return 'mp3'
   if (magic.slice(4, 8) === 'ftyp') return 'm4a'
-  if (bytes.readUInt32BE(0) === 0x1a45dfa3) return 'webm'
+  if (bytes.length >= 4 && bytes.readUInt32BE(0) === 0x1a45dfa3) return 'webm'
   if (magic.startsWith('#!AMR')) return 'amr'
   if (magic.includes('#!SILK_V3')) return 'silk'
+  if (fallback) return fallback
   throw Error('无法识别语音文件格式')
 }
 

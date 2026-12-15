@@ -192,7 +192,10 @@ async function answer({ preset, text, images, callTool, toolNames }) {
   if (text.includes('画一只')) {
     if (!toolNames.includes('aura-tool-draw_image'))
       await callTool('aura-tool-load_tools', { plugins: ['imagegen'] })
-    const r = await callTool('aura-tool-draw_image', { prompt: '一只蓝色小鲸鱼' })
+    const r = await callTool('aura-tool-draw_image', {
+      prompt: '一只蓝色小鲸鱼',
+      notice: '我来画一只小鲸鱼。',
+    })
     return r && r.ok ? '画好啦' : '画不了'
   }
   if (text.includes('【写空间日记】'))
@@ -420,7 +423,10 @@ test('主人私聊「在吗」：建会话（完整权限 preset）、按两个 
     tools: [...tools, { name: 'shell', description: 'host' }],
   }, async function* () {})
   const sample = (await fake.call('/usage')).json().latestContext
-  assert.equal(sample.available, tools.filter((t) => t.name.startsWith('aura-tool-')).length)
+  const visible = tools.filter((t) => t.name.startsWith('aura-tool-') && t.deferLoading !== true)
+  assert.equal(sample.available, visible.length)
+  assert.equal(sample.parts.speakers, 1)
+  assert.equal(sample.parts.system, 2)
   assert.ok(sample.registered >= sample.available && sample.available > 0)
   assert.ok(sample.toolTokens > 0 && sample.toolShare > 0 && sample.toolShare < 1)
   assert.doesNotMatch(JSON.stringify(sample), /在吗|模拟聊天|shell/)
@@ -1564,9 +1570,23 @@ test('日志里没有令牌原文', async () => {
 test('重新开始：归档会话，下一条消息开新会话', async () => {
   const before = Object.keys((await fake.call('/state')).json().sessions).length
   assert.ok(before > 0)
-  const r = (await fake.call('/sessions/reset', { platform: 'qq', botId: 'adapter-onebot' })).json()
-  assert.equal(r.ok, true)
+  const { recordUsage } = await import('../../src/core/llm/usage/usage.ts')
+  await recordUsage({ module: 'memory', usage: { inputTokens: 95 } })
+  await recordUsage({ module: 'chat', chat: 'private:1#qq/adapter-onebot', usage: { outputTokens: 31 } })
+  const read = async () => (await fake.call('/usage?range=all')).json()
+  assert.ok((await read()).current.totalTokens >= 126)
+  const r = (await fake.call('/sessions/reset', {
+    platform: 'qq', botId: 'adapter-onebot', selfId: BOT, resetUsage: true,
+  })).json()
+  assert.equal(r.ok, true, r.message)
   assert.equal(Object.keys((await fake.call('/state')).json().sessions).length, 0)
+  const after = await read()
+  assert.equal(after.current.totalTokens, 0)
+  assert.equal(after.latestContext, undefined)
+  assert.deepEqual(after.current.byModule, [])
+  assert.equal(after.current.runs, 0)
+  await recordUsage({ module: 'memory', usage: { inputTokens: 12 } })
+  assert.equal((await read()).current.totalTokens, 12)
 })
 
 test('语音发不出去时退回成发文字', async () => {

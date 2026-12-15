@@ -536,7 +536,7 @@ test('概览页与心情页共用 bot 心情数据源：概览每 bot 一行、�
   await resetBtnA.props.onClick()
   assert.equal(dialogs.length, 1, '重新开始会话应弹出确认弹窗')
   const resetCall = fetchCalls.find((c) => c.url.includes('/sessions/reset'))
-  assert.deepEqual(resetCall.body, { platform: 'qq', botId: 'bot-a', selfId: '10001' })
+  assert.deepEqual(resetCall.body, { platform: 'qq', botId: 'bot-a', selfId: '10001', resetUsage: true })
 
   const fireBtnB = findAll(rows[1], (n) => n.type === 'button' && text(n) === '让他现在来找你')[0]
   assert.equal(fireBtnB.props.disabled, true)

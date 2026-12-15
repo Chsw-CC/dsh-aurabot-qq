@@ -328,7 +328,7 @@ test('QQ 配有内部语音编码器时直接提供语音能力，无需注册�
   const bot = await spec.connect({}, runtime)
   t.after(() => spec.disconnect(bot, {}))
   assert.equal(bot.supports('voice'), true)
-  for (const voice of ['<voice url="base64://ABCD"/>', '<voice><silk url="base64://ABCD"/></voice>']) {
+  for (const voice of ['<voice url="base64://ABCD"/>', '<silk><voice>base64://ABCD</voice></silk>']) {
     requests.length = 0
     await bot.sendPrivateMessage('u', voice)
     assert.ok(requests.some((r) => r.url.endsWith('/files') && r.body.file_type === 3))

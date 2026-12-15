@@ -1,3 +1,4 @@
+import type { RecordResolver } from './voice.ts'
 import type {
   BotStatus,
   Capability,
@@ -36,7 +37,7 @@ export interface OneBotBotInit {
   id?: string
 
   speak?: VoiceResolver
-  recordFile?: VoiceResolver
+  recordFile?: RecordResolver
   log?: { warn: (...args: any[]) => void }
 }
 
@@ -70,7 +71,7 @@ export class OneBotBot extends Bot {
   private readonly key: string
   private readonly imageByPath: boolean
   private readonly speak?: VoiceResolver
-  private readonly recordFile?: VoiceResolver
+  private readonly recordFile?: RecordResolver
   private readonly log?: { warn: (...args: any[]) => void }
   private state: BotStatus = 'registered'
   private lastError = ''

@@ -1,3 +1,4 @@
+import type { RecordResolver } from '../voice.ts'
 import { MessageEncoder } from '../../../../../../src/core/message/element/encoder.ts'
 import {
   isElement,
@@ -32,7 +33,7 @@ export class OneBotMessageEncoder extends MessageEncoder {
   private readonly call: Call
   private readonly sender?: string
   private readonly speak?: VoiceResolver
-  private readonly recordFile?: VoiceResolver
+  private readonly recordFile?: RecordResolver
   private readonly log?: { warn(...args: any[]): void }
 
   constructor(
@@ -40,7 +41,7 @@ export class OneBotMessageEncoder extends MessageEncoder {
     call: Call,
     sender?: string,
     speak?: VoiceResolver,
-    recordFile?: VoiceResolver,
+    recordFile?: RecordResolver,
     log?: { warn(...args: any[]): void },
     imageByPath = true,
     signal?: AbortSignal,
@@ -57,7 +58,17 @@ export class OneBotMessageEncoder extends MessageEncoder {
     this.action = target.group_id !== undefined ? 'send_group_msg' : 'send_private_msg'
   }
 
+  private readonly cleanup: (() => Promise<void>)[] = []
+
   override async send(content: ElementSource): Promise<unknown> {
+    try {
+      return await this.sendContent(content)
+    } finally {
+      await Promise.allSettled(this.cleanup.splice(0).map((remove) => remove()))
+    }
+  }
+
+  private async sendContent(content: ElementSource): Promise<unknown> {
     if (typeof content === 'string' && !/[<&]/.test(content))
       return this.submit(content.replace(/\[CQ:face(?:,[^\[\]]*)?\]/g, ''))
     if (
@@ -91,7 +102,10 @@ export class OneBotMessageEncoder extends MessageEncoder {
     if (segment.type === 'record' && this.recordFile && typeof segment.data.file === 'string') {
       segment = {
         ...segment,
-        data: { ...segment.data, file: await this.recordFile(segment.data.file) },
+        data: {
+          ...segment.data,
+          file: await this.recordFile(segment.data.file, (remove) => this.cleanup.push(remove)),
+        },
       }
     }
     const remote = typeof segment.data.file === 'string' && /^https?:\/\//i.test(segment.data.file)

@@ -58,3 +58,36 @@ test('自测只发送到所选在线账号绑定的主人，发送前重新核�
   assert.equal((await post(work)).ok, false)
   assert.deepEqual(sent, ['private:%40alice#matrix/work'])
 })
+
+test('只有概览明确请求且归档全部成功、登录未变化时才重置用量', async () => {
+  const routes = new Map()
+  const bot = { id: 'bot', platform: 'qq', selfId: 'a' }
+  const calls = []
+  let archive = () => ({ ok: false, message: '部分失败' })
+  registerDiagnostics({
+    http: { route: (path, fn) => routes.set(path, fn), readBody: (req) => req.body },
+    getConfig: () => ({}),
+    connections: () => [bot],
+    mods: {},
+    hub: { resetSessions: () => archive() },
+    resetCounters: async (account) => {
+      calls.push(account)
+      return true
+    },
+  })
+  const body = { platform: 'qq', botId: 'bot', selfId: 'a' }
+  const reset = (resetUsage) =>
+    routes.get('/sessions/reset')({ method: 'POST', body: { ...body, resetUsage } })
+  assert.equal((await reset(true)).ok, false)
+  archive = () => ({ ok: true, message: '归档完成' })
+  assert.equal((await reset()).ok, true)
+  assert.deepEqual(calls, [])
+  assert.equal((await reset(true)).ok, true)
+  assert.deepEqual(calls, [body])
+  archive = () => {
+    bot.selfId = 'b'
+    return { ok: true }
+  }
+  assert.equal((await reset(true)).ok, false)
+  assert.equal(calls.length, 1)
+})

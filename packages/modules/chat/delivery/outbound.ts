@@ -1,5 +1,7 @@
+import { voiceUrl } from '../../../../src/core/message/element/voice-element.ts'
 import { isOwnerRoom } from '../../../../src/core/config/owners.ts'
-export const externalMedia = (s: unknown) => /^(?:https?:\/\/|base64:\/\/|data:[\w.+/-]+;base64,)/i.test(String(s))
+export const externalMedia = (s: unknown) =>
+  /^(?:https?:\/\/|base64:\/\/|data:[\w.+/-]+;base64,)/i.test(String(s))
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { basename, isAbsolute, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -382,8 +384,7 @@ export function createOutbound(deps: OutboundDeps) {
     if (!body.trim()) return false
     const fallback = () =>
       sendText(chatId, body, replyId, undefined, undefined, { literal: opts.modelReply })
-    if (botOf()?.supports('voice', roomOf(chatId)?.kind) === false)
-      return Boolean(await fallback())
+    if (botOf()?.supports('voice', roomOf(chatId)?.kind) === false) return Boolean(await fallback())
     if (!activeCapture() && typeof hooks?.beforeVoice === 'function') {
       try {
         const reviewed = await hooks.beforeVoice(chatId, body)
@@ -553,16 +554,16 @@ export function createOutbound(deps: OutboundDeps) {
       for (const node of nodes) {
         try {
           let current = node
+          const url = node.type === 'voice' ? voiceUrl(node) : node.attrs.url
           const spokenVoice =
             node.type === 'voice' &&
-            !node.attrs?.url &&
-            !node.attrs?.file &&
+            !url &&
             Boolean(
               (Array.isArray(node.children) && node.children.length) ||
-                String(node.attrs?.content ?? node.attrs?.text ?? '').trim(),
+              String(node.attrs?.content ?? node.attrs?.text ?? '').trim(),
             )
           if (spokenVoice && !allowVoice) {
-            if(node.children?.length) prepared.push(...await prepare(node.children))
+            if (node.children?.length) prepared.push(...(await prepare(node.children)))
             else prepared.push(text(String(node.attrs.content ?? node.attrs.text)))
             continue
           }
@@ -571,8 +572,8 @@ export function createOutbound(deps: OutboundDeps) {
             (node.type === 'voice' && !spokenVoice)
           ) {
             if (node.type === 'file' && !cfg.files?.enabled) throw Error('发文件没打开')
-            if (!allowLocal && !externalMedia(node.attrs.url)) throw Error('本机附件请通过授权文件工具发送')
-            const file = checkSendableFile(cfg, node.attrs.url)
+            if (!allowLocal && !externalMedia(url)) throw Error('本机附件请通过授权文件工具发送')
+            const file = checkSendableFile(cfg, url)
             const attrs = { ...node.attrs, url: await mediaSource(cfg, file) }
             if (node.type === 'file' && !attrs.name) attrs.name = fileLabel(attrs.title, file.src)
             current = { ...node, attrs }
@@ -698,7 +699,13 @@ export function createOutbound(deps: OutboundDeps) {
     }
   }
 
-  async function sendImage(chatId, src, replyId, _reserved?: undefined, opts: SendImageOptions = {}) {
+  async function sendImage(
+    chatId,
+    src,
+    replyId,
+    _reserved?: undefined,
+    opts: SendImageOptions = {},
+  ) {
     if (isDisposed()) return null
     if (botOf()?.supports('image', roomOf(chatId)?.kind) === false) {
       if (opts.strict) throw new Error('这个平台不支持在当前会话发图片')
