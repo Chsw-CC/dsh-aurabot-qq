@@ -54,6 +54,7 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
   let tools,
     during,
     answer = '<message>排练顺利吗？</message><message>明天见<br/>晚安</message>\n【目的】私人备忘'
+  const wakes = new Map()
   const reminderFns = []
   const privatePrompt = (where) =>
     reminderFns
@@ -89,7 +90,13 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
         reminderFns.push(fn)
       },
     },
-    scheduler: { every() {} },
+    scheduler: {
+      every() {},
+      at(name, at, run) {
+        wakes.set(at, run)
+        return () => wakes.delete(at)
+      },
+    },
     tool: (factory) => {
       tools = factory
     },
@@ -191,9 +198,9 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
   )
 
   const where = { target: bob, chat: { kind: 'private', userId: bob.id } }
-  const list = tools(where).find((t) => t.name === 'aura-tool-purpose_list_reminders')
+  const list = tools(where).find((t) => t.name === 'aura-tool-purpose_plan')
   const aliceEngine = purpose.select(alice)
-  assert.deepEqual(await list.execute({}), [])
+  assert.deepEqual(await list.execute({ action: 'list' }), [])
   assert.deepEqual(tools({ ...where, target: { ...bob, id: 'another' } }), [])
   assert.deepEqual(tools({ ...where, target: { ...bob, type: 'group' } }), [])
 
@@ -280,9 +287,8 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
     ])
     assert.equal(purpose.state(bob).reminders[0].id, second.id)
     const appointments = tools(where)
-    const add = appointments.find((tool) => tool.name === 'aura-tool-purpose_set_reminder')
-    const cancel = appointments.find((tool) => tool.name === 'aura-tool-purpose_close_reminder')
-    const grocery = await add.execute({ at: at.replace('12:00', '14:50'), note: '买水果' })
+    const plan = appointments.find((tool) => tool.name === 'aura-tool-purpose_plan')
+    const grocery = await plan.execute({ action: 'create', mode: 'alarm', at: at.replace('12:00', '14:50'), note: '买水果' })
     assert.equal(grocery.ok, true)
     const morning = new Date(dueAt)
     morning.setHours(9, 0, 0, 0)
@@ -291,15 +297,28 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
     assert.match(privatePrompt(where), /不确定要不要取消约定提醒时.*问是否保留/)
     assert.match(privatePrompt(where), /资格复试/)
     say(bob, '今天不要跟我讨论工作了')
-    assert.match(privatePrompt(where), /调用 purpose_close_reminder 撤销范围内相关预约/)
-    assert.equal((await cancel.execute({ id: second.id })).ok, true)
+    assert.match(privatePrompt(where), /purpose_plan.*明确取消用 cancel/)
+    assert.equal((await plan.execute({ action: 'cancel', id: second.id })).ok, true)
     assert.doesNotMatch(privatePrompt(where), /资格复试/)
     assert.match(privatePrompt(where), /买水果/)
+    const promised = await plan.execute({ action: 'create', mode: 'remind', at, note: '打卡' })
+    assert.ok(promised.ok)
+    assert.match(privatePrompt(where), /打卡/)
+    assert.equal(wakes.size, 1)
+    const stale = [...wakes.values()][0]
+    const later = at.replace('12:00', '13:00')
+    assert.ok((await plan.execute({ action: 'reschedule', id: promised.id, at: later })).ok)
+    assert.equal(wakes.size, 1)
+    assert.equal(wakes.has(new Date(later.replace(' ', 'T')).getTime()), true)
+    await stale()
+    assert.equal((await plan.execute({ action: 'complete', id: promised.id })).ok, false)
+    assert.ok((await plan.execute({ action: 'cancel', id: promised.id })).ok)
+    assert.equal(wakes.size, 0)
     Date.now = () => dueAt
     const transport = bots[0].sendPrivateMessage
     let lateCancellation
     bots[0].sendPrivateMessage = async function (...args) {
-      lateCancellation = await cancel.execute({ id: grocery.id })
+      lateCancellation = await plan.execute({ action: 'cancel', id: grocery.id })
       return transport.apply(this, args)
     }
     try {
@@ -361,7 +380,7 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
   }
   assert.equal(await generateDraft(), false)
   assert.deepEqual(timeline.read(bob, 'new-login', card.id).messages, [])
-  assert.equal((await list.execute({})).ok, false)
+  assert.equal((await list.execute({ action: 'list' })).ok, false)
   assert.equal(purpose.select(alice), aliceEngine)
   during = () => {
     cfg.owners = cfg.owners.filter((owner) => owner.platform !== 'telegram')

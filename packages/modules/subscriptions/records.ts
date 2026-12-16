@@ -388,6 +388,7 @@ export function registerRecords(
       return [
         {
           name: 'subscription_records',
+          summary: '查本会话订阅、重复项或最近播报',
           description:
             '群主或权限 4 起汇总本会话所有插件的订阅、查重或查最近播报。每页 10 项。quoted 定位引用，ref 区分同名来源。',
           required: ['messageId'],
@@ -404,6 +405,7 @@ export function registerRecords(
         },
         {
           name: 'subscription_deduplicate',
+          summary: '按明确要求清理重复订阅',
           description:
             '仅用户明确要求清理当前会话全部重复订阅时调用一次。按来源 ID 合并，保留一条，跳过冲突。只查重用 subscription_records。禁止用退订代替去重。',
           required: ['messageId'],
@@ -412,6 +414,7 @@ export function registerRecords(
         },
         {
           name: 'subscription_cancel',
+          summary: '按引用或记录编号取消单个来源',
           description:
             '仅在用户明确要求停止播报时取消本会话的一个来源。引用播报只传 messageId。无引用先查 subscription_records，有歧义先询问。',
           required: ['messageId'],

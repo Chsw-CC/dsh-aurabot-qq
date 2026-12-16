@@ -508,6 +508,7 @@ export function normalize(raw: RawConfig | null | undefined): AurabotConfig {
   ].slice(0, 100)
   for (const k of [
     'dailyConsolidate',
+    'reviewFallback',
     'chatImpression',
     'gistEnabled',
     'shortTerm',

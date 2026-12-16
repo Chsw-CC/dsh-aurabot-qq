@@ -476,6 +476,7 @@ export function createExtraction(deps: Record<string, any>) {
       autonomous &&
       isPrivateRoom(chatId) &&
       cfg.memory.shortTerm !== false &&
+      lastAt >= Date.now() - (cfg.memory.shortTermHours ?? 2) * 3600_000 &&
       canProfile(roomId(chatId))
     const old = recent && deps.shortTermOf(chatId)
     const ask = (extra = {}) =>

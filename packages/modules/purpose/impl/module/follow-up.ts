@@ -145,3 +145,42 @@ export function pendingSocialText(
   if (status === 'declined' || (origin && (status === 'answered' || status === 'asked'))) return ''
   return remaining
 }
+
+const uncertain = /[?？]|吗|了没|了嘛|了么|如果|假如|要是|没|未完成|不确定|等会|准备|打算|别忘|记得提醒|昨天|明天|他说|她说|别人|同事|朋友|群友|[“「]|(?:他|她)已/
+const completed = /打完卡了?|卡打完了?|打过卡了?|打卡(?:了|成功|完毕)|已(?:经)?打卡|签到了|已签到|已(?:经)?.{0,8}(?:完成|搞定|做完)|(?:搞定|完成|做完)了/
+const cancelled = /(?:不用|不必|别|取消|停止)(?:再)?(?:提醒|监督|催)|(?:提醒|监督).{0,5}取消/
+function subjects(text: string) {
+  return tokenSet(text
+    .replace(/(?:提醒|记得|监督|已经|主人|明早|明天|今天|早上|上午|下午|晚上|一下|千万|不要|别忘|完成|按时)/g, ' ')
+    .replace(/打完卡|打了卡|打过卡|卡打完/g, '打卡'))
+}
+
+export function commitmentStatus(lines: SocialLine[], note: string, start: number, now: number, evidence = '') {
+  const target = subjects(note)
+  let reminderAt = 0
+  let count = 0
+  const matches = (text: string) => [...subjects(text)].some(word => !common.has(word) && target.has(word))
+  const history = lines.filter(line => line.at && line.at >= start && line.at <= now)
+  for (const [index, line] of history.entries()) {
+    if (!line.at) continue
+    const text = line.text.trim()
+    const relevant = matches(text)
+    if (line.role === 'user') {
+      if (uncertain.test(text)) continue
+      if (relevant && cancelled.test(text)) return { done: '主人取消', count, reminderAt }
+      if (text.split(/[，,。！!；]/).some(part => matches(part) && completed.test(part)))
+        return { done: '主人已确认完成', count, reminderAt }
+      const reply = history[index - 1]
+      if (evidence && text === evidence && (relevant || (reply?.role === 'assistant' &&
+          matches(reply.text) && /^(?:我)?(?:已经|已)?(?:好了|弄完|办妥|搞定|完成|做完|成功)了?[啦哦嗯!。！]?$/.test(text))) &&
+          (completed.test(text) || /好了|弄完|办妥|搞定|已.{1,10}了|完毕|成功/.test(text)))
+        return { done: '主人已确认完成', count, reminderAt }
+    } else if (line.role === 'assistant' && relevant &&
+        /记得|别忘|快去|该去|该.{0,5}了|赶紧|提醒你|不要忘记|现在去|打卡了吗|打卡了没/.test(text) &&
+        !/待会|到时|稍后|我会|明天|再提醒|晚点|我记得|你说/.test(text)) {
+      count++
+      reminderAt = Math.max(reminderAt, line.at)
+    }
+  }
+  return { done: '', count, reminderAt }
+}

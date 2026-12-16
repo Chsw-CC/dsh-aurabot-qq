@@ -261,6 +261,7 @@ export function apply(ctx: PluginContext) {
     return [
       defineTool({
         name: 'wish_propose',
+        summary: '起草新功能脚本，等待主人审批',
         description:
           '仅主人可用（支持群聊与私聊）：将主人要求的新功能写成 data/modules/<script_id>.js 单文件 ESM 脚本草案并加入「模块心愿单」待审核（不会直接写入磁盘）。提交后必须先向主人介绍功能、触发方式与文件名，等待主人明确同意。',
         properties: {
@@ -300,6 +301,7 @@ export function apply(ctx: PluginContext) {
       }),
       defineTool({
         name: 'wish_list',
+        summary: '查询功能草案和审批历史',
         description: '仅主人可用（支持群聊与私聊）：查看模块心愿单中的草案与历史记录。',
         properties: {
           status: {
@@ -320,6 +322,7 @@ export function apply(ctx: PluginContext) {
       }),
       defineTool({
         name: 'wish_update',
+        summary: '按反馈修改功能草案',
         description:
           '仅主人可用（支持群聊与私聊）：按主人意见或报错信息修改心愿单草案的代码、标题或说明（不会直接写入磁盘）。',
         properties: {
@@ -355,6 +358,7 @@ export function apply(ctx: PluginContext) {
       }),
       defineTool({
         name: 'wish_approve',
+        summary: '主人明确同意后安装草案',
         description:
           '仅主人可用（支持群聊与私聊）：将已获主人明确同意的心愿草案正式写入 data/modules/<id>.js 并热加载。严禁在刚提出草案的同一轮调用，必须等主人在后续回复中明确表示同意后才能调用！',
         properties: {
@@ -402,6 +406,7 @@ export function apply(ctx: PluginContext) {
       }),
       defineTool({
         name: 'wish_reject',
+        summary: '按主人要求取消草案',
         description:
           '仅主人可用（支持群聊与私聊）：当主人拒绝或取消某个模块心愿时，将其标记为已拒绝。',
         properties: {

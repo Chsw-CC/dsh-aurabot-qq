@@ -1533,6 +1533,7 @@ export function createMemoryStore({
     contextFor,
     consolidate,
     organizeMemory: consolidation.organizeMemory,
+    catchUp: consolidation.catchUp,
     tick,
     topicScore,
     compressDetails,

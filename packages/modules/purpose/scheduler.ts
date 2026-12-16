@@ -33,6 +33,9 @@ export function createPurposeScheduler(ctx: PluginContext, deps: Dependencies) {
       addReminder: scope(engine.addReminder),
       intentions: scope(engine.intentions),
       addIntention: scope(engine.addIntention),
+      checkPlans: scope(engine.checkPlans),
+      reschedule: scope(engine.reschedule),
+      completeIntention: scope(engine.completeIntention),
       closeIntention: scope(engine.closeIntention),
       closeReminder: scope(engine.closeReminder),
       drivesRule: scope(engine.drivesRule),
@@ -52,7 +55,31 @@ export function createPurposeScheduler(ctx: PluginContext, deps: Dependencies) {
   let policySource: unknown
   let working = false,
     cursor = 0
+  const wakes = new Map<string, { at: number; cancel: () => void }>()
+  function disarm(key: string) {
+    wakes.get(key)?.cancel()
+    wakes.delete(key)
+  }
+  function arm(key: string) {
+    const entry = engines.get(key)
+    if (!entry || entry.friend || !ctx.scheduler?.at || !ctx.scope.isActive) return
+    const next = Math.min(...entry.engine.intentions().map(row => row.nextAt))
+    if (wakes.get(key)?.at === next) return
+    disarm(key)
+    if (!Number.isFinite(next) || next <= Date.now()) return
+    const cancel = ctx.scheduler.at('复查私聊计划', next, async () => {
+      if (engines.get(key) !== entry || wakes.get(key)?.cancel !== cancel) return
+      wakes.delete(key)
+      try {
+        await entry.engine.checkPlans()
+      } finally {
+        if (engines.get(key) === entry) arm(key)
+      }
+    })
+    wakes.set(key, { at: next, cancel })
+  }
   ctx.on('dispose', () => {
+    for (const key of wakes.keys()) disarm(key)
     engines.clear()
   })
 
@@ -61,7 +88,10 @@ export function createPurposeScheduler(ctx: PluginContext, deps: Dependencies) {
     const owners = scheduledTargets(ctx)
     const masterKeys = new Set(ownerTargets(ctx).map(targetKey))
     const keys = new Set(owners.map(targetKey))
-    for (const key of engines.keys()) if (!keys.has(key)) engines.delete(key)
+    for (const key of engines.keys()) if (!keys.has(key)) {
+      disarm(key)
+      engines.delete(key)
+    }
     return owners.map((target) => {
       const bot = ctx.bots.get(target.botId, target.platform)
       const key = targetKey(target)
@@ -91,7 +121,9 @@ export function createPurposeScheduler(ctx: PluginContext, deps: Dependencies) {
         )
         engine.setEnginePolicySource(policySource)
         entry = { self: bot.selfId, friend: !masterKeys.has(key), engineBot: bot, engine, persona }
+        disarm(key)
         engines.set(key, entry)
+        arm(key)
       }
       return { target, engine: entry.engine }
     })
@@ -136,7 +168,9 @@ export function createPurposeScheduler(ctx: PluginContext, deps: Dependencies) {
       )
       for (let n = 0; n < all.length && ctx.scope.isActive; n++) {
         const i = (cursor + n) % all.length
-        if (await all[i].engine.tick()) {
+        const handled = await all[i].engine.tick()
+        arm(targetKey(all[i].target))
+        if (handled) {
           cursor = i + 1
           return true
         }
@@ -170,6 +204,7 @@ export function createPurposeScheduler(ctx: PluginContext, deps: Dependencies) {
   }
   return {
     select,
+    refreshPlan: (target: Target) => arm(targetKey(target)),
     tick,
     tickAppointments,
     fire,
@@ -201,7 +236,9 @@ export function createPurposeScheduler(ctx: PluginContext, deps: Dependencies) {
       return accountSettings(ctx.root.config, { ...target, selfId })
     },
     closeIntention(id: string, target: Target) {
-      return select(target)?.closeIntention(id) ?? { ok: false, message: '该主人私聊连接已失效' }
+      const result = select(target)?.closeIntention(id)
+      arm(targetKey(target))
+      return result ?? { ok: false, message: '该主人私聊连接已失效' }
     },
     closeReminder(id: string, target: Target) {
       return select(target)?.closeReminder(id) ?? { ok: false, message: '该主人私聊连接已失效' }

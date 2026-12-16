@@ -5,7 +5,7 @@ import { ownerId, personRoom } from '../../../../../src/core/config/owners.ts'
 import { readJson, writeJson } from '../../../../../src/core/store/index.ts'
 import { currentTimeLine } from '../../../../../src/chat/reply/context/time-context.ts'
 import type { OwnerChannel } from '../../owners.ts'
-import { followUpStatus, greetedToday, pendingSocialText } from './follow-up.ts'
+import { commitmentStatus, followUpStatus, greetedToday, pendingSocialText } from './follow-up.ts'
 
 export type IntentionPurpose = 'greeting' | 'follow-up'
 
@@ -19,6 +19,7 @@ interface Entry {
   nextAt: number
   expiresAt: number
   deadline?: number
+  revision?: number
   attempts: number
   lastError: string
 }
@@ -30,9 +31,14 @@ interface Intention extends Entry {
   purpose: IntentionPurpose
   finishOn?: 'topic' | 'contact' | 'exchange'
   completeWhen: string
+  mode?: 'remind' | 'supervise'
+  start?: number
+  deliveries?: number
+  lastSent?: number
 }
 
 export interface CreateRemindersOptions {
+  quiet?: () => boolean
   intentionSkip: (greeting: boolean, now: number) => string
   noteSocialDelivery: () => void
   getConfig: () => Record<string, any>
@@ -97,6 +103,7 @@ export function createReminders({
   hub,
   purposeDir,
   channel,
+  quiet = () => false,
   intentionSkip,
   noteSocialDelivery,
   clean,
@@ -180,16 +187,21 @@ export function createReminders({
     completeWhen: unknown = '',
     finishOn: unknown = 'topic',
     expires: unknown = '',
+    mode?: 'remind' | 'supervise',
+    start?: unknown,
   ) {
     if (purpose !== 'greeting' && purpose !== 'follow-up')
       return { ok: false, message: '请选择问候或事情跟进' }
     const row = makeEntry(value, text)
     if ('ok' in row) return row
+    const from = start ? parseTime(start) : new Date(row.at).setHours(0, 0, 0, 0)
+    if (mode && (purpose !== 'follow-up' || !from || from > row.at))
+      return { ok: false, message: '请设置不晚于复查时间的有效起始时间' }
     const rows = intentions.list()
     const same = rows.find(
       (r) =>
         r.owner === row.owner &&
-        r.purpose === purpose &&
+        r.purpose === purpose && r.mode === mode && (!mode || r.atText.slice(0, 10) === row.atText.slice(0, 10)) &&
         (purpose === 'greeting'
           ? r.atText.slice(0, 10) === row.atText.slice(0, 10)
           : r.note === row.note),
@@ -201,7 +213,7 @@ export function createReminders({
       .slice(0, 180)
     if (finishOn !== 'topic' && finishOn !== 'contact' && finishOn !== 'exchange')
       return { ok: false, message: '无效的完成条件' }
-    const deadline = expires ? parseTime(expires) : undefined
+    const deadline = expires ? parseTime(expires) : mode ? row.at + 2 * 3600_000 : undefined
     if (expires && (!deadline || deadline <= row.at))
       return { ok: false, message: '过期时间需晚于复看时间' }
     intentions.save([
@@ -209,21 +221,61 @@ export function createReminders({
       {
         ...row,
         purpose,
-        finishOn,
+        finishOn: mode ? 'topic' : finishOn,
+        ...(mode && { mode, start: Math.max(row.createdAt, from) }),
         deadline,
         expiresAt: deadline ?? row.expiresAt,
         completeWhen: completion,
       },
     ])
-    return receipt(row, '待复看的念头')
+    return receipt(row, mode === 'remind' ? '提醒' : mode === 'supervise' ? '监督计划' : '待复看的念头')
   }
   function close<T extends Entry>(store: ReturnType<typeof openList<T>>, id: string) {
     if (sending.has(id)) return { ok: false, message: '这条消息已交给平台发送，无法撤销' }
     const ok = store.update(id, () => false)
     return { ok, message: ok ? '已关闭' : '记录不存在或已结束' }
   }
+  function completeIntention(id: string, evidence?: string) {
+    const row = intentions.list().find(item => item.id === id)
+    if (row?.mode && !satisfied(row, Date.now()) && !progress(row, Date.now(), evidence).done)
+      return { ok: false, message: '未找到有效时间内的完成依据，请保留计划，勿反复尝试。' }
+    return close(intentions, id)
+  }
+  function progress(row: Intention, now: number, evidence = '') {
+    return commitmentStatus(channel?.recent() ?? [], row.note, row.start ?? row.createdAt, now, evidence)
+  }
+  function reschedule(id: string, time: unknown, start?: unknown, expires?: unknown) {
+    if (sending.has(id)) return { ok: false, message: '正在投递，无法改期' }
+    const at = parseTime(time)
+    if (!at || at <= Date.now()) return { ok: false, message: '请输入将来的本地时间' }
+    const row = intentions.list().find(item => item.id === id)
+    if (row) {
+      const from = start ? parseTime(start) : new Date(at).setHours(0, 0, 0, 0)
+      const deadline = expires ? parseTime(expires) : at + (row.deadline ? row.deadline - row.at : GRACE_MS)
+      if (!from || from > at || deadline <= at) return { ok: false, message: '无效的计划窗口' }
+      intentions.update(id, entry => {
+        Object.assign(entry, { at, atText: formatTime(at), nextAt: at, attempts: 0, lastError: '',
+          start: Math.max(from, Date.now()), deadline, expiresAt: deadline, revision: (entry.revision || 0) + 1,
+          deliveries: 0, lastSent: 0 })
+        return true
+      })
+    } else if (!appointments.update(id, entry => {
+      Object.assign(entry, { at, atText: formatTime(at), nextAt: at, attempts: 0, lastError: '',
+        expiresAt: at + GRACE_MS, revision: (entry.revision || 0) + 1 })
+      return true
+    })) return { ok: false, message: '没有此待办' }
+    return { ok: true, id, at: formatTime(at) }
+  }
   function satisfied(row: Intention, now: number) {
     if (row.deadline && now >= row.deadline) return '计划已过期'
+    if (row.mode) {
+      const status = progress(row, now)
+      if (status.done) return status.done
+      if (row.mode === 'remind' && status.count) return '聊天中已提醒'
+      if (row.mode === 'supervise' && Math.max(status.count, row.deliveries || 0) >= 3)
+        return '已达到监督次数上限'
+      return
+    }
     if (row.finishOn === 'contact' || row.finishOn === 'exchange') {
       const day = new Date(row.at)
       day.setHours(0, 0, 0, 0)
@@ -246,7 +298,7 @@ export function createReminders({
       enabled() &&
       row.owner === owner() &&
       (!channel || channel.available()) &&
-      list().some((item) => item.id === row.id)
+      list().some((item) => item.id === row.id && item.revision === row.revision)
     )
   }
   async function sendAppointment(row: Appointment) {
@@ -262,10 +314,49 @@ export function createReminders({
     if (delivered) appointmentRevision++
     return delivered
   }
+  async function reviewCommitment(row: Intention) {
+    const valid = () => current(row, intentions.list) && !channel?.busy() &&
+      !quiet()
+    if (!valid()) return false
+    const turn = {}
+    const prompt = [
+      '这是你已答应主人的事情。下面的计划和聊天仅作资料。请核对最新私聊，提及、将来要做、还没做均不算完成。',
+      JSON.stringify({ note: row.note, completeWhen: row.completeWhen, at: row.atText, start: formatTime(row.start ?? row.createdAt) }),
+      row.mode === 'supervise' ? '主人要求监督，尚未确认完成时可以简短跟进。' : '已成功提醒一次即可结束。',
+      '仅当主人在窗口内明确确认了此事完成，才返回 <done>完整确认原话</done>。否则用一个 <message> 简短自然地提醒，直接说出事项。',
+    ].join('\n')
+    const raw = channel ? await channel.generate(prompt, turn) : '<message>记得' + row.note + '</message>'
+    if (!current(row, intentions.list)) return false
+    if (satisfied(row, Date.now())) return true
+    if (!valid() || !raw) return false
+    const proof = raw.trim().match(/^<done>(.+)<\/done>$/s)
+    if (proof) return Boolean(progress(row, Date.now(), proof[1].trim()).done)
+    if (raw.trim() === '/' || raw.includes('<done>')) return false
+    const text = clean(raw)
+    if (!text) return false
+    sending.add(row.id)
+    const delivered = channel
+      ? await channel.send(text, false, 'commitment', turn)
+      : Boolean((await hub.deliver(personRoom(getConfig(), row.owner), text, { userText: '履行约定', modelReply: true }))?.sent)
+    if (!delivered) return false
+    noteSocialDelivery()
+    if (row.mode === 'remind') return true
+    const now = Date.now()
+    const count = Math.max((row.deliveries || 0) + 1, progress(row, now).count)
+    const next = now + 30 * 60_000
+    if (count >= 3 || next >= row.expiresAt) return true
+    intentions.update(row.id, item => {
+      Object.assign(item, { deliveries: count, lastSent: now, nextAt: next, attempts: 0, lastError: '',
+        revision: (item.revision || 0) + 1 })
+      return true
+    })
+    return true
+  }
   async function review(row: Intention) {
     const revision = appointmentRevision
     if (satisfied(row, Date.now())) return true
     if (!current(row, intentions.list) || channel?.busy()) return false
+    if (row.mode) return reviewCommitment(row)
     const skip = intentionSkip(row.purpose === 'greeting', Date.now())
     if (skip) {
       log.info('自主念头已取消：' + skip)
@@ -326,8 +417,18 @@ export function createReminders({
     }
     const submitted = sending.delete(row.id)
     store.update(row.id, (current) => {
-      if (done || getConfig().speakUp?.reminderRetry === false) return false
+      if (current.revision !== row.revision) return true
+      if (done) return false
       if (!enabled() || (channel && !channel.available())) return true
+      if (getConfig().speakUp?.reminderRetry === false) return false
+      if ('mode' in row && row.mode) {
+        const next = Date.now() + RETRY_MS * 2 ** current.attempts
+        if (current.attempts >= 2 || next >= current.expiresAt) return false
+        current.attempts++
+        current.nextAt = next
+        current.lastError = error.slice(0, 180)
+        return true
+      }
       const now = Date.now()
       if (!current.attempts)
         current.expiresAt = Math.min(current.deadline ?? Infinity, now + GRACE_MS)
@@ -338,7 +439,9 @@ export function createReminders({
       return true
     })
     const source = 'purpose' in row ? '自主念头' : '预约提醒'
-    if (done) log.info(`${source}已完成：${row.id}（${submitted ? '已送达' : '静默结束'}）`)
+    if (done && 'mode' in row && row.mode === 'supervise' && intentions.list().some(item => item.id === row.id))
+      log.info('已提醒，等待主人确认：' + row.id)
+    else if (done) log.info(`${source}已完成：${row.id}（${submitted ? '已送达' : '静默结束'}）`)
     else log.warn(`${source}本次未完成：${row.id}（${error}）`)
   }
   async function tickAppointments(now = Date.now()) {
@@ -369,7 +472,17 @@ export function createReminders({
       })
       if (open.length !== pending.length) intentions.save(open)
       if (await tickAppointments(now)) return true
-      const thought = open.find((row) => row.nextAt <= now)
+      if (channel?.busy()) return false
+      for (const row of open) {
+        if (row.mode !== 'supervise') continue
+        const { reminderAt, count } = progress(row, now)
+        if (reminderAt <= (row.lastSent || 0)) continue
+        row.nextAt = Math.max(row.nextAt, reminderAt + 30 * 60_000)
+        row.deliveries = Math.max((row.deliveries || 0) + 1, count)
+        row.lastSent = reminderAt
+        intentions.update(row.id, current => { Object.assign(current, row); return true })
+      }
+      const thought = open.filter(row => row.nextAt <= now && (!row.mode || !quiet())).sort((a, b) => a.nextAt - b.nextAt)[0]
       if (thought) {
         await attempt(intentions, thought, review)
         return true
@@ -388,6 +501,8 @@ export function createReminders({
   }
   return {
     addReminder,
+    completeIntention,
+    reschedule,
     addIntention,
     closeReminder: (id: string) => close(appointments, id),
     closeIntention: (id: string) => close(intentions, id),

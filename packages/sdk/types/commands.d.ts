@@ -74,6 +74,7 @@ export interface ToolContext {
 
 export interface ToolSpec {
 
+  summary?: string
   always?: boolean
   outputSchema?: Record<string, unknown>
   name: string

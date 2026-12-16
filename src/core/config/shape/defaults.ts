@@ -397,6 +397,7 @@ export const DEFAULTS = {
       '那时候',
     ],
     dailyConsolidate: true,
+    reviewFallback: true,
     keepChatlogDays: 7,
     keepChatlogSet: false,
     mergeGroups: false,

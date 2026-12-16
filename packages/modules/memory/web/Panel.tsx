@@ -244,6 +244,12 @@ function MemoryPage({ st, draft, setDraft, toast }) {
             {f.sw('memory.dailyConsolidate')}
           </Row>
           <Row
+            label="低频补漏"
+            hint="开启自主整理后，每 15 分钟检查一次。最近一天同一会话积累至少 50 条未整理的有效发言，且距离上次整理或尝试已满 6 小时，才补一批。共用每日预算。"
+          >
+            {f.sw('memory.reviewFallback')}
+          </Row>
+          <Row
             label="手动整理"
             hint="按批处理各会话尚未整理的流水，并回顾相处经验、更新人物档案和压缩旧记忆。可能调用模型多次。"
           >

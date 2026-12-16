@@ -377,6 +377,7 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
     const baseTools: ToolDefinition[] = [
       defineTool({
         name: 'browser_open',
+        summary: '打开网页并查看正文和可操作元素',
         description: '打开网址，返回标题、正文摘要及可交互元素 ref 列表。',
         properties: {
           url: str('http/https 网址'),
@@ -410,6 +411,7 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
       }),
       defineTool({
         name: 'browser_screenshot',
+        summary: '截取当前网页图片',
         description: '截取当前浏览器页面画面并返回图片。',
         properties: {
           fullPage: bool('是否截整页（默认 false）'),
@@ -462,6 +464,7 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
       }),
       defineTool({
         name: 'browser_click',
+        summary: '点击网页元素',
         description: '点击页面元素（优先 ref，也支持 selector）并返回快照。',
         properties: {
           ref: int('元素 ref 编号'),
@@ -493,6 +496,7 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
       }),
       defineTool({
         name: 'browser_type',
+        summary: '在网页输入文字或回车',
         description: '在输入框输入文本并可选回车提交，返回快照。',
         properties: {
           ref: int('输入框 ref 编号'),
@@ -532,6 +536,7 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
       }),
       defineTool({
         name: 'browser_scroll',
+        summary: '滚动网页',
         description: '滚动页面并返回新区域快照。',
         properties: {
           direction: {
@@ -571,6 +576,7 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
       }),
       defineTool({
         name: 'browser_wait',
+        summary: '等待网页加载或元素出现',
         description: '等待毫秒数或选择器出现并返回快照。',
         properties: {
           ms: int('毫秒数（500~10000，默认 1500）'),
@@ -596,6 +602,7 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
       }),
       defineTool({
         name: 'browser_back',
+        summary: '返回上一页',
         description: '页面后退并返回上一页快照。',
         execute: async () => {
           const entry = sessions.get(key)
@@ -617,6 +624,7 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
       }),
       defineTool({
         name: 'browser_close',
+        summary: '关闭浏览器页面',
         description: '关闭当前浏览器页面释放资源。',
         execute: async () => {
           await closeSession(key)
@@ -629,6 +637,7 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
       baseTools.push(
         defineTool({
           name: 'browser_search_bing',
+          summary: '用必应搜索网页',
           always: true,
           description: '用必应（cn.bing.com）搜索并返回结果与页面快照。',
           properties: { query: str('搜索关键词') },
@@ -638,6 +647,7 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
         }),
         defineTool({
           name: 'browser_search_google',
+          summary: '用谷歌搜索网页',
           always: true,
           description: '用谷歌（google.com）搜索并返回结果与页面快照。',
           properties: { query: str('搜索关键词') },
@@ -647,6 +657,7 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
         }),
         defineTool({
           name: 'browser_search_moegirl',
+          summary: '搜索萌娘百科',
           always: true,
           description: '在萌娘百科（zh.moegirl.org.cn）搜索或阅读词条。',
           properties: { query: str('二次元/ACG/热梗关键词') },
