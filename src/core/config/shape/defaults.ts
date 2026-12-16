@@ -397,7 +397,6 @@ export const DEFAULTS = {
       '那时候',
     ],
     dailyConsolidate: true,
-    consolidateTimes: ['04:00', '16:00'],
     keepChatlogDays: 7,
     keepChatlogSet: false,
     mergeGroups: false,
@@ -416,7 +415,6 @@ export const DEFAULTS = {
     followUp: true,
     shortTerm: true,
     shortTermHours: 2,
-    shortTermIdleMinutes: 3,
     shortTermChars: 150,
     recallHintMaxChars: 900,
     gistEnabled: true,
@@ -424,8 +422,6 @@ export const DEFAULTS = {
     impressionDays: 365,
     gistDailyBatches: 6,
     tierDays: { ...DEFAULT_TIER_DAYS },
-    extractIdleMinutes: 30,
-    extractMinLines: 20,
     extractDailyBatches: 24,
     capacity: { auto: 2000, event: 600, diary: 400 },
     eventExpireDays: 90,
@@ -559,6 +555,10 @@ type MemoryConfig = Replace<
     crossContext?: boolean
 
     consolidateAt?: string
+    consolidateTimes?: string[]
+    shortTermIdleMinutes?: number
+    extractIdleMinutes?: number
+    extractMinLines?: number
     vector: Replace<typeof DEFAULTS.memory.vector, { mode?: string; modeExplicit?: boolean }>
   }
 >

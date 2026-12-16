@@ -28,8 +28,6 @@ function setup(t, patch = {}) {
     model: { provider: 'p', model: 'm' },
     memory: {
       dailyConsolidate: true,
-      extractIdleMinutes: 1,
-      extractMinLines: 2,
       extractDailyBatches: 24,
       gistEnabled: false,
       shortTerm: false,
@@ -38,7 +36,6 @@ function setup(t, patch = {}) {
     ...patch,
   })
 
-  cfg.memory.consolidateTimes = []
   const hub = {
     chatLogDays: () => [...logs.keys()].sort(),
     chatLogOf: (d) => logs.get(d) || [],
@@ -73,39 +70,45 @@ const extractCalls = (s) => s.calls.filter((x) => x.system.includes('整理长�
 const lines = (chatId, uid, prefix, n, start) =>
   Array.from({ length: n }, (_, i) => row(chatId, uid, `${prefix}-${i}-结束`, start + i))
 
-test('#31 空闲提炼：大群在前积压时，私聊仍然先轮到，且一轮不会把 12 批全给群', async (t) => {
+test('自主整理仅处理当前群最新一批，不追赶积压或处理其他私聊', async (t) => {
   const s = setup(t)
   const start = Date.now() - 3 * 3600_000
-
-  const group = lines('group:999#qq/adapter-onebot', '888', '大群消息', 2000, start)
+  const room = 'group:999#qq/adapter-onebot'
+  const group = lines(room, '888', '大群消息', 2000, start)
   const priv = lines(`private:${A}#qq/adapter-onebot`, A, '私聊消息', 40, start + 1)
   s.logs.set(dayKey(), [...group, ...priv])
-  await s.make().tick()
-  const calls = extractCalls(s)
-  assert.equal(calls.length, 12, '一次 tick 仍只跑 EXTRACT_LIMIT=12 批')
-  assert.match(calls[0].text, /私聊消息-0-结束/, '私聊必须先于积压的大群')
-  assert.equal(
-    calls.filter((c) => c.text.includes('私聊消息')).length,
-    1,
-    '私聊只有一批，先轮到后不再占',
-  )
-  assert.equal(calls.filter((c) => c.text.includes('大群消息')).length, 11, '剩下的预算才给大群')
+  const mem = s.make()
+  await mem.tick()
+  assert.equal(s.calls.length, 0)
+  await mem.organizeMemory(room)
+  await s.make().organizeMemory(room)
+  assert.equal(s.calls.length, 1)
+  assert.match(s.calls[0].text, /大群消息-1999-结束/)
+  assert.doesNotMatch(s.calls[0].text, /私聊消息|大群消息-1919-结束/)
+  assert.equal(s.calls[0].text.match(/大群消息/g).length, 80)
 })
 
-test('#31 空闲提炼：积压更少的小群先于千人大群', async (t) => {
+test('当前会话的查询、停用、调试及无有效新发言都不触发整理', async (t) => {
   const s = setup(t)
-  const start = Date.now() - 3 * 3600_000
-  const big = lines('group:999#qq/adapter-onebot', '888', '大群消息', 2000, start)
-  const small = lines('group:2#qq/adapter-onebot', '777', '小群消息', 40, start + 1)
-  s.logs.set(dayKey(), [...big, ...small])
-  await s.make().tick()
-  const calls = extractCalls(s)
-  assert.equal(calls.length, 12)
-  assert.match(calls[0].text, /小群消息-0-结束/, '小群优先于大群')
-  assert.equal(calls.filter((c) => c.text.includes('小群消息')).length, 1)
+  const room = 'group:999#qq/adapter-onebot'
+  const rows = lines(room, '888', '新话题', 4, Date.now() - 10000)
+  s.logs.set(dayKey(), rows)
+  const mem = s.make()
+  mem.lookupChat({ kind: 'group', chatId: room }, '')
+  s.cfg.memory.dailyConsolidate = false
+  assert.equal((await mem.organizeMemory(room)).ok, false)
+  s.cfg.memory.dailyConsolidate = true
+  s.cfg.debug = true
+  assert.equal((await mem.organizeMemory(room)).ok, false)
+  s.cfg.debug = false
+  for (const line of rows) line.forgottenAt = Date.now()
+  rows.push(row(room, BOT, '自己的发言', Date.now()))
+  await mem.organizeMemory(room)
+  assert.equal(s.calls.length, 0)
+  assert.equal(s.state().extractBatches, undefined)
 })
 
-test('#31 定时整理：同一窗口内私聊先于群聊，群流水不会占满首轮', async (t) => {
+test('#31 手动整理：同一窗口内私聊先于群聊，群流水不会占满首轮', async (t) => {
   const s = setup(t)
   const start = Date.now() - 3 * 3600_000
   const group = lines('group:999#qq/adapter-onebot', '888', '大群消息', 40, start)
@@ -123,8 +126,6 @@ test('#31 总预算仍由 extractDailyBatches 控制，旧配置默认值不变'
     memory: {
       dailyConsolidate: true,
       consolidateTimes: [],
-      extractIdleMinutes: 1,
-      extractMinLines: 2,
       extractDailyBatches: 3,
       gistEnabled: false,
       shortTerm: false,
@@ -132,11 +133,11 @@ test('#31 总预算仍由 extractDailyBatches 控制，旧配置默认值不变'
     },
   })
   const start = Date.now() - 3 * 3600_000
-  const group = lines('group:999#qq/adapter-onebot', '888', '大群消息', 2000, start)
+  const group = lines('group:999#qq/adapter-onebot', '888', '大群消息', 190, start)
   const priv = lines(`private:${A}#qq/adapter-onebot`, A, '私聊消息', 40, start + 1)
   s.logs.set(dayKey(), [...group, ...priv])
   const mem = s.make()
-  await mem.tick()
+  await mem.consolidate({ includeToday: true })
   assert.equal(extractCalls(s).length, 3)
   assert.match(extractCalls(s)[0].text, /私聊消息/)
   assert.equal(s.state().extractBatches.count, 3)

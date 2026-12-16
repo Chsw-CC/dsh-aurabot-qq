@@ -128,12 +128,6 @@ function MemoryPage({ st, draft, setDraft, toast }) {
   }
   const [styles, setStyles] = useState({})
   const loadIns = () => get('/insights').then((r) => setStyles(r.styles || {}))
-  const times = draft.memory.consolidateTimes || []
-  const setTime = (i, v) => {
-    const t = times.slice()
-    t[i] = v
-    setDraft(setPath(draft, 'memory.consolidateTimes', t))
-  }
   const memOn = modOn(st, 'memory')
   useEffect(() => {
     if (memOn) {
@@ -151,7 +145,7 @@ function MemoryPage({ st, draft, setDraft, toast }) {
   const chatlogRow = (
     <Row
       label="聊天流水留多久"
-      hint="默认留 7 天，刚说过的话靠它想起来；0 = 整理完就删；-1 = 永久保留；其他数字 = 留这么多天。留得越久，本机存的聊天原文越多"
+      hint="默认保留 7 天。设为 0 时，手动整理完往日流水就清理，设为 -1 时永久保留。开启压缩后，过期流水会保留到手动整理成功。"
     >
       {f.num('memory.keepChatlogDays', { min: -1, max: 3650 })}
     </Row>
@@ -218,7 +212,7 @@ function MemoryPage({ st, draft, setDraft, toast }) {
       <Card
         title="记忆开关与整理"
         right={f.sw('memory.enabled')}
-        desc="长期记忆：ta聊天时自己记的、每天从聊天里整理出来的、写过的空间日记、你手动加的。每一轮回复前，ta会按对方正在说的话翻出最相关的几条。"
+        desc="长期记忆来自聊天中的主动记录、印象整理、空间日记和手动添加的内容。回复前会按当前话题查找相关记忆。"
       >
         <p className="ab-muted ab-small" style={{ marginTop: 0 }}>
           记忆和会话记录跟随机器人账号。切换或删除人格后，原来的聊天仍能继续。
@@ -231,7 +225,7 @@ function MemoryPage({ st, draft, setDraft, toast }) {
           <div className="ab-card ab-stat">
             <div className="n">{stats ? stats.auto : '–'}</div>
             <div className="l">
-              {'条来自每日整理' +
+              {'条来自聊天整理' +
                 (stats && stats.outdated ? '（另有 ' + stats.outdated + ' 条已过时）' : '')}
             </div>
           </div>
@@ -244,27 +238,15 @@ function MemoryPage({ st, draft, setDraft, toast }) {
         </div>
         <div className="ab-preference-rows">
           <Row
-            label="每天自动整理两次"
-            hint="把临时记忆（聊天流水）提炼成长期记忆、相处经验和说话方式；第二次只处理新聊天，过了一天的流水整理完清空；各会话自己的上下文不受影响"
+            label="允许模型自主整理记忆"
+            hint="模型形成或修正人物、群聊印象时，可同时提炼当前会话的长期记忆。每次最多处理最近 80 条新发言，消耗一个整理批次。"
           >
             {f.sw('memory.dailyConsolidate')}
           </Row>
-          <Row label="每日整理时间">
-            <div className="ab-time-pair">
-              <input
-                className="ab-input sm"
-                type="time"
-                value={times[0] || '04:00'}
-                onChange={(e) => setTime(0, e.target.value)}
-              />
-              <span className="ab-muted">和</span>
-              <input
-                className="ab-input sm"
-                type="time"
-                value={times[1] || '16:00'}
-                onChange={(e) => setTime(1, e.target.value)}
-              />
-            </div>
+          <Row
+            label="手动整理"
+            hint="按批处理各会话尚未整理的流水，并回顾相处经验、更新人物档案和压缩旧记忆。可能调用模型多次。"
+          >
             <Btn
               small
               onClick={async () => {
@@ -396,15 +378,12 @@ function MemoryPage({ st, draft, setDraft, toast }) {
           <Row
             key="st"
             label="记得刚才聊到哪"
-            hint="同一个人在不同平台接着聊时，也能记得刚才聊到哪。每段聊天多一次很短的模型调用。"
+            hint="自主整理私聊时，在同一次请求中更新近期印象，方便接着聊。"
           >
             {f.sw('memory.shortTerm')}
           </Row>,
           <Row key="sh" label="记住最近多久的聊天（小时）">
             {f.num('memory.shortTermHours', { min: 0.1, step: 0.1 })}
-          </Row>,
-          <Row key="si" label="聊天停多久后整理（分钟）">
-            {f.num('memory.shortTermIdleMinutes', { min: 0 })}
           </Row>,
           <Row key="sc" label="刚才的印象最多多少字">
             {f.num('memory.shortTermChars', { min: 1 })}
@@ -834,7 +813,10 @@ function MemoryPage({ st, draft, setDraft, toast }) {
         ]),
 
         <Fold title="分层记忆与遗忘" icon="📚">
-          <Row label="压缩旧聊天和记忆" hint="原话到期前先压成梗概；失败或预算不足时保留原文">
+          <Row
+            label="压缩旧聊天和记忆"
+            hint="开启后，过期流水留到手动整理时先压成梗概，成功后再清理原文。"
+          >
             {f.sw('memory.gistEnabled')}
           </Row>
           <Row label="梗概过多少天变成印象">{f.num('memory.gistDays', { min: 0 })}</Row>

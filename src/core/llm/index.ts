@@ -174,6 +174,7 @@ export interface AskModelHistoryItem {
 }
 
 export interface AskModelOptions {
+  singleAttempt?: boolean
   signal?: AbortSignal
   observeChat?: (request: ChatRequest) => void
   turn?: ToolTurn
@@ -309,7 +310,7 @@ async function generateModel(dsh, llm, o: AskModelOptions, t): Promise<string> {
       const out = await runStream(proxy, params)
       o.signal?.throwIfAborted()
 
-      if (out || widened) return out
+      if (out || widened || o.singleAttempt) return out
       widened = true
       base.maxTokens = Math.max(base.maxTokens, Math.min(4000, base.maxTokens * 3))
     } catch (error) {
@@ -317,11 +318,13 @@ async function generateModel(dsh, llm, o: AskModelOptions, t): Promise<string> {
       if (!temperatureTried && temperature !== undefined && isUnsupportedTemperature(error)) {
         temperatureTried = true
         temperatureCache.set(`${t.provider}::${t.model}`, { at: Date.now() })
+        if (o.singleAttempt) throw error
         temperature = undefined
         continue
       }
       if (attempt === 0 && effort && isUnsupportedEffort(error)) {
         cacheReasoning(t.provider, t.model, null)
+        if (o.singleAttempt) throw error
         effort = undefined
         continue
       }

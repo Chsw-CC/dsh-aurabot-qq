@@ -221,8 +221,7 @@ function Overview({ st, boot, toast, go, reload, lastSyncAt, onAddBot, runState,
       ) : null}
       {cfg.enabled && cfg.debug ? (
         <div className="ab-note warn">
-          现在是调试：她会照常思考回复，但既不发到聊天平台，也不写任何记忆和聊天流水 ——
-          只出现在日志里。调试期间的对话不会被明天的记忆整理吸收，也不会影响正式上线后的她。
+          当前处于调试模式。她会照常思考和回复，调试对话只出现在日志里，不会发到聊天平台或写入记忆和聊天流水。
           <div className="ab-flex" style={{ marginTop: 6, alignItems: 'center' }}>
             <Btn
               small

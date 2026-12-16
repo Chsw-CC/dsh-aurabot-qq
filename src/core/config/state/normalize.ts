@@ -449,20 +449,10 @@ export function normalize(raw: RawConfig | null | undefined): AurabotConfig {
   c.local.ffmpegPath = String(c.local.ffmpegPath || '').trim()
   delete c.mood.maxInjectPerDay
   delete c.memory.consolidateAt
-  c.memory.consolidateTimes = [
-    ...new Set(
-      (Array.isArray(c.memory.consolidateTimes)
-        ? c.memory.consolidateTimes
-        : String(c.memory.consolidateTimes || '').split(/[\s,，]+/)
-      )
-        .map((t) => hhmm(t, ''))
-        .filter(Boolean)
-        .map((t) => t.padStart(5, '0')),
-    ),
-  ]
-    .sort()
-    .slice(0, 4)
-  if (!c.memory.consolidateTimes.length) c.memory.consolidateTimes = ['04:00', '16:00']
+  delete c.memory.consolidateTimes
+  delete c.memory.shortTermIdleMinutes
+  delete c.memory.extractIdleMinutes
+  delete c.memory.extractMinLines
   if (!isObj(c.chat)) c.chat = structuredClone(DEFAULTS.chat)
   c.chat.triggers = { ...DEFAULTS.chat.triggers, ...c.chat.triggers }
   for (const key of Object.keys(DEFAULTS.chat.triggers))
@@ -516,6 +506,7 @@ export function normalize(raw: RawConfig | null | undefined): AurabotConfig {
     ),
   ].slice(0, 100)
   for (const k of [
+    'dailyConsolidate',
     'chatImpression',
     'gistEnabled',
     'shortTerm',
@@ -525,7 +516,6 @@ export function normalize(raw: RawConfig | null | undefined): AurabotConfig {
     c.memory[k] = bool(c.memory[k], true)
   c.memory.dislikeSilence = num(c.memory.dislikeSilence, 0.85, 0, 1)
   c.memory.shortTermHours = num(c.memory.shortTermHours, 2, 0.1, BIG)
-  c.memory.shortTermIdleMinutes = num(c.memory.shortTermIdleMinutes, 3, 0, BIG)
   c.memory.shortTermChars = Math.round(num(c.memory.shortTermChars, 150, 1, BIG))
   c.memory.recallHintMaxChars = Math.round(num(c.memory.recallHintMaxChars, 900, 300, 4000))
   for (const k of [
@@ -560,8 +550,6 @@ export function normalize(raw: RawConfig | null | undefined): AurabotConfig {
   c.memory.sharedGroups = channelIdList(rawMemory.sharedGroups ?? g.ownerBrief.groups)
   c.memory.sharedLines = num(rawMemory.sharedLines ?? g.ownerBrief.lines, 24, 1, 30)
   c.memory.crossContext = bool(c.memory.crossContext, false)
-  c.memory.extractIdleMinutes = num(c.memory.extractIdleMinutes, 30, 0, BIG)
-  c.memory.extractMinLines = Math.round(num(c.memory.extractMinLines, 20, 1, BIG))
   c.memory.extractDailyBatches = Math.round(num(c.memory.extractDailyBatches, 24, 0, BIG))
   if (!isObj(c.memory.capacity)) c.memory.capacity = structuredClone(DEFAULTS.memory.capacity)
   for (const k of ['auto', 'event', 'diary'])

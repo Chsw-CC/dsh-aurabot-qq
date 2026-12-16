@@ -21,7 +21,6 @@ export function createCommands(deps: Record<string, any>) {
     save,
     bumpForgetVersion,
     currentForgetVersion,
-    shortSwitch,
     profileKey,
     add,
     invalidateProfile,
@@ -64,7 +63,6 @@ export function createCommands(deps: Record<string, any>) {
     bumpForgetVersion()
     const s = load()
     delete s.shortTerm?.[chat.chatId]
-    shortSwitch.delete(chat.chatId)
     let count = 0
     for (const m of s.items) {
       if (

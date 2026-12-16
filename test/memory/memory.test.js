@@ -87,8 +87,10 @@ before(async () => {
   })
 })
 
-test('默认一天整理两次', () => {
-  assert.deepEqual(normalize({}).memory.consolidateTimes, ['04:00', '16:00'])
+test('旧版整理时间不再驱动记忆提炼，保留关闭设置', () => {
+  const cfg = normalize({ memory: { dailyConsolidate: false, consolidateTimes: ['04:00', '16:00'] } })
+  assert.equal(cfg.memory.consolidateTimes, undefined)
+  assert.equal(cfg.memory.dailyConsolidate, false)
 })
 
 test('整理：提炼记忆、相处经验和说话方式；同一天再整理只处理新增的聊天', async () => {

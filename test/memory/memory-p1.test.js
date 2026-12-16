@@ -90,8 +90,8 @@ const reflectCalls = (s) => s.calls.filter((x) => x.system.includes('回顾自�
 
 test('新记忆设置有默认值、可关闭并在归一化时限制范围', () => {
   const m = normalize({}).memory
-  assert.equal(m.extractIdleMinutes, 30)
-  assert.equal(m.extractMinLines, 20)
+  assert.equal(m.extractIdleMinutes, undefined)
+  assert.equal(m.extractMinLines, undefined)
   assert.equal(m.extractDailyBatches, 24)
   assert.deepEqual(m.capacity, { auto: 2000, event: 600, diary: 400 })
   assert.equal(m.eventExpireDays, 90)
@@ -109,8 +109,8 @@ test('新记忆设置有默认值、可关闭并在归一化时限制范围', ()
   assert.equal(c.instantCommands, false)
   assert.equal(c.groupMemory, false)
   assert.equal(c.searchRrf, false)
-  assert.equal(c.extractIdleMinutes, 0)
-  assert.equal(c.extractMinLines, 1)
+  assert.equal(c.extractIdleMinutes, undefined)
+  assert.equal(c.extractMinLines, undefined)
   assert.equal(c.extractDailyBatches, 0)
   assert.equal(c.capacity.auto, 0)
 })
@@ -631,11 +631,10 @@ test('过滤纯语气噪声，RRF 只在同一分段里按关键词和说话时�
   )
 })
 
-test('空闲提炼只处理满足条件的聊天，重启后定时整理不重复，回顾每天一次', async (t) => {
+test('自主整理只处理指定会话，重启后手动整理不重复，无额外回顾', async (t) => {
   const s = await setup(t, ({ system }) =>
     system.includes('整理长期记忆') ? '[]' : '{"insights":[],"style":[]}',
   )
-  s.cfg.memory.consolidateTimes = []
   const lines = []
   for (let i = 0; i < 25; i++) {
     lines.push(row(`private:${A}#qq/adapter-onebot`, A, `空闲消息A-${i}-结束`))
@@ -643,11 +642,11 @@ test('空闲提炼只处理满足条件的聊天，重启后定时整理不重�
   }
   s.logs.set(dayKey(), lines)
   let mem = s.make()
-  await mem.tick()
+  await mem.organizeMemory(privateChat(A).chatId)
   assert.equal(extractCalls(s).length, 1)
   assert.match(extractCalls(s)[0].text, /空闲消息A-0/)
   assert.doesNotMatch(extractCalls(s)[0].text, /活跃消息B-/)
-  assert.equal(reflectCalls(s).length, 1)
+  assert.equal(reflectCalls(s).length, 0)
   assert.ok(s.state().processed[dayKey()].idle.length)
   mem = s.make()
   await mem.consolidate({ includeToday: true })
@@ -656,12 +655,12 @@ test('空闲提炼只处理满足条件的聊天，重启后定时整理不重�
   assert.doesNotMatch(extractCalls(s)[1].text, /空闲消息A-/)
   for (let i = 25; i < 50; i++)
     lines.push(row(`private:${A}#qq/adapter-onebot`, A, `空闲消息A-${i}-结束`))
-  await mem.tick()
+  await mem.organizeMemory(privateChat(A).chatId)
   assert.equal(extractCalls(s).length, 3)
-  assert.equal(reflectCalls(s).filter((x) => x.text.includes('空闲消息A')).length, 1)
+  assert.equal(reflectCalls(s).filter((x) => x.text.includes('空闲消息A')).length, 0)
 })
 
-test('空闲提炼失败后保留进度，恢复后只重试未完成的聊天', async (t) => {
+test('自主整理失败后保留进度，重启后不重试，手动整理仍能补齐', async (t) => {
   let fail = true
   const s = await setup(t, ({ system, text }) => {
     if (system.includes('整理长期记忆') && text.includes('故障聊天') && fail) {
@@ -670,7 +669,6 @@ test('空闲提炼失败后保留进度，恢复后只重试未完成的聊天',
     }
     return system.includes('整理长期记忆') ? '[]' : '{"insights":[],"style":[]}'
   })
-  s.cfg.memory.consolidateTimes = []
   const lines = [A, B].flatMap((qq) =>
     Array.from({ length: 20 }, (_, i) =>
       row(`private:${qq}#qq/adapter-onebot`, qq, `${qq === A ? '正常聊天' : '故障聊天'}-${i}`),
@@ -678,23 +676,26 @@ test('空闲提炼失败后保留进度，恢复后只重试未完成的聊天',
   )
   s.logs.set(dayKey(), lines)
   let mem = s.make()
-  await mem.tick()
+  await mem.organizeMemory(privateChat(A).chatId)
+  await mem.organizeMemory(privateChat(B).chatId)
   assert.equal(extractCalls(s).length, 2)
   assert.ok(s.state().processed[dayKey()].idle.length)
   mem = s.make()
   await mem.tick()
+  await mem.organizeMemory(privateChat(B).chatId)
+  assert.equal(extractCalls(s).length, 2)
+  await mem.consolidate({ includeToday: true })
   assert.equal(extractCalls(s).length, 3)
   assert.match(extractCalls(s)[2].text, /故障聊天/)
   assert.doesNotMatch(extractCalls(s)[2].text, /正常聊天/)
 })
 
-test('空闲和定时整理共享每日批次预算，次日恢复', async (t) => {
+test('自主和手动整理共享每日批次预算，次日恢复', async (t) => {
   const s = await setup(
     t,
     ({ system }) => (system.includes('整理长期记忆') ? '[]' : '{"insights":[],"style":[]}'),
     { memory: { extractDailyBatches: 2 } },
   )
-  s.cfg.memory.consolidateTimes = []
   s.logs.set(
     dayKey(),
     [A, B, '30000003'].flatMap((qq) =>
@@ -704,7 +705,8 @@ test('空闲和定时整理共享每日批次预算，次日恢复', async (t) =
     ),
   )
   const mem = s.make()
-  await mem.tick()
+  await mem.organizeMemory(privateChat(A).chatId)
+  await mem.organizeMemory(privateChat(B).chatId)
   assert.equal(extractCalls(s).length, 2)
   assert.equal(s.state().extractBatches.count, 2)
   assert.equal((await mem.consolidate({ includeToday: true })).budgetExhausted, true)
@@ -713,11 +715,11 @@ test('空闲和定时整理共享每日批次预算，次日恢复', async (t) =
   const state = s.state()
   state.extractBatches.day = dayKey(new Date(Date.now() - DAY))
   s.putState(state)
-  await mem.tick()
+  await mem.organizeMemory(privateChat('30000003').chatId)
   assert.equal(extractCalls(s).length, 3)
 })
 
-test('空闲提炼等待模型时阻止并发整理，期间忘记不会把旧内容重新写回', async (t) => {
+test('自主整理等待模型时阻止并发整理，期间忘记不会把旧内容重新写回', async (t) => {
   let release, started
   const entered = new Promise((resolve) => {
     started = resolve
@@ -734,7 +736,6 @@ test('空闲提炼等待模型时阻止并发整理，期间忘记不会把旧�
     }
     return '{"insights":[],"style":[]}'
   })
-  s.cfg.memory.consolidateTimes = []
   const lines = Array.from({ length: 20 }, (_, i) =>
     row(`private:${A}#qq/adapter-onebot`, A, `我喜欢乌龙茶 ${i}`),
   )
@@ -746,7 +747,7 @@ test('空闲提炼等待模型时阻止并发整理，期间忘记不会把旧�
     return lines.length
   }
   const mem = s.make()
-  const ticking = mem.tick()
+  const ticking = mem.organizeMemory(privateChat(A).chatId)
   await entered
   assert.equal((await mem.consolidate({ includeToday: true })).ok, false)
   await mem.handleCommand(privateChat(A), '忘掉乌龙茶')
@@ -827,6 +828,40 @@ test('无来源身份的旧群流水不会共享', async (t) => {
   assert.equal(s.make().recallHint(privateChat(OWNER), '群里说了什么').includes('冷清群'), false)
 })
 
+test('模型一次调用同步更新群印象、用户印象和事实，后续只看新增发言', async (t) => {
+  const room = groupChat('777').chatId
+  const s = setup(
+    t,
+    () =>
+      JSON.stringify({
+        facts: [{ text: '小明喜欢红茶', speaker: A, about_qq: A }],
+        people: [{ qq: A, style: '简短' }],
+        chat: { topics: '喝茶' },
+      }),
+    { memory: { profileOnlyAcquainted: false } },
+  )
+  const lines = [
+    row(room, A, '我喜欢红茶'),
+    row(room, B, '周末来喝茶吗'),
+    row(room, A, '来呀'),
+    row(privateChat(A).chatId, A, '私聊内容'),
+  ]
+  s.logs.set(dayKey(), lines)
+  const mem = s.make()
+  assert.equal((await mem.organizeMemory(room)).ok, true)
+  const state = s.state()
+  assert.equal(state.profiles[A].style, '简短')
+  assert.equal(state.chats[room].topics, '喝茶')
+  assert.equal(state.items[0].text, '小明喜欢红茶')
+  assert.equal(s.calls.length, 1)
+  assert.doesNotMatch(s.calls[0].text, /私聊内容/)
+  lines.push(row(room, A, '周末改成周六吧'))
+  await mem.organizeMemory(room)
+  assert.equal(s.calls.length, 2)
+  assert.match(s.calls[1].text, /周末改成周六吧/)
+  assert.doesNotMatch(s.calls[1].text, /周末来喝茶吗/)
+})
+
 test('清理前的流水不占提炼预算，当天仍可从新私聊生成事实和相处经验', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-12T14:00:00') })
   const chatId = `private:${A}#qq/adapter-onebot`
@@ -847,7 +882,6 @@ test('清理前的流水不占提炼预算，当天仍可从新私聊生成事�
       },
     },
   )
-  s.cfg.memory.consolidateTimes = []
   s.hub.memoryResetAt = (qq) => (qq === A ? resetAt : 0)
   s.putState({ items: [], reflectedAt: { [chatId]: resetAt - 1000 } })
   const forgotten = (id, qq) => ({
