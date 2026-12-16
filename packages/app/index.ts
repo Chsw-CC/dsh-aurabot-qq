@@ -368,7 +368,12 @@ function startAuraBot(ctx) {
   const messageCounts = createMessageCounts(dataDir(), logger.child('stats'))
   const sendEvents = createSendEvents(
     (name, data) => mods?.claim(name, data) ?? Promise.resolve(false),
-    (name, data) => {
+    async (name, data) => {
+      try {
+        await recordSent(data)
+      } catch (error) {
+        logger.warn('记录已发送消息失败', String(error))
+      }
       messageCounts.sent(data.elements)
       mods?.emit(name, data)
     },
@@ -398,7 +403,7 @@ function startAuraBot(ctx) {
       approvalRelay?.handleReply(chat, userId, text),
   })
   const { flushOutbox } = gateway
-  const { botRegistry, adapterRegistry, pipeline, dispatchInbound, closeQuoteHistory } =
+  const { botRegistry, adapterRegistry, pipeline, dispatchInbound, recordSent, recentSent, closeQuoteHistory } =
     createTransport({
       pairing,
       directory,
@@ -527,6 +532,7 @@ function startAuraBot(ctx) {
     ownerChat: () => ownerRoom(getConfig()),
     create: (bot, scope) =>
       createChatHub({
+        recentSent,
         bot,
         scope,
         resolveBot: (id, platform) => botRegistry.get(id, platform),

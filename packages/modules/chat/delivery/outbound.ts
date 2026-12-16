@@ -228,6 +228,7 @@ export function createOutbound(deps: OutboundDeps) {
         ),
       )
       if (!acknowledged(r)) return settleOutboundFailed(verdict)
+      if (scope?.chatId === chatId && scope.incomingReply && scope.replyToken) scope.replyToken.sent = true
       message = elements ?? message
       let rendered = ''
       if (scope?.chatId === chatId && !sensitive && scope.bubbles) {
@@ -255,6 +256,11 @@ export function createOutbound(deps: OutboundDeps) {
       if (sentId !== undefined) {
         if (scope?.chatId === chatId) {
           scope.messageIds?.push(String(sentId))
+          const answered = scope.replyToken?.answeredIds
+          if (answered && rendered) {
+            answered.add(String(sentId))
+            if (answered.size > 128) answered.delete(answered.values().next().value!)
+          }
           if (rendered) scope.receipts?.push({ mid: String(sentId), text: rendered })
         }
         sentIds.add(String(sentId))

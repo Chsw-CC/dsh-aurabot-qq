@@ -292,3 +292,20 @@ test('memsearch 规则不误伤普通聊天和方括号', () => {
     assert.equal(cleanOutboundText(text, { ownerPrivate: true }), text)
   }
 })
+
+test('候选提示中的素材 ID 仅在合法表情标签内保留，正文复读仍会被清理', () => {
+  const id = 'ed01fc844f11bf8da887c4f816b4bd99'
+  const fingerprint = promptFingerprint([JSON.stringify([{ id, description: '抱礼盒的米雪儿' }])])
+  const tag = '<sticker id="' + id + '"/>'
+  for (const ownerPrivate of [false, true]) {
+    for (const prefix of ['', '收到啦']) {
+      const raw = '<message>' + prefix + tag + '</message>'
+      const options = { ownerPrivate, fingerprint, modelReply: true }
+      assert.equal(cleanOutboundText(raw, options), raw)
+      const { items } = parseReply(raw, options)
+      assert.ok(items.some(i => i.kind === 'sticker' && i.value === 'id:' + id), JSON.stringify(items))
+    }
+  }
+  for (const text of [id, '<sticker name="' + id + '"/>', '<sticker id="' + id + '" extra="x"/>'])
+    assert.ok(!cleanOutboundText(text, { fingerprint }).includes(id))
+})

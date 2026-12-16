@@ -95,16 +95,18 @@ export function createIncomingMessages({
 
     if (isDisposed() || wasCleared()) return
     if (session.trigger === 'message-deleted') {
-      if (!cfg.enabled || cfg.chat?.triggers?.private === false || !checkAllowed(cfg, msg).allowed ||
-          isMuted?.(msg.chatId)) return
+      if (!cfg.enabled || (msg.kind === 'private' && cfg.chat?.triggers?.private === false) ||
+          !checkAllowed(cfg, msg).allowed || isMuted?.(msg.chatId)) return
+      const mid = String(session.deletedId)
       const text = '【平台事件】' + JSON.stringify({
         type: 'message-deleted', userId: msg.userId, channelId: msg.channelId,
-        messageId: session.deletedId, timestamp: session.timestamp || now,
-      }) + ' 用户撤回了这条消息。请结合之后的发言调整本轮回复，可以保持沉默。'
-      if (turnGuard.busyTurns.get(msg.chatId)?.interruptible !== false)
-        conversation.outbox?.discardReplies?.(msg.chatId, msg.userId)
-      enqueue(msg, [{ type: 'text', text }], msg.userId, false, 'must')
-      await logChat(msg.chatId, '系统', text)
+        operatorId: session.notice?.operatorId, messageId: mid, timestamp: session.timestamp || now,
+      }) + ' 这条消息已被撤回，不再执行或引用。请结合最新发言调整回复，可以保持沉默。'
+      const related = conversation.recall(msg, mid, text)
+      if (related) conversation.outbox?.discardReplies?.(msg.chatId, msg.userId)
+      await conversation.markRecalled(msg.chatId, mid, self)
+      if (related) await logChat(msg.chatId, '系统', text)
+      else await conversation.recordNotice(session.notice)
       return
     }
     stats.bump('received')
@@ -394,6 +396,13 @@ export function createIncomingMessages({
         if (entries?.includes(groupEntry)) entries.splice(entries.indexOf(groupEntry), 1)
         return
       }
+      const correcting = collecting.find(batch =>
+        batch.recallBy === String(msg.userId) && now <= batch.recallUntil)
+      if (correcting && !msg.atOthers && !msg.replyId) {
+        scene.sceneId = correcting.sceneId
+        scene.kind = 'continue'
+        scene.reason = '撤回后的更正'
+      }
       groupEntry.sceneScope = scope
       groupEntry.account = account
       groupEntry.scene = scene
@@ -466,7 +475,7 @@ export function createIncomingMessages({
       (msg.kind === 'private' ||
         (groupEntry?.wake &&
           turnGuard.busyTurns.get(msg.chatId)?.sceneScope === groupEntry.sceneScope)) &&
-      turnGuard.busyTurns.get(msg.chatId)?.interruptible !== false
+      !turnGuard.isBusy(msg.chatId)
     )
       conversation.outbox?.discardReplies?.(msg.chatId, msg.userId)
 

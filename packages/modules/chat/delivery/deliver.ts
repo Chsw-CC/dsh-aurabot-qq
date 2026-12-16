@@ -10,7 +10,6 @@ import {
   parseReply,
   stripMoodTags,
   stripAffinityTags,
-  stripInterruptibleTags,
   parseMoodTag,
   itemsToLine,
   tidyPunctuation,
@@ -199,7 +198,7 @@ export function createDeliver(deps: DeliverDeps) {
       }
     }
     text = cleanOutboundText(
-      stripInterruptibleTags(stripAffinityTags(stripMoodTags(text))),
+      stripAffinityTags(stripMoodTags(text)),
       cleaningFor(chatId),
     )
     let replyChanged = false
@@ -431,7 +430,7 @@ export function createDeliver(deps: DeliverDeps) {
           : reference
             ? refs[reference]
             : undefined
-        const replyId = selected?.mid
+        const replyId = token?.revoked?.has(String(selected?.mid)) ? undefined : selected?.mid
         if (reference && !replyId && opts.replyToken?.replyTo)
           throw Error('本轮指定的评论引用无法定位')
         if (reference && !replyId)

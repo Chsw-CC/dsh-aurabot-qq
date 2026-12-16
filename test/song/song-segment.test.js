@@ -1,6 +1,6 @@
 import { test, before } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -80,7 +80,8 @@ test('制作队列固定账号和权限；面板、指令与工具共用片段�
   const cfg = normalize({
     enabled: true,
     owners: [{ platform: 'sandbox', userId: 'owner' }],
-    song: { enabled: true, ownerOnly: true, root },
+    song: { enabled: false, root: '', ownerOnly: true, maxVoiceSec: 120 },
+    ext: { song: { enabled: true, ownerOnly: false, root, maxVoiceSec: 300, registerCommands: true } },
   })
   const target = { platform: 'sandbox', botId: 'sandbox', type: 'private', id: 'owner' }
   const bot = {
@@ -94,19 +95,38 @@ test('制作队列固定账号和权限；面板、指令与工具共用片段�
     requests = [],
     sent = [],
     disposal = []
-  const file = join(root, 'fixture.mp3')
-  writeFileSync(file, Buffer.from([0xff, 0xfb, 0x90, 0x64]))
+  const file = join(root, 'fixture.wav')
+  const audio = readFileSync(new URL('../../data/assets/service-probe.wav', import.meta.url))
+  writeFileSync(file, audio)
+  const events = []
+  bot.sendMessage = async (id, content) => {
+    sent.push([{ ...target, type: 'group', id }, content])
+    return true
+  }
   let tool,
     command,
     advance,
     rank = 4
+  let probe = false
+  let probeCalled = false
+  const local = {
+    active: (name) => probe && name === 'song',
+    async call(name, { input, output }) {
+      assert.equal(name, 'song')
+      assert.deepEqual(readFileSync(input), audio)
+      writeFileSync(output, audio)
+      probeCalled = true
+      return { file: output }
+    },
+  }
   const renderer = {
-    async render(input) {
+    async render(input, { signal }) {
+      assert.equal(signal.aborted, false)
       requests.push(input)
       await new Promise((r) => {
         advance = r
       })
-      return { file }
+      return { file, pitch: input.pitch ?? 0, voice: 'mock' }
     },
   }
   bot.sendPrivateMessage = async (id, m) => {
@@ -121,9 +141,9 @@ test('制作队列固定账号和权限；面板、指令与工具共用片段�
     on: (event, f) => {
       if (event === 'dispose') disposal.push(f)
     },
-    get: (id) => (id === 'song-renderer' ? renderer : null),
+    get: (id) => ({ 'song-renderer': renderer, 'local-scripts': local })[id],
     provide() {},
-    emit() {},
+    emit: (name, data) => events.push([name, data]),
     tool: (f) => {
       tool = f
     },
@@ -137,7 +157,7 @@ test('制作队列固定账号和权限；面板、指令与工具共用片段�
     }),
     services: { get: () => ({ level: ({ id }) => (id === 'owner' ? rank : 1) }) },
     bots: { get: () => bot, list: () => [bot] },
-    server: { body: async (b) => b, get() {}, post: (p, f) => routes.set(p, f) },
+    server: { body: async (b) => b, get: (p, f) => routes.set(p, f), post: (p, f) => routes.set(p, f) },
     h: { voice: (url) => ({ type: 'voice', url }) },
     text: { sent: (v) => v === true },
   }
@@ -148,7 +168,21 @@ test('制作队列固定账号和权限；面板、指令与工具共用片段�
       await new Promise((r) => setTimeout(r, 5))
     assert.equal(studio.status().current, null)
   }
-  const spec = tool({ target, chat: { userId: 'owner' } })
+  const { configForBot } = await import('../../src/core/config/bot-overrides.ts')
+  const { withActiveBot } = await import('../../src/core/module/context/bot-scope.ts')
+  const status = await routes.get('/song/status')()
+  assert.equal(status.enabled, true)
+  assert.equal(status.ready, true)
+  assert.equal(status.root, root)
+  const group = { ...target, type: 'group', id: 'group' }
+  const build = where => withActiveBot(where, () => tool({ target: where, chat: { userId: 'owner' } }))
+  const key = JSON.stringify([target.platform, target.botId])
+  cfg.botOverrides.song = { [key]: { config: { enabled: false } } }
+  assert.deepEqual(build(group), [])
+  delete cfg.botOverrides.song
+  assert.equal(configForBot(cfg, 'song', target).maxVoiceSec, 300)
+  assert.equal(build(group).name, 'song_cover')
+  const spec = build(target)
   assert.equal(spec.properties.start_sec.type, 'integer')
   assert((await spec.execute({ song: '红日', start_sec: 60, duration_sec: 30 })).ok)
   assert.deepEqual(requests[0].clip, { startSec: 60, durationSec: 30 })
@@ -185,6 +219,22 @@ test('制作队列固定账号和权限；面板、指令与工具共用片段�
   assert.equal((await member.execute({ song: '红日' })).ok, true)
   await finish()
   assert.equal(sent.length, 2)
+  const result = await build(group).execute({
+    song: '海阔天空', acapella: true, pitch: -2, start_sec: 10, duration_sec: 150,
+  })
+  assert.equal(result.ok, true)
+  assert.deepEqual(requests.at(-1).clip, { startSec: 10, durationSec: 150 })
+  assert.equal(requests.at(-1).acapella, true)
+  assert.equal(requests.at(-1).pitch, -2)
+  await finish()
+  assert.deepEqual(sent.at(-1)[0], group)
+  assert.equal(sent.at(-1)[1].type, 'voice')
+  assert.equal(sent.at(-1)[1].attrs.url === 'data:audio/wav;base64,' + audio.toString('base64'), true)
+  assert.equal(events.at(-1)[0], 'song/sung')
+  assert.deepEqual(events.at(-1)[1].target, group)
+  probe = true
+  await studio.testService()
+  assert.ok(probeCalled)
   for (const off of disposal) off()
 })
 test('错误参数在探测和排队前拒绝', async () => {

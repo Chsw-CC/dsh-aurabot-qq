@@ -420,6 +420,8 @@ export function createTransport({
     adapterRegistry,
     pipeline,
     dispatchInbound,
+    recordSent: quotes.sent,
+    recentSent: quotes.recentSent,
     closeQuoteHistory() {
       closed = true
       quotes.close()

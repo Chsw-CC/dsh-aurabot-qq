@@ -93,7 +93,12 @@ test('从沙盒私聊发到平台，再追问时主模型看到上轮实际气�
   await until(() => fake.turns.some((turn) => turn.userText.includes('听懂啦')))
   const after = fake.turns.findLast((turn) => turn.userText.includes('听懂啦'))
   assert.doesNotMatch(after.userText, /实际送达内容与模型原稿不同/)
-  assert.ok(!after.userText.includes(second))
+  const delivered = (await (await fetch(endpoint + '/_sandbox/state')).json()).messages.find(
+    (m) => m.direction === 'out' && m.content.includes(second),
+  )
+  assert.ok(after.userText.includes('<message id="' + delivered.id + '"'))
+  assert.equal(after.userText.split(second).length, 2)
+  assert.ok(!after.userText.includes(first))
 })
 
 test('沙盒同名群友交错发言，提交给模型的 XML 每人只携带一次资料', async (t) => {
@@ -167,4 +172,127 @@ test('沙盒同名群友交错发言，提交给模型的 XML 每人只携带一
   )
   for (const i of [1, 3])
     assert.match(lines[i], /^<message id="[^"]+" userId="10001" time="[^"]+">/)
+})
+
+test('沙盒真实收发链路合并连发，撤回重发只答新版，多人同时呼叫不抢占', async (t) => {
+  const root = tempV2Dir(join(tmpdir(), 'aurabot-sandbox-recall-'))
+  const previous = process.env.AURABOT_DATA_DIR
+  process.env.AURABOT_DATA_DIR = root
+  const channelId = 'sandbox-1'
+  const inputs = []
+  const gates = new Map()
+  const fake = createFakeDsh({
+    brain: async ({ inputText }) => {
+      const n = inputs.push(inputText)
+      const gate = gates.get(n)
+      if (gate) await gate.promise
+      return '<message>沙盒答复第' + n + '批</message>'
+    },
+  })
+  t.after(() => {
+    for (const gate of gates.values()) gate.resolve()
+    fake.dispose()
+    if (previous === undefined) delete process.env.AURABOT_DATA_DIR
+    else process.env.AURABOT_DATA_DIR = previous
+  })
+  writeFileSync(
+    join(root, 'config.json'),
+    JSON.stringify({
+      enabled: true,
+      owners: [{ platform: 'sandbox', userId: 'admin' }],
+      inboundAccess: { groups: [{ platform: 'sandbox', id: channelId }] },
+      group: { proactiveEnabled: false, interjectChance: 0 },
+      chat: { maxInputWaitSec: 1 },
+      voice: { enabled: false },
+    }),
+  )
+  const app = (await import('../../packages/app/index.ts')).apply(fake.ctx)
+  await app.ready
+  const endpoint = await until(async () => {
+    const state = await (await fake.call('/sandbox/status')).json()
+    return state.connected && state.url
+  })
+  const state = async () => (await fetch(endpoint + '/_sandbox/state')).json()
+  const at = '@' + (await state()).self.name + ' '
+  async function post(path, body) {
+    const response = await fetch(endpoint + '/_sandbox/' + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    assert.ok(response.ok, path + ' ' + response.status)
+    return (await response.json()).id
+  }
+  const send = (kind, text, userId = 'admin') =>
+    post('send', {
+      kind,
+      text: (kind === 'group' ? at : '') + text,
+      channelId,
+      userId,
+      userName: userId,
+    })
+  const replies = async () =>
+    (await state()).messages.filter((m) => m.direction === 'out').map((m) => m.content)
+  const awaitReply = (n) =>
+    until(async () => (await replies()).some((text) => text.includes('沙盒答复第' + n + '批')))
+  let cancels = 0
+  for (const kind of ['private', 'group']) {
+    const n = inputs.length + 1
+    const gate = Promise.withResolvers()
+    gates.set(n, gate)
+    await send(kind, '帮我看看')
+    const id = await send(kind, '错的那句')
+    await until(() => inputs.length >= n)
+    assert.match(inputs[n - 1], /帮我看看[\s\S]*错的那句/)
+    const agent = [...fake.agents.values()].at(-1)
+    agent.inbox = { nextStep: [] }
+    agent.cancel = () => {
+      cancels++
+    }
+    await post('delete?kind=' + kind + '&userId=admin', { id })
+    await delay(150)
+    assert.equal(cancels, n === 1 ? 0 : 1)
+    await send(kind, '正确的那句')
+    await until(() => cancels === (n === 1 ? 1 : 2))
+    gate.resolve()
+    await awaitReply(n + 1)
+    assert.equal(inputs[n].match(/message-deleted/g)?.length, 1)
+    assert.match(inputs[n], /正确的那句/)
+  }
+  const last = Promise.withResolvers()
+  gates.set(5, last)
+  await send('group', '先回答我')
+  await until(() => inputs.length === 5)
+  await Promise.all(
+    ['同学甲', '同学乙', '同学丙'].map((name, i) =>
+      send('group', name + '的问题', String(20001 + i)),
+    ),
+  )
+  await delay(1300)
+  assert.equal(inputs.length, 5)
+  last.resolve()
+  await awaitReply(5)
+  await until(() =>
+    ['同学甲', '同学乙', '同学丙'].every((name) =>
+      inputs
+        .slice(5)
+        .join('')
+        .includes(name + '的问题'),
+    ),
+  )
+  await awaitReply(inputs.length)
+  await delay(1300)
+  assert.equal(cancels, 2)
+  const repliesSent = await replies()
+  assert.equal(repliesSent.length, inputs.length - 2)
+  assert.equal(new Set(repliesSent).size, repliesSent.length)
+  assert.doesNotMatch(repliesSent.join(''), /沙盒答复第[13]批/)
+  for (const name of ['同学甲', '同学乙', '同学丙'])
+    assert.equal(
+      inputs
+        .slice(5)
+        .join('')
+        .split(name + '的问题').length - 1,
+      1,
+    )
 })

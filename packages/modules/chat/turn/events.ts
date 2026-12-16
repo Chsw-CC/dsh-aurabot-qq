@@ -1,3 +1,4 @@
+import { acceptSupplement } from './options.ts'
 import { stripImageNotes } from '../media/image-notes.ts'
 import { recordSessionUsage } from '../../../../src/core/llm/usage/usage.ts'
 import { withChatSettings } from '../context/settings.ts'
@@ -18,7 +19,6 @@ import {
   markerApplies,
   extractMarkedReply,
 } from '../../../../src/chat/reply/context/reply-marker.ts'
-import { parseInterruptibleTag } from '../../../../src/chat/reply/format/interruptible-tag.ts'
 import { randomUUID } from 'node:crypto'
 import { redact } from '../../../../src/core/support/log/redact.ts'
 
@@ -31,6 +31,29 @@ function replyAuthor(state): string | undefined {
     state.directRequester?.uid ||
     (state.senders?.size === 1 ? state.senders.values().next().value : undefined)
   )
+}
+
+function replySnapshot(token, state) {
+  if (!token) return token
+  const version = token.version
+  return {
+    ...token,
+    answeredIds: (state.answeredIds ??= new Set<string>()),
+    get superseded() {
+      return (
+        token.superseded ||
+        token.blocked ||
+        token.version !== version ||
+        Boolean(!token.sent && token.expires && Date.now() >= token.expires)
+      )
+    },
+    get sent() {
+      return token.sent
+    },
+    set sent(value) {
+      token.sent = value
+    },
+  }
 }
 
 export function createTurnEvents({
@@ -112,25 +135,22 @@ export function createTurnEvents({
         return receipt
       }
     }
-    if (
-      st.turnToken &&
-      event.type !== 'user/message' &&
-      event.type !== 'turn/end' &&
-      typeof event.data === 'object' &&
-      event.data
-    ) {
-      const delta = String(event.data.delta ?? event.data.text ?? '')
-      if (delta) {
-        st.interruptibleProbe = ((st.interruptibleProbe || '') + delta).slice(-256)
-        const flag = parseInterruptibleTag(st.interruptibleProbe)
-        if (flag !== null) st.turnToken.interruptible = flag
-      }
-    }
     if (event.type === 'user/message') {
       const message = event.data?.message ?? event.data
       const source = event.data?.source ?? message?.source
 
-      if (source?.kind === SOURCE_KIND) return
+      if (source?.kind === SOURCE_KIND) {
+        const token = st.turnToken
+        if (token?.steerId && message.id === token.steerId) {
+          token.steerId = undefined
+          acceptSupplement(token, token.steerVersion)
+          st.text = st.mergedText = st.interimText = st.rawReplyText = st.toolText = ''
+          st.thinking = st.toolPreface = null
+          st.missingReplyMarker = false
+          log.debug?.(chatId + '：模型已接收补充，丢弃上一版草稿')
+        }
+        return
+      }
       if (source?.kind === 'user') {
         st.directOwner = true
         st.toolRound = Symbol()
@@ -146,7 +166,7 @@ export function createTurnEvents({
     }
     if (event.type === 'assistant/message') {
       const d = event.data || {}
-      if (d.interrupted || st.turnToken?.superseded) return
+      if (d.interrupted || st.turnToken?.superseded || st.turnToken?.blocked) return
 
       const th = reasoningOf(d.message)
       if (th) st.thinking = { turn: d.turn, text: th }
@@ -158,10 +178,6 @@ export function createTurnEvents({
       const fullBody = textOf(d.message)
       if (st.imageReview && !internal && !hasToolCall) st.imageNoteRaw = fullBody
       const body = internal ? fullBody : stripImageNotes(fullBody)
-      if (st.turnToken) {
-        const flag = parseInterruptibleTag(`${th || ''}\n${body || ''}`)
-        if (flag !== null) st.turnToken.interruptible = flag
-      }
       const raw = internal
         ? hasToolCall
           ? ''
@@ -172,7 +188,10 @@ export function createTurnEvents({
         st.missingReplyMarker = !extractMarkedReply(body).found
       st.toolText = !internal && hasToolCall ? raw : ''
 
-      if (hasToolCall) st.sawToolCall = true
+      if (hasToolCall) {
+        st.sawToolCall = true
+        if (st.turnToken) st.turnToken.usedTool = true
+      }
 
       const framedToolReply = hasToolCall && raw.startsWith('<message>')
       if (framedToolReply && !internal) {
@@ -190,7 +209,7 @@ export function createTurnEvents({
           interim: true,
           onDelivered: st.onDelivered,
           incomingReply: Boolean(st.turnToken),
-          replyToken: st.turnToken,
+          replyToken: replySnapshot(st.turnToken, st),
           quoteIds: st.quoteIds,
         }
         const delivery = chainSend(
@@ -234,7 +253,7 @@ export function createTurnEvents({
           const onDelivered = st.onDelivered
           const sourceUserId = replyAuthor(st)
           const sourceUserIds = replySenders(st)
-          const replyToken = st.turnToken
+          const replyToken = replySnapshot(st.turnToken, st)
           const incomingReply = Boolean(replyToken)
           const { quoteIds } = st
           chainSend(
@@ -264,6 +283,11 @@ export function createTurnEvents({
       slowNoticeSent.delete(key)
       clearSlowNotices(key)
       const turnToken = st.turnToken
+      if (turnToken?.blocked || turnToken?.superseded) {
+        st.text = st.rawReplyText = ''
+        st.thinking = null
+        st.missingReplyMarker = false
+      }
       clearRunning(chatId, key)
       stopTyping(key)
       const d = event.data || {}
@@ -364,7 +388,6 @@ export function createTurnEvents({
       }
       st.thinking = null
       st.toolText = ''
-      st.interruptibleProbe = ''
 
       const recordFinal = recordReceipt('turn:' + d.turn)
       if (st.pendingArchiveNamespace) {
@@ -471,6 +494,7 @@ export function createTurnEvents({
 
       const rawReply = st.rawReplyText || text
       st.rawReplyText = ''
+      const replyToken = replySnapshot(turnToken, st)
       const sendLast = () =>
         deliver(chatId, text, {
           rawReply,
@@ -484,7 +508,7 @@ export function createTurnEvents({
           onDelivered,
           fromThinking,
           incomingReply: Boolean(turnToken),
-          replyToken: turnToken,
+          replyToken,
         })
           .then(recordFinal)
           .then((result) => {

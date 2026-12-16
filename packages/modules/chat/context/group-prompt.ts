@@ -44,7 +44,7 @@ export function createGroupPromptBuilder(deps: GroupPromptDeps) {
     refOffset = 0,
     triggers: any[] = [],
     seenSenders = new Set<string>(),
-    batch: { replay?: Set<any>; current?: () => boolean } = {},
+    batch: { replay?: Set<any>; revoked?: Set<string>; current?: () => boolean } = {},
   ): Promise<GroupPromptResult> {
     const account = deps.currentMedia?.()
     const check = () => {
@@ -256,7 +256,7 @@ export function createGroupPromptBuilder(deps: GroupPromptDeps) {
     for (const x of fresh) x.fed = true
     for (const x of called) x.submitted = true
     const archiveMessages: any[] = fresh
-      .filter((x) => x.text)
+      .filter((x) => x.text && !batch.revoked?.has(x.mid))
       .map((x) => ({
         role: 'user',
         text: x.text,

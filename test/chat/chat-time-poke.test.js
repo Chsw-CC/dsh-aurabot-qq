@@ -489,3 +489,229 @@ test('仅群友撤回或互戳时，正在思考的回答仍能发出', async (t
   await settle()
   assert.equal(s.fake.turns.length, 1)
 })
+
+function watchTurn(s) {
+  const agent = [...s.fake.agents.values()][0]
+  agent.inbox = { nextStep: [] }
+  let cancellations = 0
+  agent.cancel = () => {
+    cancellations++
+  }
+  return { agent, cancelled: () => cancellations }
+}
+
+function recallEvent(ev) {
+  return {
+    action: 'recall',
+    type: ev.message_type,
+    userId: String(ev.user_id),
+    channelId: String(ev.group_id || ev.user_id),
+    messageId: String(ev.message_id),
+    timestamp: Date.now(),
+  }
+}
+
+for (const kind of ['private', 'group']) {
+  const say = (text) => event(kind, text, kind === 'group' ? [at] : [])
+
+  test(kind + ' 连发时只追加一次，模型收到补充后只发最终答案', async (t) => {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
+    const first = deferred()
+    t.after(first.resolve)
+    const inputs = []
+    const s = setup(t, {
+      brain: async ({ inputText }) => {
+        inputs.push(inputText)
+        if (inputs.length === 1) {
+          await first.promise
+          return '<message>初稿</message>'
+        }
+        return '<message>最终答复</message>'
+      },
+    })
+    for (const text of ['今天去哪里', '一起吃饭']) await s.hub.onMessage(say(text))
+    t.mock.timers.tick(20001)
+    await until(() => inputs.length === 1)
+    const { agent, cancelled } = watchTurn(s)
+    for (const text of ['带两个人', '有一位吃素', '预算两百']) await s.hub.onMessage(say(text))
+    t.mock.timers.tick(2001)
+    await settle()
+    assert.equal(agent.steered.length, 1)
+    first.resolve()
+    await settle()
+    t.mock.timers.tick(30001)
+    await settle()
+    assert.equal(cancelled(), 0)
+    assert.equal(inputs.length, 2)
+    assert.match(inputs[0], /今天去哪里[\s\S]*一起吃饭/)
+    assert.match(inputs[1], /带两个人[\s\S]*有一位吃素[\s\S]*预算两百/)
+    assert.equal(s.sent().length, 1)
+    assert.match(JSON.stringify(s.sent()), /最终答复/)
+  })
+
+  test(kind + ' 撤回通知不取消，重发与再次纠正至多取消一次，不回旧稿', async (t) => {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
+    const first = deferred()
+    const second = deferred()
+    t.after(first.resolve)
+    t.after(second.resolve)
+    const inputs = []
+    const s = setup(t, {
+      brain: async ({ inputText }) => {
+        inputs.push(inputText)
+        if (inputs.length === 1) await first.promise
+        if (inputs.length === 2) await second.promise
+        return inputs.length < 3 ? '<message>过期草稿</message>' : '<message>最新答复</message>'
+      },
+    })
+    const original = say('你也差不多这么多')
+    await s.hub.onMessage(original)
+    t.mock.timers.tick(20001)
+    await until(() => inputs.length === 1)
+    const { agent, cancelled } = watchTurn(s)
+    const notice = recallEvent(original)
+    await s.hub.onNotice(notice)
+    await s.hub.onNotice(notice)
+    assert.equal(cancelled(), 0)
+    t.mock.timers.tick(500)
+    await s.hub.onMessage(event(kind, '你也吃不了这么多'))
+    assert.equal(cancelled(), 1)
+    first.resolve()
+    await settle()
+    t.mock.timers.tick(2001)
+    await until(() => inputs.length === 2)
+    assert.equal(inputs[1].match(/message-deleted/g)?.length, 1)
+    assert.match(inputs[1], /你也吃不了这么多/)
+    await s.hub.onMessage(say('更正 一起吃就行'))
+    t.mock.timers.tick(2001)
+    await settle()
+    second.resolve()
+    await settle()
+    t.mock.timers.tick(30001)
+    await settle()
+    assert.equal(cancelled(), 1)
+    assert.equal(agent.steered.length, 1)
+    assert.equal(inputs.length, 3)
+    assert.equal(s.sent().length, 1)
+    assert.match(JSON.stringify(s.sent()), /最新答复/)
+  })
+
+  test(kind + ' 单独撤回进入同一轮，允许模型沉默', async (t) => {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
+    const first = deferred()
+    t.after(first.resolve)
+    const inputs = []
+    const s = setup(t, {
+      brain: async ({ inputText }) => {
+        inputs.push(inputText)
+        if (inputs.length > 1) return '/'
+        await first.promise
+        return '<message>不应发送</message>'
+      },
+    })
+    const original = say('之前说错了')
+    await s.hub.onMessage(original)
+    t.mock.timers.tick(20001)
+    await until(() => inputs.length === 1)
+    const { agent, cancelled } = watchTurn(s)
+    await s.hub.onNotice(recallEvent(original))
+    t.mock.timers.tick(2001)
+    await settle()
+    first.resolve()
+    await settle()
+    t.mock.timers.tick(30001)
+    await settle()
+    assert.equal(cancelled(), 0)
+    assert.equal(agent.steered.length, 1)
+    assert.equal(inputs.length, 2)
+    assert.match(inputs[0], /之前说错了/)
+    assert.match(inputs[1], /message-deleted/)
+    assert.equal(s.sent().length, 0)
+  })
+}
+
+test('多人同时 @，其他人的独立提问排队，不抢占或重复回答', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
+  const first = deferred()
+  t.after(first.resolve)
+  const inputs = []
+  const s = setup(t, {
+    brain: async ({ inputText }) => {
+      inputs.push(inputText)
+      const n = inputs.length
+      if (n === 1) await first.promise
+      return '<message>回答第' + n + '批</message>'
+    },
+  })
+  await s.hub.onMessage(event('group', '推荐小说', [at]))
+  t.mock.timers.tick(20001)
+  await until(() => inputs.length === 1)
+  const { agent, cancelled } = watchTurn(s)
+  const incoming = ['推荐电影', '明天天气', '附近美食'].map((text, i) => {
+    const ev = event('group', text, [at])
+    ev.user_id = ev.sender.user_id = 90001 + i
+    ev.sender.nickname = '同学' + i
+    return ev
+  })
+  await Promise.all(incoming.map((ev) => s.hub.onMessage(ev)))
+  await s.hub.onMessage(incoming[0])
+  t.mock.timers.tick(20001)
+  await settle()
+  assert.equal(inputs.length, 1)
+  first.resolve()
+  for (let n = 0; n < 6; n++) {
+    await settle()
+    t.mock.timers.tick(20001)
+  }
+  assert.equal(cancelled(), 0)
+  assert.equal(agent.steered.length, 0)
+  assert.ok(inputs.length >= 2 && inputs.length <= 4)
+  for (const text of ['推荐电影', '明天天气', '附近美食'])
+    assert.equal(inputs.slice(1).join('').split(text).length - 1, 1, text)
+  assert.equal(s.sent().length, inputs.length)
+  assert.match(JSON.stringify(s.sent()[0]), /回答第1批/)
+})
+
+for (const kind of ['private', 'group']) {
+  test(kind + ' 追加后持续连发不阻塞当前回复，余下消息只合批一次', async (t) => {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
+    const hold = deferred()
+    t.after(hold.resolve)
+    const inputs = []
+    const s = setup(t, {
+      brain: async ({ inputText }) => {
+        const batch = inputs.push(inputText)
+        if (batch === 1) await hold.promise
+        return '<message>压力测试第' + batch + '批</message>'
+      },
+    })
+    const say = (text) => event(kind, text, kind === 'group' ? [at] : [])
+    await s.hub.onMessage(say('请整理几个需求'))
+    t.mock.timers.tick(20001)
+    await until(() => inputs.length === 1)
+    const { agent, cancelled } = watchTurn(s)
+    await s.hub.onMessage(say('先整理今天的需求'))
+    t.mock.timers.tick(2001)
+    await settle()
+    for (let i = 0; i < 12; i++) {
+      const ev = say('补充编号' + i + '结束')
+      await s.hub.onMessage(ev)
+      await s.hub.onMessage(ev)
+      t.mock.timers.tick(300)
+    }
+    t.mock.timers.tick(20001)
+    await settle()
+    assert.equal(agent.steered.length, 1)
+    hold.resolve()
+    for (let i = 0; i < 4; i++) {
+      await settle()
+      t.mock.timers.tick(20001)
+    }
+    assert.equal(cancelled(), 0)
+    assert.equal(inputs.length, 3)
+    assert.equal(s.sent().length, 2)
+    assert.match(JSON.stringify(s.sent()[0]), /压力测试第2批/)
+    assert.match(JSON.stringify(s.sent()[1]), /压力测试第3批/)
+    for (let i = 0; i < 12; i++) assert.equal(inputs[2].split('补充编号' + i + '结束').length, 2)
+  })
+}

@@ -13,12 +13,31 @@ export interface TurnReceipt {
   suppressed?: boolean
 }
 
+export interface TurnToken {
+  signature?: string
+  version?: number
+  blocked?: boolean
+  toolsBlocked?: boolean
+  delivery?: AbortController
+  steerId?: string
+  steerVersion?: number
+  steerReadOnly?: boolean
+}
+
+export function acceptSupplement(token: TurnToken, version: number) {
+  if (token.version !== version) return
+  token.blocked = false
+  token.delivery = new AbortController()
+  token.toolsBlocked = token.steerReadOnly
+}
+
 export interface PushToSessionOptions {
   assertAuthorized?: () => void
-  turnToken?: object
+  turnToken?: TurnToken
   onTurnEnd?: (receipt: TurnReceipt) => void
   onDelivered?: (...args: unknown[]) => unknown
   steer?: boolean
+  steerVersion?: number
   queryText?: string
   extraSenders?: Array<string | number>
   authoritySenders?: string[]

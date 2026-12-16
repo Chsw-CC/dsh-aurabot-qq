@@ -8,6 +8,7 @@ interface QuoteRow {
   author: string
   content: string
   created: number
+  incomplete: boolean
   deleted: number | null
 }
 declare module 'minato' {
@@ -25,6 +26,7 @@ export async function openQuoteIndex(db: Database, file: string) {
       author: 'string',
       content: 'text',
       created: 'double',
+      incomplete: { type: 'boolean', initial: false },
       deleted: { type: 'double', nullable: true, initial: null },
     },
     { primary: ['room', 'id'] },
@@ -34,24 +36,36 @@ export async function openQuoteIndex(db: Database, file: string) {
     messages: (row, tx) => tx.create('quote_message', { ...row, created: row.created ?? 0 }),
   })
   return {
-    async record(room: string, id: string, userId: string, content: string, at: number) {
+    async record(room: string, id: string, userId: string, content: string, at: number, incomplete = false) {
+      let visible = true
       await db.withTransaction(async (tx) => {
-        if (!(await tx.get('quote_message', { room, id }, ['id'])).length)
+        const [row] = await tx.get('quote_message', { room, id }, ['deleted'])
+        if (row) visible = row.deleted == null
+        else
           await tx.create('quote_message', {
             room,
             id,
             author: userId,
             content: content.slice(0, 8192),
             created: at,
+            incomplete: incomplete || content.length > 8192,
             deleted: null,
           })
       })
+      return visible
     },
     async get(room: string, channelId: string, id: string): Promise<MessageQuote | undefined> {
       const [row] = await db.get('quote_message', { room, id })
       if (!row) return
       return row.deleted == null
-        ? { id, channelId, userId: row.author, content: row.content, createdAt: row.created }
+        ? {
+            id,
+            channelId,
+            userId: row.author,
+            content: row.content,
+            createdAt: row.created,
+            ...(row.incomplete && { incomplete: true }),
+          }
         : { id, channelId, deletedAt: row.deleted }
     },
     async recall(room: string, id: string, at: number) {

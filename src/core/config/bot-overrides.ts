@@ -167,6 +167,7 @@ export function pluginDefaultConfig(
   const sections = sectionsByPlugin[pluginId]
   if (sections?.length === 1) {
     const section = cfg?.[sections[0]]
+    if (pluginId === 'song') return structuredClone({ ...section, ...cfg?.ext?.song })
     return isObj(section) ? structuredClone(section) : {}
   }
   if (sections && sections.length > 1) {

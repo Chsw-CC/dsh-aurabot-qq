@@ -1,3 +1,5 @@
+import childProcess from 'node:child_process'
+import { syncBuiltinESMExports } from 'node:module'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -14,9 +16,20 @@ import { join, dirname } from 'node:path'
 
 test(
   '片段无人声不封禁整首；越界不发语音；失败后下一首照常运行并按片段缓存',
-  { skip: process.platform === 'win32' },
-  async () => {
+  async (t) => {
     const data = mkdtempSync(join(tmpdir(), 'song-flow-'))
+    const executables = new Map()
+    const { spawn } = childProcess
+    const proxy = t.mock.method(childProcess, 'spawn', (cmd, args, options) =>
+      executables.has(cmd)
+        ? spawn(process.execPath, [executables.get(cmd), ...args], options)
+        : spawn(cmd, args, options),
+    )
+    syncBuiltinESMExports()
+    t.after(() => {
+      proxy.mock.restore()
+      syncBuiltinESMExports()
+    })
     process.env.AURABOT_DATA_DIR = data
     const { createSongStudio } = await import('../../packages/modules/song/studio/index.ts')
     const { normalize } = await import('../../src/core/config/index.ts')
@@ -26,7 +39,11 @@ test(
     function put(file, text, executable = false) {
       mkdirSync(dirname(file), { recursive: true })
       writeFileSync(file, text)
-      if (executable) chmodSync(file, 0o755)
+      if (executable) {
+        chmodSync(file, 0o755)
+        writeFileSync(file + '.cjs', text)
+        executables.set(file, file + '.cjs')
+      }
     }
     const script = (body) =>
       `#!${process.execPath}\nconst fs=require('node:fs'),p=require('node:path'),a=process.argv.slice(2);\n${body}`
@@ -43,7 +60,7 @@ test(
     put(
       sharedFfmpeg,
       script(
-        `if(a.includes('volumedetect')){console.error('mean_volume: '+fs.readFileSync(${JSON.stringify(mode)},'utf8'));}else if(a.length===3){console.error('Duration: 00:01:40.00');}else{fs.writeFileSync(a.at(-1),'audio');}`,
+        `if(a.includes('volumedetect')){console.error('mean_volume: '+fs.readFileSync(${JSON.stringify(mode)},'utf8'));}else if(a.length===3){console.error('Duration: 00:01:40.00');}else if(a.at(-1)!=='-'){fs.writeFileSync(a.at(-1),'audio');}`,
       ),
       true,
     )

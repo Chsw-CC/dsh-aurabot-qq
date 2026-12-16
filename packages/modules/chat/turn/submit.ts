@@ -1,8 +1,10 @@
 import { sessionKey, SOURCE_KIND } from '../context/context.ts'
 import { requestIdentity } from '../context/identity.ts'
-import { flatHistory, historyBeforeTurn } from '../history.ts'
+import { withinQuoteBudget } from '../../../../src/core/pipeline/quote-fetch.ts'
+import { targetForAccount } from '../../../../src/core/bot/room.ts'
+import { flatHistory, historyBeforeTurn, sentBackground, sentLine } from '../history.ts'
 import { clockLabel } from '../../../../src/chat/reply/index.ts'
-import { type PushToSessionOptions } from './options.ts'
+import { acceptSupplement, type PushToSessionOptions } from './options.ts'
 import { packEvidence } from '../recall.ts'
 import { cleanContent } from '../../../../src/core/support/util/text.ts'
 import { memoryPromptRanges, withPromptCapture } from '../../../../src/security/leak-guard.ts'
@@ -45,8 +47,9 @@ export function createTurnSubmission({
   } = memory
 
   const historySeeded = new Set()
+  const shownIn = new WeakMap<object, string>()
 
-  async function seedHistoryOnce(sessionId, chat, content, currentIds: Set<string>) {
+  async function seedHistoryOnce(sessionId, chat, content, currentIds: Set<string>, sent) {
     const key = sessionKey(sessionId)
     if (historySeeded.has(key)) return content
     historySeeded.add(key)
@@ -59,16 +62,21 @@ export function createTurnSubmission({
       if (!tgt) return content
       const bot = botOf()
       if (!bot) return content
-      const list = await bot.getMessageList(tgt.id, {
+      const list = await withinQuoteBudget(() => bot.getMessageList(tgt.id, {
         address: tgt.kind === 'private' ? 'user' : 'channel',
         channelType: tgt.kind,
         limit: Math.min(100, count + currentIds.size),
+      }))
+      if (!Array.isArray(list)) return content
+      const sentIds = new Set(sent.map((row) => row.id))
+      const combined = list.filter((row) => !sentIds.has(String(row.id)))
+      const previous = historyBeforeTurn([...combined, ...sent], currentIds)
+      const lines = filterHistory(chat.chatId, previous).slice(-count).flatMap((row) => {
+        if (!sentIds.has(row.id))
+          return flatHistory([row], bot.selfId, { channelType: tgt.kind, clockLabel })
+        shownIn.set(row, key)
+        return [sentLine(row)]
       })
-      const previous = historyBeforeTurn(list, currentIds)
-      const lines = flatHistory(filterHistory(chat.chatId, previous), bot.selfId, {
-        channelType: tgt.kind,
-        clockLabel,
-      }).slice(-count)
       if (!lines.length) return content
       log.info(`${chat.chatId}：新会话，补看最近 ${lines.length} 条历史`)
       const block = `【你刚上线，先补看最近 ${lines.length} 条${tgt.kind === 'private' ? '私聊' : tgt.kind === 'channel' ? '频道' : '群'}记录】\n${lines.join('\n')}\n【补看结束，接着回下面这条】`
@@ -235,7 +243,30 @@ export function createTurnSubmission({
       chat.chatId,
     )
     content = cleanContent(content)
-    content = await seedHistoryOnce(sessionId, chat, content, new Set(opts.quoteIds || []))
+    const account = botOf?.()
+    const target = targetForAccount(chat.chatId, account)
+    const sent = target && hooks?.recentSent
+      ? filterHistory(chat.chatId, hooks.recentSent(account, chat.chatId))
+      : []
+    const sentIds = new Set<string>(sent.map((row) => row.id))
+    const seeded = await seedHistoryOnce(sessionId, chat, content, new Set(opts.quoteIds || []), sent)
+    const unseen = sent.filter((row) => {
+      if (shownIn.get(row) === key) return false
+      if (!st.answeredIds?.has(row.id)) return true
+      const marker = JSON.stringify({ id: row.id, who: '你' }).slice(0, -1)
+      return !content.some((block) => block.type === 'text' && block.text.includes(marker))
+    })
+    content = seeded
+    if (unseen.length) {
+      const text = sentBackground(unseen, clockLabel, (messageId) => {
+        try {
+          return hooks.quoteSource?.({ target, selfId: account.selfId, messageId })?.text
+        } catch {
+          return undefined
+        }
+      })
+      content = [{ type: 'text', text }, ...content]
+    }
     const { blocks: admitted, origins } = await admitModelImages(dsh, content, {
       config: getConfig(),
       log,
@@ -291,6 +322,13 @@ export function createTurnSubmission({
     }
 
     const steer = opts.steer && running.has(chat.chatId) && typeof agent.steer === 'function'
+    if (opts.steerVersion != null && turnToken) {
+      checkTurn(chat.chatId, turnToken)
+      if (steer) {
+        turnToken.steerId = message.id
+        turnToken.steerVersion = opts.steerVersion
+      } else acceptSupplement(turnToken, opts.steerVersion)
+    }
 
     const queuedNextTurn = !steer && running.has(chat.chatId)
     if (queuedNextTurn) {
@@ -314,12 +352,13 @@ export function createTurnSubmission({
     }
     if (senderId) addSender(senderId)
     for (const s of opts.extraSenders || []) addSender(s)
-    if (!opts.steer) {
+    if (opts.steerVersion != null && steer) {
+      st.authoritySenders = [...new Set([...(st.authoritySenders || []), ...(opts.authoritySenders || [])])]
+      st.directRequester = opts.directRequester || null
+    }
+    if (!steer) {
       if (queuedNextTurn) st.pendingAuthoritySenders = opts.authoritySenders
       else st.authoritySenders = opts.authoritySenders
-    }
-
-    if (!opts.steer) {
       if (queuedNextTurn) st.pendingDirectRequester = opts.directRequester || null
       else st.directRequester = opts.directRequester || null
     }
@@ -336,7 +375,9 @@ export function createTurnSubmission({
         ? (raw: string) => imageReview.complete(raw, origins)
         : undefined
     const refsSlot = queuedNextTurn ? 'pendingQuoteIds' : 'quoteIds'
-    st[refsSlot] = steer ? [...(st[refsSlot] || []), ...(opts.quoteIds || [])] : opts.quoteIds || []
+    st[refsSlot] = [...new Set([
+      ...(steer ? st[refsSlot] || [] : []), ...(opts.quoteIds || []), ...sentIds,
+    ])]
     if (opts.wantVoice) st.wantVoice = true
     if (!steer) {
       if (queuedNextTurn) st.pendingOnDelivered = opts.onDelivered || null
@@ -388,12 +429,18 @@ export function createTurnSubmission({
     if (happened && noticesFor.get(chat.chatId) === happened) noticesFor.delete(chat.chatId)
     if (steer) {
       log.info(`${chat.chatId}：她还在忙，这句直接插进当前这一轮（steer）`)
-      await withPromptCapture(sources, () => agent.steer(message))
+      try {
+        await withPromptCapture(sources, () => agent.steer(message))
+      } catch (error) {
+        if (turnToken?.steerId === message.id) turnToken.steerId = undefined
+        throw error
+      }
     } else {
       busySessions.set(chat.chatId, key)
       markRunning(chat.chatId, key)
       await withPromptCapture(sources, () => agent.followup(message))
     }
+    for (const row of sent) shownIn.set(row, key)
     correction?.acknowledge?.()
     try {
       if (dsh.sessions && typeof dsh.sessions.flush === 'function')
