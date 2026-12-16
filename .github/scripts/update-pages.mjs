@@ -49,7 +49,8 @@ export function writePages(folder, snapshot, rows, sha) {
   const json = (file, data) => writeFileSync(join(dir, file), JSON.stringify(data) + '\n')
   json('development.json', development)
   json('releases.json', catalog)
-  const mirrors = GITHUB_MIRRORS.filter((m) => m.id !== 'apifox')
+  // Only show mirrors verified for direct browser downloads on the public page.
+  const mirrors = GITHUB_MIRRORS.filter((m) => ['edgeone', 'hk', 'ghproxy'].includes(m.id))
     .map((m) => '<a href="' + m.base + current.browser_download_url + '">' + m.label + '</a>').join(' · ')
   const html = `<!doctype html>
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">

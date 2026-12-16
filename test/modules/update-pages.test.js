@@ -46,7 +46,12 @@ test('Pages 只发布清单和下载页，保留旧客户端的提交历史、�
   assert.equal(legacy.releases[0].assets[0].digest, beta.assets[0].digest)
   assert.deepEqual(catalog.releases.map((r) => r.tag_name), [beta.tag_name, stable.tag_name])
   assert.ok(read('index.html').includes(download + 'v2-latest/aurabot.tgz'))
-  assert.ok(read('index.html').includes(beta.assets[0].browser_download_url))
+  const page = read('index.html')
+  const url = beta.assets[0].browser_download_url
+  assert.ok(page.includes('href="' + url + '"'))
+  for (const host of ['edgeone.gh-proxy.com', 'hk.gh-proxy.com', 'gh-proxy.com'])
+    assert.ok(page.includes('href="https://' + host + '/' + url + '"'))
+  assert.doesNotMatch(page, /gh\.llkk\.cc|web-proxy\.apifox\.cn/)
   t.mock.method(globalThis, 'fetch', async (url, init) => {
     assert.equal(init.redirect, 'error')
     if (url === developmentManifest) return Response.json(legacy)
