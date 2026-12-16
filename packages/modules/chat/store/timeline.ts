@@ -174,6 +174,31 @@ export function createTimeline({
     }
   }
 
+  async function markRecalled(chatId: string, mid: string, selfId: string) {
+    if (!mid || mid === '0' || closed) return
+    try {
+      const journal = await openLog()
+      const days = [...(await journal.days())].sort().slice(-2).reverse()
+      for (const day of days) {
+        const changed = await journal.mutate(day, (row) => {
+          if (
+            row.chatId !== chatId ||
+            row.mid !== mid ||
+            row.forgottenAt ||
+            (row.selfId && row.selfId !== selfId)
+          ) return
+          return { ...row, forgottenAt: Date.now() }
+        })
+        if (changed) {
+          chatLog.bumpRevision()
+          break
+        }
+      }
+    } catch (error) {
+      log.warn('撤回消息标记失败：', error.message)
+    }
+  }
+
   async function forgetChatLog(qq, query = '', room?: string) {
     if (room !== undefined && !sameRoomKind(room, 'private', qq))
       throw new Error('忘记请求的用户与私聊会话不匹配')
@@ -235,5 +260,5 @@ export function createTimeline({
     for (const archive of archives.values()) archive.close()
     archives.clear()
   }
-  return { conversationArchive, activity, chatLog, forgetChatLog, noteTurnActivity, closeLogs }
+  return { conversationArchive, activity, chatLog, markRecalled, forgetChatLog, noteTurnActivity, closeLogs }
 }

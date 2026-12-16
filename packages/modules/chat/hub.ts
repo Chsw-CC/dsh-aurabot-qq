@@ -224,7 +224,7 @@ export function createHub({
     injectedOutbox ??
     createOutbox({ file: dataDir(...scopeDir, 'outbox.json'), log: log.child?.('outbox') ?? log })
   const stats = createStats({ file: dataDir(...scopeDir, 'stats.json'), log })
-  const { conversationArchive, activity, chatLog, forgetChatLog, noteTurnActivity, closeLogs } =
+  const { conversationArchive, activity, chatLog, markRecalled, forgetChatLog, noteTurnActivity, closeLogs } =
     createTimeline({
       database: () => services?.('database'),
       scope,
@@ -333,7 +333,7 @@ export function createHub({
       if (
         !target ||
         !token ||
-        token.superseded ||
+        token.superseded || token.blocked || token.toolsBlocked || token.revoked?.has(id) ||
         state.system ||
         state.directOwner ||
         turnGuard.busyTurns.get(chat.chatId) !== token
@@ -416,7 +416,9 @@ export function createHub({
           return buildTools(turnContext(where), turn ? {
             turn,
             current: () => !isDisposed() && turnState.get(key)?.toolRound === turn &&
-              !turnState.get(key)?.turnToken?.superseded,
+              !turnState.get(key)?.turnToken?.superseded &&
+              !turnState.get(key)?.turnToken?.blocked &&
+              !turnState.get(key)?.turnToken?.toolsBlocked,
             refresh: () => refreshChatTools(key),
           } : undefined)
         }
@@ -572,7 +574,7 @@ export function createHub({
     onMessage: (event) => onMessage(event),
     log,
   })
-  const { enqueue, release } = createTurnQueue({
+  const { enqueue, release, recall } = createTurnQueue({
     getConfig,
     log,
     isDisposed,
@@ -583,6 +585,11 @@ export function createHub({
     lastSpeaker,
     pushToSession: (chat, content, senderId, options) =>
       pushToSession(chat, content, senderId, options),
+    canSteer: (chatId: string) => {
+      const key = turnGuard.running.get(chatId)
+      const agent = key && mounted.get(key)?.agent
+      return Boolean(agent?.inbox && typeof agent.steer === 'function')
+    },
     cancelActiveTurn: (chatId: string) => {
       const key = turnGuard.busySessions.get(chatId) || turnGuard.running.get(chatId)
       const rec = key ? mounted.get(key) : null
@@ -833,6 +840,9 @@ export function createHub({
     conversation: {
       stats,
       logChat,
+      recall,
+      markRecalled,
+      recordNotice: notices.onNotice,
       noteArrival,
       refreshFriends,
       repliedToBot,

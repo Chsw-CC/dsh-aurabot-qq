@@ -89,6 +89,7 @@ export function acknowledged(result: unknown): boolean {
 }
 
 export function messageIds(result: unknown): Array<{ id?: string; channelId?: string }> {
+  if (!acknowledged(result)) return []
   if (Array.isArray(result)) return result.flatMap(messageIds)
   if (typeof result === 'string' || typeof result === 'number') return [{ id: String(result) }]
   if (!result || typeof result !== 'object') return []
@@ -119,11 +120,12 @@ export function createSendEvents(
       context.platform === bot.platform &&
       context.target.id === id &&
       context.isPrivate === (type === 'private')
+    const known = !same && type === 'channel' ? knownChannel(bot, id) : null
     const target: Target = {
       platform: bot.platform,
       botId: bot.id,
       id,
-      type: same ? context.type : type,
+      type: same ? context.type : known?.type === 'group' ? 'group' : type,
     }
     const data: SendEvent = {
       bot,
@@ -148,8 +150,9 @@ export function createSendEvents(
       data.elements = structuredClone(event.elements)
       if (!data.elements.length) return { ok: false, skipped: true }
     }
+    const login = bot.selfId
     const result = await send(data.elements, changed)
-    if (acknowledged(result)) {
+    if (acknowledged(result) && bot.selfId === login) {
       const observer = deliveryContent.getStore()
       if (
         observer &&
@@ -165,7 +168,7 @@ export function createSendEvents(
         const key = JSON.stringify([channelId, receipt.id])
         if (emitted.has(key)) continue
         emitted.add(key)
-        emit('send', { ...data, channelId, messageId: receipt.id })
+        await emit('send', { ...data, channelId, messageId: receipt.id })
       }
     }
     return result

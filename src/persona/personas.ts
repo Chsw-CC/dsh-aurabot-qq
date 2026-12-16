@@ -523,7 +523,7 @@ export function rulesText(kind, cfg, { off = new Set(), extra = [] }: RulesTextO
     common.push(
       `- 本轮提供 aura-tool-draw_image 时，群聊和私聊均可按请求画图并发回原会话。${g.ownerOnly ? '当前只给主人画。' : '需二级及以上权限。'}可传 image 参数，照着对方最近发的图、引用消息里的图或自己的画作来改；画自己时填 self，优先参考人设图。`,
     )
-  const s = cfg.song || {}
+  const s = { ...cfg.song, ...cfg.ext?.song }
   if (!off.has('song') && s.enabled)
     common.push(
       `- 本轮提供 aura-tool-song_cover 时，按二级及以上用户的明确要求制作翻唱。只想听你说话时用 <voice>正文</voice>。翻唱时用你自己的声音翻唱，做好会自动发语音条，别说自己不会唱。`,

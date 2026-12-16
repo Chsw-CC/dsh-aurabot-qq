@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { spawn } from 'node:child_process'
 import { autoShift, medianF0, pcm16ToFloat, voiceKind } from '../audio/pitch.ts'
 import {
@@ -983,6 +984,10 @@ export function createSongStudio({
   async function pump() {
     if (signal.aborted || current || !queue.length) return
     const job = queue.shift()
+    return job.run(() => produce(job))
+  }
+
+  async function produce(job) {
     current = {
       query: job.query,
       title: job.query,
@@ -1108,6 +1113,7 @@ export function createSongStudio({
     if (!song && !songId && !file) return { ok: false, message: '要说唱哪首歌' }
     if (queue.length >= 5) return { ok: false, message: '排队的歌太多了，等会儿再点' }
     queue.push({
+      run: AsyncLocalStorage.snapshot(),
       query: song || basename(file || ''),
       songId,
       file,

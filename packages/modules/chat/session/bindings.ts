@@ -251,7 +251,7 @@ export function createSessionBindings({
                 const isCurrent = () =>
                   !isDisposed() &&
                   running.has(chat.chatId) &&
-                  (!replyToken || (!replyToken.superseded && groupChatAllowed(chat.chatId)))
+                  (!replyToken || (!replyToken.superseded && !replyToken.blocked && !replyToken.toolsBlocked && groupChatAllowed(chat.chatId)))
                 const timer = setTimeout(() => {
                   slowTimers.delete(timer)
                   if (fired) return

@@ -52,6 +52,7 @@ function harness(t, { read, submit, history = [] } = {}) {
       busyTurns,
       turnSignature: () => '',
       busySessions,
+      running: new Map(),
       clearRunning() {},
       busy,
     },
@@ -143,7 +144,8 @@ test('原请求已进入 harness 后只提交新增请求，上一轮图片仅�
   await tick(5)
   assert.equal(calls.length, 1)
   say('2', '甲', '左边的字呢？', { mode: 'engaged' })
-  assert.equal(calls[0].turn.superseded, true)
+  assert.equal(calls[0].turn.superseded, false)
+  assert.equal(calls[0].turn.blocked, true)
   releaseFirst.resolve()
   await tick(5)
   await tick(0)
@@ -180,9 +182,9 @@ test('退避在下次同段入站时复用已准备的图片和原消息，成�
 test('退避时同段补充排在另一段之后，两段仍各自保留，下一次入站只重试一次', async (t) => {
   const unavailable = Promise.withResolvers()
   const { say, tick, calls, pending, errors } = harness(t, {
-    submit: async (turn, n) => {
+    submit: async (_turn, n, sessions) => {
       if (n !== 1) return
-      turn.interruptible = false
+      sessions.set('room', 'agent')
       await unavailable.promise
       throw Object.assign(new Error('稍后再试'), { code: SESSION_BACKOFF })
     },
@@ -291,7 +293,7 @@ test('无引用的单独呼叫可以看紧邻的本群裸图；已寻址、超�
   }
 })
 
-test('群聊同话题的普通补充不取消思考，另一位群友直接唤醒可以打断', async (t) => {
+test('群聊同话题的普通补充不取消思考，另一位群友直接唤醒时放弃尚未发出的主动插话', async (t) => {
   const hold = Promise.withResolvers()
   const { say, tick, calls } = harness(t, {
     submit: async (_turn, n) => { if (n === 1) await hold.promise },

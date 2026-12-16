@@ -1,3 +1,4 @@
+import { fetchedQuotes, withinQuoteBudget } from '../../../../src/core/pipeline/quote-fetch.ts'
 import { parseInbound } from '../events/parse.ts'
 import { roomOf, targetForAccount } from '../../../../src/core/bot/room.ts'
 import type { Target } from '../../../../src/types/core/target.ts'
@@ -34,14 +35,19 @@ export function createQuoteResolver({
 
   async function fromHistory(account, room, id, current, channelId) {
     const attempts = /^-?\d+$/.test(id) ? [{ next: id, limit: 5 }, { limit: 30 }] : [{ limit: 30 }]
+    const deadline = Date.now() + 750
     for (const query of attempts) {
       if (!current()) return null
       try {
-        const list = await account.getMessageList(channelId || room.id, {
-          address: !channelId && room.kind === 'private' ? 'user' : 'channel',
-          channelType: room.kind,
-          ...query,
-        })
+        const list = await withinQuoteBudget(
+          () => account.getMessageList(channelId || room.id, {
+            address: !channelId && room.kind === 'private' ? 'user' : 'channel',
+            channelType: room.kind,
+            ...query,
+          }),
+          deadline - Date.now(),
+        )
+        if (!Array.isArray(list)) return null
         const hit = list.find(
           (m) =>
             String(m?.id ?? '') === id &&
@@ -104,24 +110,36 @@ export function createQuoteResolver({
     try {
       if (!account) throw new Error('没有可用的 bot')
       const channelId = ctx?.channelId || room.id
-      let message
-      try {
-        message = await account.getMessage(channelId, id)
-      } catch (error) {
-        log.debug(`引用原消息没拉到（${id}）：`, error.message)
+      const cached = ctx?.quote?.id === id && ctx.quote.channelId === channelId ? ctx.quote : null
+      if (cached?.createdAt && !historyVisible(chatId, cached.userId, cached.createdAt)) return null
+      const local = cached?.content?.trim()
+        ? { ...cached, elements: [{ type: 'text', attrs: { content: cached.content } }] }
+        : null
+      const needsMedia = cached?.incomplete ||
+        /\[(?:图片|表情|动画表情|语音|视频|文件|合并转发|转发消息)\]|<(?:img|image|sticker|forward|video|voice)\b/i.test(cached?.content || '')
+      const fetched = fetchedQuotes.get(cached)
+      let message = fetched === undefined && local?.userId && !needsMedia ? local : fetched
+      if (message === undefined) {
+        try {
+          message = await withinQuoteBudget(() => account.getMessage(channelId, id))
+        } catch (error) {
+          log.debug(`引用原消息没拉到（${id}）：`, error.message)
+        }
       }
       if (!current()) return null
-      if (!message || String(message.id ?? '') !== id)
-        message = await fromHistory(account, room, id, current, ctx?.channelId)
-      const cached = ctx?.quote
+      let checkedHistory = false
       if (
-        !message &&
-        cached?.id === id &&
-        cached.channelId === channelId &&
-        !cached.deletedAt &&
-        cached.content
+        !message ||
+        String(message.id ?? '') !== id ||
+        (!message.content?.trim() && !message.elements?.length) ||
+        (needsMedia && !message.elements?.some((el) => el.type !== 'text')) ||
+        message.elements?.some((el) => el.type === 'forward' && !el.children?.length)
       ) {
-        message = { ...cached, elements: [{ type: 'text', attrs: { content: cached.content } }] }
+        checkedHistory = true
+        const hit = await fromHistory(account, room, id, current, ctx?.channelId)
+        if (hit) message = hit
+        else if (String(message?.id ?? '') !== id || (!message.content && !message.elements?.length))
+          message = local
       }
       if (
         !current() ||
@@ -162,7 +180,7 @@ export function createQuoteResolver({
       if (out.time && !historyVisible(chatId, out.uid, out.time)) return null
       out.who = String(message.userName || out.uid || '某人')
       let parsed = parse(account, room, message)
-      if (needsHistory(parsed)) {
+      if (!checkedHistory && needsHistory(parsed)) {
         const hit = await fromHistory(account, room, id, current, ctx?.channelId)
         if (!current()) return null
         if (hit) {

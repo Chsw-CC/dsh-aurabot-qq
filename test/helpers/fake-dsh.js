@@ -96,75 +96,85 @@ export function createFakeDsh({ brain }) {
 
       steer(msg) {
         agent.steered.push(msg)
+        if (agent.inbox) {
+          agent.inbox.nextStep.push(msg)
+          return
+        }
         return agent.followup(msg)
       },
       followup(msg) {
         chain = chain.then(async () => {
           turn++
           const myTurn = turn
-          const text = msg.content
-            .filter((c) => c.type === 'text')
-            .map((c) => c.text)
-            .join('\n')
-          const inputText = msg.content.filter((c) => c.type === 'text').at(-1)?.text || ''
-          const images = msg.content.filter((c) => c.type === 'image')
-          const ctxText = [...contexts.values()]
-            .map((c) => c.text())
-            .filter(Boolean)
-            .join('\n')
-          const persona = variables.get('aurabot_persona')?.() || ''
-          const calls = []
-          const offeredTools = () => {
-            const request = { sessionId, messages: [], tools: [...tools.values()] }
-            const hooks = [...(listeners.get('llm/stream') || [])]
-            let offered = request.tools
-            const original = ctx.llm.stream
-            try {
-              ctx.llm.stream = options => { offered = options.tools }
-              const next = () => hooks.shift()?.(request, next)
-              next()
-            } finally {
-              ctx.llm.stream = original
+          for (;;) {
+            const text = msg.content
+              .filter((c) => c.type === 'text')
+              .map((c) => c.text)
+              .join('\n')
+            const inputText = msg.content.filter((c) => c.type === 'text').at(-1)?.text || ''
+            const images = msg.content.filter((c) => c.type === 'image')
+            const ctxText = [...contexts.values()]
+              .map((c) => c.text())
+              .filter(Boolean)
+              .join('\n')
+            const persona = variables.get('aurabot_persona')?.() || ''
+            const calls = []
+            const offeredTools = () => {
+              const request = { sessionId, messages: [], tools: [...tools.values()] }
+              const hooks = [...(listeners.get('llm/stream') || [])]
+              let offered = request.tools
+              const original = ctx.llm.stream
+              try {
+                ctx.llm.stream = options => { offered = options.tools }
+                const next = () => hooks.shift()?.(request, next)
+                next()
+              } finally {
+                ctx.llm.stream = original
+              }
+              return offered.map(tool => tool.name)
             }
-            return offered.map(tool => tool.name)
-          }
-          const callTool = async (name, args) => {
-            const t = tools.get(name)
-            if (!t) {
-              calls.push({ name, args, result: { ok: false, message: 'no such tool' } })
-              return null
+            const callTool = async (name, args) => {
+              const t = tools.get(name)
+              if (!t) {
+                calls.push({ name, args, result: { ok: false, message: 'no such tool' } })
+                return null
+              }
+              const result = await t.execute(args, { agent })
+              calls.push({ name, args, result })
+              return result
             }
-            const result = await t.execute(args, { agent })
-            calls.push({ name, args, result })
-            return result
+            const reply = await brain({
+              preset,
+              text,
+              inputText,
+              images,
+              ctxText,
+              persona,
+              callTool,
+              offeredTools,
+              toolNames: [...tools.keys()],
+              source: msg.source,
+            })
+            turns.push({
+              source: msg.source,
+              sessionId,
+              preset,
+              userText: text,
+              inputText,
+              images: images.length,
+              reply,
+              toolCalls: calls,
+              ctxText,
+            })
+            emit('session/event', session, {
+              type: 'assistant/message',
+              data: { turn: myTurn, message: { content: [{ type: 'text', text: reply }] } },
+            })
+            const next = agent.inbox?.nextStep.shift()
+            if (!next) break
+            msg = next
+            emit('session/event', session, { type: 'user/message', data: msg })
           }
-          const reply = await brain({
-            preset,
-            text,
-            inputText,
-            images,
-            ctxText,
-            persona,
-            callTool,
-            offeredTools,
-            toolNames: [...tools.keys()],
-            source: msg.source,
-          })
-          turns.push({
-            source: msg.source,
-            sessionId,
-            preset,
-            userText: text,
-            inputText,
-            images: images.length,
-            reply,
-            toolCalls: calls,
-            ctxText,
-          })
-          emit('session/event', session, {
-            type: 'assistant/message',
-            data: { turn: myTurn, message: { content: [{ type: 'text', text: reply }] } },
-          })
           emit('session/event', session, {
             type: 'turn/end',
             data: { turn: myTurn, reason: { kind: 'completed' } },

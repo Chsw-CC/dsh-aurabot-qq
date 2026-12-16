@@ -1,3 +1,5 @@
+import { configForBot } from '../../../src/core/config/bot-overrides.ts'
+import { currentBotRef, withActiveBot } from '../../../src/core/module/context/bot-scope.ts'
 import { readFileSync } from 'node:fs'
 import { creationNotice, permits } from '../../../src/core/config/permissions.ts'
 import { resolve as probePath } from 'node:path'
@@ -27,12 +29,8 @@ export function nudgeMoodAfterSong(mood, title, chatId) {
 
 export function apply(ctx) {
   const local = ctx.get('local-scripts')
-  function settings() {
-    const root = ctx.root.config
-    const overrides = root.ext?.song || {}
-    const values = ctx.config || {}
-    const explicit = Object.keys(overrides).filter((key) => Object.hasOwn(values, key))
-    return { ...root.song, ...Object.fromEntries(explicit.map((key) => [key, values[key]])) }
+  function settings(ref = currentBotRef()) {
+    return ref && ctx.configForBot ? ctx.configForBot(ref) : configForBot(ctx.root.config, 'song', ref)
   }
   const studio = createSongStudio({
     getConfig: () => ({ song: settings() }),
@@ -88,7 +86,7 @@ export function apply(ctx) {
     const delivery = destination(
       ctx,
       target,
-      () => ctx.scope.isActive && settings().enabled && permitted(),
+      () => ctx.scope.isActive && settings(target).enabled && permitted(),
     )
     if (delivery) {
       const timeline = ctx.get('room-timeline')
@@ -103,7 +101,7 @@ export function apply(ctx) {
         : ''
     }
     return delivery
-      ? studio.request({ ...options, destination: delivery, chatId: delivery.room })
+      ? withActiveBot(target, () => studio.request({ ...options, destination: delivery, chatId: delivery.room }))
       : { ok: false, message: '当前会话未开放点歌、尚未上线或不支持语音' }
   }
 
@@ -117,7 +115,7 @@ export function apply(ctx) {
       botId: target.botId,
     })
     if (!permits(ctx.root.config, authority, 'media')) return false
-    if (!settings().ownerOnly || authority >= 4) return true
+    if (!settings(target).ownerOnly || authority >= 4) return true
     return canDelegate(ctx.root.config, { type: target.type, userId, bot, authority }, 'sing')
   }
 
@@ -126,14 +124,14 @@ export function apply(ctx) {
     ({ target, chat, actors }) => {
       if (
         !target ||
-        !settings().enabled ||
+        !settings(target).enabled ||
         !ctx.bots.get(target.botId, target.platform)?.supports('voice', target.type)
       )
         return []
       const senders = actors?.() || []
       const users = senders.length ? senders : [chat?.userId]
       const permitted = () => users.every((id) => canSing(target, id))
-      if (!permitted() || !studio.configured()) return []
+      if (!permitted() || !withActiveBot(target, () => studio.configured())) return []
       return ctx.defineTool({
         name: 'song_cover',
         summary: '使用已配置的音色翻唱歌曲。',

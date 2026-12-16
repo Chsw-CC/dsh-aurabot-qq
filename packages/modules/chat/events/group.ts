@@ -81,12 +81,11 @@ export function createGroupEvents(deps: GroupEventDeps) {
     if (recalled.has(key)) return
     recalled.add(key)
     if (recalled.size > 512) recalled.delete(recalled.values().next().value!)
-    if (chat.kind !== 'private') return deps.recordNotice(ev)
-    if (actor !== chat.userId) return
-    const target = { platform: bot.platform, botId: bot.id, type: 'private', id: chat.userId }
+    if (chat.kind === 'private' && actor !== chat.userId) return
+    const target = { platform: bot.platform, botId: bot.id, type: chat.kind, id: String(ev.channelId) }
     return deps.onMessage({
-      trigger: 'message-deleted', deletedId: String(ev.messageId),
-      timestamp: ev.timestamp, bot, target, type: 'private',
+      trigger: 'message-deleted', deletedId: String(ev.messageId), notice: ev,
+      timestamp: ev.timestamp, bot, target, type: chat.kind,
       channelId: ev.channelId, userId: chat.userId, elements: [],
     })
   }

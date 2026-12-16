@@ -41,6 +41,8 @@ export interface OutputScope {
   replyToken?: {
     replyTo?: string
     superseded?: boolean
+    sent?: boolean
+    answeredIds?: Set<string>
     replySenders?: Set<string>
     delivery?: AbortController
   }

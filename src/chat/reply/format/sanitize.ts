@@ -476,6 +476,14 @@ function outboundMarkupRanges(raw: string, toolRanges, replyElements?: ReplyElem
   return discarded
 }
 
+function promptMatchText(text: string) {
+  if (!/<sticker\s/i.test(text)) return text
+  const code = codeRanges(text)
+  return text.replace(/<sticker\s+id\s*=\s*(["'])[a-f\d]{32}\1\s*\/>/gi, (tag, _, start) =>
+    insideCode(code, start, start + tag.length) ? tag : '|'.repeat(tag.length),
+  )
+}
+
 export function cleanOutboundText(
   text,
   {
@@ -535,7 +543,7 @@ export function cleanOutboundText(
     allowPromptEcho
       ? []
       : promptTextRanges(
-          toolClean,
+          promptMatchText(toolClean),
           fingerprint || promptFingerprint(sources, userText ?? active?.userText ?? ''),
         )
   ).sort((a, b) => a.start - b.start || b.end - a.end)

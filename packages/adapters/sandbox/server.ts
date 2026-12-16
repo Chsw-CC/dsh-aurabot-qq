@@ -500,7 +500,7 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
       const body = await readBody(req)
       const channel = await selectedChannel(url)
       if (!channel || typeof body.id !== 'string' || !body.id) return json(res, 400, { ok: false })
-      const result = apiResult('message.delete', { channel_id: channel, message_id: body.id })
+      const result = await apiResult('message.delete', { channel_id: channel, message_id: body.id })
       return json(res, result ? 200 : 404, { ok: Boolean(result) })
     }
     if (path === '/_sandbox/users') {

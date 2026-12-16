@@ -10,6 +10,7 @@ export interface MessageQuote {
   userId?: string
   content?: string
   createdAt?: number
+  incomplete?: boolean
   deletedAt?: number
 }
 
