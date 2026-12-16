@@ -69,22 +69,13 @@ function setup() {
   return { dir, cfg, mem, logs }
 }
 
-test('提炼预算用完：当天标记跑过，下一分钟不再重复整理刷屏', async () => {
+test('零预算时，自主整理和旧定时配置都不会发起模型请求', async () => {
   const { dir, mem, logs } = setup()
   await mem.tick()
-  const first = logs.filter((l) => l.includes('整理临时记忆')).length
-  assert.equal(first, 1, '第一次整理应该跑一次')
-  assert.ok(
-    logs.some((l) => l.includes('提炼预算')),
-    '应该说明今天预算用完',
-  )
-  const state = readMemoryState(dir)
-  const runs = Object.values(state.runs || {})
-  assert.ok(runs.includes(dayKey()), '今天的整理时间点要标记成跑过')
-
-  const beforeCount = logs.filter((l) => l.includes('整理临时记忆')).length
+  const result = await mem.organizeMemory('group:9#qq/adapter-onebot')
+  assert.equal(result.ok, false)
+  assert.match(result.message, /批次已用完/)
   await mem.tick()
-  await mem.tick()
-  const afterCount = logs.filter((l) => l.includes('整理临时记忆')).length
-  assert.equal(afterCount, beforeCount, '预算用完后不能每分钟重试整理')
+  assert.deepEqual(logs, [])
+  assert.equal(readMemoryState(dir).extractBatches, undefined)
 })

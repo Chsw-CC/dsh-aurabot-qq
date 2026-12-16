@@ -18,7 +18,7 @@ function makeDays(count) {
   })
 }
 
-test('空闲提炼不再按批重扫所有天的聊天流水', async (t) => {
+test('旧版空闲和定时设置下，连续一天的维护不读流水、不调用模型', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-extract-idle-cost-'))
   const old = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
@@ -28,6 +28,7 @@ test('空闲提炼不再按批重扫所有天的聊天流水', async (t) => {
     cleanupDir(dir)
   })
 
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-16T00:00:00') })
   const days = makeDays(7)
   const now = Date.now()
   const rowsByDay = new Map(
@@ -77,25 +78,26 @@ test('空闲提炼不再按批重扫所有天的聊天流水', async (t) => {
     owners: [{ platform: 'qq', userId: String(owner) }],
     memory: {
       enabled: true,
-      shortTerm: false,
+      shortTerm: true,
       dailyConsolidate: true,
-      consolidateTimes: [],
+      consolidateTimes: ['00:00', '04:00', '16:00'],
       vector: { enabled: false },
       rerank: { enabled: false },
       extractIdleMinutes: 30,
       extractMinLines: 20,
       extractDailyBatches: 24,
+      gistEnabled: true,
+      gistDailyBatches: 6,
+      keepChatlogDays: 1,
     },
   }
   const mem = createMemoryStore({ dsh: { llm }, getConfig: () => cfg, hub, log })
 
-  await mem.tick()
-
-  assert.ok(modelCalls > 0, '空闲提炼应该真的跑起来了')
-
-  assert.ok(chatLogCalls < 60, `chatLogOf 被调用了 ${chatLogCalls} 次，像是又按批重扫所有天`)
-  assert.ok(
-    chatLogDaysCalls <= 3,
-    `chatLogDays 被调用了 ${chatLogDaysCalls} 次，像是每批都重新枚举文件`,
-  )
+  for (let minute = 0; minute < 1440; minute++) {
+    await mem.tick()
+    t.mock.timers.tick(60_000)
+  }
+  assert.equal(modelCalls, 0)
+  assert.equal(chatLogCalls, 0)
+  assert.equal(chatLogDaysCalls, 0)
 })

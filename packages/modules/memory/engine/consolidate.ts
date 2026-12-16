@@ -1,10 +1,9 @@
 import { isPrivateRoom, isSharedRoom } from '../../../../src/core/bot/room.ts'
 import { createHash } from 'node:crypto'
-import { join } from 'node:path'
 import { selfName } from '../../../../src/persona/personas.ts'
 import { isFactTier, isPermanentTier } from './query/rules.ts'
 import type { ConsolidateOptions } from './types.ts'
-import { isCurrent, shouldForget, RETENTION_BASE, COMPRESS } from './query/query.ts'
+import { isCurrent, shouldForget, RETENTION_BASE } from './query/query.ts'
 import { isMemoryConflict } from './store/store.ts'
 
 export const EXTRACT_LIMIT = 12
@@ -62,8 +61,7 @@ export function createConsolidation(deps: Record<string, any>, shared: Consolida
     log,
     selfIds,
   } = deps
-  const shortTermFresh = (state, now?) => deps.shortTermFresh(state, now)
-  const updateShortTerms = (...args) => deps.updateShortTerms(...args)
+  const { shortTermFresh } = deps
 
   /**
    * 把之前攒在当前操作里的改动先提交掉；撞上冲突就丢掉它们、改读最新状态。
@@ -101,9 +99,10 @@ export function createConsolidation(deps: Record<string, any>, shared: Consolida
     }
   }
 
-  const { extractLines } = createExtraction({
+  const { extractLines, eligibleLine } = createExtraction({
     persist,
     flush,
+    shortTermOf: deps.shortTermOf,
     inferBot: deps.inferBot,
     syncCard: deps.syncCard,
     shared,
@@ -192,11 +191,11 @@ export function createConsolidation(deps: Record<string, any>, shared: Consolida
   function extractionStale(day, indices, version) {
     if (version !== shared.forgetVersion()) return true
     const current = hub.chatLogOf(day)
-    return indices.some((i) => current[i]?.forgottenAt)
+    return indices.some((i) => !current[i] || current[i].forgottenAt)
   }
 
   let batchBlocked = false
-  function takeBatch(kind = 'extract') {
+  function takeBatch(kind = 'extract', reserve?: (state) => void) {
     const s = load()
     const today = dayKey()
     const used = s.extractBatches?.day === today ? s.extractBatches.count : 0
@@ -211,14 +210,15 @@ export function createConsolidation(deps: Record<string, any>, shared: Consolida
     }
     s.extractBatches = { day: today, count: used + 1 }
     if (kind === 'gist') s.gistBatches = { day: today, count: gistUsed + 1 }
+    reserve?.(s)
     save(s)
     return true
   }
   /** 先把这一批的预算扣掉并落盘，再去调模型。 */
   // 计数落盘成功之后才算拿到这一批；冲突时基于最新计数重扣一次，重试用尽就直接放弃这一批。
   // 这样就算写入一直冲突，也不会出现「模型调用了、计数却没扣」的情况。
-  async function reserveBatch(kind = 'extract') {
-    return persist(() => takeBatch(kind))
+  async function reserveBatch(kind = 'extract', reserve?: (state) => void) {
+    return persist(() => takeBatch(kind, reserve))
   }
 
   const digest = (value) =>
@@ -271,25 +271,6 @@ export function createConsolidation(deps: Record<string, any>, shared: Consolida
       currentChat,
     })
   let busy = false
-  let failures = 0
-  let retryAt = 0
-
-  let turnYieldLogged = false
-
-  function turnInProgress() {
-    try {
-      return hub?.busy?.() === true
-    } catch {
-      return false
-    }
-  }
-  function noteTurnYield() {
-    if (!turnYieldLogged) {
-      log.debug?.('她有回合正在进行：后台提炼先让路，等空闲再继续（进度已保存，不会丢）')
-      turnYieldLogged = true
-    }
-  }
-
   async function consolidate(o: ConsolidateOptions = {}) {
     if (busy) return { ok: false, message: '正在整理中' }
     busy = true
@@ -307,6 +288,7 @@ export function createConsolidation(deps: Record<string, any>, shared: Consolida
       await hub?.refreshFriends?.()
       if (typeof hub?.ensureChatLog === 'function') await hub.ensureChatLog()
       else if (typeof hub?.readChatLog === 'function') await hub.readChatLog(today)
+      shared.refresh?.()
       for (const day of hub.chatLogDays()) {
         if (day > today || (day === today && !o.includeToday)) continue
         const snapshotVersion = shared.forgetVersion()
@@ -324,6 +306,7 @@ export function createConsolidation(deps: Record<string, any>, shared: Consolida
               end: Math.min(all.length, done + EXTRACT_WINDOW),
               chats: {},
               idle: progress?.idle || [],
+              attempted: progress?.attempted,
             }
           const byChat = new Map()
           for (let i = progress.offset; i < progress.end; i++) {
@@ -356,16 +339,16 @@ export function createConsolidation(deps: Record<string, any>, shared: Consolida
                 break
               }
 
-              if (o.background && turnInProgress()) {
-                noteTurnYield()
-                stopped = true
-                break
+              if (o.background && hub.busy?.()) {
+                return { ok: true, incomplete: true, added, insights, days, profiles }
               }
               if (!(await reserveBatch())) {
                 stopped = true
                 budgetExhausted = true
                 break
               }
+              if (snapshotVersion !== shared.forgetVersion() || shared.closed())
+                throw Error('整理期间记忆状态已变化，已停止本次整理')
               const part = []
               let end = n
               while (end < lines.length && part.length < EXTRACT_LINES) {
@@ -422,6 +405,7 @@ export function createConsolidation(deps: Record<string, any>, shared: Consolida
             end: done,
             chats: {},
             idle: markIdle({ ...progress, offset: done }, []),
+            attempted: progress.attempted,
           }
           const finished = progress
           await persist(() => {
@@ -652,180 +636,126 @@ export function createConsolidation(deps: Record<string, any>, shared: Consolida
     }
   }
 
-  async function extractIdle() {
-    if (busy) return { ok: true, busy: true }
-    busy = true
-    const startedAt = Date.now()
-    let batches = 0
-    try {
-      await hub?.refreshFriends?.()
-      const pending = new Map()
-      const latest = new Map()
-      const state = load()
-      for (const day of hub.chatLogDays()) {
-        if (day > dayKey()) continue
-        const all = hub.chatLogOf(day)
-        const saved = state.processed?.[day]
-        const progress =
-          saved && typeof saved === 'object' ? saved : { offset: 0, end: 0, chats: {} }
-        const seen: Record<string, any> = {}
-        for (let i = 0; i < all.length; i++) {
-          const l = all[i]
-          const chatId = String(l.chatId || '')
-          if (!isPrivateRoom(chatId) && !isSharedRoom(chatId)) continue
-          if (!l.forgottenAt && Number(l.t) > (latest.get(chatId) || 0))
-            latest.set(chatId, Number(l.t))
-          if (i < (progress.offset || 0)) continue
-          const position = seen[chatId] || 0
-          if (i < (progress.end || 0)) seen[chatId] = position + 1
-          if (i < (progress.end || 0) && position < (progress.chats?.[chatId] || 0)) continue
-          if (l.forgottenAt || isIdleDone(progress, i)) continue
-          if (!pending.has(chatId)) pending.set(chatId, new Map())
-          const days = pending.get(chatId)
-          if (!days.has(day)) days.set(day, [])
-          days.get(day).push({ line: l, index: i })
-        }
-      }
-      const idleMs = (getConfig().memory.extractIdleMinutes ?? 30) * 60_000
-      const minLines = getConfig().memory.extractMinLines ?? 20
-
-      const queues = [...pending.entries()]
-        .map(([chatId, days]) => {
-          const count = [...days.values()].reduce((n, rows) => n + rows.length, 0)
-          const chunks = []
-          for (const [day, rows] of days)
-            for (let n = 0; n < rows.length; n += EXTRACT_LINES)
-              chunks.push({ day, rows: rows.slice(n, n + EXTRACT_LINES) })
-          return {
-            chatId,
-            count,
-            lastAt: latest.get(chatId) || 0,
-            chunks,
-            cursor: 0,
-            stopped: false,
-          }
-        })
-        .filter((q) => q.count >= minLines && q.lastAt && startedAt - q.lastAt >= idleMs)
-        .sort((a, b) =>
-          compareExtractRank(
-            extractRank(a.chatId, a.count, a.lastAt),
-            extractRank(b.chatId, b.count, b.lastAt),
-          ),
-        )
-
-      let lastActivityRevision = hub?.chatLogRevision?.()
-      const lastActivity = (chatId) => {
-        const revision = hub?.chatLogRevision?.()
-        if (revision !== undefined && revision === lastActivityRevision)
-          return latest.get(chatId) || 0
-
-        latest.clear()
-        for (const d of hub.chatLogDays())
-          for (const l of hub.chatLogOf(d)) {
-            const id = String(l.chatId || '')
-            if (!(isPrivateRoom(id) || isSharedRoom(id)) || l.forgottenAt) continue
-            const t = Number(l.t) || 0
-            if (t > (latest.get(id) || 0)) latest.set(id, t)
-          }
-        lastActivityRevision = revision
-        return latest.get(chatId) || 0
-      }
-      let progressed = true
-      while (batches < EXTRACT_LIMIT && progressed) {
-        progressed = false
-        for (const q of queues) {
-          if (batches >= EXTRACT_LIMIT) break
-          while (!q.stopped && q.cursor < q.chunks.length) {
-            const last = lastActivity(q.chatId)
-            if (!last || Date.now() - last < idleMs) {
-              q.stopped = true
-              break
-            }
-            const task = q.chunks[q.cursor++]
-            const current = hub.chatLogOf(task.day)
-            const part = task.rows.flatMap(({ index }) => {
-              const line = current[index]
-              return line?.chatId === q.chatId && !line.forgottenAt ? [{ index, line }] : []
-            })
-            if (!part.length) {
-              progressed = true
-              continue
-            }
-
-            if (turnInProgress()) {
-              noteTurnYield()
-              return { ok: true, batches, yielded: true }
-            }
-            if (!(await reserveBatch())) return { ok: true, batches }
-            const version = shared.forgetVersion()
-            const key = `idle:${task.day}:${q.chatId}:${part[0].index}`
-            const checkpoint = () => {
-              if (
-                extractionStale(
-                  task.day,
-                  part.filter((x) => !x.line.forgottenAt).map((x) => x.index),
-                  version,
-                )
-              )
-                throw new Error('聊天中有新的忘记请求，稍后重新提炼')
-              const s = load()
-              if (s.badBatches) delete s.badBatches[key]
-              s.processed = s.processed || {}
-              const saved = s.processed[task.day]
-              const progress =
-                saved && typeof saved === 'object' ? saved : { offset: 0, end: 0, chats: {} }
-              s.processed[task.day] = {
-                ...progress,
-                idle: markIdle(
-                  progress,
-                  part.map((x) => x.index),
-                ),
-              }
-              save(s)
-            }
-            const r = await extractLines(
-              q.chatId,
-              part.map((x) => x.line),
-              checkpoint,
-            )
-            if (!r.ok) {
-              const fails = await recordBatchFailure(key, r)
-              log.warn(`${q.chatId} 的空闲批次连续 ${fails} 次提炼不出来，跳过（流水还在）`)
-              await persist(checkpoint)
-            }
-            batches++
-            progressed = true
-            break
-          }
-        }
-      }
-      return { ok: true, batches }
-    } catch (error) {
-      log.warn('空闲提炼失败：', error.message)
-      return { ok: false, message: error.message }
-    } finally {
-      try {
-        if (batches) await refreshProfiles(startedAt)
-      } finally {
-        hintCache.tail = null
-        busy = false
-      }
-    }
+  function enabledForReview() {
+    const cfg = getConfig()
+    return (
+      !shared.closed() &&
+      cfg.enabled !== false &&
+      !cfg.debug &&
+      cfg.memory.enabled &&
+      cfg.memory.dailyConsolidate !== false
+    )
   }
 
-  async function cleanupWithoutExtraction(days) {
-    if (busy) return
+  function recentBatch(chatId: string) {
+    const state = load()
+    const now = Date.now()
+    const cfg = getConfig().memory
+    const hours = isPrivateRoom(chatId) && cfg.shortTerm !== false ? (cfg.shortTermHours ?? 2) : 24
+    const since = now - hours * 3600_000
+    const first = dayKey(new Date(since))
+    const today = dayKey(new Date(now))
+    const batch: { day: string; index: number; line: Record<string, any> }[] = []
+    for (const day of hub
+      .chatLogDays()
+      .filter((d) => d >= first && d <= today)
+      .sort()
+      .reverse()) {
+      const rows = hub.chatLogOf(day)
+      const progress = state.processed?.[day]
+      let start = progress?.offset || 0
+      let skip = progress?.chats?.[chatId] || 0
+      while (skip && start < progress.end && start < rows.length) {
+        if (rows[start].chatId === chatId) skip--
+        start++
+      }
+      start = Math.max(start, progress?.attempted?.[chatId] || 0)
+      for (let index = rows.length - 1; index >= start && batch.length < EXTRACT_LINES; index--) {
+        const line = rows[index]
+        if (
+          line.chatId !== chatId ||
+          line.t < since ||
+          line.t > now ||
+          line.who === 'bot' ||
+          isSelf(line.uid) ||
+          isIdleDone(progress, index) ||
+          !eligibleLine(chatId, line, state)
+        )
+          continue
+        batch.push({ day, index, line: { ...line } })
+      }
+      if (batch.length === EXTRACT_LINES || progress?.attempted?.[chatId]) break
+    }
+    return batch.reverse()
+  }
+
+  async function organizeMemory(chatId: string) {
+    if (!enabledForReview() || !(isPrivateRoom(chatId) || isSharedRoom(chatId)))
+      return { ok: false, message: '当前会话未开启自主整理' }
+    if (busy) return { ok: false, message: '已有整理任务，本轮无需重试' }
     busy = true
     try {
-      const cutoff = days < 0 ? '' : dayKey(new Date(Date.now() - days * 86400_000))
-      for (const day of hub.chatLogDays() || []) {
-        if (!cutoff || day >= cutoff) continue
-        const rows = structuredClone(hub.chatLogOf(day))
-        if (!(await compressChatlog(day, rows))) break
-        if (digest(hub.chatLogOf(day)) !== digest(rows)) continue
-        if (!(await deleteLogAndProgress(day))) break
+      await hub.ensureChatLog?.()
+      shared.refresh?.()
+      const version = shared.forgetVersion()
+      const batch = recentBatch(chatId)
+      if (!batch.length) return { ok: true, message: '没有需要整理的新发言' }
+      if (deps.modelReady && !(await deps.modelReady()))
+        return { ok: false, message: '整理模型暂不可用，本轮无需重试' }
+      const byDay = Map.groupBy(batch, (row) => row.day)
+      const valid = () => enabledForReview() && version === shared.forgetVersion()
+      if (!valid()) return { ok: false, message: '记忆设置或聊天内容已变化' }
+      shared.refresh?.()
+      const reserved = await reserveBatch('extract', (state) => {
+        state.processed ??= {}
+        for (const [day, entries] of byDay) {
+          const saved = state.processed[day]
+          const progress =
+            saved && typeof saved === 'object' ? saved : { offset: 0, end: 0, chats: {} }
+          progress.attempted = { ...progress.attempted, [chatId]: entries.at(-1).index + 1 }
+          state.processed[day] = progress
+        }
+      })
+      if (!reserved) return { ok: false, message: '今天的整理批次已用完' }
+      if (!valid()) return { ok: false, message: '记忆设置或聊天内容已变化' }
+      const checkpoint = (added = 0) => {
+        const state = load()
+        state.lastConsolidate = {
+          day: dayKey(),
+          at: Date.now(),
+          added,
+          days: byDay.size,
+          autonomous: true,
+        }
+        for (const [day, entries] of byDay) {
+          const current = hub.chatLogOf(day)
+          const stale = entries.some(({ index, line }) => {
+            const row = current[index]
+            return (
+              !row ||
+              row.forgottenAt ||
+              row.chatId !== chatId ||
+              row.uid !== line.uid ||
+              row.text !== line.text
+            )
+          })
+          if (!valid() || stale) throw Error('聊天内容已变化，已放弃本次整理')
+          const progress = state.processed[day]
+          progress.idle = markIdle(
+            progress,
+            entries.map((row) => row.index),
+          )
+        }
+        save(state)
       }
-      await compressOld()
+      const result = await extractLines(
+        chatId,
+        batch.map((row) => row.line),
+        checkpoint,
+        true,
+      )
+      if (!result.ok) return { ok: false, message: '本次整理失败，保留原记录，本轮无需重试' }
+      return { ok: true, added: result.added, message: '已整理当前会话的新发言' }
     } finally {
       busy = false
       hintCache.tail = null
@@ -834,93 +764,31 @@ export function createConsolidation(deps: Record<string, any>, shared: Consolida
 
   let tickBusy = false
   async function tick() {
-    if (getConfig().debug) return
-    if (tickBusy) return
+    const { debug, memory: cfg } = getConfig()
+    if (debug || !cfg.enabled || tickBusy || busy || shared.closed()) return
     tickBusy = true
     try {
-      return await tickOnce()
+      if (cfg.vector?.enabled) {
+        const indexed = () => index().docs.map((d) => d.it)
+        try {
+          await vector.sync(indexed(), indexed)
+          if (busy || shared.closed()) return
+          shared.refresh?.()
+          await buildAssoc()
+        } catch {
+          log.debug?.('向量索引同步失败，稍后再试')
+        }
+      }
+      const days = Number(cfg.keepChatlogDays)
+      if (cfg.gistEnabled !== false || !(days > 0) || busy) return
+      const cutoff = dayKey(new Date(Date.now() - days * 86400_000))
+      for (const day of hub.chatLogDays() || []) {
+        if (day < cutoff && !busy) await deleteLogAndProgress(day)
+      }
     } finally {
       tickBusy = false
     }
   }
 
-  async function tickOnce() {
-    const cfg = getConfig().memory
-    const ready = !cfg.enabled || !deps.modelReady || await deps.modelReady()
-    if (ready && cfg.enabled && cfg.shortTerm !== false && !busy) await updateShortTerms()
-    if (cfg.enabled && cfg.vector?.enabled) {
-      const indexed = () => index().docs.map((d) => d.it)
-      try {
-        await vector.sync(indexed(), indexed)
-
-        await buildAssoc()
-      } catch (error) {
-        log.debug?.('向量索引同步失败，稍后再试')
-      }
-    }
-    if (!ready && (cfg.dailyConsolidate || cfg.gistEnabled !== false)) return
-    if (!cfg.enabled || !cfg.dailyConsolidate) {
-      const keepDays = Number(getConfig().memory.keepChatlogDays)
-      if (keepDays !== -1) {
-        const days = keepDays > 0 ? keepDays : 14
-        if (cfg.gistEnabled === false) {
-          const cutoff = dayKey(new Date(Date.now() - days * 86400_000))
-          for (const day of hub.chatLogDays() || [])
-            if (day < cutoff) await deleteLogAndProgress(day)
-        } else if (cfg.enabled) await cleanupWithoutExtraction(days)
-      } else if (cfg.enabled && cfg.gistEnabled !== false) await cleanupWithoutExtraction(-1)
-      return
-    }
-    const s = load()
-    const today = dayKey()
-    const now = new Date()
-    const mins = now.getHours() * 60 + now.getMinutes()
-    const runs = s.runs || {}
-    const due = (cfg.consolidateTimes || []).filter((t) => {
-      const [hh, mm] = String(t).split(':').map(Number)
-      return mins >= hh * 60 + mm && runs[t] !== today
-    })
-    if (Date.now() < retryAt || busy) return
-    const r: Record<string, any> = due.length
-      ? await consolidate({ includeToday: true, background: true })
-      : cfg.extractIdleMinutes > 0
-        ? await extractIdle()
-        : { ok: true }
-    if (r.busy) return
-
-    failures = r.ok ? 0 : failures + 1
-    retryAt = r.ok ? 0 : Date.now() + Math.min(120, 10 * 2 ** (failures - 1)) * 60_000
-
-    try {
-      if (r.ok && due.length && (!r.incomplete || r.budgetExhausted)) {
-        await persist(() => {
-          const s2 = load()
-          s2.runs = { ...(s2.runs || {}) }
-          for (const t of due) s2.runs[t] = today
-          save(s2)
-        })
-        if (r.budgetExhausted)
-          log.info('今天的提炼预算用完了，剩下的流水留到明天或手动「现在整理一次」')
-      }
-      if (!(await flush())) throw Object.assign(Error('记忆写入冲突'), { code: 'MEMORY_CONFLICT' })
-    } catch (error) {
-      if (!isMemoryConflict(error)) throw error
-      // 写入一直撞上别的操作：不要下一分钟立刻再来一轮，按失败退避。
-      failures++
-      retryAt = Date.now() + Math.min(120, 10 * 2 ** (failures - 1)) * 60_000
-      log.warn('后台整理的结果和别的记忆操作冲突，先暂停一会儿再试')
-    }
-  }
-
-  return {
-    dayKey,
-    isIdleDone,
-    safeGistText,
-    compressDetails,
-    turnInProgress,
-    noteTurnYield,
-    consolidate,
-    tick,
-    isBusy: () => busy,
-  }
+  return { dayKey, isIdleDone, safeGistText, compressDetails, consolidate, organizeMemory, tick }
 }

@@ -270,6 +270,7 @@ test('模块接管消息、改写回复、加命令；她的规则里有模块�
   assert.ok(agent.tools.has('aura-tool-echo_tool'))
   assert.ok(!agent.tools.has('aura-tool-bili_watch'))
   assert.ok(agent.tools.has('aura-tool-remember'))
+  assert.ok(agent.tools.has('aura-tool-organize_memory'))
 })
 
 test('面板里关掉可选内置模块可启停，内置核心模块锁定不可关闭', async () => {

@@ -20,7 +20,7 @@ test('短期状态读取跨午夜的流水并去掉记忆提示', async (t) => {
   const cfg = normalize({
     owners: [{ platform: 'qq', userId: '123456' }],
     model: { provider: 'p', model: 'm' },
-    memory: { dailyConsolidate: false, keepChatlogDays: -1, gistEnabled: false },
+    memory: { dailyConsolidate: true, keepChatlogDays: -1, gistEnabled: false },
   })
   const warnings = []
   const log = { info() {}, warn(...args) { warnings.push(args) }, debug() {} }
@@ -32,7 +32,7 @@ test('短期状态读取跨午夜的流水并去掉记忆提示', async (t) => {
       listModels: async () => [],
       async *stream({ messages }) {
         calls.push(messages[0].content[0].text)
-        yield { type: 'text-delta', text: '刚才在聊旅行。' }
+        yield { type: 'text-delta', text: '{"facts":[],"shortTerm":"刚才在聊旅行。"}' }
         yield { type: 'finish', reason: { kind: 'completed' } }
       },
     },
@@ -67,7 +67,7 @@ test('短期状态读取跨午夜的流水并去掉记忆提示', async (t) => {
   assert.deepEqual(warnings, [])
   dsh.llm.listModels = async () => [{ id: 'm' }]
   resetModelAvailability(dsh)
-  await memory.tick()
+  await memory.organizeMemory('private:123456#qq/adapter-onebot')
   assert.equal(calls.length, 1)
   assert.match(calls[0], /昨天说的旅行/)
   assert.doesNotMatch(calls[0], /不该重复的提示/)

@@ -71,11 +71,11 @@ function parsePeriod(text) {
 }
 
 export const name = '记忆'
-export const usage = '在这里查看和管理长期记忆，包括人物档案、相处经验和每日整理的内容。'
+export const usage = '在这里查看和管理长期记忆，包括人物档案、相处经验和按需整理的内容。'
 
 export const version = '1.0.0'
 
-export const description = '长期记忆：记事、想起、每日整理、小档案和相处经验'
+export const description = '长期记忆：记事、想起、按需整理、小档案和相处经验'
 
 export const tab = 'memory'
 export const Config = Schema.object({
@@ -376,6 +376,7 @@ export async function apply(ctx, config) {
     setAffinity: (qq, score, reason?, bot?: BotRef) => storeFor(bot).setAffinity(qq, score, reason),
     personMeta: (qq, bot?: BotRef) => storeFor(bot).personMeta(qq),
     syncAllPersonCards: (bot?: BotRef) => storeFor(bot).syncAllPersonCards(),
+    organizeMemory: (chatId: string) => storeFor(chatId).organizeMemory(chatId),
     tick: tickAll,
     handleCommand,
     setNoMemory,
@@ -519,10 +520,11 @@ export async function apply(ctx, config) {
     }
     return [{ type: 'text', text: hint }, ...content]
   })
-  ctx.setInterval(() => memory.tick(), 60_000, '整理记忆')
+  ctx.setInterval(() => memory.tick(), 60_000, '维护记忆索引与流水')
 
   ctx.tool(({ chat, level, sessionId }) => {
-    if (!memoryConfigFor(chat).enabled || chat.kind === 'system') return []
+    const cfg = memoryConfigFor(chat)
+    if (!cfg.enabled || chat.kind === 'system') return []
     const botMemory = storeFor(chat)
     const current = chat.chatId
     const senders = () => (hub.available ? hub.turnSenders(sessionId) : [])
@@ -545,6 +547,17 @@ export async function apply(ctx, config) {
                   : '查你对某个群的印象。group 写群号或群名，不写就列出有印象的群。',
               properties: chat.kind === 'group' ? {} : { group: str('群号或群名，可选') },
               execute: async ({ group }) => botMemory.lookupChat(chat, group ? String(group) : ''),
+            }),
+          ]
+        : []),
+      ...(!ctx.root.config.debug && cfg.dailyConsolidate !== false && cfg.extractDailyBatches !== 0
+        ? [
+            defineTool({
+              name: 'organize_memory',
+              description:
+                '当一段对话告一段落，确实形成或修正了对某人、这个群的稳定印象时，可自主调用一次，同时整理当前会话的新事实和印象。寒暄、单次玩笑、单纯查询印象时跳过。只记一件事用 aura-tool-remember。不要按轮调用或重复尝试。',
+              properties: {},
+              execute: async () => botMemory.organizeMemory(current),
             }),
           ]
         : []),

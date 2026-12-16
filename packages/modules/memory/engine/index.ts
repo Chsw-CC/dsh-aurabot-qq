@@ -126,14 +126,8 @@ export function createMemoryStore({
   let closed = false
   let forgetVersion = 0
   const currentForgetVersion = () => forgetVersion
-  let shortTerm: ReturnType<typeof createShortTerm>
-  const shortSwitch = new Map()
-  const shortTermFresh = (...args) => (shortTerm as any).shortTermFresh(...args)
-  const shortTermOf = (...args) => (shortTerm as any).shortTermOf(...args)
-  const shortRows = (...args) => (shortTerm as any).shortRows(...args)
-  const updateShortTerms = (...args) => (shortTerm as any).updateShortTerms(...args)
+  const { shortTermFresh, shortTermOf } = createShortTerm({ getConfig, load, remembers })
 
-  const consolidationBusy = () => consolidation.isBusy()
   let indexCache: { stamp: string; idx: any } | null = null
 
   let noMemoryCache = null
@@ -296,8 +290,6 @@ export function createMemoryStore({
   function clearShortTerms(state, id) {
     for (const room of Object.keys(state.shortTerm || {}))
       if (sameRoomKind(room, 'private', id)) delete state.shortTerm[room]
-    for (const room of shortSwitch.keys())
-      if (sameRoomKind(room, 'private', id)) shortSwitch.delete(room)
   }
 
   function clearPersonMemory(
@@ -1111,7 +1103,6 @@ export function createMemoryStore({
       forgetVersion++
     },
     currentForgetVersion,
-    shortSwitch,
     profileKey,
     add,
     invalidateProfile,
@@ -1137,35 +1128,12 @@ export function createMemoryStore({
   function compressDetails(...args) {
     return (consolidation as any).compressDetails(...args)
   }
-  function turnInProgress(...args) {
-    return (consolidation as any).turnInProgress(...args)
-  }
-  function noteTurnYield(...args) {
-    return (consolidation as any).noteTurnYield(...args)
-  }
   function consolidate(...args) {
     return (consolidation as any).consolidate(...args)
   }
   function tick(...args) {
     return (consolidation as any).tick(...args)
   }
-  shortTerm = createShortTerm({
-    shortSwitch,
-    load,
-    save,
-    currentForgetVersion,
-    consolidationBusy,
-    remembers,
-    rememberedRow,
-    canProfile,
-    dayKey,
-    turnInProgress,
-    noteTurnYield,
-    generate,
-    getConfig,
-    hub,
-    log,
-  })
   let consolidation: ReturnType<typeof createConsolidation>
   const consolidationDeps = {
     inferBot,
@@ -1203,8 +1171,8 @@ export function createMemoryStore({
     hub,
     log,
     selfIds,
-    shortTermFresh: (value, now?) => shortTermFresh(value, now),
-    updateShortTerms: () => updateShortTerms(),
+    shortTermFresh,
+    shortTermOf,
     modelReady: async () => {
       if (!dsh?.llm?.listModels) return true
       const target = defaultModel(dsh, getConfig())
@@ -1372,19 +1340,9 @@ export function createMemoryStore({
       return { ok: false }
     const name =
       who === 'bot' ? 'bot' : isOwnerRoom(getConfig(), room) ? getConfig().ownerName || '主人' : id
-    const previous = shortRows()
-      .filter((row) => row.chatId === room)
-      .at(-1)
     const ok =
       (await hub.logChat(room, name, text, who === 'user' ? id : '', { via: via.trim(), at })) ===
       true
-    if (
-      ok &&
-      previous &&
-      (previous.via || '') !== via.trim() &&
-      (Number(at) || Date.now()) >= Number(previous.t)
-    )
-      shortSwitch.set(room, (shortSwitch.get(room) || 0) + 1)
     return { ok }
   }
 
@@ -1574,6 +1532,7 @@ export function createMemoryStore({
     recallAsync,
     contextFor,
     consolidate,
+    organizeMemory: consolidation.organizeMemory,
     tick,
     topicScore,
     compressDetails,

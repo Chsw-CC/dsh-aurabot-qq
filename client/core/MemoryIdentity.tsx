@@ -38,7 +38,7 @@ const resizeMemoryCapacity = (current, total) => {
 
 const SOURCE = {
   tool: 'ta自己记的',
-  auto: '每日整理',
+  auto: '聊天整理',
   diary: '空间日记',
   panel: '你加的',
   event: 'ta的经历',

@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { normalize } from '../../src/core/config/index.ts'
 import { createMemoryStore, COMPRESS } from '../../packages/modules/memory/engine/index.ts'
 import { testDatabase } from '../helpers/database.js'
-import { openPersonaMemories } from '../../packages/modules/memory/engine/store/store.ts'
+import { openBotMemories, openPersonaMemories } from '../../packages/modules/memory/engine/store/store.ts'
 
 let Database
 try {
@@ -75,6 +75,66 @@ const compressionCalls = (calls) =>
   calls.filter((c) => c.system.includes('下面是你记得的一些具体的事'))
 
 for (const driver of ['sqlite', 'records']) {
+  test(driver + ' 按需整理先持久化预算，等待期间保留并发编辑，重启不再重复请求', async (t) => {
+    const db = await testDatabase(t, driver)
+    const dir = setup(t)
+    const chatId = 'group:123#qq/adapter-onebot'
+    const cfg = normalize({ memory: { profileOnlyAcquainted: false } })
+    const rows = ['我喜欢抹茶', '周末一起喝茶', '好呀'].map((text, i) => ({
+      chatId,
+      text,
+      uid: i === 1 ? '222' : '111',
+      who: i === 1 ? '小李' : '小张',
+      t: Date.now() - 1000 + i,
+    }))
+    const day = dayKey()
+    const hub = { chatLogDays: () => [day], chatLogOf: () => rows }
+    const started = Promise.withResolvers()
+    const finish = Promise.withResolvers()
+    let calls = 0
+    const generate = async () => {
+      calls++
+      started.resolve()
+      await finish.promise
+      return JSON.stringify({
+        facts: [{ text: '小张喜欢抹茶', speaker: '111', about_qq: '111' }],
+        people: [{ qq: '111', style: '简短' }],
+        chat: { topics: '喝茶' },
+      })
+    }
+    const open = async () => {
+      const storage = (await openBotMemories(db)).open('qq')
+      const memory = createMemoryStore({
+        storage,
+        directory: dir,
+        getConfig: () => cfg,
+        hub,
+        log,
+        generate,
+      })
+      return { storage, memory, review: () => storage.run(() => memory.organizeMemory(chatId)) }
+    }
+    const { storage, memory, review } = await open()
+    const pending = review()
+    await started.promise
+    assert.equal(storage.snapshot().extractBatches.count, 1)
+    assert.equal((await review()).ok, false)
+    await storage.run(() => memory.add({ text: '另一条手动记忆', source: 'panel' }))
+    await storage.run(() => memory.saveChat(chatId, { topics: '手动修改的话题' }))
+    finish.resolve()
+    assert.equal((await pending).ok, true)
+    const restarted = await open()
+    await restarted.review()
+    assert.equal(calls, 1)
+    const state = restarted.storage.snapshot()
+    assert.deepEqual(
+      state.items.map((m) => m.text).sort(),
+      ['另一条手动记忆', '小张喜欢抹茶'].sort(),
+    )
+    assert.equal(state.profiles['111'].style, '简短')
+    assert.equal(state.chats[chatId].topics, '手动修改的话题')
+  })
+
   test(driver + ' 人格记忆迁移、并发冲突和回滚', async (t) => {
     const db = await testDatabase(t, driver)
     const original = fixture('legacy-store')

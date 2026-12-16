@@ -7,6 +7,7 @@ import { cleanupDir } from '../helpers/cleanup.js'
 import { testDatabase } from '../helpers/database.js'
 import { normalize } from '../../src/core/config/index.ts'
 import { createMemoryStore } from '../../packages/modules/memory/engine/index.ts'
+import { CONFLICT_RETRIES } from '../../packages/modules/memory/engine/consolidate.ts'
 import {
   openBotMemories,
   MemoryConflictError,
@@ -103,8 +104,13 @@ test('提炼途中别的操作写了记忆：结果照样落盘，不重跑模�
       return fact(speakerOf(call.text))
     },
   })
-  // 模拟后台每分钟 tick 一次，连续 6 分钟。
-  for (let minute = 0; minute < 6; minute++) await s.call('tick').catch(() => {})
+  for (let round = 0; round < 6; round++) {
+    await s.call('tick')
+    for (const chatId of new Set(s.rows.map((row) => row.chatId))) {
+      const result = await s.call('organizeMemory', chatId)
+      assert.equal(result.ok, true, result.message)
+    }
+  }
 
   const extracts = extractCalls(s.calls)
   assert.equal(extracts.length, 3, '每日预算 3 批，只能调 3 次提炼')
@@ -118,7 +124,7 @@ test('提炼途中别的操作写了记忆：结果照样落盘，不重跑模�
   assert.deepEqual(teas.sort(), ['30000001', '30000002', '30000003'])
 })
 
-test('写入一直冲突时先不调模型，并退避而不是每分钟重来', async (t) => {
+test('自主整理预算写入持续冲突时有限重试，维护不重调模型', async (t) => {
   const committed = { items: [] }
   let checkpoints = 0
   const storage = {
@@ -133,16 +139,15 @@ test('写入一直冲突时先不调模型，并退避而不是每分钟重来',
     close() {},
   }
   const s = await setup(t, { budget: 3, storage, answer: () => '[]' })
-  for (let minute = 0; minute < 5; minute++) await s.engine.tick()
+  await assert.rejects(s.call('organizeMemory', s.rows[0].chatId), MemoryConflictError)
   assert.equal(extractCalls(s.calls).length, 0, '预算没落盘就不调模型')
   const afterFirst = checkpoints
-  assert.ok(afterFirst > 0)
-  // 第一次失败后进入退避：后面几分钟没有再尝试提炼。
-  await s.engine.tick()
+  assert.equal(afterFirst, 2 + CONFLICT_RETRIES)
+  for (let minute = 0; minute < 5; minute++) await s.engine.tick()
   assert.equal(checkpoints, afterFirst)
 })
 
-test('定时整理和空闲提炼同时触发、聊天也在写：总调用不超过预算，同一批不提炼两次', async (t) => {
+test('自主整理、手动整理与聊天写入并发时总调用不超过预算，同一批不提炼两次', async (t) => {
   let n = 0
   const s = await setup(t, {
     budget: 2,
@@ -153,7 +158,7 @@ test('定时整理和空闲提炼同时触发、聊天也在写：总调用不�
     },
   })
   const results = await Promise.allSettled([
-    s.call('tick'),
+    s.call('organizeMemory', s.rows[0].chatId),
     s.call('consolidate', { includeToday: true }),
     s.call('tick'),
     s.call('consolidate', { includeToday: true }),
