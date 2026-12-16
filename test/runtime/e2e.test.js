@@ -88,7 +88,12 @@ function fakePng(w, h, salt = 0) {
 async function answer({ preset, text, images, callTool, toolNames }) {
   text = text
     .split('\n')
-    .filter((line) => !line.startsWith('【当前本机时间】') && !line.startsWith('（你现在'))
+    .filter(
+      (line) =>
+        !line.startsWith('【当前本机时间】') &&
+        !line.startsWith('（你现在') &&
+        !/\brole="bot"/.test(line),
+    )
     .join('\n')
 
   const chatLine = text.match(/【(?:私聊|群聊)[\s\S]*$/)
@@ -99,7 +104,11 @@ async function answer({ preset, text, images, callTool, toolNames }) {
   } else {
     const incoming = text
       .split('\n')
-      .filter((line) => /^(?:<quote [^>]*\/>)?<message\b[^>]*\bid="/.test(line))
+      .filter(
+        (line) =>
+          /^(?:<quote [^>]*\/>)?<message\b[^>]*\bid="/.test(line) &&
+          !/\brole="bot"/.test(line),
+      )
     if (incoming.length) text = incoming.join('\n')
   }
   if (text.includes('群内放行第二位联系人')) {

@@ -584,7 +584,7 @@ test('自动回忆和 recall_memory 工具都使用向量，失败时保留关�
       builder = fn
     },
     setInterval: (fn) => {
-      tick = fn
+      tick ??= fn
     },
   })
   await mem.add({

@@ -94,7 +94,6 @@ export function registerPermissionRoutes({
     )
       return { ok: false, message: '权限修改需要 POST JSON 请求' }
     const body = await readBody(req)
-    if (body?.kind !== 'group') return {ok:false,message:'仅支持群聊设置'}
     const result = changePermissions(getConfig(), body || {}, pipeline.list())
     if (!result.ok) return result
     setConfig(result.config)
