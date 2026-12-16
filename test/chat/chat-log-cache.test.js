@@ -92,6 +92,7 @@ test('重启时分别恢复每个账号与主人的最近活动，支持非数�
   const cfg = normalize({ owners, workspaceDir: process.env.AURABOT_DATA_DIR })
   const time = Date.now() - 10000
   const rows = [
+    ['private:sam#matrix/home', 'bot', 0],
     ['private:alex#matrix/home', 'alex', 1],
     ['private:sam#matrix/home', 'sam', 2],
     ['private:alex#matrix/home', 'bot', 3],
@@ -99,7 +100,7 @@ test('重启时分别恢复每个账号与主人的最近活动，支持非数�
     ['private:alex#matrix/work', 'alex', 5],
     ['private:alex#telegram/home', 'alex', 6],
   ]
-  const messages = ['', '早餐苹果', '出发时间', '明天徒步', '忘记帆船', '会议安排', '晚安']
+  const messages = ['发给主人 sam', '早餐苹果', '出发时间', '明天徒步', '忘记帆船', '会议安排', '晚安']
   for (const [room, who, delta] of rows)
     await writer.logChat(room, who, messages[delta], who === 'bot' ? '' : who, { at: time + delta })
   await writer.forgetChatLog('alex', messages[4], 'private:alex#matrix/home')
@@ -120,7 +121,8 @@ test('重启时分别恢复每个账号与主人的最近活动，支持非数�
       assert.equal(hub.lastPrivateAt('alex'), lastPrivate)
       assert.equal(
         hub.lastBotToOwner.text,
-        platform === 'matrix' && botId === 'home' ? messages[3] : '',
+        platform === 'matrix' && botId === 'home' ? messages[0] : '',
+        '账号单独绑定了主人时，后续发给平台管理员的私聊不能覆盖主人记录',
       )
     } finally {
       hub.dispose()

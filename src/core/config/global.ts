@@ -2,6 +2,7 @@ import type { Owner } from './owners.ts'
 import { normalizePermissions, type Permissions, type FileGrant } from './permissions.ts'
 
 export interface GlobalConfig {
+  permissionVersion: number
   permissions: Permissions
   delegatedFiles: FileGrant[]
   commandPrefixes: Array<string | null>
@@ -14,6 +15,7 @@ export interface GlobalConfig {
 }
 
 export const GLOBAL_CONFIG_DEFAULTS: GlobalConfig = {
+  permissionVersion: 2,
   permissions: normalizePermissions(),
   delegatedFiles: [],
   commandPrefixes: [null, '/'],

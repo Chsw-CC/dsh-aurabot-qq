@@ -356,7 +356,7 @@ export function apply(ctx: Context) {
 | `ctx.baseDir` / `ctx.pluginDir` | 实例工作目录 / 安装源码目录。`join(ctx.baseDir, 'data')` 与 `ctx.dataDir()` 相同。 |
 | `session.isDirect` / `await session.send(content)` | 使用适配器的会话类型；发送返回消息 ID 数组，可传给 `session.bot.deleteMessage(session.channelId, ids)`。 |
 | `ctx.accessOf(session)` | 返回 owner、whitelisted、blacklisted 或 ordinary。 |
-| `session.authority` | 当前发言人的有效权限等级，4–5 可以管理。 |
+| `session.authority` | 当前发言人的有效权限等级。1 普通聊天，2 可画图、生成视频和翻唱，3 可编辑及删除表情包，4 管理员，5 为当前机器人的唯一主人。0 表示封禁。 |
 | `ctx.turnFromOwner(sessionId)` | 工具执行时，这一轮说话的人是否都是主人 |
 | `ctx.llm.generateImage` / `ctx.llm.generateVideo` | 生成服务（需 `inject`） |
 | `ctx.text.clean / isSilence / sent` | 模型输出进平台前的清洗 |

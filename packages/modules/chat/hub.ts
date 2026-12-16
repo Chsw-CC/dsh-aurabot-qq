@@ -11,7 +11,7 @@ import { createDirectTurns } from './turn/direct.ts'
 import { createBackgroundTurns } from './turn/background.ts'
 import { createTurnSubmission } from './turn/submit.ts'
 import { createTurnQueue } from './turn/queue.ts'
-import { createIncomingMessages } from './events/message.ts'
+import { createIncomingMessages, directDrawingRequest } from './events/message.ts'
 import { createSessionBindings } from './session/bindings.ts'
 import { createTurnEvents } from './turn/events.ts'
 import { createSessionManager } from './session/manager.ts'
@@ -366,6 +366,15 @@ export function createHub({
         get platformTurn() {
           const state = turnState.get(sessionKey(where.sessionId))
           return Boolean(state?.turnToken && !state.directOwner && !state.system)
+        },
+        get drawingAuthority() {
+          const state = turnState.get(sessionKey(where.sessionId))
+          const requester = state?.directRequester
+          if (!requester || !state.senders.has(requester.uid)) return
+          const source = sourceMessage(requester.mid)
+          if (source?.userId !== requester.uid) return
+          if (this.participantRanks.length > 1 && !directDrawingRequest.test(source.text.trim())) return
+          return source.authority
         },
         get participantRanks() {
           const state = turnState.get(sessionKey(where.sessionId))
@@ -827,6 +836,7 @@ export function createHub({
       noteArrival,
       refreshFriends,
       repliedToBot,
+      sendText,
       sendSegments,
       outbox,
     },

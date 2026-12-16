@@ -186,7 +186,13 @@ test('真实入站管线用同一份名单处理绑定、跨会话授权、黑�
   await group('admin')
   assert.equal(tool('chat_whitelist'), undefined)
   assert.equal(tool('chat_blacklist'), undefined)
+  const grant = tool('grant_user_authority')
+  assert.ok(grant)
+  assert.equal((await grant.execute({ user_id: 'guest', authority: 2 })).effective, 2)
   assert.equal(await pm('guest'), true)
+  assert.equal(directory.authority(scope, { type: 'private', channelId: 'guest', userId: 'guest' }), 2)
+  assert.equal(tool('grant_user_authority'), undefined)
+  assert.equal((await grant.execute({ user_id: 'guest', authority: 3 })).ok, false)
   assert.equal(tool('chat_whitelist'), undefined)
   await group('boss')
   senders = ['boss', 'guest']

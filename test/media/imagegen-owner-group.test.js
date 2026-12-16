@@ -6,7 +6,8 @@ import { rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { normalize } from '../../src/core/config/index.ts'
-import { createHub } from '../helpers/hub.js'
+import { createContributions } from '../../src/core/module/kernel/contributions.ts'
+import { createHub, qqBot, sessionOf } from '../helpers/hub.js'
 import { apply } from '../../packages/modules/imagegen/index.ts'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
 import { hostCtx } from '../helpers/chat-facade.js'
@@ -43,7 +44,7 @@ function event(uid, text, { at = false, reply = false } = {}) {
 }
 event.id = 100
 
-function setup(t, { beforeDraw } = {}) {
+function setup(t, { beforeDraw, ownerOnly = true, rank = 1 } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const dir = tempV2Dir(join(tmpdir(), 'aurabot-image-owner-'))
   process.env.AURABOT_DATA_DIR = dir
@@ -54,15 +55,22 @@ function setup(t, { beforeDraw } = {}) {
     ownerLevel: 'social',
     workspaceDir: join(dir, 'workspace'),
     inboundAccess: {
+      privateUsers: [{ platform: 'qq', botId: 'adapter-onebot', id: OTHER }],
       groups: [GROUP].map((id) => ({ platform: 'qq', botId: 'adapter-onebot', id })),
     },
     voice: { enabled: false },
     merge: { enabled: true, groupWaitSec: 0.02, groupMaxSec: 0.04 },
-    imageGen: { enabled: true, ownerOnly: true },
+    imageGen: { enabled: true, ownerOnly },
   })
   let hub,
     buildImage,
     draws = 0
+  const rankOf = (id) => id === OWNER ? 5 : rank
+  const sent = []
+  const registry = createContributions(new Map([['imagegen', {
+    key: 'imagegen', moduleId: 'imagegen', source: 'builtin',
+    def: { toolSummary: '画图' }, tools: [(where) => buildImage(where)],
+  }]]), () => cfg, assert.fail, assert.fail)
   const snapshots = []
   const turnActors = []
   const log = Object.fromEntries(
@@ -77,7 +85,7 @@ function setup(t, { beforeDraw } = {}) {
         allOwner: hub.turnSendersAllOwner(sid),
         directOwner: Boolean(hub.turnDirectFromOwner?.(sid)),
       })
-      await callTool('aura-tool-draw_image', { prompt: '测试图片' })
+      await callTool('aura-tool-draw_image', { prompt: '测试图片', notice: '开始画图' })
       return ''
     },
   })
@@ -85,9 +93,15 @@ function setup(t, { beforeDraw } = {}) {
     dsh: fake.ctx,
     getConfig: () => cfg,
     log,
+    services: (name) => name === 'session-authority'
+      ? { read: (_, msg) => rankOf(msg.userId) } : null,
     onebot: {
       connected: true,
-      async call(action) {
+      async call(action, args) {
+        if (action === 'send_group_msg' || action === 'send_private_msg') {
+          sent.push(args)
+          return { message_id: ++event.id }
+        }
         if (action === 'get_group_info') return { group_name: '测试群' }
         if (action === 'get_msg')
           return {
@@ -101,7 +115,7 @@ function setup(t, { beforeDraw } = {}) {
       },
     },
     hooks: { groupDecide: () => ({ reply: true, mode: 'must' }) },
-    buildTools: (info) => [buildImage(info)].flat(),
+    buildTools: (info, options) => registry.chatTools(info, false, options),
   })
   apply({
     root: { read: () => cfg, config: cfg },
@@ -140,9 +154,14 @@ function setup(t, { beforeDraw } = {}) {
     snapshots,
     turnActors,
     draws: () => draws,
+    sent,
     batch: async (...messages) => {
       const before = fake.turns.length
-      for (const message of messages) await hub.onMessage(message)
+      for (const message of messages) {
+        const session = sessionOf(qqBot({}, BOT), message)
+        session.authority = rankOf(session.userId)
+        await hub.onMessage(session)
+      }
       t.mock.timers.tick(15001)
       await until(() => fake.turns.length > before)
       return fake.turns.at(-1).toolCalls.find((c) => c.name === 'aura-tool-draw_image').result
@@ -169,6 +188,7 @@ for (const direct of ['at', 'reply'])
   })
 
 for (const [name, messages] of [
+  ['主人只打招呼、群友请求画图', () => [event(OWNER, '你好', { at: true }), event(OTHER, '请画图')]],
   ['群友单独 @ 请求', () => [event(OTHER, '请画图', { at: true })]],
   ['主人仅在旁边闲聊', () => [event(OWNER, '晚上好'), event(OTHER, '请画图')]],
   ['主人闲聊、群友 @ 请求', () => [event(OWNER, '晚上好'), event(OTHER, '请画图', { at: true })]],
@@ -246,3 +266,27 @@ test('群友拒绝后，主人下一轮仅用昵称提出请求仍按当前轮�
   await s.batch(event(OTHER, '继续给我画', { at: true }))
   assert.equal(s.draws(), 1, '不把主人的权限延续给群友')
 })
+
+for (const type of ['private', 'group']) {
+  const prompt = (text) => type === 'private'
+    ? { ...event(OTHER, text), message_type: 'private', sub_type: 'friend', group_id: undefined }
+    : event(OTHER, text, { at: true })
+
+  test(type + ' 关闭只给主人画后，二级用户可以实际进入生图流程', async (t) => {
+    const s = setup(t, { ownerOnly: false, rank: 2 })
+    await s.batch(prompt('帮我画一只猫'))
+    assert.equal(s.draws(), 1)
+  })
+
+  test(type + ' 一级画图请求收到授权引导，普通讨论仍能聊天', async (t) => {
+    const s = setup(t, { ownerOnly: false })
+    await s.hub.onMessage(prompt('帮我画一只猫'))
+    assert.match(JSON.stringify(s.sent), /一级权限.*画图需要二级权限.*主人.*四级/)
+    assert.equal(s.fake.turns.length, 0)
+    const result = await s.batch(prompt('画图功能怎么开？'))
+    assert.equal(result.message, 'no such tool')
+    assert.match(s.fake.turns.at(-1).userText, /画图需要二级权限/)
+    assert.doesNotMatch(s.fake.turns.at(-1).ctxText, /画图需要二级权限/)
+    assert.equal(s.draws(), 0)
+  })
+}

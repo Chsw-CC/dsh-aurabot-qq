@@ -28,6 +28,7 @@ after(() => cleanupDir(root))
 
 function setup({
   owner = true,
+  rank = owner ? 4 : 1,
   result = mp4,
   active = true,
   sendFails = false,
@@ -99,7 +100,7 @@ function setup({
       asked.push(opts)
       return '【扩写】镜头缓缓推进，暖光，胶片质感，大肥鱼在池塘里打滚，水面反光'
     },
-    services: { get: () => ({ level: ({ id }) => (owner && id === '7' ? 4 : 1) }) },
+    services: { get: () => ({ level: ({ id }) => (id === '7' ? rank : 1) }) },
     turnFromOwner: () => sendersOwner,
     on() {},
     prompt() {},
@@ -307,7 +308,11 @@ test('失败时告诉对方', async () => {
   assert.ok(s.sent.some((x) => x.text && /未能确认送达/.test(x.text)))
 })
 
-test('只有主人能生成，后台会话和没配好时没有工具，规则跟着开关走', async () => {
+test('二级用户可生成视频，一级、后台会话和没配好时没有工具', async () => {
+  const member = setup({ owner: false, rank: 2 })
+  assert.ok((await member.get().execute({ prompt: '鱼' })).ok)
+  await member.done
+  assert.equal(member.calls.length, 1)
   const s = setup({ owner: false })
   assert.deepEqual(s.get(), [])
   assert.equal(s.calls.length, 0)

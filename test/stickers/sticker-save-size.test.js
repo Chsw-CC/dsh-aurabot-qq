@@ -405,7 +405,7 @@ test('按发言人权限在本聊天纠正、删除刚发出的单张表情', as
     const { item } = await f.store.addFromBuffer(pngOf(99, 50 + authority), { name: '兔子' })
     const edit = f.tool('edit_sticker')
     const remove = f.tool('delete_sticker')
-    assert.equal(Boolean(edit), authority >= 4)
+    assert.equal(Boolean(edit), authority >= 3)
     assert.equal(Boolean(remove), authority >= 3)
     if (!remove) continue
     f.store.markUsed(item.md5, 'group:other')

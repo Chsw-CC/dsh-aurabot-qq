@@ -178,9 +178,11 @@ test('群聊换人说话：本轮来源随消息变，上下文仍保持同一�
   const second = await s.send('group', MEMBER, '你好呀')
   assert.equal(s.log.sent.length, 1)
   assert.match(first.userText, /本轮来源：管理者/)
+  assert.doesNotMatch(first.userText, /一级用户要求画图/)
   assert.doesNotMatch(second.userText, /本轮来源：管理者/)
+  assert.match(second.userText, /画图需要二级权限/)
   assert.match(second.userText, /【当前本机时间】2026-12-15 星期二 上午 10:0\d/)
-  assert.doesNotMatch(s.log.sent[0], /本轮来源/)
+  assert.doesNotMatch(s.log.sent[0], /本轮来源|画图需要二级权限/)
 })
 
 test('轮次提醒：提交时整批带走，之后轮内新登记的仍进上下文；模块上下文按 key 排序', () => {

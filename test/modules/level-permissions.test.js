@@ -29,7 +29,7 @@ test('等级默认值、空选、非法越级及所有者身份', () => {
       attachments: 1,
       outputs: 1,
       drawing: 2,
-      media: 3,
+      media: 2,
       grants: 4,
       localRead: 4,
       localWrite: 4,
@@ -52,6 +52,33 @@ test('等级默认值、空选、非法越级及所有者身份', () => {
   assert.deepEqual(permissions.level4, [])
   assert.equal(fullHost({ permissions }), false)
   assert.deepEqual(normalize({ permissions }).permissions, permissions)
+})
+
+test('一级不能越级开放创作，旧默认二级升级后可单独撤销视频和翻唱', () => {
+  const old = normalizePermissions()
+  old.level2 = old.level2.filter((key) => key !== 'media')
+  const updated = normalize({ permissions: old })
+  assert.ok(permits(updated, 2, 'media'))
+  updated.permissions.level2 = old.level2
+  assert.equal(permits(normalize(updated), 2, 'media'), false)
+  assert.equal(permits(normalize({ permissions: { level2: ['chat'] } }), 2, 'media'), false)
+  for (const key of ['drawing', 'media']) {
+    assert.equal(permits({ permissions: { level1: [key] } }, 1, key), false)
+    assert.ok(!normalizePermissions({ level1: [key] }).level1.includes(key))
+  }
+})
+
+test('每台机器人只认一个五级主人，实例绑定优先于旧平台绑定', () => {
+  const cfg = normalize({ owners: [
+    { platform: 'qq', userId: 'shared', role: 5 },
+    { platform: 'qq', botId: 'bot', userId: 'first', role: 5 },
+    { platform: 'qq', botId: 'bot', userId: 'other', role: 5 },
+  ] })
+  assert.deepEqual(cfg.owners.map((row) => row.role), [5, 5, 4])
+  assert.equal(isOwnerOf(cfg, 'shared', 'qq', 'bot'), false)
+  assert.equal(isOwnerOf(cfg, 'shared', 'qq', 'second'), true)
+  assert.equal(isOwnerOf(cfg, 'first', 'qq', 'bot'), true)
+  assert.equal(isOwnerOf(cfg, 'other', 'qq', 'bot'), false)
 })
 
 test('分级开关同时限制工具概览、已展开工具和指令调用，修改后旧句柄失效', async () => {
@@ -97,6 +124,9 @@ test('分级开关同时限制工具概览、已展开工具和指令调用，�
   cfg.permissions.level1 = ['drawing']
   assert.equal(list().length, 0)
   cfg.permissions.level2 = ['drawing']
+  assert.equal(list().length, 0)
+  where.session.authority = 2
+  where.session.participantRanks = [2, 2]
   assert.ok(list().length)
 })
 

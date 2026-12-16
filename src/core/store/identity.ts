@@ -289,7 +289,7 @@ export function createIdentityDirectory(
     const rows = levels(key)
     if (rows.some((row) => row.level === 0)) return 0
     const grant = Number(rows.find((row) => row.botId === key.botId)?.level ?? rows[0]?.level ?? 1)
-    return grant
+    return grant === 5 ? 4 : grant
   }
   function authority(scope: Scope, message: Incoming) {
     if (
@@ -324,6 +324,7 @@ export function createIdentityDirectory(
     change: (key: SubjectKey, patch: Patch) => void,
   ) {
     checkRange(value)
+    if (value === 5) throw Error('五级仅限通过机器人私聊验证绑定的唯一主人')
     const owners = config().owners || []
     const binding = accountOwners(config(), key.platform, key.botId).find(
       (row) => row.userId === key.id,
@@ -341,7 +342,7 @@ export function createIdentityDirectory(
         updateOwners(
           value < 4
             ? owners.filter((row) => row !== binding)
-            : owners.map((row) => (row === binding ? { ...row, role: value as 4 | 5 } : row)),
+            : owners.map((row) => (row === binding ? { ...row, role: 4 as const } : row)),
         )
     } else {
       change(key, { level: value })
@@ -452,6 +453,8 @@ export function createIdentityDirectory(
         (change) => {
           const rank = authority(scope, actor)
           if (rank >= 4 && !permits(config(), rank, 'grants')) throw Error('当前等级已关闭下级授权')
+          if (rank === 4 && (scope.platform !== destination.platform || scope.botId !== destination.botId))
+            throw Error('管理员只能管理当前机器人的用户权限')
           const previous = levels(key)
           const boundRank = owner(key)
             ? (accountOwners(config(), key.platform, key.botId).find((row) => row.userId === key.id)
@@ -462,7 +465,7 @@ export function createIdentityDirectory(
           if (
             rank < 4 ||
             boundRank >= rank ||
-            previous.some((row) => Number(row.level) >= rank) ||
+            previous.some((row) => Math.min(Number(row.level), 4) >= rank) ||
             level(key) >= rank ||
             value >= rank
           )

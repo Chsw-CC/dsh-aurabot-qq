@@ -300,8 +300,8 @@ function ImageGen({ st, draft, setDraft, toast, reload, go, triggerFieldSpotligh
           {f.text('imageGen.stylePrompt', { size: 'wide', placeholder: '例如：柔光、蓝白配色' })}
         </Row>
         <Row
-          label="限制生图权限"
-          hint="需要先在全局分级权限中勾选绘图。开启此限制后，还须是主人或在「会话限制」获授权的私聊对象。"
+          label="只给主人画"
+          hint="关闭后，群聊和私聊均需二级及以上，且全局分级权限已允许绘图。可请主人或四级管理员授权。"
         >
           {f.sw('imageGen.ownerOnly')}
         </Row>

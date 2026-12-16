@@ -1,5 +1,5 @@
 import { LEGACY_SATORI_PLATFORMS } from './satori-platform.ts'
-import { normalizePermissions, fileGrants } from '../permissions.ts'
+import { migratePermissions, fileGrants } from '../permissions.ts'
 import { proxyOptions } from '../github-mirrors.ts'
 import { normalizeProactiveAccounts } from '../../../chat/proactive-settings.ts'
 import { defaultPatterns, usesPreviousDefaultPatterns } from '../shape/outbound-patterns.ts'
@@ -156,7 +156,8 @@ export function normalize(raw: RawConfig | null | undefined): AurabotConfig {
   c.media = mediaLimits(c.media)
   delete (c.model as Record<string, unknown>).vision
   c.ownerLevel = LEVELS.includes(c.ownerLevel) ? c.ownerLevel : 'full'
-  c.permissions = normalizePermissions(c.permissions)
+  c.permissions = migratePermissions(c.permissions, raw?.permissionVersion)
+  c.permissionVersion = DEFAULTS.permissionVersion
   c.delegatedFiles = fileGrants(c.delegatedFiles)
   c.longTasks = bool(c.longTasks, true)
   c.subagentBackground = bool(c.subagentBackground, false)

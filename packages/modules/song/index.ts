@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { permits } from '../../../src/core/config/permissions.ts'
+import { creationNotice, permits } from '../../../src/core/config/permissions.ts'
 import { resolve as probePath } from 'node:path'
 import { ROOT } from '../../../src/core/support/util/root.ts'
 import { canDelegate } from '../../../src/chat/policy/rules/delegation.ts'
@@ -107,6 +107,20 @@ export function apply(ctx) {
       : { ok: false, message: '当前会话未开放点歌、尚未上线或不支持语音' }
   }
 
+  function canSing(target, userId: string) {
+    if (!userId) return false
+    const bot = { platform: target.platform, id: target.botId }
+    const authority = ctx.services.get('identity-directory')?.level({
+      kind: 'user',
+      id: userId,
+      platform: target.platform,
+      botId: target.botId,
+    })
+    if (!permits(ctx.root.config, authority, 'media')) return false
+    if (!settings().ownerOnly || authority >= 4) return true
+    return canDelegate(ctx.root.config, { type: target.type, userId, bot, authority }, 'sing')
+  }
+
   ctx.toolSummary?.('使用已配置的音色翻唱歌曲。')
   ctx.tool(
     ({ target, chat, actors }) => {
@@ -118,20 +132,7 @@ export function apply(ctx) {
         return []
       const senders = actors?.() || []
       const users = senders.length ? senders : [chat?.userId]
-      const permitted = () =>
-        !settings().ownerOnly ||
-        users.every(
-          (user) =>
-            user &&
-            ctx.services
-              .get('identity-directory')
-              ?.level({
-                kind: 'user',
-                id: user,
-                platform: target.platform,
-                botId: target.botId,
-              }) >= 4,
-        )
+      const permitted = () => users.every((id) => canSing(target, id))
       if (!permitted() || !studio.configured()) return []
       return ctx.defineTool({
         name: 'song_cover',
@@ -164,18 +165,10 @@ export function apply(ctx) {
     .action(async ({ session, rawArgs: args }) => {
       const input = parseSingRequest(args)
       if (input.error || !input.song) return session.send(input.error || '请输入歌名')
+      if (session.authority === 1) return session.send(creationNotice('翻唱'))
       const permitted = () =>
-        permits(ctx.root.config, session.authority,'media') && (!settings().ownerOnly ||
-        (session.authority >= 4 &&
-          ctx.services
-            .get('identity-directory')
-            ?.level({
-              kind: 'user',
-              id: session.userId,
-              platform: session.bot.platform,
-              botId: session.bot.id,
-            }) >= 4) ||
-        canDelegate(ctx.root.config, session, 'sing'))
+        permits(ctx.root.config, session.authority, 'media') && canSing(session.target, session.userId)
+      if (!permitted()) return session.send('当前等级或插件设置未允许翻唱，请联系主人检查权限。')
       const result = request(input, session.target, permitted, session.userId)
       return session.send(result.message)
     })

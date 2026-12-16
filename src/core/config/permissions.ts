@@ -1,5 +1,5 @@
 // The console and the runtime use the same order and the same delegation limits.
-export const rankNames = ['黑名单', '普通用户', '熟人', '信任成员', '管理员', '主人']
+export const rankNames = ['黑名单', '普通用户', '创作用户', '表情维护员', '管理员', '主人']
 export interface FileGrant {
   platform: string
   botId: string
@@ -52,6 +52,8 @@ export type Feature = keyof typeof features
 export type Permissions = Record<string, Feature[]>
 const keys = Object.keys(features) as Feature[]
 const minimum: Partial<Record<Feature, number>> = {
+  drawing: 2,
+  media: 2,
   teaching: 4,
   grants: 4,
   management: 4,
@@ -62,7 +64,6 @@ const minimum: Partial<Record<Feature, number>> = {
   harness: 5,
   planning: 4,
 }
-const initial = { ...minimum, drawing: 2, media: 3 }
 export function availableFeatures(rank: number) {
   return keys.filter((key) => rank >= (minimum[key] ?? 1))
 }
@@ -73,16 +74,30 @@ export function normalizePermissions(raw?: unknown): Permissions {
       const value = raw && typeof raw === 'object' && Object.hasOwn(raw, id) ? raw[id] : undefined
       return [
         id,
-        availableFeatures(rank).filter((key) =>
-          value === undefined
-            ? rank >= (initial[key] ?? 1)
-            : Array.isArray(value) && value.includes(key),
+        availableFeatures(rank).filter(
+          (key) => value === undefined || (Array.isArray(value) && value.includes(key)),
         ),
       ]
     }),
   )
 }
 const defaults = normalizePermissions()
+
+export function migratePermissions(raw: unknown, version: unknown): Permissions {
+  const permissions = normalizePermissions(raw)
+  if (version != null || permissions.level2.includes('media')) return permissions
+  const oldDefaults = Object.keys(defaults).every((id) => {
+    const previous = id === 'level2' ? defaults[id].filter((key) => key !== 'media') : defaults[id]
+    return permissions[id].join() === previous.join()
+  })
+  if (oldDefaults) permissions.level2 = [...defaults.level2]
+  return permissions
+}
+
+export function creationNotice(action: '画图' | '生成视频' | '翻唱') {
+  return '你现在是一级权限，想要' + action + '需要二级权限，可以问我的主人或四级及以上的管理员是否给你授权。'
+}
+
 export function permits(cfg: any, rank: number, key: Feature): boolean {
   if (!Number.isInteger(rank) || rank < (minimum[key] ?? 1) || rank > 5) return false
   const id = 'level' + rank

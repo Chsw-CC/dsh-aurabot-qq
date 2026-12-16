@@ -1,5 +1,6 @@
 import React from '../../core/ui/react.ts'
 import { useEffect, useState } from '../../core/ui/react.ts'
+import { rankNames } from '../../../src/core/config/permissions.ts'
 import { get, post } from '../../core/api/api.ts'
 import { Btn, Card, Row, Select } from '../../core/ui/ui.ts'
 
@@ -60,7 +61,7 @@ function Editor({ initial, existing, onClose, onSave }) {
       {field('备注', 'alias')}
       <Row
         label="用户等级"
-        hint="主人可在聊天中指定用户并授予 4 级。机器人实例留空时，封禁覆盖此平台的所有实例。"
+        hint="二级可画图、生成视频和翻唱，三级可管理表情。四级管理员可授予 1～3 级，主人可授予 1～4 级。机器人实例留空时，封禁覆盖此平台的所有实例。"
       >
         <Select
           ariaLabel="等级"
@@ -69,11 +70,11 @@ function Editor({ initial, existing, onClose, onSave }) {
           options={[
             {
               value: '',
-              label: managed ? (value.effective === 4 ? '管理员 · 4' : '拥有者 · 5') : '默认',
+              label: managed ? rankNames[value.effective] + ' · ' + value.effective : '默认 · 1',
             },
             ...(value.botId ? [0, 1, 2, 3] : [0]).map((n) => ({
               value: String(n),
-              label: String(n),
+              label: n + ' · ' + rankNames[n],
             })),
           ]}
           onChange={(level) => set('level', level === '' ? null : Number(level))}
@@ -144,7 +145,7 @@ export function IdentityDirectoryPage() {
   return (
     <Card
       title="平台权限"
-      desc="按机器人实例管理用户等级。群组和频道由平台黑白名单控制，生图、翻唱、视频等功能请在对应插件的过滤器中设置。"
+      desc="同一机器人在私聊和群聊共用用户等级。会话须先通过黑白名单，具体功能由全局分级权限和插件设置共同控制。"
     >
       <div className="ab-flex">
         <input
@@ -175,13 +176,7 @@ export function IdentityDirectoryPage() {
           <small>{row.platform + ' · ' + (row.botId || '所有实例')}</small>
           <small>{'用户 · ' + row.id}</small>
           <Btn small onClick={() => setEditor({ existing: true, value: row })}>
-            {row.owner || row.level >= 4
-              ? row.effective === 4
-                ? '管理员 · 4'
-                : '拥有者 · 5'
-              : row.effective === 0
-                ? '已封禁'
-                : '等级 ' + row.effective}
+            {row.effective === 0 ? '已封禁' : rankNames[row.effective] + ' · ' + row.effective}
           </Btn>
         </div>
       ))}

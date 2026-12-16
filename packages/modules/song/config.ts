@@ -3,7 +3,7 @@ import { Schema } from '../../sdk/index.ts'
 export const config = Schema.object({
   registerCommands: Schema.boolean().default(false).title('注册点歌指令'),
   enabled: Schema.boolean().default(false).description('开放点歌'),
-  ownerOnly: Schema.boolean().default(true).description('仅主人和已授权用户可以点歌'),
+  ownerOnly: Schema.boolean().default(true).description('限制为四级及以上或单独授权的私聊用户，翻唱最低二级'),
   root: Schema.string().default('').description('制作环境目录'),
   voice: Schema.string().default('').description('默认音色'),
   pitch: Schema.number().min(-24).max(24).default(0).description('默认变调半音数'),

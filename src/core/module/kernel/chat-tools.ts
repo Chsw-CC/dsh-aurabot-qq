@@ -135,6 +135,10 @@ export function createChatTools(getConfig, collect, note) {
       return entries.filter(({ tool }) => {
         const name = stripAuraToolPrefix(tool.name)
         const feature = toolFeature(name)
+        if (feature === 'drawing') {
+          const requester = where.session?.drawingAuthority
+          if (requester != null) return permits(cfg, requester, feature)
+        }
         return ranks.every(
           (rank) =>
             permits(cfg, rank, feature) ||

@@ -7,7 +7,7 @@ import type { BotLike } from '../../../src/types/adapter/bot.ts'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
 
 export const name = '表情包'
-export const usage = '按机器人账号收集和标注表情，再在聊天中使用该账号的表情包。'
+export const usage = '按机器人账号收集和标注表情，三级及以上可要求修改标注或删除不合适的表情。默认从四级及以上用户收集。'
 export const version = '2.0.0'
 export const description = '收集、标注和发送每个机器人账号自己的表情'
 export const tab = 'stickers'

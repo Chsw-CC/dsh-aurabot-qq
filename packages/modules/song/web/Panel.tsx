@@ -512,7 +512,7 @@ function Song({ st, draft: rootDraft, setDraft: saveDraft, toast, go }) {
         <Row label="伴奏音量">
           {f.range('song.instVolume', 0.1, 2, 0.05, (v) => Math.round(v * 100) + '%')}
         </Row>
-        <Row label="限制点歌权限" hint="开启时主人和权限页授权的私聊对象可以点歌。">
+        <Row label="限制点歌权限" hint="翻唱需要二级及以上。开启后仅限四级及以上或单独授权的私聊用户。">
           {f.sw('song.ownerOnly')}
         </Row>
       </Card>

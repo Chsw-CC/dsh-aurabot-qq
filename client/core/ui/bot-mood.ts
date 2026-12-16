@@ -266,7 +266,7 @@ export function onlineOwnersForBot(cfg: any, row: BotMoodRow): BotOwnerOption[] 
   })
   matched.sort((a, b) => b.role - a.role || a.order - b.order)
   return matched.map((owner) => {
-    const roleTag = owner.role === 5 ? '主主人' : '主人'
+    const roleTag = owner.role === 5 ? '主人' : '管理员'
     const noteText = owner.note ? `${owner.note}（${owner.userId}）` : owner.userId
     return {
       key: `${row.platform}/${row.botId}/${owner.userId}`,
