@@ -421,6 +421,8 @@
 .ab-root[data-reduced-motion] .ab-update-track .pending{animation:none}
 .ab-root .ab-update-track .pending{width:34%;animation:ab-update-pulse 1.25s ease-in-out infinite alternate}
 .ab-root .ab-update-actions{display:flex;justify-content:flex-end;margin-top:12px}
+.ab-root .ab-manual-install{display:block;margin-top:8px;color:var(--fg)}
+.ab-root .ab-manual-install a{font-weight:600;text-decoration:underline}
 .ab-root .ab-update-result{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.65}
 .ab-root .ab-update-result[role=alert]{color:var(--danger,#bb4838)}
 @keyframes ab-update-pulse{to{transform:translateX(194%)}}

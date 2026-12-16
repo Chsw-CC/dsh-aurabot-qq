@@ -91,7 +91,7 @@ function setup(t) {
   ]
   const fetcher = { download: () => new Response(payload) }
   t.mock.method(globalThis, 'fetch', async (address, init) =>
-    address.startsWith('https://api.github.com/')
+    address.includes('https://api.github.com/')
       ? Response.json(listing)
       : fetcher.download(init.signal),
   )
@@ -138,7 +138,7 @@ function setup(t) {
 
 test('开发版多线路下载展示真实字节，禁止访客和旧任务取消，取消后没有缓存和安装', async (t) => {
   const { settings, dir, manager, fetcher, call, start, poll, finish, commit, busy } = setup(t)
-  Object.assign(settings, { proxyEnabled: true, proxies: ['hk'] })
+  Object.assign(settings, { proxyEnabled: true, proxies: ['hk', 'edgeone'] })
   const signals = []
   fetcher.download = (signal) =>
     new Response(
@@ -363,4 +363,30 @@ test('概览检查更新使用不定进度，恢复安装任务时优先展示�
   assert.equal(bars(active)[0].props['aria-valuenow'], 39)
   assert.ok(find(active, (el) => el.type === 'button' && !el.props.disabled))
   assert.equal(bars(draw(null, 0)).length, 0)
+})
+
+test('桌面配置档拥有热重载服务时，核验通过后重新加载，明确要求重启时保留原因', async (t) => {
+  const { manager, ctx, apply, start, finish } = setup(t)
+  const reconcileProfile = t.mock.fn(() => ({ pending: [] }))
+  const get = ctx.get
+  ctx.get = (key) => key === 'hmr' ? { runExclusive: (fn) => fn(), reconcileProfile } : get(key)
+  manager.installBundle = async (file) => ({ ...apply(file), restartReason: 'no-hmr' })
+  await start()
+  assert.equal((await finish()).pendingReload, true)
+  assert.deepEqual(reconcileProfile.mock.calls[0].arguments, [['aurabot']])
+  manager.installBundle = async (file) => ({ ...apply(file), restartReason: 'module-comparison' })
+  await start()
+  const task = await finish()
+  assert.equal(task.restart, true)
+  assert.match(task.message, /module-comparison/)
+  assert.equal(reconcileProfile.mock.callCount(), 1)
+})
+
+test('安装失败展示镜像下载入口，进度和取消界面复用', () => {
+  const { render } = loadPanel(['FrameworkUpdate'])
+  const manualUrl = 'https://hk.gh-proxy.com/https://github.com/example/repo/releases/download/v1.3.4/aurabot-1.3.4.tgz'
+  const task = { phase: 'failed', manualUrl, message: '安装结果与目标版本不符' }
+  const { tree } = render('FrameworkUpdate', { update: { task } })
+  assert.equal(find(tree, (n) => n.type === 'a').props.href, manualUrl)
+  assert.ok(find(tree, (n) => n.props.role === 'alert'))
 })

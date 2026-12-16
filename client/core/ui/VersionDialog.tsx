@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from './react.ts'
 import { get, post } from '../api/api.ts'
-import { FrameworkUpdate, useFrameworkInstall } from './FrameworkUpdate.tsx'
+import { FrameworkUpdate, ManualInstall, useFrameworkInstall } from './FrameworkUpdate.tsx'
 import { Btn } from './ui.ts'
 import { compareVersions } from '../../../src/core/runtime/update.ts'
 export function VersionDialog({
@@ -16,6 +16,7 @@ export function VersionDialog({
   const [versions, setVersions] = useState([] as string[])
   const [target, select] = useState('')
   const [warning, warn] = useState('')
+  const [manualUrl, setManualUrl] = useState('')
   const [pluginBusy, setBusy] = useState(false)
   const update = useFrameworkInstall(!plugin)
   const busy = pluginBusy || update.busy
@@ -36,7 +37,10 @@ export function VersionDialog({
           ? await post('/modules/community/versions', { id: plugin.id })
           : await get('/panel/v2/versions')
         if (!alive) return
-        if (!response.ok) throw Error(response.message)
+        if (!response.ok) {
+          if (!plugin) setManualUrl(response.manualUrl || '')
+          throw Error(response.message)
+        }
         setVersions(response.versions)
         const latest = response.versions[0]
         if (!plugin && latest && compareVersions(latest, current) < 0) {
@@ -133,7 +137,7 @@ export function VersionDialog({
           : '仅支持 DSH 配置档安装。安装后可能需要完全退出并重启 DSH。历史版本可能无法读取新版数据。'}
         请先备份。
       </p>
-      {warning && !restart && !update.busy && <p role="alert">{warning}</p>}
+      {warning && !restart && !update.busy && <p role="alert">{warning}<ManualInstall url={manualUrl} /></p>}
       {!plugin && <FrameworkUpdate update={update} />}
       {restart && (
         <div className="ab-flex" style={{ justifyContent: 'flex-end' }}>

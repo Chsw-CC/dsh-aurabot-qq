@@ -7,8 +7,12 @@ export function SourceUpgrade({ toast }) {
   const command = 'pnpm run upgrade'
   return (
     <div className="ab-flex">
-      <span>先停止开发实例，在主框架根目录运行 <code>{command}</code></span>
-      <Btn small onClick={() => copy(command, toast, '已复制更新命令')}>复制命令</Btn>
+      <span>
+        先停止开发实例，在主框架根目录运行 <code>{command}</code>
+      </span>
+      <Btn small onClick={() => copy(command, toast, '已复制更新命令')}>
+        复制命令
+      </Btn>
     </div>
   )
 }
@@ -17,6 +21,7 @@ const path = '/panel/v2/install'
 const labels = {
   checking: '正在检查更新',
   resolve: '正在获取版本信息',
+  metadata: '正在核对发行包信息',
   check: '正在检查安装环境',
   download: '正在下载更新包',
   install: '正在安装插件和依赖',
@@ -34,24 +39,46 @@ export function reconnectedInstall(task, active) {
     (!commit || active.commit === commit)
   ) {
     const revision = active.commit ? ' · ' + active.commit.slice(0, 8) : ''
-    return { phase: 'done', message: '已连接到新安装的后台 v' + active.version + revision + '，请刷新控制台。' }
+    return {
+      phase: 'done',
+      message: '已连接到新安装的后台 v' + active.version + revision + '，正在刷新控制台。',
+    }
   }
   return {
     phase: 'failed',
-    message: '更新期间后台连接已切换，未能确认目标版本已加载。请完全退出 DSH（包括系统托盘）后重启，在「概览」核对版本和提交。',
+    message:
+      '更新期间后台连接已切换，未能确认目标版本已加载。请完全退出 DSH（包括系统托盘）后重启，在「概览」核对版本和提交。',
   }
+}
+
+export function useUpdateControls(task) {
+  const [notice, setNotice] = useState('')
+  const [stopping, setStopping] = useState(false)
+  async function cancel() {
+    if (!task?.cancellable || stopping) return
+    setStopping(true)
+    setNotice('')
+    try {
+      const result = await post('/panel/v2/cancel', { id: task.id })
+      if (!result.ok) setNotice(result.message || '无法取消，请核对当前更新进度。')
+    } finally {
+      setStopping(false)
+    }
+  }
+  return { task, stopping, notice, setNotice, cancel }
 }
 
 export function useFrameworkInstall(enabled = true) {
   const [task, setTask] = useState(null)
-  const [notice, setNotice] = useState('')
-  const [stopping, setStopping] = useState(false)
+  const controls = useUpdateControls(task)
+  const { setNotice } = controls
   const started = useRef(false)
   useEffect(() => {
     if (!enabled) return
     let live = true
     void panelGet(path, {}).then((r) => {
-      if (live && !started.current && (r.task?.busy || r.task?.restart || r.task?.pendingReload)) setTask(r.task)
+      if (live && !started.current && (r.task?.busy || r.task?.restart || r.task?.pendingReload))
+        setTask({ ...r.task, busy: r.task.busy || r.task.pendingReload })
     })
     return () => {
       live = false
@@ -65,6 +92,7 @@ export function useFrameworkInstall(enabled = true) {
     let live = true
     let lost = 0
     let appliedAt = 0
+    let latest = task
     async function poll() {
       const data = await panelGet(path, {})
       if (!live) return
@@ -73,6 +101,7 @@ export function useFrameworkInstall(enabled = true) {
         if (Date.now() - lost > 45000 || data.code === 'AUTH') {
           setTask({
             phase: 'failed',
+            manualUrl: latest.manualUrl,
             message: '无法确认更新结果，请刷新控制台并核对 DSH 中的版本。',
           })
           return
@@ -80,14 +109,17 @@ export function useFrameworkInstall(enabled = true) {
         setNotice('暂时无法读取进度，正在重新连接…')
       } else if (data.task?.id !== id) {
         setNotice('')
-        setTask((previous) => previous?.id === id ? reconnectedInstall(previous, data.active) : previous)
+        const result = reconnectedInstall(latest, data.active)
+        setTask({ ...result, manualUrl: latest.manualUrl })
+        if (result.phase === 'done') location.reload()
         return
       } else {
+        latest = data.task
         if (lost || !data.task.busy) setNotice('')
         lost = 0
         if (data.task.pendingReload) {
           if (!appliedAt) appliedAt = Date.now()
-          if (Date.now() - appliedAt < 3000) {
+          if (Date.now() - appliedAt < 30000) {
             setTask({ ...data.task, busy: true, phase: 'reload' })
             timer = setTimeout(poll, 500)
             return
@@ -118,26 +150,31 @@ export function useFrameworkInstall(enabled = true) {
     setTask(r.task || { phase: r.ok ? 'done' : 'failed', message: r.message })
   }
 
-  async function cancel() {
-    if (!task?.cancellable || stopping) return
-    setStopping(true)
-    setNotice('')
-    const result = await post('/panel/v2/cancel', { id: task.id })
-    if (!result.ok) setNotice(result.message || '无法取消，请核对当前更新进度。')
-    setStopping(false)
-  }
-
-  return { task, busy: !!task?.busy, stopping, notice, start, cancel, clear: () => setTask(null) }
+  return { ...controls, busy: !!task?.busy, start, clear: () => setTask(null) }
 }
 
 function size(n: number) {
   return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.floor(n / 1024) + ' KB'
 }
 
+export function ManualInstall({ url }) {
+  if (!url) return null
+  const file = url.split('/').pop()
+  return (
+    <span className="ab-manual-install">
+      <a href={url} target="_blank" rel="noopener noreferrer">
+        手动下载 {file}
+      </a>{' '}
+      备份后，在 DSH「插件」中选择下载的压缩包安装，再到概览核对版本。
+    </span>
+  )
+}
+
 export function FrameworkUpdate({ update, checkingSince = 0 }) {
   const { stopping, notice, cancel } = update
   const checking = !update.task && !!checkingSince
-  const task = update.task || (checking && { phase: 'checking', busy: true, startedAt: checkingSince })
+  const task =
+    update.task || (checking && { phase: 'checking', busy: true, startedAt: checkingSince })
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     if (!checking) return
@@ -149,6 +186,7 @@ export function FrameworkUpdate({ update, checkingSince = 0 }) {
     return (
       <p className="ab-update-result" role={task.phase === 'failed' ? 'alert' : 'status'}>
         {task.message}
+        {task.phase === 'failed' && <ManualInstall url={task.manualUrl} />}
       </p>
     )
   const downloading = task.phase === 'download' && !task.retry
@@ -163,7 +201,9 @@ export function FrameworkUpdate({ update, checkingSince = 0 }) {
     <section className="ab-update-progress" aria-label="框架更新">
       <div className="ab-update-line">
         <strong role="status">{label}</strong>
-        {!checking && <b>{percent === undefined ? 'v' + task.version : percent + '%'}</b>}
+        {!checking && task.version && (
+          <b>{percent === undefined ? 'v' + task.version : percent + '%'}</b>
+        )}
       </div>
       <div
         className="ab-update-track"

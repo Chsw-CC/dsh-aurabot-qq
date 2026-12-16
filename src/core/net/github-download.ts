@@ -24,6 +24,13 @@ function publicFile(url: URL, init: RequestInit) {
   for (const [key] of new Headers(init.headers)) {
     if (!['accept', 'cache-control'].includes(key)) return false
   }
+  if (url.hostname === 'api.github.com') {
+    const path = url.pathname.replace(/^\/repos\/[\w-]+\/[\w.-]+\//, '')
+    if (path === url.pathname) return false
+    if (/^contents\/[\w./-]+$/.test(path)) return /^\?ref=[\w.-]+$/.test(url.search)
+    if (path === 'releases') return /^\?per_page=100(?:&page=\d+)?$/.test(url.search)
+    return /^compare\/[a-f0-9]{40}\.\.\.[a-f0-9]{40}$/.test(path) && url.search === '?per_page=10'
+  }
   for (const [key, value] of url.searchParams) {
     if (!['download', 'raw'].includes(key) || !['1', 'true'].includes(value)) return false
   }
@@ -58,7 +65,7 @@ export async function githubDownload<T>(
   const target = new URL(url)
   init.signal?.throwIfAborted()
   if (!selected.proxyEnabled || !selected.proxies.length || !publicFile(target, init)) {
-    if (mirrorOnly) throw Error('回退需要 GitHub 镜像，请在全局设置中启用至少一条线路。')
+    if (mirrorOnly) throw Error('此更新请求没有可用镜像，请检查全局设置中的镜像线路。')
     return accept(await fetcher(directUrl, init), false, false)
   }
 

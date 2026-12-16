@@ -107,7 +107,7 @@ test('发行列表限流时只接受清单内来源和摘要均有效的历史�
   const url = 'https://github.com/aureth-labs/dsh-aurabot/releases/download/v' + version + '/' + name
   const asset = { name, size: 123, digest: 'sha256:' + next.sha256, state: 'uploaded', browser_download_url: url }
   t.mock.method(globalThis, 'fetch', async (request) => {
-    if (request !== developmentManifest) return new Response(null, { status: 403 })
+    if (!request.endsWith(developmentManifest)) return new Response(null, { status: 403 })
     return Response.json({
       ...next,
       releases: [asset, { ...asset, digest: '' }, { ...asset, browser_download_url: 'https://example.org/' }]
@@ -146,4 +146,26 @@ test('本地开发直接比较 GitHub v2，版本号相同也能提示新提交�
   assert.equal(limited.commit, next.commit)
   assert.equal(limited.newer, false)
   assert.match(limited.message, /无法确认提交先后/)
+})
+
+test('框架与社区历史版本共用系统 HTTP 代理和选中镜像，不向 GitHub 发起直连', async (t) => {
+  const { pluginVersions } = await import('../../src/core/runtime/releases.ts')
+  const saved = process.env.https_proxy
+  process.env.https_proxy = 'http://127.0.0.1:34567'
+  t.after(() => {
+    if (saved === undefined) delete process.env.https_proxy
+    else process.env.https_proxy = saved
+  })
+  const seen = []
+  const fetcher = async (url, options) => {
+    seen.push(url)
+    assert.ok(options.dispatcher)
+    return Response.json([])
+  }
+  t.mock.method(globalThis, 'fetch', fetcher)
+  const mirrors = { proxies: ['hk'] }
+  await frameworkVersions(new AbortController().signal, mirrors)
+  await pluginVersions({ version: '2.0.0', artifact: { url: 'https://github.com/example/repo/releases/download/test-v2.0.0/test-v2.0.0.zip' } }, { fetcher, mirrors })
+  assert.equal(seen.length, 2)
+  assert.ok(seen.every((url) => url.startsWith('https://hk.gh-proxy.com/https://api.github.com/repos/')))
 })

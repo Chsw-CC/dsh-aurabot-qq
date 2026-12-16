@@ -1,3 +1,4 @@
+import { rollbackProfile, waitForRollback } from '../helpers/rollback-profile.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -46,17 +47,21 @@ function fixture(t) {
   const routes = {}
   let cfg = normalize({ memory: { profileOnlyAcquainted: false } })
   const app = { owner: true, installs: [], memory: null }
+  const profile = rollbackProfile(t, '1.3.4')
   const manager = {
     listBundles: () => [
       { name: 'dsh-aurabot-qq', installed: true, version: '2.0.0', availability: 'profile' },
     ],
     installBundle: (...args) => {
       app.installs.push(args)
+      if (app.failure) return app.failure
+      if (app.wrongVersion) return { application: 'applied' }
+      profile.install(args[0])
       return { application: 'restart-required' }
     },
   }
   registerV1Migration({
-    prepareV1: async () => ({ file: 'checked-v1.tgz', version: '1.3.4' }),
+    prepareV1: (...args) => (app.prepare || profile.prepareV1)(...args),
     dataBusy: () => app.resetting,
     http: { route: (path, fn) => (routes[path] = fn), readBody: async (r) => r.body },
     ctx: {
@@ -65,7 +70,7 @@ function fixture(t) {
           ? { admit: () => ({ peer: { principal: { kind: app.owner ? 'owner' : 'guest' } } }) }
           : key === 'pluginManager'
             ? manager
-            : undefined,
+            : profile[key],
     },
     getConfig: () => cfg,
     setConfig: (value) => (cfg = value),
@@ -92,7 +97,8 @@ function fixture(t) {
   const rollback = (body) => routes['/panel/v1/rollback']({
     method: 'POST', headers: { 'content-type': 'application/json' }, body,
   })
-  return { root, put, preview, run, app, config: () => cfg, progress, rollback }
+  const cancel = (id) => routes['/panel/v2/cancel']({ method: 'POST', body: { id } })
+  return { root, put, preview, run, app, cancel, config: () => cfg, progress, rollback }
 }
 
 test('备份包含未勾选的 V1 文件和自建内容，清除保留 v2、备份、未知文件，保护旧版本快照', async (t) => {
@@ -184,10 +190,10 @@ test('备份路径是链接时停止，导入和回退互斥，回退只安装�
     spec: 'untrusted',
   })
   assert.equal(result.rollback.busy, true)
-  await new Promise((done) => setImmediate(done))
+  await waitForRollback(progress)
   assert.equal((await progress()).restart, true)
   assert.equal((await progress()).busy, false)
-  assert.equal(app.installs[0][0], 'checked-v1.tgz')
+  assert.ok(app.installs[0][0].endsWith(app.installs[0][1].requestId + '.tgz'))
   await assert.rejects(run(p, { action: 'rollback', verify: 'rollback' }), /等待/)
   assert.equal(app.installs[0][1].expected.version, '1.3.4')
   assert.equal(readPersona('test'), null)
@@ -344,9 +350,46 @@ test('全局设置可在没有 V1 旧文件时回退，限制所有者、明确�
   const response = await rollback(confirmation)
   assert.equal(response.rollback.busy, true)
   await assert.rejects(rollback(confirmation), /等待/)
-  await new Promise((done) => setImmediate(done))
+  await waitForRollback(progress)
   assert.equal((await progress()).restart, true)
   assert.equal(app.installs.length, 1)
   assert.equal(app.installs[0][1].expected.version, '1.3.4')
   assert.equal(readFileSync(join(root, 'v2/user.txt'), 'utf8'), 'V2 数据')
+})
+
+test('回退沿用更新取消接口，下载中的信号立即中止，取消后可以重新发起', async (t) => {
+  const { rollback, cancel, app, progress } = fixture(t)
+  const confirm = { confirm: true, verify: 'rollback' }
+  let ready
+  const started = new Promise((resolve) => { ready = resolve })
+  app.prepare = async (_, report, wait, signal) => {
+    report({ phase: 'download', version: '1.3.4', received: 12, total: 20 })
+    ready()
+    return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
+  }
+  const { rollback: task } = await rollback(confirm)
+  await started
+  assert.equal((await progress()).received, 12)
+  assert.equal((await progress()).cancellable, true)
+  await cancel(task.id)
+  await waitForRollback(progress)
+  assert.equal((await progress()).phase, 'cancelled')
+  assert.equal(app.installs.length, 0)
+  delete app.prepare
+  app.wrongVersion = true
+  await rollback(confirm)
+  await waitForRollback(progress)
+  assert.match((await progress()).message, /旧安装目录/)
+  assert.equal((await progress()).phase, 'failed')
+})
+
+test('回退失败保留具体安装诊断和镜像下载地址', async (t) => {
+  const { rollback, app, progress } = fixture(t)
+  app.failure = { application: 'failed', error: { code: 'operation-error', diagnostic: 'ERR_PNPM_ENOSPC' } }
+  await rollback({ confirm: true, verify: 'rollback' })
+  await waitForRollback(progress)
+  const task = await progress()
+  assert.equal(task.phase, 'failed')
+  assert.match(task.message, /ERR_PNPM_ENOSPC/)
+  assert.match(task.manualUrl, /^https:\/\/edgeone\.gh-proxy\.com\/https:\/\/github\.com\/.+aurabot-1\.3\.4\.tgz$/)
 })

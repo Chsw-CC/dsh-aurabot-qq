@@ -1,22 +1,27 @@
+import { manualDownload } from '../../../../src/core/net/update-fetch.ts'
 import { randomUUID } from 'node:crypto'
 import { frameworkVersions } from '../../../../src/core/runtime/releases.ts'
 import { validCommit } from '../../../../src/core/runtime/update.ts'
 import { redact } from '../../../../src/core/support/log/redact.ts'
 import {
   downloadVerified,
-  rollbackV1,
+  prepareRollback,
+  installFramework,
   runningInstallation,
   InstallCancelled,
   type CancelInstall,
 } from './v1-rollback.ts'
 
 type Progress = {
+  kind: 'v1' | 'v2'
+  manualUrl?: string
   id: string
   version: string
   installedCommit?: string
   commit?: string
   phase:
     | 'resolve'
+    | 'metadata'
     | 'check'
     | 'download'
     | 'install'
@@ -38,15 +43,46 @@ type Progress = {
   message?: string
 }
 
-export function registerV2Install({ http, ctx, owner, getConfig, checkUpdate, busy }) {
+function releaseLink(mirrors, version: string) {
+  if (!/^[12]\.\d+\.\d+(?:-[\w.-]+)?$/.test(version)) return
+  return manualDownload(
+    mirrors,
+    'https://github.com/aureth-labs/dsh-aurabot/releases/download/v' +
+      version +
+      '/aurabot-' +
+      version +
+      '.tgz',
+  )
+}
+
+export function registerV2Install({
+  http,
+  ctx,
+  owner,
+  getConfig,
+  checkUpdate,
+  busy,
+  prepareV1 = prepareRollback,
+  currentVersion = '',
+}) {
   type Job = { task: Progress; controller: AbortController; cancel?: CancelInstall }
   let current: Job | undefined
   const active = runningInstallation(ctx)
 
   http.route('/panel/v2/versions', async (req) => {
     if (!owner(req)) throw Error('需要 DSH 所有者权限')
-    const rows = await frameworkVersions()
-    return { ok: true, versions: rows.map((r) => r.version) }
+    const mirrors = getConfig().github
+    try {
+      const rows = await frameworkVersions(undefined, mirrors)
+      if (!rows.length) throw Error('没有可校验的 V2 发行包')
+      return { ok: true, versions: rows.map((r) => r.version) }
+    } catch (error) {
+      return {
+        ok: false,
+        message: '读取发行列表失败。' + redact(String(error.message)),
+        manualUrl: releaseLink(mirrors, currentVersion),
+      }
+    }
   })
 
   http.route('/panel/v2/cancel', async (req) => {
@@ -79,7 +115,8 @@ export function registerV2Install({ http, ctx, owner, getConfig, checkUpdate, bu
 
   http.route('/panel/v2/install', async (req) => {
     if (!owner(req)) throw Error('需要 DSH 所有者权限')
-    if (req.method === 'GET') return { ok: true, active, task: current ? { ...current.task } : null }
+    if (req.method === 'GET')
+      return { ok: true, active, task: current?.task.kind === 'v2' ? { ...current.task } : null }
     if (req.method !== 'POST') throw Error('需要所有者提交安装确认')
     if (process.env.AURABOT_DEV === '1')
       throw Error('请停止开发实例，在主框架根目录运行 pnpm run upgrade。')
@@ -87,7 +124,16 @@ export function registerV2Install({ http, ctx, owner, getConfig, checkUpdate, bu
     if (body.confirm !== true || typeof body.version !== 'string') throw Error('请确认所选版本')
     if (current?.task.busy || current?.task.restart || busy())
       throw Error('当前有任务正在执行，请稍后重试')
+    const { task, completion } = start(body, false)
+    if (body.background === true) return { ok: true, task: { ...task } }
+    await completion
+    return { ok: task.phase === 'done', message: task.message }
+  })
+
+  function start(body, v1: boolean) {
+    const mirrors = getConfig().github
     const task: Progress = {
+      kind: v1 ? 'v1' : 'v2',
       id: randomUUID(),
       version: body.version,
       ...(validCommit(body.commit) && { commit: body.commit }),
@@ -96,6 +142,14 @@ export function registerV2Install({ http, ctx, owner, getConfig, checkUpdate, bu
       cancellable: true,
       startedAt: Date.now(),
     }
+    task.manualUrl = v1
+      ? releaseLink(mirrors, '1.3.4')
+      : task.commit
+        ? manualDownload(
+            mirrors,
+            'https://github.com/aureth-labs/dsh-aurabot/archive/' + task.commit + '.tar.gz',
+          )
+        : releaseLink(mirrors, task.version)
     const controller = new AbortController()
     const job: Job = { task, controller }
     current = job
@@ -103,11 +157,14 @@ export function registerV2Install({ http, ctx, owner, getConfig, checkUpdate, bu
     const report = (patch: Partial<Progress>) => {
       signal.throwIfAborted()
       if (patch.phase === 'install') task.cancellable = false
+      if (v1 && patch.version) task.manualUrl = releaseLink(mirrors, patch.version)
       Object.assign(task, patch)
     }
     async function install() {
       let target
-      if ('commit' in body) {
+      if (v1) {
+        target = { version: '' }
+      } else if ('commit' in body) {
         if (!validCommit(body.commit) || !checkUpdate) throw Error('请确认开发版提交')
         const result = await checkUpdate({ force: true, signal })
         if (
@@ -120,27 +177,28 @@ export function registerV2Install({ http, ctx, owner, getConfig, checkUpdate, bu
           throw Error('开发版目标已变化或暂时不可用，请重新检查更新')
         target = { ...result, version: result.latest, url: result.download }
       } else {
-        target = (await frameworkVersions(signal)).find((r) => r.version === body.version)
+        target = (await frameworkVersions(signal, mirrors)).find((r) => r.version === body.version)
       }
       signal.throwIfAborted()
       if (!target) throw Error('目标版本缺少可校验的 V2 发行包，当前版本未修改')
       report({ phase: 'check' })
-      const { restart } = await rollbackV1(
+      const { restart, reason } = await installFramework(
         ctx,
-        getConfig().github,
+        mirrors,
         report,
-        (mirrors, report) =>
-          downloadVerified(
-            mirrors,
-            target.version,
-            target.url,
-            target.size,
-            target.sha256,
-            report,
-            undefined,
-            false,
-            signal,
-          ),
+        v1
+          ? (options, report) => prepareV1(options, report, undefined, signal)
+          : (mirrors, report) =>
+              downloadVerified(
+                mirrors,
+                target.version,
+                target.url,
+                target.size,
+                target.sha256,
+                report,
+                undefined,
+                signal,
+              ),
         target.version,
         target.commit,
         {
@@ -153,29 +211,57 @@ export function registerV2Install({ http, ctx, owner, getConfig, checkUpdate, bu
       )
 
       const revision = task.installedCommit ? ' · ' + task.installedCommit.slice(0, 8) : ''
+      const detail = reason === 'no-hmr' ? '当前宿主未提供热重载服务' : reason
       task.restart = restart
       task.pendingReload = !restart
       task.phase = 'done'
       task.message =
-        '已安装到磁盘 v' + target.version + revision + '。' +
-        (restart ? 'DSH 要求重启。' : '尚未确认后台已切换。') +
+        '已安装到磁盘 v' +
+        task.version +
+        revision +
+        '。' +
+        (restart
+          ? 'DSH 要求重启' + (detail ? '（' + redact(String(detail)) + '）' : '') + '。'
+          : '尚未确认后台已切换。') +
         '请完全退出 DSH（包括系统托盘）后重新启动，再到「概览」核对运行版本。仅刷新页面无法重启后台。'
     }
     const completion = install()
       .catch((error) => {
         const cancelled = signal.aborted || error instanceof InstallCancelled
+        const stage =
+          {
+            resolve: '读取版本列表',
+            check: '检查安装环境',
+            metadata: '读取发行清单',
+            download: '下载更新包',
+            install: '安装插件',
+            verify: '核实版本',
+            build: '编译前端',
+            reload: '重载插件',
+          }[task.phase] || '更新'
         task.phase = cancelled ? 'cancelled' : 'failed'
         task.message = cancelled
           ? '已取消更新，当前版本保持不变。'
-          : redact(String(error?.message || '安装失败，请检查当前版本'))
+          : stage +
+            '失败。' +
+            redact(
+              String(error?.message || '请检查当前版本') +
+                (error?.cause?.code ? ' · ' + error.cause.code : ''),
+            )
       })
       .finally(() => {
         task.busy = false
         task.cancellable = false
       })
-    if (body.background === true) return { ok: true, task: { ...task } }
-    await completion
-    return { ok: task.phase === 'done', message: task.message }
+    return { task, completion }
+  }
+
+  const rollback = () => (current?.task.kind === 'v1' ? { ...current.task } : null)
+  return Object.assign(() => !!(current?.task.busy || current?.task.restart), {
+    rollback,
+    startRollback() {
+      start({ version: '' }, true)
+      return { ok: true, rollback: rollback() }
+    },
   })
-  return () => !!(current?.task.busy || current?.task.restart)
 }

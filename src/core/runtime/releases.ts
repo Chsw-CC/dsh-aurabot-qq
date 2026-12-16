@@ -1,3 +1,6 @@
+import { updateJson } from '../net/update-fetch.ts'
+import type { GithubMirrorOptions } from '../config/github-mirrors.ts'
+import type { DownloadTransport } from '../net/github-download.ts'
 import { compareVersions, developmentManifest } from './update.ts'
 
 export type PackageRelease = { version: string; url: string; sha256: string; size: number }
@@ -7,19 +10,25 @@ function timeout(signal?: AbortSignal) {
   return signal ? AbortSignal.any([signal, limit]) : limit
 }
 
-async function github(repo: string, signal?: AbortSignal) {
+async function github(
+  repo: string,
+  signal: AbortSignal | undefined,
+  mirrors: GithubMirrorOptions,
+  fetcher?: DownloadTransport['fetcher'],
+) {
   if (!/^[\w-]+\/[\w.-]+$/.test(repo)) throw Error('无效仓库')
-  const hit = cache.get(repo)
+  const key = JSON.stringify([repo, mirrors])
+  const hit = cache.get(key)
   if (hit && hit.until > Date.now()) return hit.rows
   const load = async () => {
     const rows = []
     for (let page = 1; page <= 10; page++) {
-      const response = await fetch(
+      const data = await updateJson(
         'https://api.github.com/repos/' + repo + '/releases?per_page=100&page=' + page,
-        { signal: timeout(signal), redirect: 'error' },
+        timeout(signal),
+        mirrors,
+        fetcher,
       )
-      if (!response.ok) throw Error('GitHub 版本列表暂不可用（' + response.status + '）')
-      const data = (await response.json()) as any[]
       if (!Array.isArray(data)) throw Error('发行清单无效')
       rows.push(...data)
       if (data.length < 100) break
@@ -29,10 +38,10 @@ async function github(repo: string, signal?: AbortSignal) {
   if (signal) return load()
   if (cache.size >= 16) cache.delete(cache.keys().next().value!)
   const rows = load().catch((e) => {
-    cache.delete(repo)
+    cache.delete(key)
     throw e
   })
-  cache.set(repo, { until: Date.now() + 300000, rows })
+  cache.set(key, { until: Date.now() + 300000, rows })
   return rows
 }
 export function packagesOf(
@@ -67,29 +76,35 @@ export function packagesOf(
   }
   return result.sort((a, b) => compareVersions(b.version, a.version))
 }
-export async function frameworkVersions(signal?: AbortSignal) {
+export async function frameworkVersions(signal?: AbortSignal, mirrors: GithubMirrorOptions = {}) {
   const repo = 'aureth-labs/dsh-aurabot'
   try {
-    return packagesOf(await github(repo, signal), repo, 'v', true)
+    return packagesOf(await github(repo, signal, mirrors), repo, 'v', true)
   } catch (error) {
     signal?.throwIfAborted()
-    const response = await fetch(developmentManifest, { signal: timeout(signal) })
-    if (!response.ok) throw error
-    const data = await response.json() as { name: string; releases?: unknown[] }
+    const data = (await updateJson(developmentManifest, timeout(signal), mirrors)) as {
+      name: string
+      releases?: unknown[]
+    }
     if (data.name !== 'dsh-aurabot-qq' || !Array.isArray(data.releases)) throw error
     const versions = packagesOf(data.releases, repo, 'v', true)
     if (!versions.length) throw error
     return versions
   }
 }
-export async function pluginVersions(entry: { version: string; artifact: { url: string } }) {
+export async function pluginVersions(
+  entry: { version: string; artifact: { url: string } },
+  transport?: DownloadTransport,
+) {
   const match =
     /^https:\/\/github\.com\/([\w-]+\/[\w.-]+)\/releases\/download\/([\w.-]+-v)([^/]+)\/([^/]+)$/.exec(
       entry.artifact.url,
     )
   if (!match || match[3] !== entry.version || match[4] !== match[2] + match[3] + '.zip') return []
   const [, repo, prefix] = match
-  return packagesOf(await github(repo), repo, prefix).filter(
-    (p) => compareVersions(p.version, entry.version) < 0,
-  )
+  return packagesOf(
+    await github(repo, undefined, transport?.mirrors || {}, transport?.fetcher),
+    repo,
+    prefix,
+  ).filter((p) => compareVersions(p.version, entry.version) < 0)
 }

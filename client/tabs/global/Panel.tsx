@@ -274,7 +274,7 @@ function MaintenanceActions({ toast }) {
   useEffect(() => {
     let live = true
     get('/panel/v1/rollback').then(({ rollback }) => {
-      if (live && rollback) setTask(rollback)
+      if (live && rollback) setTask({ ...rollback, busy: rollback.busy || rollback.pendingReload })
     })
     return () => {
       live = false
@@ -304,17 +304,9 @@ function MaintenanceActions({ toast }) {
         title="回退到 V1 版本"
         desc="如果升级后无法正常使用，可安装 V1 最新正式版。保留两个版本各自的数据，V2 新增的记忆和设置不会同步到 V1。"
       >
-        {task?.busy ? (
-          <RollbackProgress task={task} />
-        ) : task?.restart ? (
-          <p role="status">V1 已安装，请重启 DeepSeek Harness 以加载 V1。</p>
-        ) : (
+        {task && <RollbackProgress task={task} />}
+        {!task?.busy && !task?.restart && (
           <>
-            {task?.message && (
-              <p className="ab-note warn" role="alert">
-                {task.message}
-              </p>
-            )}
             {confirming ? (
               <div className="ab-grid">
                 <p className="ab-note warn">
@@ -429,7 +421,7 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
       <Card title="GitHub 下载镜像">
         <Row
           label="并行使用镜像"
-          hint="插件市场和模型下载共用。直连与所选镜像并行，使用第一个通过校验的文件。"
+          hint="开启后，框架更新和插件市场通过所选镜像获取 GitHub 文件，不再同时直连 GitHub。模型下载也会使用这些镜像。"
         >
           {f.sw('github.proxyEnabled')}
         </Row>

@@ -1321,6 +1321,7 @@ function startAuraBot(ctx) {
     })
   }
   versionBusy = registerV1Migration({
+    currentVersion: VERSION,
     checkUpdate,
     dataBusy,
     http,

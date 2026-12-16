@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { PAGES_URL, REGISTRY_URL } from './catalog.ts'
 
+import { updateFetch, updateJson } from '../../net/update-fetch.ts'
 import { githubDownload, type DownloadFetch } from '../../net/github-download.ts'
 import type { GithubMirrorOptions } from '../../config/github-mirrors.ts'
 export { proxyOptions } from '../../config/github-mirrors.ts'
@@ -17,9 +18,10 @@ export async function fetchMarketBytes(
 ) {
   const stop = new AbortController()
   const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(timeout)])
+  const request = updateFetch(fetcher)
   const network: DownloadFetch = async (url, init) => {
     try {
-      return await fetcher(url, init)
+      return await request(url, init)
     } catch (error) {
       throw new TypeError(error instanceof Error ? error.message : '网络请求失败')
     }
@@ -58,12 +60,12 @@ export async function fetchMarketBytes(
             validate(bytes)
             if (target.hostname !== 'raw.githubusercontent.com') throw Error('无法核对该索引的来源')
             const [, owner, repo, ref, ...path] = target.pathname.split('/')
-            oid ??= fetcher(
+            oid ??= updateJson(
               `https://api.github.com/repos/${owner}/${repo}/contents/${path.join('/')}?ref=${ref}`,
-              { signal },
-            ).then(async (response) => {
-              if (!response.ok) throw Error('无法从 GitHub 核对索引版本')
-              const data = (await response.json()) as { sha?: string }
+              signal,
+              options,
+              fetcher,
+            ).then((data: { sha?: string }) => {
               if (!data.sha) throw Error('GitHub 未返回索引摘要')
               return data.sha
             })
@@ -75,7 +77,15 @@ export async function fetchMarketBytes(
           }
     tasks.push(
       githubDownload(
-        { fetcher: network, mirrors: options },
+        {
+          fetcher: network,
+          mirrors: options,
+          mirrorOnly:
+            options.proxyEnabled !== false &&
+            ['raw.githubusercontent.com', 'github.com', 'codeload.github.com'].includes(
+              target.hostname,
+            ),
+        },
         url,
         { headers: { 'cache-control': 'no-cache' }, signal },
         (response, mirrored) => read(response, mirrored ? verify : validate),

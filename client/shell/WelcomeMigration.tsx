@@ -76,7 +76,7 @@ export function WelcomeMigration({ visible, next, refresh }) {
     setRollback(task)
     setBusy(task.busy)
     if (task.restart) setResult(task)
-    if (task.message) setError(task.message)
+    setError('')
   }
   const watching = !!rollback?.busy
   useRollbackProgress(watching, follow)
@@ -88,9 +88,9 @@ export function WelcomeMigration({ visible, next, refresh }) {
       setPersona((data.memories.find((m) => m.id === data.current) || data.memories[0])?.id || '')
       setBotId(data.bots.length === 1 ? data.bots[0].id : '')
       setPreview(data)
-      if (data.rollback?.busy || data.rollback?.restart) {
+      if (data.rollback?.busy || data.rollback?.restart || data.rollback?.pendingReload) {
         setVerify('yes')
-        follow(data.rollback)
+        follow({ ...data.rollback, busy: data.rollback.busy || data.rollback.pendingReload })
       }
     })
     return () => {
@@ -209,9 +209,7 @@ export function WelcomeMigration({ visible, next, refresh }) {
             ) : clearing ? (
               <p>已清除 {result.cleared} 个 V1 文件。V2 设置和独立备份均已保留。</p>
             ) : rolling ? (
-              <p>
-                已保留两个版本的数据。当前宿主无法自动切换，请重启 DeepSeek Harness 以加载 V1。
-              </p>
+              <RollbackProgress task={result} />
             ) : (
               <>
                 <b>
@@ -309,7 +307,7 @@ export function WelcomeMigration({ visible, next, refresh }) {
                 <p>
                   保留两个版本的数据。通过 GitHub 镜像下载并校验最新 V1 正式版，安装后自动重载插件并打开 V1 概览。
                 </p>
-                {watching ? <RollbackProgress task={rollback} /> : null}
+                {rollback ? <RollbackProgress task={rollback} /> : null}
                 <label>
                   <input
                     type="checkbox"

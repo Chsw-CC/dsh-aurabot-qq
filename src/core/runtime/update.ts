@@ -38,6 +38,7 @@ interface Options {
   pkg: { name: string; version: string }
   log?: { debug(...args: unknown[]): void }
   fetchImpl?: typeof fetch
+  readJson?: (url: string, signal: AbortSignal) => Promise<unknown>
   sourceHead?: (signal?: AbortSignal) => Promise<string>
   channel?: () => Channel
   commit?: string
@@ -61,7 +62,7 @@ interface Release {
 }
 
 export function createUpdateChecker({
-  pkg, log, sourceHead, fetchImpl = fetch, channel = () => 'development', commit = '',
+  pkg, log, sourceHead, readJson, fetchImpl = fetch, channel = () => 'development', commit = '',
 }: Options) {
   const currentCommit = validCommit(commit) ? commit : ''
   const cache = new Map<Channel, { until: number; value: Promise<Release> }>()
@@ -70,8 +71,10 @@ export function createUpdateChecker({
       current: pkg.version, currentCommit, latest: '', newer: false, channel: mode, ok: true,
     }
     const read = async (url: string) => {
+      const timeout = signal ? AbortSignal.any([signal, AbortSignal.timeout(12000)]) : AbortSignal.timeout(12000)
+      if (readJson) return readJson(url, timeout)
       const response = await fetchImpl(url, {
-        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(12000)]) : AbortSignal.timeout(12000), headers: { 'Cache-Control': 'no-cache', 'User-Agent': 'AuraBot-Update' },
+        signal: timeout, headers: { 'Cache-Control': 'no-cache', 'User-Agent': 'AuraBot-Update' },
       })
       if (!response.ok) throw Error('HTTP ' + response.status)
       return response.json()

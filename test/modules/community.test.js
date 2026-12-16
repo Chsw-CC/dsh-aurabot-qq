@@ -239,7 +239,7 @@ test('代理竞速只接受与受信 GitHub 索引一致的响应', async () => 
     .update(bytes)
     .digest('hex')
   const fetcher = async (input, { signal }) => {
-    if (input.startsWith('https://api.github.com/')) return Response.json({ sha })
+    if (input.includes('https://api.github.com/')) return Response.json({ sha })
     if (input === url)
       return new Promise((_, reject) =>
         signal.addEventListener('abort', () => reject(Error('aborted')), { once: true }),
@@ -271,7 +271,11 @@ test('市场刷新时读取 HTTP 服务当前的镜像开关', async () => {
       mirrors,
       fetcher: async (address, { signal }) => {
         calls.push(address)
-        if (address === registryUrl) return Response.json(index)
+        if (address.endsWith(registryUrl)) return Response.json(index)
+        if (address.includes('/contents/catalog.json')) {
+          const bytes = Buffer.from(JSON.stringify(index))
+          return Response.json({ sha: createHash('sha1').update('blob ' + bytes.length + '\0').update(bytes).digest('hex') })
+        }
         return new Promise((_, reject) =>
           signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
         )
@@ -280,7 +284,8 @@ test('市场刷新时读取 HTTP 服务当前的镜像开关', async () => {
   })
   assert.equal((await market.list()).list[0].id, id)
   assert.equal(calls.length, 2)
-  assert.ok(calls.some((url) => url.startsWith('https://hk.') && url.endsWith(registryUrl)))
+  assert.ok(calls.every((url) => url.startsWith('https://hk.')))
+  assert.ok(calls.some((url) => url.endsWith(registryUrl)))
   calls.length = 0
   mirrors.proxyEnabled = false
   await market.list({ force: true })
@@ -350,8 +355,8 @@ test('默认市场源并发竞速 GitHub Raw、Pages 与 5 个镜像，自动排
   assert.equal(result.list[0].id, id)
   assert.equal(result.generatedAt, index.generatedAt)
   assert.ok(
-    calls.some((u) => u.startsWith(REGISTRY_URL)),
-    '应并发请求 GitHub 官方 Raw 源',
+    !calls.some((u) => u.startsWith(REGISTRY_URL)),
+    '镜像开启时无需直连 GitHub Raw',
   )
   assert.ok(
     calls.some((u) => u.startsWith(PAGES_URL)),

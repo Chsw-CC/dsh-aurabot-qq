@@ -1,3 +1,4 @@
+import { rollbackProfile, waitForRollback } from '../helpers/rollback-profile.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Readable } from 'node:stream'
@@ -11,17 +12,19 @@ test('沿用宿主认证身份读取版本和确认回退，非所有者不能�
   t.after(() => { if (dev !== undefined) process.env.AURABOT_DEV = dev })
   const routes = new Map()
   const executed = []
+  const profile = rollbackProfile(t, '1.3.3')
   const manager = {
     listBundles: () => [{ name: 'dsh-aurabot-qq', installed: true, availability: 'profile', version: '2.0.0-beta.34' }],
     installBundle(file, options) {
-      executed.push([file, options.expected.version])
+      profile.install(file)
+      executed.push([file.endsWith(options.requestId + '.tgz'), options.expected.version])
       return { application: 'restart-required' }
     },
   }
   const admit = t.mock.fn(() => { throw Error('cannot get property "connection.authentication" without inject') })
   const ctx = {
     effect: (fn) => fn(),
-    get: (key) => ({ connection: { admit }, pluginManager: manager })[key],
+    get: (key) => ({ ...profile, connection: { admit }, pluginManager: manager })[key],
     webServer: { register: (route) => routes.set(route.path, route.handler) },
   }
   const getConfig = () => ({ enabled: true })
@@ -33,7 +36,7 @@ test('沿用宿主认证身份读取版本和确认回退，非所有者不能�
   registerV1Migration({
     http, ctx, getConfig, hub: { busy: () => false },
     checkUpdate: async () => ({ ok: true, channel: 'development', newer: true, commit: 'b'.repeat(40), latest: '2.0.0-beta.34' }),
-    prepareV1: async () => ({ file: 'checked-v1.tgz', version: '1.3.3' }),
+    prepareV1: profile.prepareV1,
   })
   const request = async (path, peer, body) => {
     const req = Object.assign(Readable.from(body ? [JSON.stringify(body)] : []), {
@@ -73,8 +76,8 @@ test('沿用宿主认证身份读取版本和确认回退，非所有者不能�
   assert.match((await request(rollback, owner, {})).message, /请确认回退/)
   assert.deepEqual(executed, [])
   assert.equal((await request(rollback, owner, confirm)).ok, true)
-  await new Promise((resolve) => setImmediate(resolve))
-  assert.deepEqual(executed, [['checked-v1.tgz', '1.3.3']])
+  await waitForRollback(async () => (await request(rollback, owner)).rollback)
+  assert.deepEqual(executed, [[true, '1.3.3']])
   assert.equal((await request(rollback, owner)).rollback.restart, true)
   assert.equal(admit.mock.callCount(), 0)
   assert.match((await request(versions)).message, /所有者/)

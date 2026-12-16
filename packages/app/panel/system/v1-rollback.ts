@@ -20,6 +20,7 @@ import { proxyOptions } from '../../../../src/core/config/github-mirrors.ts'
 import { compareVersions } from '../../../../src/core/runtime/update.ts'
 import { installedCommit } from '../../../../src/core/runtime/revision.ts'
 import { githubDownload } from '../../../../src/core/net/github-download.ts'
+import { updateTransport, updateProxy } from '../../../../src/core/net/update-fetch.ts'
 import { installError } from './install-error.ts'
 
 export class InstallCancelled extends Error {}
@@ -63,7 +64,7 @@ async function retry<T>(run: () => Promise<T>, report, wait = delay, signal?: Ab
 
 function readJson(mirrors, url, signal, accept) {
   return githubDownload(
-    { fetcher: fetch, mirrors, mirrorOnly: true },
+    updateTransport(mirrors),
     url,
     { signal, headers: { 'Cache-Control': 'no-cache' } },
     async (response) => {
@@ -73,16 +74,20 @@ function readJson(mirrors, url, signal, accept) {
   )
 }
 
-export async function latestV1(mirrors) {
+export async function latestV1(mirrors, cancel?: AbortSignal) {
   const selected = proxyOptions(mirrors)
-  if (!selected.proxyEnabled || !selected.proxies.length) throw Error('未启用 GitHub 镜像')
+  if (selected.proxyEnabled && !selected.proxies.length) throw Error('未启用 GitHub 镜像')
   const round = new AbortController()
-  const signal = AbortSignal.any([round.signal, AbortSignal.timeout(10000)])
+  const signal = AbortSignal.any([
+    round.signal,
+    AbortSignal.timeout(10000),
+    ...(cancel ? [cancel] : []),
+  ])
   const versions: string[] = []
   let grace
   const results = await Promise.allSettled(
-    selected.proxies.map(async (id) => {
-      const version = await readJson({ proxies: [id] }, manifest, signal, (body) => {
+    (selected.proxyEnabled ? selected.proxies : ['']).map(async (id) => {
+      const version = await readJson(id ? { proxies: [id] } : mirrors, manifest, signal, (body) => {
         if (body.name !== name || !supported(body.version))
           throw new V1Unavailable('无效的 V1 清单')
         return body.version
@@ -92,6 +97,7 @@ export async function latestV1(mirrors) {
     }),
   )
   clearTimeout(grace)
+  cancel?.throwIfAborted()
   if (!versions.length) {
     const errors = results.flatMap((r) => (r.status === 'rejected' ? [r.reason] : []))
     throw errors.find(transient) || errors[0]
@@ -99,29 +105,44 @@ export async function latestV1(mirrors) {
   return versions.sort((a, b) => compareVersions(b, a))[0]
 }
 
-export async function prepareRollback(mirrors, report, wait = delay) {
+export async function prepareRollback(mirrors, report, wait = delay, signal?: AbortSignal) {
   report({ phase: 'resolve' })
-  const version = await retry(() => latestV1(mirrors), report, wait)
+  const version = await retry(() => latestV1(mirrors, signal), report, wait, signal)
   report({ phase: 'metadata', version })
   const prefix =
     'https://github.com/' + repo + '/releases/download/v' + version + '/aurabot-' + version
   const { bytes: total, sha256 } = await retry(
     () =>
-      readJson(mirrors, prefix + '.json', AbortSignal.timeout(12000), (info) => {
-        if (
-          info.version !== version ||
-          !Number.isSafeInteger(info.bytes) ||
-          info.bytes <= 0 ||
-          info.bytes > 128 * 1024 * 1024 ||
-          !/^[a-f0-9]{64}$/.test(info.sha256)
-        )
-          throw Error('无效的 V1 发布包清单')
-        return info
-      }),
+      readJson(
+        mirrors,
+        prefix + '.json',
+        AbortSignal.any([AbortSignal.timeout(12000), ...(signal ? [signal] : [])]),
+        (info) => {
+          if (
+            info.version !== version ||
+            !Number.isSafeInteger(info.bytes) ||
+            info.bytes <= 0 ||
+            info.bytes > 128 * 1024 * 1024 ||
+            !/^[a-f0-9]{64}$/.test(info.sha256)
+          )
+            throw Error('无效的 V1 发布包清单')
+          return info
+        },
+      ),
     report,
     wait,
+    signal,
   )
-  return downloadVerified(mirrors, version, prefix + '.tgz', total, sha256, report, wait, true)
+  return downloadVerified(
+    mirrors,
+    version,
+    prefix + '.tgz',
+    total,
+    sha256,
+    report,
+    wait,
+    signal,
+  )
 }
 export async function downloadVerified(
   mirrors,
@@ -131,7 +152,6 @@ export async function downloadVerified(
   sha256,
   report,
   wait = delay,
-  mirrorOnly = false,
   signal?: AbortSignal,
 ) {
   signal?.throwIfAborted()
@@ -161,7 +181,7 @@ export async function downloadVerified(
       const transfer = signal ? AbortSignal.any([signal, idle.signal]) : idle.signal
       try {
         return await githubDownload(
-          { fetcher: fetch, mirrors, mirrorOnly },
+          updateTransport(mirrors),
           url,
           { signal: transfer },
           async (response) => {
@@ -226,7 +246,10 @@ export function runningInstallation(ctx, root = ROOT) {
     const file = localBundle(profile)
     if (dirname(file) !== join(profile, '.aurabot-install')) return
     const id = installationFile.exec(basename(file))?.[1]
-    if (!id || realpathSync.native(join(profile, 'node_modules', name)) !== realpathSync.native(root))
+    if (
+      !id ||
+      realpathSync.native(join(profile, 'node_modules', name)) !== realpathSync.native(root)
+    )
       return
     const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
     return { id, version, commit: installedCommit(root) }
@@ -264,6 +287,11 @@ async function installFresh(
   } catch (error) {
     try {
       if (localBundle(profileDir) !== file) unlinkSync(file)
+      else if (error instanceof Error && !(error instanceof InstallCancelled)) {
+        const actual = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
+        if (actual.name === name)
+          error.message += '\n配置档已写入本次安装记录，磁盘版本 v' + actual.version + '。尚未确认运行版本，请先在 DSH 插件管理中核对。'
+      }
     } catch {}
     throw error
   }
@@ -291,7 +319,9 @@ async function rebuildClient(dir: string, manifest: { files?: string[] }, report
     } catch (error) {
       const reason = error.killed
         ? '编译超时'
-        : String(error.stderr || error.message).trim().slice(0, 500)
+        : String(error.stderr || error.message)
+            .trim()
+            .slice(0, 500)
       throw Error('版本已安装，但控制台前端重新编译失败，请检查安装目录和依赖后重试。' + reason)
     }
   }
@@ -299,7 +329,7 @@ async function rebuildClient(dir: string, manifest: { files?: string[] }, report
     throw Error('安装后未找到控制台前端文件，请重新安装。')
 }
 
-export async function rollbackV1(
+export async function installFramework(
   ctx,
   mirrors,
   report,
@@ -324,102 +354,129 @@ export async function rollbackV1(
 
   const hostProfile = ctx.get('profileContext', false)
   const profile = hostProfile?.name || process.env.DSH_PROFILE || 'web'
-  const hmr = profile === 'desktop' ? undefined : ctx.get('hmr', false)
+  const hmr = ctx.get('hmr', false)
+  const useCli = profile !== 'desktop' && !!hmr
   const profileDir = profileDirectory(ctx)
   const dir = join(profileDir, 'node_modules', name)
   const bin = process.argv[1]
   if (
-    hmr &&
+    useCli &&
     (!/^[\w-][\w.-]*$/.test(profile) ||
       !/[\\/]dsh[\\/]lib[\\/]bin\.js$/.test(bin) ||
       !existsSync(dir) ||
       realpathSync(dir) !== realpathSync(ROOT))
   )
-    throw Error('无法确认当前 DSH 安装位置，请从原启动器恢复 V1。')
+    throw Error('无法确认当前 DSH 安装位置，请在原配置档中通过 DSH 插件管理手动安装。')
 
   const { file, version } = await prepare(mirrors, report)
   if (targetV2 ? version !== targetV2 || !version.startsWith('2.') : !supported(version))
-    throw Error('无效的回退版本')
-  let restart = false
-  if (targetV2 || installed.version !== version) {
-    report({ phase: 'install', version })
-    const install = async (file: string) => {
-      if (!hmr) {
-        const result = await retry<any>(async () => {
-          const requestId = control?.id
-          const canStop = requestId && typeof manager.cancelInstall === 'function'
-          const dispose =
-            canStop &&
-            ctx.on?.('plugin-manager/install-state', (event) => {
-              if (event?.requestId === requestId && event.phase === 'applying') control.bind()
-            })
-          try {
-            if (canStop) control.bind(() => manager.cancelInstall(requestId))
-            return await manager.installBundle(file, {
-              enabled: true,
-              expected: { name, version },
-              ...(requestId && { requestId }),
-            })
-          } finally {
-            control?.bind()
-            if (typeof dispose === 'function') dispose()
-          }
-        }, report)
-        if (result?.application === 'cancelled') throw new InstallCancelled()
-        if (!['applied', 'restart-required'].includes(result?.application))
-          throw Error(installError(result))
-        return result.application === 'restart-required'
-      }
-      await retry(
-        () =>
-          promisify(execFile)(
-            process.execPath,
-            [bin, 'plugin', '--profile', profile, 'add', file, '--ignore-scripts'],
-            { windowsHide: true, timeout: 180000 },
-          ),
-        report,
-      )
-      return false
+    throw Error('无效的安装目标版本')
+  let reason = ''
+  report({ phase: 'install', version })
+  const install = async (file: string) => {
+    if (!useCli) {
+      const result = await retry<any>(async () => {
+        const requestId = control?.id
+        const canStop = requestId && typeof manager.cancelInstall === 'function'
+        const dispose =
+          canStop &&
+          ctx.on?.('plugin-manager/install-state', (event) => {
+            if (event?.requestId === requestId && event.phase === 'applying') control.bind()
+          })
+        try {
+          if (canStop) control.bind(() => manager.cancelInstall(requestId))
+          return await manager.installBundle(file, {
+            enabled: true,
+            expected: { name, version },
+            ...(requestId && { requestId }),
+          })
+        } finally {
+          control?.bind()
+          if (typeof dispose === 'function') dispose()
+        }
+      }, report)
+      if (result?.application === 'cancelled') throw new InstallCancelled()
+      if (!['applied', 'restart-required'].includes(result?.application))
+        throw Error(installError(result))
+      reason = result.restartReason || ''
+      return result.application === 'restart-required'
     }
-    if (targetV2) restart = await installFresh(profileDir, dir, file, install, control?.id)
-    else {
-      restart = await install(file)
-      if (!hmr) return { restart }
-    }
+    const proxy = await updateProxy()
+    await retry(
+      () =>
+        promisify(execFile)(
+          process.execPath,
+          [bin, 'plugin', '--profile', profile, 'add', file, '--ignore-scripts'],
+          {
+            windowsHide: true,
+            timeout: 180000,
+            env: proxy ? { ...process.env, HTTPS_PROXY: proxy } : process.env,
+          },
+        ).catch((err) => {
+          throw Error(
+            installError({
+              error: {
+                code: err.killed ? 'timeout' : 'cli',
+                diagnostic: err.stderr || err.stdout || err.message,
+              },
+            }),
+          )
+        }),
+      report,
+    )
+    return false
   }
+  let restart = await installFresh(profileDir, dir, file, install, control?.id)
   report({ phase: 'verify' })
   const root = realpathSync.native(dir)
   const actual = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
-  if (
-    actual.name !== name ||
-    actual.version !== version ||
-    (commit && installedCommit(root) !== commit) ||
-    (commit
-      ? ['index.mjs', 'scripts/source-runtime.mjs', 'packages/app/index.ts', 'cordis.patch.yml']
-      : targetV2
-        ? ['index.mjs', 'cordis.patch.yml']
-        : ['src/host.js', 'client/client.js', 'cordis.patch.yml', 'assets/dafeiyu.jpg']
-    ).some((f) => !existsSync(join(root, f)))
-  )
-    throw Error('安装结果与目标版本不符')
+  if (actual.name !== name || actual.version !== version)
+    throw Error(
+      '安装结果与目标版本不符，目标 v' +
+        version +
+        '，磁盘 ' +
+        actual.name +
+        ' v' +
+        actual.version +
+        '。',
+    )
+  if (commit && installedCommit(root) !== commit)
+    throw Error(
+      '安装结果与目标版本不符，开发版提交应为 ' +
+        commit.slice(0, 8) +
+        '，磁盘为 ' +
+        (installedCommit(root)?.slice(0, 8) || '未知') +
+        '。',
+    )
+  const required = commit
+    ? ['index.mjs', 'scripts/source-runtime.mjs', 'packages/app/index.ts', 'cordis.patch.yml']
+    : targetV2
+      ? ['index.mjs', 'cordis.patch.yml']
+      : ['src/host.js', 'client/client.js', 'cordis.patch.yml', 'assets/dafeiyu.jpg']
+  const missing = required.filter((f) => !existsSync(join(root, f)))
+  if (missing.length) throw Error('安装包缺少必要文件 ' + missing.join('、'))
   if (targetV2) {
     report({ installedCommit: installedCommit(root) })
     await rebuildClient(root, actual, report)
   }
-  if (restart) return { restart }
+  const canReload =
+    typeof hmr?.runExclusive === 'function' && typeof hmr?.reconcileProfile === 'function'
+  if (restart && (!canReload || (reason && reason !== 'no-hmr')))
+    return { restart, ...(reason && { reason }) }
   report({ phase: 'reload' })
   try {
     const clients = targetV2 ? ctx.get('clientModules', false) : undefined
-    if (hmr) {
+    if (canReload) {
       const result = await hmr.runExclusive(() => hmr.reconcileProfile(['aurabot']))
-      restart = !!(
-        result?.restartReason ||
-        result?.pending?.some((row) => row.url?.includes('/dsh-aurabot-qq/'))
-      )
+      const pending = result?.pending?.find((row) => row.url?.includes('/dsh-aurabot-qq/'))
+      reason = result?.restartReason || pending?.reason || ''
+      restart = !!reason || !!pending
     }
     if (!restart) await clients?.rebuilt?.(name)
-    return { restart }
-  } catch {
-    return { restart: true }
+    return { restart, ...(reason && { reason }) }
+  } catch (error) {
+    return { restart: true, reason: error.message || '热重载失败' }
   }
 }
+
+export { installFramework as rollbackV1 }

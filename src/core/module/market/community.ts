@@ -299,7 +299,7 @@ export function createCommunity({
     const index = await loadIndex(false)
     const entry = index.entries.find((e) => e.id === id)
     if (!entry) throw Error('插件不在市场中')
-    const rows = await pluginVersions(entry)
+    const rows = await pluginVersions(entry, transport())
     return [
       ...(blocked(index, entry) ? [] : [entry.version]),
       ...rows.map((r) => r.version),
@@ -325,7 +325,7 @@ export function createCommunity({
       if (_options?.version && _options.version !== entry.version) {
         if (!readSource(entry.id) || catalogUrl === LOCAL_REGISTRY)
           throw Error('仅支持已安装的在线市场插件切换版本')
-        const found = (await pluginVersions(entry)).find((p) => p.version === _options.version)
+        const found = (await pluginVersions(entry, transport())).find((p) => p.version === _options.version)
         if (!found) throw Error('目标发行包缺失或无法验证')
         return installEntry(
           index,

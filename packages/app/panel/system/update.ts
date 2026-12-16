@@ -1,3 +1,5 @@
+import { updateTransport, updateJson } from '../../../../src/core/net/update-fetch.ts'
+import { githubDownload } from '../../../../src/core/net/github-download.ts'
 import { createUpdateChecker, changelogSection } from '../../../../src/core/runtime/update.ts'
 import { checkoutCommit, installedCommit, latestCheckoutCommit } from '../../../../src/core/runtime/revision.ts'
 import { join } from 'node:path'
@@ -11,6 +13,7 @@ export function registerUpdateRoutes({ PKG, log, getConfig, http, ROOT, VERSION 
   const source = process.env.AURABOT_DEV === '1'
   const check = createUpdateChecker({
     pkg: PKG, log, commit: source ? checkoutCommit(ROOT) : installedCommit(ROOT),
+    readJson: (url, signal) => updateJson(url, signal, getConfig().github),
     sourceHead: (signal) => latestCheckoutCommit(ROOT, signal),
     channel: () => source ? 'source' : getConfig().update?.channel === 'stable' ? 'stable' : 'development',
   })
@@ -22,12 +25,15 @@ export function registerUpdateRoutes({ PKG, log, getConfig, http, ROOT, VERSION 
       if (release.version === VERSION) return { ok: true, version: VERSION, notes: release.notes }
     }
     try {
-      const response = await fetch(
+      const text = await githubDownload(updateTransport(getConfig().github),
         'https://raw.githubusercontent.com/aureth-labs/dsh-aurabot-qq-docs/main/CHANGELOG.md',
         { signal: AbortSignal.timeout(5000) },
+        async (response) => {
+          if (!response.ok) throw Error('HTTP ' + response.status)
+          return response.text()
+        },
       )
-      if (!response.ok) throw Error('HTTP ' + response.status)
-      return { ok: true, version: VERSION, notes: changelogSection(await response.text(), VERSION) }
+      return { ok: true, version: VERSION, notes: changelogSection(text, VERSION) }
     } catch (error) {
       log.debug('读取文档仓库更新记录失败', String(error))
       return { ok: false, version: VERSION, notes: '' }
