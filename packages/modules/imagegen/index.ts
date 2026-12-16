@@ -216,6 +216,7 @@ export function apply(ctx, config) {
       return chat.kind !== 'system' && acceptsImage(target) && canDraw() && permitted()
         ? defineTool({
             name: 'draw_image',
+            summary: '根据描述生成图片或用已有图片改图，并发送到当前会话。',
             description:
               '画一张图并发到当前聊天里。编辑用户图片时，务必传入目标原图，prompt 只写明确要改的部分和「其余保持不变」，不要转述画面。新画面可以描述构图；凡是画你或与你合照都用 image=self，有对方照片时同时用 images 传入对应消息图片；可以用 image 参考当前聊天最近收到的图（last）、引用消息里的图（quote）或自己画作的文件名来改画；画自己时 image 填 self，优先参考人设图，不支持时按外貌文字生成；想同时参考多张图时用 images（最多 8 张，具体上限由接口决定）；shape 可按用途选择方图、竖图、横图或宽幅；size 可显式指定常用尺寸（含 2K/4K），不填就沿用 shape / 面板默认。画好会直接发出去，并给你画作编号（换头像、收成表情时用这个编号）。回复里简单说一句就行。群聊和私聊都支持绘图，权限由工具按本轮请求检查。有新的明确绘图请求时应调用工具，不要沿用旧轮次的拒绝结论。失败时区分权限不足、缺少参考图和生成失败，按实际返回说明，不要把权限不足说成必须私聊。',
             properties: {

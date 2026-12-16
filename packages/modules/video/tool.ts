@@ -109,6 +109,7 @@ export function registerVideoTool(
       const key = room(target, self)
       return defineTool({
         name: 'generate_video',
+        summary: '根据描述生成视频并发送到当前会话。',
         description: '生成视频并发回当前会话。需要等待生成，设置要求确认时，先等待发起人确认。',
         properties: {
           prompt: str('画面和镜头描述'),

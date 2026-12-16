@@ -211,6 +211,7 @@ export function apply(ctx) {
     const scope = { platform: target.platform, botId: target.botId }
     return [ctx.defineTool({
       name: 'set_user_bot',
+      summary: '查询、标记或取消机器人身份',
       description: '主人明确指出哪些用户是机器人时，按真实 userId 批量标记；误标时可恢复为真人。无法确定 ID 先询问。list 查询当前实例，标记只降低群聊接话概率，不封禁。',
       properties: {
         action: { type: 'string', enum: ['mark', 'unmark', 'list'] },

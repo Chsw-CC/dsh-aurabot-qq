@@ -171,3 +171,37 @@ test('自主整理、手动整理与聊天写入并发时总调用不超过预�
   assert.equal(new Set(extracts.map((c) => c.text)).size, 2)
   assert.equal(s.main.snapshot().extractBatches.count, 2)
 })
+
+test('低频补漏按会话计数，机器人共用冷却时间，失败批次不会循环提炼', async (t) => {
+  let clock = new Date().setHours(9, 0, 0, 0)
+  t.mock.method(Date, 'now', () => clock)
+  const s = await setup(t, { answer: () => { throw Error('模型暂不可用') } })
+  await s.call('catchUp')
+  assert.equal(s.calls.length, 0)
+  s.rows.push(...chatRows(['30000001'], 30))
+  s.cfg.memory.reviewFallback = false
+  await s.call('catchUp')
+  assert.equal(s.calls.length, 0)
+  s.cfg.memory.reviewFallback = true
+  await Promise.all([s.call('catchUp'), s.call('catchUp')])
+  assert.equal(extractCalls(s.calls).length, 1)
+  assert.equal(s.main.snapshot().extractBatches.count, 1)
+  s.rows.push(...chatRows(['30000002'], 30))
+  await s.call('catchUp')
+  assert.equal(extractCalls(s.calls).length, 1)
+  clock += 6 * 3600_000
+  await s.call('catchUp')
+  assert.deepEqual(extractCalls(s.calls).map(c => speakerOf(c.text)), ['30000001', '30000002'])
+  clock += 6 * 3600_000
+  await s.call('catchUp')
+  assert.equal(extractCalls(s.calls).length, 2)
+})
+
+test('主动整理已处理的发言不补漏，补漏与主动整理共用每日批次', async (t) => {
+  const s = await setup(t, { budget: 1 })
+  s.rows.push(...chatRows(['30000001', '30000002'], 30))
+  await s.call('catchUp')
+  await s.call('organizeMemory', 'private:30000002#qq/adapter-onebot')
+  assert.equal(extractCalls(s.calls).length, 1)
+  assert.equal(s.main.snapshot().lastConsolidate.fallback, true)
+})

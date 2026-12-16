@@ -35,7 +35,7 @@ const idle = 5 * 60_000
 const retain = 3
 
 type Entry = { rec: ModuleRecord; tool: any }
-type Choice = { rec: ModuleRecord; last: number; at: number }
+type Choice = { rec: ModuleRecord; names: Set<string>; last: number; at: number }
 interface Room {
   turn: symbol
   index: number
@@ -65,9 +65,11 @@ function identity(where) {
     where.session?.platformTurn, [...(where.actors?.() || [])].sort()])
 }
 
-function touch(room: Room, rec: ModuleRecord) {
+function touch(room: Room, rec: ModuleRecord, add: string[] = []) {
+  const names = room.selected.get(rec.key)?.names ?? new Set<string>()
+  for (const name of add) names.add(name)
   room.selected.delete(rec.key)
-  room.selected.set(rec.key, { rec, last: room.index, at: Date.now() })
+  room.selected.set(rec.key, { rec, names, last: room.index, at: Date.now() })
 }
 
 function advance(room: Room, turn: symbol, actor: string) {
@@ -164,13 +166,13 @@ export function createChatTools(getConfig, collect, note) {
     const lazy = new Map<string, Entry[]>()
     const visible: any[] = []
     const deferred = ({ rec, tool }: Entry) =>
-      !tool.always && Boolean(rec.toolSummary ?? rec.def.toolSummary)
+      !tool.always && Boolean(tool.summary || rec.toolSummary || rec.def.toolSummary)
     function guarded({ rec, tool }: Entry, mode: 'resident' | 'loaded' | 'direct') {
       if (typeof tool.execute !== 'function') return tool
       return {
         ...tool,
         async execute(args, exec) {
-          if (!current() || (mode === 'loaded' && room.selected.get(rec.key)?.rec !== rec))
+          if (!current() || (mode === 'loaded' && !room.selected.get(rec.key)?.names.has(tool.name)))
             return { ok: false, message: '当前回合已改变，请重新加载工具。' }
           const live = read(rec).find(e => e.tool.name === tool.name)
           if (!live || deferred(live) !== (mode !== 'resident')) return { ok: false, message: '工具已不可用。' }
@@ -196,17 +198,19 @@ export function createChatTools(getConfig, collect, note) {
     const resident = visible.length
     let hiddenCost = 0
     const catalog: string[] = []
-    const waiting = new Map<string, ModuleRecord>()
+    const waiting = new Map<string, Entry[]>()
+    const byName = new Map<string, Entry>()
     const direct: ToolDefinition[] = []
     for (const [id, choice] of room.selected)
       if (lazy.get(id)?.[0].rec !== choice.rec) room.selected.delete(id)
     for (const [id, group] of lazy) {
       const { rec } = group[0]
-      if (room.selected.has(id)) {
-        for (const entry of group) visible.push(guarded(entry, 'loaded'))
-        continue
-      }
-      const tools = group.map(e => stripAuraToolPrefix(e.tool.name))
+      const selected = room.selected.get(id)?.names
+      const folded = group.filter(entry => !selected?.has(entry.tool.name))
+      for (const entry of group)
+        if (selected?.has(entry.tool.name)) visible.push(guarded(entry, 'loaded'))
+      if (!folded.length) continue
+      const tools = folded.map(e => stripAuraToolPrefix(e.tool.name))
       const summary = rec.toolSummary ?? rec.def.toolSummary
       let brief = ''
       try {
@@ -215,10 +219,15 @@ export function createChatTools(getConfig, collect, note) {
         note(id, '生成工具概览', error)
       }
 
-      if (!brief) brief = line(group.map(e => line(e.tool.description).slice(0, 32) || stripAuraToolPrefix(e.tool.name)).join('、'))
-      catalog.push(id + '：' + brief)
-      waiting.set(id, rec)
-      for (const entry of group) {
+      const actions = folded.map(({ tool }, i) => {
+        const effect = line(tool.summary) || line(tool.description).split(/[。；\n]/u)[0] || brief || tools[i]
+        return tools[i] + '（' + Array.from(effect).slice(0, 32).join('') + '）'
+      })
+      const intro = brief && !actions.join('').includes(brief) && brief !== tools.join('、') ? brief + ' ' : ''
+      catalog.push(id + '：' + intro + actions.join('、'))
+      waiting.set(id, folded)
+      for (const entry of folded) {
+        byName.set(entry.tool.name, entry)
         hiddenCost += estimateDefinition(entry.tool)
         if (options && typeof entry.tool.execute === 'function') direct.push(guarded(entry, 'direct'))
       }
@@ -229,22 +238,42 @@ export function createChatTools(getConfig, collect, note) {
     if (waiting.size) {
       const loader = defineTool({
         name: loaderName,
-        description: '优先使用以下扩展。已知准确工具名和参数可直接调用。需要查看用法时传插件 ID 加载工具，加载本身不执行操作。\n' + overview,
-        properties: { plugins: { type: 'array', items: { type: 'string' }, minItems: 1,
-          uniqueItems: true, description: '上面列出的插件 ID，可一次传多个' } },
-        required: ['plugins'],
-        execute: ({ plugins }) => {
-          const refused = { ok: false, message: '请使用当前可用的插件 ID。' }
-          if (!options || !current() || !Array.isArray(plugins) || !plugins.length || plugins.length > waiting.size ||
-              new Set(plugins).size !== plugins.length || plugins.some(id => !waiting.has(id))) return refused
+        description: '折叠目录（插件 ID：工具短名及用途）。记得参数可直接调用 aura-tool-短名，无需先展开。不确定时先调用 aura-tool-load_tools 查看参数，不执行操作。\n' + overview,
+        properties: {
+          tools: { type: 'array', items: { type: 'string' }, minItems: 1, uniqueItems: true, description: '按工具短名或全名展开' },
+          plugins: { type: 'array', items: { type: 'string' }, minItems: 1, uniqueItems: true, description: '或按插件 ID 整组展开' },
+        },
+        execute: ({ plugins, tools }) => {
+          const refused = { ok: false, message: '请使用当前目录中的插件 ID 或工具名。' }
+          if (!options || !current() || (!plugins && !tools)) return refused
+          const chosen = new Map<ModuleRecord, Set<string>>()
+          function include({ rec, tool }: Entry) {
+            if (!chosen.has(rec)) chosen.set(rec, new Set())
+            chosen.get(rec)!.add(tool.name)
+          }
+          for (const ids of [plugins, tools]) {
+            if (ids === undefined) continue
+            if (!Array.isArray(ids) || !ids.length || ids.length > byName.size ||
+                ids.some(id => typeof id !== 'string') || new Set(ids).size !== ids.length) return refused
+          }
+          for (const id of (plugins as string[] | undefined) ?? []) {
+            const group = waiting.get(id)
+            if (!group) return refused
+            group.forEach(include)
+          }
+          for (const name of (tools as string[] | undefined) ?? []) {
+            const entry = byName.get(withAuraToolPrefix(name))
+            if (!entry) return refused
+            include(entry)
+          }
           let count = 0
-          for (const id of plugins) {
-            const available = read(waiting.get(id)).filter(deferred)
-            if (!available.length) return refused
-            count += available.length
+          for (const [rec, names] of chosen) {
+            const available = new Set(read(rec).filter(deferred).map(e => e.tool.name))
+            for (const name of names) if (!available.has(name)) return refused
+            count += names.size
           }
           if (!current()) return refused
-          for (const id of plugins) touch(room, waiting.get(id)!)
+          for (const [rec, names] of chosen) touch(room, rec, [...names])
           options?.refresh?.()
           return { ok: true, loaded: count, message: '已加载，请按新工具定义执行。' }
         },

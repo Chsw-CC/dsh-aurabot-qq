@@ -104,6 +104,7 @@ export function apply(ctx: PluginContext) {
       return [
         defineTool({
           name: 'gif_to_grid',
+          summary: '将 GIF 关键帧拼成静态网格图供查看。',
           description:
             '将指定本地路径或 http/https 链接的 GIF 动图按画面变化智能抽帧，拼成不超过 1MB 的静态网格大图（最多 3×3 九宫格），便于一次看懂整段动图变化。',
           properties: {

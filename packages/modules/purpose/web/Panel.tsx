@@ -83,7 +83,7 @@ export function SpeakUp({ st, draft, setDraft, toast }) {
     })),
     ...(current?.intentions || []).map((r) => ({
       ...r,
-      category: '待复看念头',
+      category: r.mode === 'remind' ? '已答应提醒' : r.mode === 'supervise' ? '监督跟进' : '待复看念头',
       closePath: '/purpose/intention/close',
     })),
   ]
@@ -219,7 +219,7 @@ export function SpeakUp({ st, draft, setDraft, toast }) {
         {target && (
           <Card
             title="预约与自主计划"
-            desc="主人预约的提醒按时送达。角色自己惦记的事情会在复看时结合后续聊天决定是否开口。"
+            desc="主人预约的提醒按时送达。宽泛的提醒允许在聊天中提前完成，监督会根据最新进展跟进，最多发送三次。"
           >
             <Row
               label="启用预约与自主计划"
@@ -240,7 +240,7 @@ export function SpeakUp({ st, draft, setDraft, toast }) {
               <Row
                 key="rr"
                 label="触发失败时保留提醒"
-                hint="网络波动或模型调用失败时保留 15 分钟，每 5 分钟重试一次；关掉则失败即丢弃"
+                hint="普通预约每 5 分钟重试，最多保留 15 分钟。提醒或监督失败后分别隔 5、10 分钟重试，最多两次，不超过截止时间。关闭后失败即停止。"
               >
                 {f.sw('speakUp.reminderRetry')}
               </Row>,
@@ -265,6 +265,8 @@ export function SpeakUp({ st, draft, setDraft, toast }) {
                         style={{ marginTop: 3, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}
                       >
                         {r.note}
+                        {r.completeWhen && <div>结束条件 · {r.completeWhen}</div>}
+                        {r.mode && <div>下次复查 · {new Date(r.nextAt).toLocaleString()} · 已提醒 {r.deliveries || 0} 次</div>}
                       </div>
                     </div>
                     <Btn small kind="ghost" onClick={() => closeReminder(r)}>

@@ -69,6 +69,7 @@ export interface BotScope<C extends Record<string, any> = Record<string, any>> {
 }
 
 export declare function defineTool<T>(spec: {
+  summary?: string
   always?: boolean
   outputSchema?: Record<string, unknown>
   name: string

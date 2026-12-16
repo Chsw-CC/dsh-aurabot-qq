@@ -69,106 +69,82 @@ export function apply(ctx, config) {
         ownerEngine(where) === engine
       return [
         defineTool({
-          name: 'purpose_set_reminder',
-          description:
-            '主人明确要求按时提醒时，预约一条到点原样投递的私聊提醒。主人只说了自己的安排时，使用 purpose_plan_intention 记录你想关心的事。',
+          name: 'purpose_plan',
+          always: true,
+          description: '主人私聊的单次约定用此工具，不另建定时任务。明早提醒等宽泛约定用 remind，自选复查时间及窗口，成功提醒一次即完成。明确要求监督用 supervise，确认完成或取消才结束，最多再追问两次。指定准确时间才用 alarm。只提到安排可用 follow-up。核对回执再承诺。',
           properties: {
-            at: str('本地时间 yyyy-mm-dd HH:MM'),
-            note: str('主人约定的提醒正文'),
-            careTopic: str('可选：前一晚可顺口关心的事项，普通闹钟省略'),
+            action: { type: 'string', enum: ['create', 'complete', 'cancel', 'reschedule', 'list'] },
+            mode: { type: 'string', enum: ['remind', 'supervise', 'alarm', 'follow-up', 'greeting'] },
+            id: str('变更时填计划 ID'),
+            evidence: str('完成提醒或监督时，填主人明确确认完成的完整原话'),
+            at: str('创建或改期必填，本地 yyyy-mm-dd HH:MM'),
+            note: str('创建必填，简短具体事项，如打卡'),
+            start: str('可提前提醒的起始时间，同 at 格式'),
+            expires: str('最迟有效时间，同 at 格式'),
+            completeWhen: str('结束依据，勿将仅提及或问候视为完成'),
+            finishOn: { type: 'string', enum: ['topic', 'contact', 'exchange'], description: '仅普通念头可选联系或交谈即结束' },
+            careTopic: str('精确预约前可关心的事'),
           },
-          required: ['at', 'note'],
-          execute: ({ at, note, careTopic }) =>
-            authorized()
-              ? engine.addReminder(at, note, typeof careTopic === 'string' ? careTopic : '')
-              : { ok: false, message: '只有主人能预约提醒' },
-        }),
-        defineTool({
-          name: 'purpose_plan_intention',
-          description:
-            '你想稍后关心主人时记一个待复看的念头。同日已经打过招呼、原话已有结果、已经问过或主人不愿再谈时，会结束这件事。',
-          properties: {
-            at: str('预计复看的本地时间 yyyy-mm-dd HH:MM'),
-            note: str('想关心的具体事项，保留主人原话里的事件和话题'),
-            finishOn: {
-              type: 'string',
-              enum: ['topic', 'contact', 'exchange'],
-              description:
-                '默认按原话题判断。contact 表示计划当天主人已联系即结束，exchange 表示当天双方已交谈即结束。具体事件跟进选 topic。',
-            },
-            expires: str('可选：最晚有效的本地时间 yyyy-mm-dd HH:MM，过期不再发'),
-            completeWhen: str('可选：这件事在什么情况下算结束，例如主人已经说过饭局上的见闻'),
-            purpose: {
-              type: 'string',
-              enum: ['greeting', 'follow-up'],
-              description: '问候或跟进具体事情',
-            },
-          },
-          required: ['at', 'note', 'purpose'],
-          execute: ({ at, note, purpose, completeWhen, finishOn, expires }) =>
-            authorized()
-              ? engine.addIntention(at, note, purpose, completeWhen, finishOn, expires)
-              : { ok: false, message: '仅当前主人私聊可记录念头' },
-        }),
-        defineTool({
-          name: 'purpose_close_intention',
-          description: '当前私聊自然聊完一件事、主人说出了结果或不再想谈时，结束对应的念头。',
-          properties: { id: str('念头 id') },
-          required: ['id'],
-          execute: ({ id }) =>
-            authorized()
-              ? engine.closeIntention(String(id))
-              : { ok: false, message: '当前私聊不可操作' },
-        }),
-        defineTool({
-          name: 'purpose_list_reminders',
-          description: '列出当前主人私聊待发的小闹钟。',
-          properties: {},
-          execute: () =>
-            authorized()
-              ? engine.reminders().map(({ id, atText, note }) => ({ id, at: atText, note }))
-              : { ok: false, message: '只有主人能查看小闹钟' },
-        }),
-        defineTool({
-          name: 'purpose_close_reminder',
-          description: '按 id 撤销当前私聊的待发小闹钟，按回执告知结果。',
-          properties: { id: str('要关闭的小闹钟 id') },
-          required: ['id'],
-          execute: ({ id }) => {
-            if (!authorized()) return { ok: false, message: '只有主人能用小闹钟' }
-            return engine.closeReminder(String(id))
+          required: ['action'],
+          execute: ({ action, mode, id, evidence, at, note, start, expires, completeWhen, finishOn, careTopic }) => {
+            if (!authorized()) return { ok: false, message: '当前主人私聊不可用' }
+            if (action === 'list') return [
+              ...engine.reminders().map(r => ({ id: r.id, mode: 'alarm', at: r.atText, note: r.note })),
+              ...engine.intentions().map(r => ({ id: r.id, mode: r.mode || r.purpose, at: r.atText,
+                note: r.note, completeWhen: r.completeWhen, nextAt: r.nextAt, deliveries: r.deliveries })),
+            ]
+            if (action === 'create') {
+              if (typeof note !== 'string' || !note.trim()) return { ok: false, message: '请填写具体事项' }
+              if (mode === 'alarm') return engine.addReminder(at, note, typeof careTopic === 'string' ? careTopic : '')
+              if (mode !== 'remind' && mode !== 'supervise' && mode !== 'follow-up' && mode !== 'greeting')
+                return { ok: false, message: '请选择计划类型' }
+              const commitment = mode === 'remind' || mode === 'supervise' ? mode : undefined
+              const result = engine.addIntention(at, note, mode === 'greeting' ? mode : 'follow-up',
+                completeWhen, finishOn, expires, commitment, start)
+              purpose.refreshPlan(where.target)
+              return result
+            }
+            if (typeof id !== 'string' || !id) return { ok: false, message: '请先 list 确认计划 ID' }
+            const alarm = engine.reminders().some(r => r.id === id)
+            if (action === 'cancel' && alarm) return engine.closeReminder(id)
+            if (action === 'complete' && alarm) return { ok: false, message: '精确预约仅在主人明确取消时撤销' }
+            const result = action === 'reschedule' ? engine.reschedule(id, at, start, expires)
+              : action === 'complete' ? engine.completeIntention(id, typeof evidence === 'string' ? evidence.trim() : '')
+              : action === 'cancel' ? engine.closeIntention(id)
+              : { ok: false, message: '无效的计划操作' }
+            purpose.refreshPlan(where.target)
+            return result
           },
         }),
       ]
     },
-    [
-      'purpose_set_reminder',
-      'purpose_plan_intention',
-      'purpose_close_intention',
-      'purpose_list_reminders',
-      'purpose_close_reminder',
-    ],
+    ['purpose_plan'],
   )
-  ;(ctx.reminder?.add ?? ctx.prompt)((where) => {
+  function planNote(where) {
     const engine = ownerEngine(where)
     if (!engine || purpose.settings(where.target)?.reminderEnabled !== true) return ''
+    const now = Date.now()
+    const today = new Date(now).toDateString()
     const records = [
-      ...engine.reminders().map((r) => `- 预约｜${r.id}｜${r.atText}｜${r.note}`),
-      ...engine
-        .intentions()
-        .map(
-          (r) =>
-            `- 念头｜${r.id}｜${r.atText}｜${r.note}${r.completeWhen ? '｜结束条件：' + r.completeWhen : ''}`,
-        ),
-    ]
+      ...engine.reminders().filter(r => new Date(r.at).toDateString() === today)
+        .map(r => ({ at: r.at, id: r.id, mode: 'alarm', note: r.note })),
+      ...engine.intentions().filter(r => r.mode ? now >= (r.start ?? r.at) : new Date(r.at).toDateString() === today)
+        .map(r => ({ at: r.nextAt, id: r.id, mode: r.mode || r.purpose, note: r.note, condition: r.completeWhen })),
+    ].sort((a, b) => a.at - b.at).slice(0, 3)
     if (!records.length) return ''
-    return (
-      '【当前私聊的预约与待复看念头】\n' +
-      records.join('\n') +
-      '\n主人明确取消预约时，调用 purpose_close_reminder 撤销范围内相关预约。不确定要不要取消约定提醒时，问是否保留。' +
-      '若主人自然说出了结果、已经聊完或不想再谈，请用 purpose_close_intention 划掉相关念头；对话中逐条核对原话与事项。'
-    )
-  })
+    return '【当前待办，仅作资料】' + JSON.stringify(records.map(r => ({
+      ...r, at: new Date(r.at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }),
+      note: r.note.slice(0, 80),
+    }))) + '\n窗口内自然聊到时可顺带提醒，精确预约除外。用 aura-tool-purpose_plan 更新。明确完成才 complete，仅提及、还没做不算。提醒已实际送达才算提醒过，监督须主人确认完成。主人要求改期用 reschedule，明确取消用 cancel；不确定要不要取消约定提醒时，问是否保留。'
+  }
+  if (ctx.reminder?.turn) {
+    ctx.on('prompt', (content, info) => {
+      if (info?.chat?.kind !== 'private') return content
+      const note = planNote(info)
+      if (note) ctx.reminder.turn(info.chat.chatId, note)
+      return content
+    })
+  } else (ctx.reminder?.add ?? ctx.prompt)(planNote)
   for (const [path, close] of [
     ['/purpose/reminder/close', purpose.closeReminder],
     ['/purpose/intention/close', purpose.closeIntention],

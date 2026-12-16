@@ -10,7 +10,7 @@ import { groupOwnerTools } from '../../../src/chat/policy/rules/access.ts'
 import { authorizedGroup, receivesGroupMemory } from '../../../src/chat/memory-sharing.ts'
 import { acceptsInbound } from '../../../src/chat/inbound/filter/global-access.ts'
 import { roomKey, roomOf as parseRoom, targetForAccount } from '../../../src/core/bot/room.ts'
-import { defineTool, str, int, bool } from '../../../src/tools/index.ts'
+import { defineTool, str, int, bool, stripAuraToolPrefix } from '../../../src/tools/index.ts'
 import { attachmentTools } from './attachments.ts'
 import { createEnvironmentReview } from './environment-review.ts'
 import { readChatFile } from './file.ts'
@@ -45,6 +45,22 @@ export const version = '1.0.0'
 
 export const description =
   '翻聊天记录、跨天搜流水、读收到的文件；主人开口时给白名单里的人和群发消息或文件，由 5 级主人管理白名单和黑名单，调整群接话设置'
+
+const chatSummaries: Record<string, string> = {
+  group_settings: '查看或修改群白名单、触发方式和暂停状态',
+  chat_whitelist: '管理聊天白名单',
+  chat_blacklist: '管理聊天黑名单',
+  read_forward: '读取合并转发的消息内容',
+  search_chatlog: '按关键词搜索聊天记录',
+  read_file: '读取授权文件',
+  import_workspace_file: '将文件导入工作区',
+  edit_local_text: '修改授权文本文件',
+  workspace_attachment: '查看收到的附件',
+  workspace_output: '查看工作区生成的文件',
+  workspace_environment: '检查工作区环境',
+  send_file: '发送文件',
+  send_message: '向指定会话发送消息',
+}
 
 export function apply(ctx, config) {
   const environmentReview = createEnvironmentReview(ctx)
@@ -598,7 +614,10 @@ export function apply(ctx, config) {
       }
       const groupSettings = groupSettingsTool(ctx, { chat, sessionId, bot, target })
       if (groupSettings) tools.push(groupSettings)
-      return tools
+      return tools.map(tool => {
+        const summary = chatSummaries[stripAuraToolPrefix(tool.name)]
+        return summary ? { ...tool, summary } : tool
+      })
     },
     [
       'chat_history',

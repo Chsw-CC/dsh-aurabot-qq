@@ -121,8 +121,10 @@ export function createPurpose({
 
   const {
     addReminder,
+    reschedule,
     addIntention,
     closeReminder,
+    completeIntention,
     closeIntention,
     reminderList,
     intentionList,
@@ -135,6 +137,7 @@ export function createPurpose({
     hub,
     purposeDir,
     channel,
+    quiet: () => inQuietHours(Date.now(), purposeConfig(getConfig())),
     intentionSkip: (greeting, now) => {
       const config = purposeConfig(getConfig())
       const state = loadState(config, now)
@@ -1060,6 +1063,10 @@ export function createPurpose({
 
   return {
     tick,
+    checkPlans: () => {
+      if (channel?.friend || channel?.busy() || isMuted?.(chatIdOf(getConfig()))) return false
+      return tickReminders()
+    },
     tickAppointments: () => {
       if (channel?.friend || isMuted?.(chatIdOf(getConfig()))) return false
       return tickAppointments()
@@ -1075,6 +1082,8 @@ export function createPurpose({
     addReminder,
     closeReminder,
     addIntention,
+    completeIntention,
+    reschedule,
     closeIntention,
     intentions: intentionList,
     reminders: reminderList,

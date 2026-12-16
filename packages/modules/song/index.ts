@@ -136,6 +136,7 @@ export function apply(ctx) {
       if (!permitted() || !studio.configured()) return []
       return ctx.defineTool({
         name: 'song_cover',
+        summary: '使用已配置的音色翻唱歌曲。',
         description:
           '仅在对方点歌或邀唱时制作翻唱，做好后发到当前会话。歌名可带指定的歌手，清唱可选 acapella。指定片段时填写起点和时长。成功排队后才能答应已开始制作。',
         properties: {

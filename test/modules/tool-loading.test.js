@@ -258,3 +258,27 @@ test('直接对话三次模型请求分别提供概览、真实工具和执行�
   assert.ok(requests[1].tools.some(t => t.name === 'aura-tool-act_one'))
   assert.doesNotMatch(JSON.stringify(requests[1].messages), /properties|required/)
 })
+
+test('逐个列出用途，只展开所选工具，组内其余工具能直接调用', async () => {
+  const { turn, live } = setup()
+  live.get('one').tools.push(() => [{
+    name: 'extra', summary: '查看当前群的订阅', description: '长说明里列出参数和示例',
+    execute: () => ({ ok: true }),
+  }])
+  const room = turn()
+  const menu = room.get(loader)
+  assert.match(menu.description, /act_one（调用）/)
+  assert.match(menu.description, /extra（查看当前群的订阅）/)
+  assert.doesNotMatch(menu.description, /长说明/)
+  assert.equal((await menu.execute({ tools: ['extra', 'not_a_tool'] })).ok, false)
+  assert.equal(room.get('aura-tool-extra'), undefined)
+  assert.equal((await menu.execute({ tools: ['extra'] })).loaded, 1)
+  assert.ok(room.get('aura-tool-extra'))
+  assert.equal(room.get('aura-tool-act_one'), undefined)
+  assert.doesNotMatch(room.get(loader).description, /extra/)
+  const direct = deferredChatTools(room.all()).find(t => t.name === 'aura-tool-act_one')
+  assert.equal((await direct.execute({ input: 'x' })).ok, true)
+  assert.equal((await room.get(loader).execute({ tools: ['aura-tool-act_one'] })).loaded, 1)
+  assert.ok(room.get('aura-tool-extra'))
+  assert.ok(room.get('aura-tool-act_one'))
+})

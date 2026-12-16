@@ -224,6 +224,7 @@ export function apply(ctx: PluginContext) {
         }),
         defineTool({
           name: 'gallery_list',
+          summary: '列出图库分类或搜索图片',
           description:
             '查看当前人格图库的分类文件夹清单，或按分类与关键词搜索已存图片。发图前可先查有哪些分类与图片。',
           properties: {
@@ -267,6 +268,7 @@ export function apply(ctx: PluginContext) {
       if (ctx.chat.available && account?.status === 'online' && account.supports('image', target.type)) tools.push(
         defineTool({
           name: 'gallery_send',
+          summary: '从图库选图并发送',
           description:
             '从当前人格的分类图库中挑选并发送 1~3 张图片到当前聊天。可按 id 精确发送，或按分类文件夹与关键词抽取发送。',
           properties: {
@@ -370,6 +372,7 @@ export function apply(ctx: PluginContext) {
       if (authority() >= MIN_MANAGE_AUTHORITY) tools.push(
         defineTool({
           name: 'gallery_manage',
+          summary: '整理、修改或删除图库图片',
           description:
             '管理当前人格图库（删除图片、移动图片到新分类、重命名分类文件夹、修改图片名称/标签/备注）。严格要求操作者权限等级 ≥ 5。',
           properties: {

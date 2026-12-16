@@ -689,8 +689,56 @@ export function createConsolidation(deps: Record<string, any>, shared: Consolida
     return batch.reverse()
   }
 
+  let scanned = ''
+  function pendingReview() {
+    const cfg = getConfig().memory
+    const state = load()
+    const now = Date.now()
+    const today = dayKey()
+    if (!cfg.reviewFallback || !cfg.extractDailyBatches ||
+        (state.extractBatches?.day === today && state.extractBatches.count >= cfg.extractDailyBatches) ||
+        now - Math.max(state.lastConsolidate?.at || 0, state.reviewAttemptAt || 0) < 6 * 3600_000)
+      return
+    const revision = hub.chatLogRevision?.()
+    const stamp = JSON.stringify([revision, shared.forgetVersion(), today])
+    if (revision != null && scanned === stamp) return
+    const since = now - 24 * 3600_000
+    const first = dayKey(new Date(since))
+    const groups = new Map<string, ReturnType<typeof recentBatch>>()
+    for (const day of hub.chatLogDays().filter(d => d >= first && d <= today).sort()) {
+      const rows = hub.chatLogOf(day)
+      const progress = state.processed?.[day]
+      const skip = new Map<string, number>()
+      for (let index = progress?.offset || 0; index < rows.length; index++) {
+        const line = rows[index]
+        const id = line.chatId
+        if (index < progress?.end && progress.chats?.[id]) {
+          const n = skip.get(id) ?? progress.chats[id]
+          if (n > 0) {
+            skip.set(id, n - 1)
+            continue
+          }
+        }
+        if (line.t < since || !(line.t <= now) || line.who === 'bot' || isSelf(line.uid) ||
+            index < (progress?.attempted?.[id] || 0) || isIdleDone(progress, index) ||
+            (!isPrivateRoom(id) && !isSharedRoom(id)) || !eligibleLine(id, line, state)) continue
+        const batch = groups.get(id) ?? []
+        if (!batch.length) groups.set(id, batch)
+        if (batch.length < EXTRACT_LINES) batch.push({ day, index, line: { ...line } })
+      }
+    }
+    const selected = [...groups.values()].filter(batch => batch.length >= 50)
+      .sort((a, b) => a[0].line.t - b[0].line.t)[0]
+    if (!selected) scanned = stamp
+    return selected
+  }
+
   async function organizeMemory(chatId: string) {
-    if (!enabledForReview() || !(isPrivateRoom(chatId) || isSharedRoom(chatId)))
+    return review(chatId, false)
+  }
+
+  async function review(chatId: string, fallback: boolean) {
+    if (!enabledForReview() || (!fallback && !(isPrivateRoom(chatId) || isSharedRoom(chatId))))
       return { ok: false, message: '当前会话未开启自主整理' }
     if (busy) return { ok: false, message: '已有整理任务，本轮无需重试' }
     busy = true
@@ -698,20 +746,26 @@ export function createConsolidation(deps: Record<string, any>, shared: Consolida
       await hub.ensureChatLog?.()
       shared.refresh?.()
       const version = shared.forgetVersion()
-      const batch = recentBatch(chatId)
-      if (!batch.length) return { ok: true, message: '没有需要整理的新发言' }
+      const batch = fallback ? pendingReview() : recentBatch(chatId)
+      if (!batch?.length) return { ok: true, message: '没有需要整理的新发言' }
+      if (fallback) chatId = batch[0].line.chatId
       if (deps.modelReady && !(await deps.modelReady()))
         return { ok: false, message: '整理模型暂不可用，本轮无需重试' }
       const byDay = Map.groupBy(batch, (row) => row.day)
-      const valid = () => enabledForReview() && version === shared.forgetVersion()
+      const valid = () => enabledForReview() && (!fallback || getConfig().memory.reviewFallback) && version === shared.forgetVersion()
       if (!valid()) return { ok: false, message: '记忆设置或聊天内容已变化' }
       shared.refresh?.()
       const reserved = await reserveBatch('extract', (state) => {
+        if (fallback && Date.now() - Math.max(state.reviewAttemptAt || 0, state.lastConsolidate?.at || 0) < 6 * 3600_000)
+          throw Error('已有其他任务整理了记忆')
+        state.reviewAttemptAt = Date.now()
         state.processed ??= {}
         for (const [day, entries] of byDay) {
           const saved = state.processed[day]
           const progress =
             saved && typeof saved === 'object' ? saved : { offset: 0, end: 0, chats: {} }
+          if (progress.attempted?.[chatId] > entries[0].index || progress.offset > entries[0].index)
+            throw Error('本批已有处理记录')
           progress.attempted = { ...progress.attempted, [chatId]: entries.at(-1).index + 1 }
           state.processed[day] = progress
         }
@@ -726,6 +780,7 @@ export function createConsolidation(deps: Record<string, any>, shared: Consolida
           added,
           days: byDay.size,
           autonomous: true,
+          fallback,
         }
         for (const [day, entries] of byDay) {
           const current = hub.chatLogOf(day)
@@ -790,5 +845,10 @@ export function createConsolidation(deps: Record<string, any>, shared: Consolida
     }
   }
 
-  return { dayKey, isIdleDone, safeGistText, compressDetails, consolidate, organizeMemory, tick }
+  async function catchUp() {
+    if (!enabledForReview() || !getConfig().memory.reviewFallback || busy || tickBusy) return
+    return review('', true)
+  }
+
+  return { dayKey, isIdleDone, safeGistText, compressDetails, consolidate, organizeMemory, catchUp, tick }
 }

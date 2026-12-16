@@ -156,6 +156,7 @@ export function apply(ctx: PluginContext) {
         }),
         defineTool({
           name: 'persona_view_reference_images',
+          summary: '查看当前人格的外貌参考图。',
           description:
             '按需读取当前人格卡配置的人设参考图（如三视图或角色立绘）。仅在对方发图问「画里是不是你」或需要确认自己外貌细节时调用；普通聊天、普通表情包禁止调用以节省上下文。',
           properties: {

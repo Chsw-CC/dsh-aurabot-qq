@@ -2,6 +2,7 @@ import { schemaToJSONSchema, validateSchema, type SchemaNode } from '../config/s
 import { defineTool as buildTool } from '../../tools/index.ts'
 
 export function defineTool<T>(spec: {
+  summary?: string
   always?: boolean
   name: string
   description: string
@@ -14,6 +15,7 @@ export function defineTool<T>(spec: {
   return buildTool({
     name: spec.name,
     always: spec.always,
+    summary: spec.summary,
     outputSchema: spec.outputSchema,
     description: spec.description,
     properties: parameters.properties,
