@@ -444,6 +444,7 @@ export interface PluginContext extends ScopeFactory {
     scope?: 'plugin' | 'root',
   ): Record<string, any>
 
+  readonly imageProviders: import('../../../packages/sdk/types/context.js').Ctx['imageProviders']
   readonly subscriptions?: import('../../../packages/sdk/types/context.js').Ctx['subscriptions']
   readonly scheduler: import('../../../packages/sdk/types/context.js').Scheduler
   setInterval: (fn: () => unknown, ms: number, label?: string) => () => void

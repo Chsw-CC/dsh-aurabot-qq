@@ -5,10 +5,11 @@ import { post } from '../../../../client/core/api/api.ts'
 import { setPath } from '../../../../client/core/ui/format.ts'
 import { Btn, Card, Row, Select, useField } from '../../../../client/core/ui/ui.ts'
 import {
+  isPluginImageProvider,
   imageGenSavedFlags,
   imageGenStartupFields,
 } from '../../../../src/core/config/shape/imagegen.ts'
-import { modelSettings } from '../shape.ts'
+import { modelSettings, providerSettings } from '../shape.ts'
 import { SchemaRows } from '../../../../client/tabs/system/SchemaRows.tsx'
 import { PaintGallery } from './Gallery.tsx'
 import {
@@ -111,7 +112,8 @@ function ImageGen({ st, draft, setDraft, toast, reload, go, triggerFieldSpotligh
   }
   const tab = c.provider
   const isCustom = tab === 'custom'
-  const supported = tab === 'openai'
+  const community = isPluginImageProvider(tab)
+  const supported = tab === 'openai' || tab === 'ark'
   return (
     <div className="ab-grid ab-imagegen-panel">
       <style>{styles}</style>
@@ -119,7 +121,7 @@ function ImageGen({ st, draft, setDraft, toast, reload, go, triggerFieldSpotligh
         title="让ta画图"
         right={f.sw('imageGen.enabled', {
           onChange: (enabled) => {
-            if (enabled) {
+            if (enabled && !community) {
               const [missing] = findMissingRequiredFields(imageGenStartupFields, c, savedFlags)
               if (missing) {
                 toast('请先填写生图服务的 API Key。', 'err')
@@ -130,26 +132,36 @@ function ImageGen({ st, draft, setDraft, toast, reload, go, triggerFieldSpotligh
             setDraft(setPath(draft, 'imageGen.enabled', enabled))
           },
         })}
-        desc="填写 API Key 并启用生图插件后，选择模型即可测试生成效果。"
+        desc="选择生图服务。社区插件连接成功后会出现在列表中，连接参数在对应插件内设置。"
       >
-        <Row label="接口格式">
-          <Select
+        <Row label="生图服务">
+          <SchemaField
+            field={providerSettings[0]}
             value={tab}
+            siblings={c}
             onChange={(provider) => {
               if (provider === 'custom') {
                 go?.('local')
                 return
               }
-              setDraft(setPath(draft, 'imageGen.provider', provider))
+              const patch: any = { provider }
+              if (provider === 'ark' && c.baseUrl === SPONSOR_BASE)
+                Object.assign(patch, {
+                  baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+                  apiKey: '',
+                  model: '',
+                  size: '2048x2048',
+                })
+              setDraft(setPath(draft, 'imageGen', { ...c, ...patch }))
             }}
-            options={[
-              { value: 'openai', label: 'OpenAI 格式' },
-              { value: 'custom', label: '自定义接口' },
-            ]}
           />
         </Row>
-        {!supported && keyRow}
-        {isCustom ? (
+        {!supported && !community && keyRow}
+        {community ? (
+          <p className="ab-note">
+            使用所选插件的连接和模型配置。服务不可用时停止生成，不转交其他接口。
+          </p>
+        ) : isCustom ? (
           <div className="ab-note ab-flex" style={{ gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
             <span>自定义生图接口统一通过「自定义服务」接入，无需在这里手工填写请求参数。</span>
             <Btn small kind="primary" onClick={() => go?.('local')}>
@@ -162,7 +174,12 @@ function ImageGen({ st, draft, setDraft, toast, reload, go, triggerFieldSpotligh
           </p>
         ) : (
           <div>
-            <Row label="服务地址" hint="一般以 /v1 结尾">
+            <Row
+              label="服务地址"
+              hint={
+                tab === 'ark' ? '例如 https://ark.cn-beijing.volces.com/api/v3' : '一般以 /v1 结尾'
+              }
+            >
               <SchemaField
                 field={{
                   key: 'baseUrl',
@@ -177,7 +194,11 @@ function ImageGen({ st, draft, setDraft, toast, reload, go, triggerFieldSpotligh
             </Row>
             {keyRow}
             <SchemaRows
-              fields={modelSettings}
+              fields={
+                tab === 'ark'
+                  ? [{ key: 'model', label: '模型或接入点 ID', type: 'string' }]
+                  : modelSettings
+              }
               render={(field) => (
                 <SchemaField
                   field={field}
@@ -194,77 +215,101 @@ function ImageGen({ st, draft, setDraft, toast, reload, go, triggerFieldSpotligh
         <div className="ab-muted ab-small">
           测试会实际生成图片，可能消耗额度；使用当前页面配置，不自动切换或发送到聊天。
         </div>
-        {supported && testButton('')}
-        <Row
-          label="生图失败自动切换"
-          hint="接口出错时依次尝试备用服务，并发送提示词和参考图。下载图片失败时停止。"
-        >
-          {f.sw('imageGen.fallbackEnabled')}
-        </Row>
-        <div className="ab-parameter-heading">
-          <b>备用接口与模型（从上到下为优先级）</b>
-        </div>
-        {fallbacks.map((e, i) => (
-          <div key={e.id} className="ab-note" style={{ marginBottom: 8 }}>
-            <div className="ab-parameter-pair">
-              <b>{'备用 ' + (i + 1)}</b>
-              <Btn small disabled={i === 0} onClick={() => moveFallback(i, -1)}>
-                上移
-              </Btn>
-              <Btn small disabled={i === fallbacks.length - 1} onClick={() => moveFallback(i, 1)}>
-                下移
-              </Btn>
-              <Btn small onClick={() => setFallbacks(fallbacks.filter((_, j) => j !== i))}>
-                删除
-              </Btn>
+        {(supported || community) && testButton('')}
+        {!community && (
+          <>
+            <Row
+              label="生图失败自动切换"
+              hint="接口出错时依次尝试备用服务，并发送提示词和参考图。下载图片失败时停止。"
+            >
+              {f.sw('imageGen.fallbackEnabled')}
+            </Row>
+            <div className="ab-parameter-heading">
+              <b>备用接口与模型（从上到下为优先级）</b>
             </div>
-            {e.provider !== 'openai' ? (
-              <p className="ab-note">旧备用接口已停用，可删除并添加新的服务地址。</p>
-            ) : (
-              <Fragment>
-                <Row label="服务地址">
+            {fallbacks.map((e, i) => (
+              <div key={e.id} className="ab-note" style={{ marginBottom: 8 }}>
+                <div className="ab-parameter-pair">
+                  <b>{'备用 ' + (i + 1)}</b>
+                  <Btn small disabled={i === 0} onClick={() => moveFallback(i, -1)}>
+                    上移
+                  </Btn>
+                  <Btn
+                    small
+                    disabled={i === fallbacks.length - 1}
+                    onClick={() => moveFallback(i, 1)}
+                  >
+                    下移
+                  </Btn>
+                  <Btn small onClick={() => setFallbacks(fallbacks.filter((_, j) => j !== i))}>
+                    删除
+                  </Btn>
+                </div>
+                <Row label="备用协议">
+                  <Select
+                    options={[
+                      { value: 'openai', label: 'OpenAI 格式' },
+                      { value: 'ark', label: '火山方舟' },
+                    ]}
+                    value={e.provider}
+                    onChange={(v) => setFallback(i, 'provider', v)}
+                  />
+                </Row>
+                {!['openai', 'ark'].includes(e.provider) ? (
+                  <p className="ab-note">旧备用接口已停用，可删除并添加新的服务地址。</p>
+                ) : (
+                  <Fragment>
+                    <Row label="服务地址">
+                      <input
+                        className="ab-input"
+                        value={e.baseUrl || ''}
+                        placeholder="https://example.com/v1"
+                        onChange={(event) => setFallback(i, 'baseUrl', event.target.value)}
+                      />
+                    </Row>
+                    <Row label="API Key">
+                      <PasswordInput
+                        className="ab-input"
+                        aria-label="备用接口 API Key"
+                        source={{ kind: 'image', row: e.id }}
+                        saved={e.apiKeySet}
+                        value={e.apiKey}
+                        placeholder="API Key"
+                        onValue={(v) => setFallback(i, 'apiKey', v)}
+                      />
+                    </Row>
+                  </Fragment>
+                )}
+                <Row label="模型">
                   <input
                     className="ab-input"
-                    value={e.baseUrl || ''}
-                    placeholder="https://example.com/v1"
-                    onChange={(event) => setFallback(i, 'baseUrl', event.target.value)}
+                    value={e.model || ''}
+                    placeholder="模型名称"
+                    onChange={(event) => setFallback(i, 'model', event.target.value)}
                   />
                 </Row>
-                <Row label="API Key">
-                  <PasswordInput
-                    className="ab-input"
-                    aria-label="备用接口 API Key"
-                    source={{ kind: 'image', row: e.id }}
-                    saved={e.apiKeySet}
-                    value={e.apiKey}
-                    placeholder="API Key"
-                    onValue={(v) => setFallback(i, 'apiKey', v)}
-                  />
-                </Row>
-              </Fragment>
-            )}
-            <Row label="模型">
-              <input
-                className="ab-input"
-                value={e.model || ''}
-                placeholder="模型名称"
-                onChange={(event) => setFallback(i, 'model', event.target.value)}
-              />
-            </Row>
-            {testButton(e.id)}
-          </div>
-        ))}
-        <Btn
-          small
-          onClick={() =>
-            setFallbacks([
-              ...fallbacks,
-              { id: crypto.randomUUID(), provider: 'openai', baseUrl: '', apiKey: '', model: '' },
-            ])
-          }
-        >
-          ＋ 添加备用接口 / 模型
-        </Btn>
+                {testButton(e.id)}
+              </div>
+            ))}
+            <Btn
+              small
+              onClick={() =>
+                setFallbacks([
+                  ...fallbacks,
+                  {
+                    id: crypto.randomUUID(),
+                    provider: 'openai',
+                    baseUrl: '',
+                    apiKey: '',
+                    model: '',
+                  },
+                ])
+              }
+            >
+              ＋ 添加备用接口 / 模型
+            </Btn>
+          </>
+        )}
         <Row
           label="默认构图"
           hint="聊天时可另选构图。请选择服务支持的尺寸，自定义接口需填写尺寸占位符。"
@@ -308,7 +353,7 @@ function ImageGen({ st, draft, setDraft, toast, reload, go, triggerFieldSpotligh
         <Row label="允许参考图改画" hint="默认开启，只接受当前聊天收到的图、引用图或图库文件名">
           {f.sw('imageGen.img2img')}
         </Row>
-        {!isCustom ? (
+        {tab === 'openai' ? (
           <Row
             label="允许按需生成 GIF"
             hint="接口需支持 GIF。明确说“动图”或“动起来”时才用，普通画图保持静态；默认生成约 1.6 秒短循环，可能更慢、更费额度。"

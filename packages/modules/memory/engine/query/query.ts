@@ -52,6 +52,7 @@ export type MemoryVisibleOptions = Partial<
     | 'includeInvalid'
     | 'allowAboutOnly'
     | 'preferPersonal'
+    | 'retentionBase'
     | 'minScore'
     | 'rrf'
     | 'limit'
@@ -452,11 +453,11 @@ export function search(idx, query, o: SearchOptions = {}) {
 
     const relevance = Math.max(s / (1 + s), why.length / (q.length || 1), vector ?? 0)
     if (relevance < minRelevance) continue
-    const importance = 0.6 + 0.8 * (Number(it.importance) || 0.5)
+    const importance = 0.6 + 0.8 * Number(it.importance ?? 0.5)
     let score =
       ((s > 0 ? s : (vector ?? 0)) + (aboutHit ? 0.8 : 0)) *
       importance *
-      (0.55 + 0.45 * retention(it, now))
+      (0.55 + 0.45 * retention(it, now, o.retentionBase))
     if (o.preferPersonal && isPersonalMemory(it)) score *= 1.4
     scored.push({
       it,
@@ -577,7 +578,7 @@ export function search(idx, query, o: SearchOptions = {}) {
             if (!id || visited.has(id)) continue
             const it = eligible.get(id)
             if (!it || it.kind === 'gist') continue
-            const score = src.score * w * (0.6 + 0.4 * retention(it, now))
+            const score = src.score * w * (0.6 + 0.4 * retention(it, now, o.retentionBase))
             visited.add(id)
             taken++
             thisHop++
@@ -606,7 +607,7 @@ export function search(idx, query, o: SearchOptions = {}) {
             if (!id || visited.has(id)) continue
             const it = eligible.get(id)
             if (!it || it.kind === 'gist') continue
-            const score = src.score * w * (0.6 + 0.4 * retention(it, now))
+            const score = src.score * w * (0.6 + 0.4 * retention(it, now, o.retentionBase))
             visited.add(id)
             taken++
             thisHop++
@@ -638,7 +639,7 @@ export function search(idx, query, o: SearchOptions = {}) {
             const score =
               src.score *
               w *
-              (0.6 + 0.4 * retention(it, now)) *
+              (0.6 + 0.4 * retention(it, now, o.retentionBase)) *
               (hop === 1 ? 1 : hopDecay * (hop - 1))
             visited.add(id)
             taken++
@@ -793,7 +794,7 @@ export function retention(m, now = Date.now(), base = RETENTION_BASE) {
   const days = Math.max(0, (now - last) / 86400_000)
   const strength = 1 + Math.min(10, Number(m.hitDays) || 0)
   const b = Number.isFinite(Number(base)) && Number(base) > 0 ? Number(base) : RETENTION_BASE
-  const tau = b * strength * (0.5 + (Number(m.importance) || 0.5))
+  const tau = b * strength * (0.5 + Number(m.importance ?? 0.5))
   return Math.exp(-days / tau)
 }
 

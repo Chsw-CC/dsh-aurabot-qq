@@ -50,6 +50,7 @@ import type {
 export * from './query/query.ts'
 import {
   NATIVE_MEMORY_VIEW,
+  retention,
   RELATED_MIN_SCORE,
   RELATED_LIMIT,
   ASSOC_LIMIT,
@@ -1219,8 +1220,11 @@ export function createMemoryStore({
 
     const byId = new Map(items.map((m) => [m.id, m]))
     const assoc = load().assoc && typeof load().assoc === 'object' ? load().assoc : {}
+    const now = Date.now()
+    const base = getConfig().memory.retentionBase
     const withBy = (m) => ({
       ...m,
+      strength: retention(m, now, base),
       validFrom: validFromOf(m),
       ...(validUntilOf(m) ? { validUntil: validUntilOf(m) } : {}),
       validityText: validityText(m),

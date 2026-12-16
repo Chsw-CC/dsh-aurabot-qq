@@ -11,7 +11,7 @@ function Security({ st, draft, setDraft }) {
       {st?.sourceCheckout ? (
         <Card title="更新推送" desc="本地源码跟随 GitHub v2 分支。可在概览检查提交，在全局设置复制更新命令。" />
       ) : (
-        <Card title="更新推送" desc="在概览中检查更新，确认后才安装。历史版本可在全局设置中回退。">
+        <Card title="更新推送" desc="在概览中检查更新，确认后才安装。可在全局设置中重装可用版本。">
           <Row
             label="更新通道"
             hint="开发版按通过检查的代码提交更新，版本号可能不变。正式版只提示已发布的稳定版本。"

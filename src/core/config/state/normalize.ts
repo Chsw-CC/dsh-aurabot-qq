@@ -1,3 +1,4 @@
+import { isPluginImageProvider } from '../shape/imagegen.ts'
 import { LEGACY_SATORI_PLATFORMS } from './satori-platform.ts'
 import { migratePermissions, fileGrants } from '../permissions.ts'
 import { proxyOptions } from '../github-mirrors.ts'
@@ -747,7 +748,7 @@ export function normalize(raw: RawConfig | null | undefined): AurabotConfig {
   c.modules.imagegen = {
     ...imageModule,
     enabled:
-      Boolean(c.imageGen.apiKey) &&
+      (isPluginImageProvider(c.imageGen.provider) || Boolean(c.imageGen.apiKey)) &&
       (explicitImageSwitch ? imageModule?.enabled === true : c.imageGen.enabled),
   }
   c.imageGen.stylePrompt = String(c.imageGen.stylePrompt || '')
@@ -798,9 +799,11 @@ export function normalize(raw: RawConfig | null | undefined): AurabotConfig {
     c.video.custom[k] = String(c.video.custom[k] || '').trim() || DEFAULTS.video.custom[k]
   }
 
-  c.imageGen.provider = ['custom', 'codex', 'minimax'].includes(c.imageGen.provider)
-    ? c.imageGen.provider
-    : 'openai'
+  c.imageGen.provider =
+    isPluginImageProvider(c.imageGen.provider) ||
+    ['ark', 'custom', 'codex', 'minimax'].includes(c.imageGen.provider)
+      ? c.imageGen.provider
+      : 'openai'
 
   c.imageGen.baseUrlOptions = (
     Array.isArray(c.imageGen.baseUrlOptions) ? c.imageGen.baseUrlOptions : []

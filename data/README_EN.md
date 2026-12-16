@@ -14,7 +14,7 @@ In DeepSeek Harness, open **Plugins → Add plugin**, paste the address below, t
 https://github.com/aureth-labs/dsh-aurabot/archive/refs/heads/v2.tar.gz
 ```
 
-**Overview** checks for verified commits even when the version number stays the same. To roll back, choose a previous release under **Global settings → V2 framework version**.
+**Overview** checks for verified commits even when the version number stays the same. Use **Global settings → V2 framework version** to reinstall an available release. Only the latest 2.0.0 beta package is retained. Older source tags remain available. The [V2 installer](https://github.com/aureth-labs/dsh-aurabot/releases/download/v2-latest/aurabot.tgz) has a permanent download address.
 
 [Installation guide](https://aureth-labs.github.io/dsh-aurabot-qq-docs/guide/install-aurabot) · [Try the chat sandbox](https://aureth-labs.github.io/dsh-aurabot-qq-docs/guide/platforms/sandbox) · [Connect a platform](https://aureth-labs.github.io/dsh-aurabot-qq-docs/guide/platforms/)
 

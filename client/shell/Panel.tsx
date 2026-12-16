@@ -68,7 +68,11 @@ import { PluginFilterCard } from '../tabs/system/PluginFilterCard.tsx'
 import { ToolDebug } from '../tabs/manage/ToolDebug.tsx'
 import { CommandEditor } from '../tabs/manage/CommandEditor.tsx'
 import { ExtPage, Market, Modules } from '../tabs/system/modules.ts'
-import { imageGenSavedFlags, imageGenStartupFields } from '../../src/core/config/shape/imagegen.ts'
+import {
+  imageGenSavedFlags,
+  imageGenStartupFields,
+  isPluginImageProvider,
+} from '../../src/core/config/shape/imagegen.ts'
 import { findMissingRequiredFields } from '../tabs/system/schema-field.ts'
 import {
   AdapterScopeStrip,
@@ -1271,6 +1275,7 @@ function AurabotPage() {
   }
   const startupMissing = (mod, instance, values, baseline) => {
     if (mod.id === 'imagegen') {
+      if (isPluginImageProvider(values.imageGen.provider)) return []
       return findMissingRequiredFields(
         imageGenStartupFields,
         values.imageGen,

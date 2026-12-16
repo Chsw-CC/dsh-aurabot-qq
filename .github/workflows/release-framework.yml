@@ -2,7 +2,7 @@ name: Release AuraBot V2
 on:
   push:
     branches: [v2]
-    paths: [package.json, .github/workflows/release-framework.yml, .github/workflows/release-chat-model.yml, .github/scripts/publish-installer.sh]
+    paths: [package.json, .github/workflows/release-framework.yml, .github/workflows/release-chat-model.yml, .github/scripts/publish-installer.sh, .github/scripts/prune-betas.mjs]
   workflow_dispatch:
 
 permissions:
@@ -26,6 +26,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - run: node --test test/modules/release-retention.test.js
       - name: Check package version
         id: version
         env:
@@ -95,8 +96,8 @@ jobs:
   # 自动发版使用 GITHUB_TOKEN，不会再次触发 release.published。
   # 已有版本也允许重试补齐缺失附件，安装包和已有附件保持不变。
   refresh-releases:
-    needs: [build, publish]
-    if: ${{ !cancelled() && needs.build.result == 'success' && needs.build.outputs.tag && (needs.publish.result == 'success' || needs.publish.result == 'skipped') }}
+    needs: [build, installer]
+    if: ${{ !cancelled() && needs.installer.result == 'success' && needs.build.outputs.tag }}
     runs-on: ubuntu-latest
     concurrency: aurabot-development-manifest
     permissions:
@@ -105,7 +106,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Retain only the latest verified 2.0.0 beta release
+        if: startsWith(needs.build.outputs.tag, 'v2.0.0-beta.')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: node .github/scripts/prune-betas.mjs
       - name: Refresh verified release list without changing the development commit
+        if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

@@ -1,4 +1,7 @@
-import { imageGenStartupFields } from '../../../../src/core/config/shape/imagegen.ts'
+import {
+  imageGenStartupFields,
+  isPluginImageProvider,
+} from '../../../../src/core/config/shape/imagegen.ts'
 import { missingRequiredFields } from '../../../../src/core/module/kernel/settings.ts'
 import { registeredThemes } from '../../../../src/core/config/plugin-themes.ts'
 import { pluginPackage } from '../../../../src/core/store/plugin-package.ts'
@@ -386,7 +389,10 @@ export function registerConfigRoutes({
       (body.imageGen && (imageModuleEnabled || next.imageGen.enabled))
     ) {
       const missing = missingRequiredFields(
-        { id: 'imagegen', settings: imageGenStartupFields },
+        {
+          id: 'imagegen',
+          settings: isPluginImageProvider(next.imageGen.provider) ? [] : imageGenStartupFields,
+        },
         next.imageGen,
       )
       if (missing.length)

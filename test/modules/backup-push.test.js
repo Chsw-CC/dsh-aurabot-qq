@@ -91,17 +91,18 @@ test('#556 凭据助手：env 里有 credential.helper，且助手能从环境�
   await push.pushBackup(remote)
   const env = commands[0].env
   assert.equal(env.GIT_CONFIG_KEY_0, 'credential.helper')
-  assert.ok(env.GIT_CONFIG_VALUE_0.startsWith('!'), '助手必须是 `!` 前缀的 shell 一行式')
+  assert.ok(env.GIT_CONFIG_VALUE_1.startsWith('!'), '助手必须是 `!` 前缀的 shell 一行式')
 
   const { execFileSync } = await import('node:child_process')
-  const sh =
-    process.platform === 'win32'
-      ? join(process.env['ProgramFiles'] || 'C:\\Program Files', 'Git', 'bin', 'sh.exe')
-      : '/bin/sh'
-  if (!existsSync(sh)) return
-  const script = env.GIT_CONFIG_VALUE_0.slice(1)
-  const out = execFileSync(sh, ['-c', script], { env, encoding: 'utf8' })
-  assert.deepEqual(out.trim().split('\n'), ['username=owner-x', 'password=SECRET_TOKEN_A1'])
+  assert.equal(env.GIT_CONFIG_VALUE_0, '')
+  const out = execFileSync('git', ['credential', 'fill'], {
+    env,
+    cwd: root,
+    encoding: 'utf8',
+    input: 'protocol=https\nhost=example.invalid\n\n',
+  })
+  assert.ok(out.split(/\r?\n/).includes('username=owner-x'))
+  assert.ok(out.split(/\r?\n/).includes('password=SECRET_TOKEN_A1'))
 })
 
 test('#556 令牌不出现在 git spawn 参数，也不出现在任何 GIT_CONFIG_VALUE 里', async () => {
@@ -121,26 +122,23 @@ test('#556 令牌不出现在 git spawn 参数，也不出现在任何 GIT_CONFI
   }
 
   assert.ok(commands[0].env.AURABOT_GITEE_TOKEN === 'SECRET_TOKEN_A1')
-  assert.equal(commands[0].env.GIT_CONFIG_VALUE_0.includes('SECRET_TOKEN_A1'), false)
+  assert.equal(commands[0].env.GIT_CONFIG_VALUE_1.includes('SECRET_TOKEN_A1'), false)
 })
 
 test('#556 用户名白名单：非法字符回落 oauth2，合法用户名原样拼进助手', () => {
   const okEnv = push.gitEnv('SECRET_TOKEN_A1', 'a-b.c_d')
-  assert.equal(
-    okEnv.GIT_CONFIG_VALUE_0,
-    '!echo "username=a-b.c_d"; echo "password=$AURABOT_GITEE_TOKEN"',
-  )
+  assert.ok(okEnv.GIT_CONFIG_VALUE_1.includes('username=a-b.c_d'))
 
   for (const bad of ['a;b', 'a b', '$x', 'a`b', 'x'.repeat(65), '', 'a"b']) {
     const e = push.gitEnv('SECRET_TOKEN_A1', bad)
     assert.ok(
-      e.GIT_CONFIG_VALUE_0.includes('username=oauth2'),
+      e.GIT_CONFIG_VALUE_1.includes('username=oauth2'),
       `非法用户名 ${JSON.stringify(bad)} 未回落 oauth2`,
     )
-    assert.equal(e.GIT_CONFIG_VALUE_0.includes('SECRET_TOKEN_A1'), false)
+    assert.equal(e.GIT_CONFIG_VALUE_1.includes('SECRET_TOKEN_A1'), false)
   }
 
-  assert.ok(push.gitEnv('SECRET_TOKEN_A1').GIT_CONFIG_VALUE_0.includes('username=oauth2'))
+  assert.ok(push.gitEnv('SECRET_TOKEN_A1').GIT_CONFIG_VALUE_1.includes('username=oauth2'))
 })
 
 test('保留 N 份的淘汰计划：文件夹倒序留前 N 个，非备份文件夹不掺和', () => {
@@ -183,10 +181,7 @@ test('完整推送：init → remote → 校验私有 → ls-remote → add → 
 
   const env = commands[0].env
   assert.equal(env.GIT_CONFIG_KEY_0, 'credential.helper')
-  assert.equal(
-    env.GIT_CONFIG_VALUE_0,
-    '!echo "username=owner-x"; echo "password=$AURABOT_GITEE_TOKEN"',
-  )
+  assert.ok(env.GIT_CONFIG_VALUE_1.includes('username=owner-x'))
   assert.equal(env.AURABOT_GITEE_TOKEN, 'SECRET_TOKEN_A1')
   assert.equal(env.GIT_TERMINAL_PROMPT, '0')
   assert.equal(env.GIT_AUTHOR_NAME, 'Aurabot')

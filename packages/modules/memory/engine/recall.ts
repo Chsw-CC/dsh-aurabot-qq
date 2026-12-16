@@ -17,6 +17,7 @@ import {
   pastWindow,
   assocSignature,
   cleanAssocMap,
+  tokenize,
   search,
   isPersonalMemory,
   AGREEMENT_QUERY,
@@ -69,7 +70,8 @@ export function createRecall(deps: Record<string, any>) {
       } else {
         const days = Math.floor(Math.max(0, (now - since) / 86400_000))
         if (days > 0) {
-          m.importance = Math.max(0, Math.min(cap, (Number(m.importance) || 0.5) + perDay * days))
+          const current = Number(m.importance ?? 0.5)
+          if (current < cap) m.importance = Math.min(cap, current + perDay * days)
           m.tierSince = since + days * 86400_000
         }
       }
@@ -89,7 +91,18 @@ export function createRecall(deps: Record<string, any>) {
       m.tier = 2
   }
 
-  function touch(hits) {
+  function touch(hits, incoming?: string) {
+    // Passive context, associations and previous-turn matches do not rehearse a memory.
+    if (incoming !== undefined) {
+      const terms = new Set(tokenize(incoming))
+      hits = hits.filter(
+        (h) =>
+          !h.assocOf &&
+          !h.aboutOnly &&
+          !h.why?.includes('（上一句）') &&
+          h.why?.some((term) => terms.has(term) && term.length >= 2),
+      )
+    }
     if (!hits.length) return
     const s = load()
     const items = new Map<string, any>((s.items || []).map((x) => [x.id, x]))
@@ -239,6 +252,7 @@ export function createRecall(deps: Record<string, any>) {
       memoryCfg.enabled !== false
 
     const options = {
+      retentionBase: memoryCfg.retentionBase,
       minRelevance: getConfig().memory.recallMinRelevance ?? 0,
       allowAboutOnly: agreementQuery,
       preferPersonal: prefer,

@@ -773,6 +773,22 @@ export function createHub({
     sourcesFor,
   })
   const directTurns = createDirectTurns({
+    background,
+    deliver,
+    isDisposed,
+    targetForRoom: (id) => targetForAccount(id, botOf()),
+    arrival: (id) => arrivals.get(id) || 0,
+    recent: (id) =>
+      chatLogDays()
+        .slice(-2)
+        .flatMap((day) => chatLogOf(day))
+        .filter((row) => row.chatId === id && !row.forgottenAt && row.text)
+        .slice(-10)
+        .map((row) => ({
+          role: row.who === 'bot' ? 'assistant' : 'user',
+          text: String(row.text).slice(0, 240),
+          at: row.t,
+        })),
     contactName,
     getConfig,
     log,

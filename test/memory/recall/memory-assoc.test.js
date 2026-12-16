@@ -901,7 +901,7 @@ test('cap 配成 0 时真的不许自动涨（0 不能被 || 当成没配）', (
     limit: 5,
     shown: true,
   })
-  assert.equal(s.state().items[0].importance, 0, 'cap=0 就该停在 0，不能被默认值 0.85 顶替')
+  assert.equal(s.state().items[0].importance, 0.7, 'cap=0 禁止增长，但不能清零已有重要度')
 })
 
 test('建边开关和阈值都能从配置读到', (t) => {

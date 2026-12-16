@@ -415,7 +415,7 @@ export function createContextBuilder(deps: ContextDeps) {
       used += cost
     }
     hits = kept
-    touch(hits)
+    touch(hits, q)
     if (recallLog[0]) {
       recallLog[0].shown = hits.map((h) => h.it.id)
       saveRecalls()
@@ -508,7 +508,7 @@ export function createContextBuilder(deps: ContextDeps) {
     if (version !== getForgetVersion()) return ''
     const current = new Set(index().docs.map((d) => d.it.id))
     hits = hits.filter((h) => current.has(h.it.id)).slice(0, 4)
-    touch(hits)
+    touch(hits, q)
     if (recallLog[0]) {
       recallLog[0].shown = hits.map((h) => h.it.id)
       saveRecalls()

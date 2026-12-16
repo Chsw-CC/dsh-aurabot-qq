@@ -84,3 +84,31 @@ test('遗忘基数：刚记住的记忆强度接近 1', () => {
   const now = Date.now()
   assert.ok(retention({ at: now, importance: 0.5, hitDays: 0 }, now, 20) > 0.999)
 })
+
+test('自然遗忘独立于成长上限，仅本轮相关内容强化记忆', async () => {
+  const { createRecall } = await import('../../packages/modules/memory/engine/recall.ts')
+  const m = {
+    id: 'm',
+    tier: 0,
+    importance: 1,
+    hitDays: 20,
+    tierSince: Date.now() - 2 * DAY,
+    at: Date.now() - 40 * DAY,
+  }
+  const state = { items: [m] }
+  const { touch } = createRecall({
+    directory: '.',
+    load: () => state,
+    storage: { save() {} },
+    getConfig: () => ({ memory: { tierGrow: { enabled: true, cap: 0.85, perDay: 0.02 } } }),
+  })
+  const hits = [{ it: m, why: ['蛋糕'] }]
+  touch(hits, '你好')
+  touch([{ ...hits[0], assocOf: 'other' }], '蛋糕')
+  assert.equal(m.lastHit, undefined)
+  assert.ok(retention(m) < 1)
+  touch(hits, '蛋糕')
+  assert.equal(m.importance, 1)
+  assert.equal(m.hitDays, 21)
+  assert.ok(retention(m) > 0.99)
+})

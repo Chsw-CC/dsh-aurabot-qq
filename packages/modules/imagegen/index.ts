@@ -6,7 +6,6 @@ import {
   drawToolMessage,
   imageToolBlock,
   resolveDrawImage,
-  isUnsupportedReference,
   isSingleReferenceOnly,
   fetchOpenAIModels,
 } from './engine.ts'
@@ -54,7 +53,9 @@ export function apply(ctx, config) {
   const memory = ctx.lazy('memory')
 
   const external = ctx.lazy('dsh-image')
+  const providers = ctx.get('image-providers')
   const gen = createImageGen({
+    providers,
     getConfig: () => ctx.root.config,
     log: ctx.logger,
     local,
@@ -112,9 +113,10 @@ export function apply(ctx, config) {
       if (body.id) {
         const e = c.fallbacks.find((e) => e.id === body.id)
         if (!e || !e.model) return { ok: false, message: '请填写备用模型' }
-        if (e.provider !== 'openai') return { ok: false, message: '此备用接口已停用，请重新配置' }
+        if (!['openai', 'ark'].includes(e.provider))
+          return { ok: false, message: '此备用接口已停用，请重新配置' }
         Object.assign(c, {
-          provider: 'openai',
+          provider: e.provider,
           baseUrl: e.baseUrl,
           apiKey: e.apiKey,
           model: e.model,
@@ -122,7 +124,7 @@ export function apply(ctx, config) {
       }
       c.enabled = true
       c.fallbackEnabled = false
-      const test = createImageGen({ getConfig: () => config, log: ctx.logger })
+      const test = createImageGen({ providers, getConfig: () => config, log: ctx.logger })
       const start = Date.now()
       try {
         await test.generate('一只蓝色小鱼的简洁插画')
@@ -158,6 +160,7 @@ export function apply(ctx, config) {
 
   const canDraw = () => {
     const c = ctx.root.config.imageGen
+    if (String(c?.provider).startsWith('plugin:')) return gen.enabled()
     if (c && c.enabled) return true
     try {
       if (local?.active?.('image')) return true
@@ -218,7 +221,7 @@ export function apply(ctx, config) {
             name: 'draw_image',
             summary: '根据描述生成图片或用已有图片改图，并发送到当前会话。',
             description:
-              '画一张图并发到当前聊天里。编辑用户图片时，务必传入目标原图，prompt 只写明确要改的部分和「其余保持不变」，不要转述画面。新画面可以描述构图；凡是画你或与你合照都用 image=self，有对方照片时同时用 images 传入对应消息图片；可以用 image 参考当前聊天最近收到的图（last）、引用消息里的图（quote）或自己画作的文件名来改画；画自己时 image 填 self，优先参考人设图，不支持时按外貌文字生成；想同时参考多张图时用 images（最多 8 张，具体上限由接口决定）；shape 可按用途选择方图、竖图、横图或宽幅；size 可显式指定常用尺寸（含 2K/4K），不填就沿用 shape / 面板默认。画好会直接发出去，并给你画作编号（换头像、收成表情时用这个编号）。回复里简单说一句就行。群聊和私聊都支持绘图，权限由工具按本轮请求检查。有新的明确绘图请求时应调用工具，不要沿用旧轮次的拒绝结论。失败时区分权限不足、缺少参考图和生成失败，按实际返回说明，不要把权限不足说成必须私聊。',
+              '画一张图并发到当前聊天里。编辑用户图片时，务必传入目标原图，prompt 只写明确要改的部分和「其余保持不变」，不要转述画面。新画面可以描述构图；凡是画你或与你合照都用 image=self，有对方照片时同时用 images 传入对应消息图片；可以用 image 参考当前聊天最近收到的图（last）、引用消息里的图（quote）或自己画作的文件名来改画；画自己时 image 填 self，有人设图时必须使用，无人设图时可按外貌文字生成；想同时参考多张图时用 images（最多 8 张，具体上限由接口决定）；shape 可按用途选择方图、竖图、横图或宽幅；size 可显式指定常用尺寸（含 2K/4K），不填就沿用 shape / 面板默认。画好会直接发出去，并给你画作编号（换头像、收成表情时用这个编号）。回复里简单说一句就行。群聊和私聊都支持绘图，权限由工具按本轮请求检查。有新的明确绘图请求时应调用工具，不要沿用旧轮次的拒绝结论。失败时区分权限不足、缺少参考图和生成失败，按实际返回说明，不要把权限不足说成必须私聊。',
             properties: {
               prompt: str('画面描述'),
               format: {
@@ -270,7 +273,11 @@ export function apply(ctx, config) {
                 return { ok: false, message: '目标会话不支持发送图片，尚未开始生成。' }
               if (!current())
                 return cfg.imageGen.ownerOnly && !permitted()
-                  ? { ok: false, message: '当前开启了“只给主人画”，本轮未获绘图授权。主人在群聊也能画，转私聊不会自动放行。' }
+                  ? {
+                      ok: false,
+                      message:
+                        '当前开启了“只给主人画”，本轮未获绘图授权。主人在群聊也能画，转私聊不会自动放行。',
+                    }
                   : changed
               try {
                 drawFormat(format)
@@ -295,6 +302,8 @@ export function apply(ctx, config) {
               const reference = self ? null : await resolveDrawImage(image, { hub, chat })
               if (image && !self && !reference)
                 return { ok: false, message: '未找到要编辑的原图，请引用原图后重试。' }
+              if (Array.isArray(images) && images.length > 8)
+                return { ok: false, message: '最多使用 8 张参考图。' }
               const extraRefs = []
               for (const item of Array.isArray(images) ? images.slice(0, 8) : []) {
                 const buf = await resolveDrawImage(item, { hub, chat })
@@ -381,6 +390,11 @@ export function apply(ctx, config) {
                     : []
                 selectedCount = selected.length
                 const limit = await gen.referenceLimit()
+                if (selected.length && !limit)
+                  return {
+                    ok: false,
+                    message: '当前服务无法使用人设参考图，请开启参考图或切换服务。',
+                  }
                 if (extraRefs.length && (!selected.length || limit < extraRefs.length + 1))
                   return {
                     ok: false,
@@ -392,24 +406,21 @@ export function apply(ctx, config) {
                 ]
                 if (selected.length > references.length && references.length)
                   fallback = `当前服务最多支持 ${limit} 张参考图，已使用所选图片中的前 ${references.length} 张。`
-                else if (!references.length && (selected.length || appearance))
-                  fallback = appearance
-                    ? '本次未使用人设图，仅按外貌文字生成，形象一致性有限。'
-                    : '本次未使用人设图，且未配置外貌描述，仅按画面提示生成，形象一致性有限。'
+                else if (!references.length && appearance)
+                  fallback = '本次未使用人设图，仅按外貌文字生成，形象一致性有限。'
               } else {
                 if (reference) references = [{ image: reference, note: '' }]
                 for (const buf of extraRefs)
                   if (!reference || buf !== reference) references.push({ image: buf, note: '' })
-                if (references.length > 1) {
+                if (references.length) {
                   const limit = await gen.referenceLimit()
                   if (limit === 0)
                     return { ok: false, message: '当前接口无法使用原图，请选择支持参考图的接口。' }
                   if (references.length > limit) {
-                    references = limit > 0 ? references.slice(0, limit) : []
-                    fallback =
-                      limit > 0
-                        ? `当前服务最多支持 ${limit} 张参考图，本次使用前 ${limit} 张。`
-                        : '当前接法不支持多张参考图，本次只用文字生成。'
+                    return {
+                      ok: false,
+                      message: '当前服务最多支持 ' + limit + ' 张参考图，请减少图片后再试。',
+                    }
                   }
                 }
               }
@@ -454,17 +465,8 @@ export function apply(ctx, config) {
                       smallerLimit === 1
                         ? '服务仅支持单张参考图，本次使用已开启图片中的第一张。'
                         : `服务最多支持 ${smallerLimit} 张参考图，本次使用已开启图片中的前 ${smallerLimit} 张。`
-                    try {
-                      buf = await generate()
-                    } catch (singleError) {
-                      if (!isUnsupportedReference(singleError)) throw singleError
-                    }
-                  } else if (!isUnsupportedReference(error)) throw error
-                  if (!buf) {
-                    references = []
-                    fallback = '服务不支持参考图，本次按文字生成，形象一致性有限。'
                     buf = await generate()
-                  }
+                  } else throw error
                 }
               } catch (error) {
                 await progress(error, false)

@@ -1,3 +1,4 @@
+import { createImageProviders } from '../../service/image-providers.ts'
 import { watchChanges } from '../../support/changes.ts'
 import { moduleChanges } from './changes.ts'
 import { sandboxAdapterId } from '../../bot/sandbox.ts'
@@ -156,6 +157,10 @@ export function createModules({
   for (const [name, service] of Object.entries(initialServices))
     services.provide(name, service, '@core')
   const hostContext = new RuntimeContext()
+  const images = createImageProviders()
+  services.provide('image-providers', images, '@core')
+  // Available before imagegen is enabled so a local provider needs no cloud API key.
+  hostContext.dynamicSchemas.forPlugin(images, () => {}).set('imagegen.providers', images.options)
   const unbind = core.pipeline && bindApplication(core.pipeline, hostContext)
   void hostContext.start().catch((error) => log.warn(String(error)))
   const unlinkServices = linkServices(hostContext, services)

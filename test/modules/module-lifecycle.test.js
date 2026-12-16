@@ -1186,3 +1186,45 @@ test('插件清单同时约束指令和工具，控制台保留注册记录', as
     assert.equal(f.modules.buildTools({sessionId: 'real', target, chat: {kind: 'group'}}).length, expected, platform)
   }
 })
+
+test('社区生图插件通过连接探测后进入动态单选，热停用移除，生图主服务可稍后启动', async (t) => {
+  const { createServer } = await import('node:http')
+  const { once } = await import('node:events')
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR6kAAAAASUVORK5CYII=',
+    'base64',
+  )
+  const server = createServer((req, res) => res.end(req.method === 'POST' ? png : 'ready'))
+  server.listen(0, '127.0.0.1')
+  t.after(() => server.close())
+  await once(server, 'listening')
+  const f = fixture(t)
+  const options = () => f.modules.schemaOptions('imagegen.providers', {})
+  const base = await options()
+  f.write(
+    'demo-image',
+    `export async function apply(ctx) {
+    await ctx.imageProviders.register({
+      label:'本地画图',
+      probe: async signal => (await fetch('http://127.0.0.1:${server.address().port}',{signal})).ok,
+      generate: async ({signal,prompt}) => new Uint8Array(await (await fetch('http://127.0.0.1:${server.address().port}',{signal,method:'POST',body:prompt})).arrayBuffer())
+    })
+  }`,
+  )
+  await f.modules.boot()
+  const candidate = (await options()).find((row) => row.label === '本地画图')
+  assert.ok(candidate, JSON.stringify(f.warnings))
+  assert.match(candidate.value, /^plugin:/)
+  const { createImageGen } = await import('../../packages/modules/imagegen/engine.ts')
+  const { normalize } = await import('../../src/core/config/index.ts')
+  const cfg = normalize({ imageGen: { enabled: true, provider: candidate.value } })
+  const gen = createImageGen({
+    providers: f.modules.services.get('image-providers'),
+    getConfig: () => cfg,
+    log: { info() {} },
+  })
+  assert.deepEqual(await gen.generate('蓝色小鱼'), png)
+  await f.modules.stop('demo-image')
+  assert.equal(gen.enabled(), false)
+  assert.deepEqual(await options(), base)
+})

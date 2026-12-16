@@ -23,7 +23,7 @@ import { probeTakeovers, findFlipped, repressTakeover, takeoverView } from './im
 import { createJournal } from './impl/observe/reflect.ts'
 import { inQuietHours } from '../../../src/core/support/time/clock.ts'
 import { dataDir, writeJson } from '../../../src/core/store/index.ts'
-import { isOwnerRoom } from '../../../src/core/config/owners.ts'
+import { isOwnerRoom, ownerRoom } from '../../../src/core/config/owners.ts'
 import { personaDataDir, personaNow, currentPersonaText } from '../../../src/persona/personas.ts'
 
 export const name = '自主计划'
@@ -121,7 +121,10 @@ export function apply(ctx, config) {
 
   let engine = null
   function ctxOf() {
-    if (engine) return engine
+    const dir = own('')
+    if (engine?.dir === dir) return engine
+    const originalOwner = ownerRoom(ctx.root.config)
+    const active = () => ctx.scope.isActive && dir === own('')
     const feedback = createFeedback({
       file: own('feedback.json'),
 
@@ -141,18 +144,41 @@ export function apply(ctx, config) {
     const exec = createExecV5({
       settings,
       hub,
-      book: {
-        addTask: (...a) => getBook().addTask(...a),
-        close: (...a) => getBook().close(...a),
-      },
+      book: getBook(),
       skills: skillsStore,
       feedback,
       auditNote: note,
       dataDir: own(''),
-      hooks: { selfCheck: selfCheckOwner },
+      hooks: {
+        selfCheck: selfCheckOwner,
+        saveNote({ ticket, index }, text) {
+          if (!active()) return false
+          const id = createHash('sha256').update(String(ticket.id)).digest('hex')
+          const file = own('notes', id + '-' + index + '.json')
+          writeJson(file, { ticket: ticket.id, title: ticket.intent, text, at: Date.now() })
+          return true
+        },
+        async sendOwner(text) {
+          const cfg = ctx.root.config
+          const room = ownerRoom(cfg)
+          if (
+            !room ||
+            room !== originalOwner ||
+            !active() ||
+            !cfg.enabled ||
+            cfg.debug ||
+            !isOwnerRoom(cfg, room)
+          )
+            return null
+          return hub.deliver(room, '<message>' + text + '</message>', {
+            modelReply: true,
+            userText: '自主计划',
+          })
+        },
+      },
       log,
     })
-    engine = { feedback, watcher, skillsStore, planner, exec }
+    engine = { dir, feedback, watcher, skillsStore, planner, exec }
     return engine
   }
   function personaCardPath() {
@@ -365,8 +391,6 @@ export function apply(ctx, config) {
       if (method?.doc?.meta?.id) tk.skillId = method.doc.meta.id
 
       const outcome = await exec.run(tk, { plan: { reviewRound: reviewer } })
-      if (tk.ownerSide && outcome.status !== 'queued')
-        c.feedback.recordDelivery({ id: tk.id, tag: tk.tag, text: tk.intent })
 
       if (!tk.skillId && (outcome.status === 'done' || outcome.status === 'failed')) {
         try {

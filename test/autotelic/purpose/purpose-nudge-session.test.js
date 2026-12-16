@@ -62,7 +62,7 @@ function setup(t, { brain, review } = {}) {
   return { hub, fake, sent, cfg }
 }
 
-test('runTurnInChat：在目标私聊里生成一轮，回复由 turn/end 自己落地', async (t) => {
+test('runTurnInChat：独立后台生成，投递到原私聊', async (t) => {
   const s = setup(t, {
     brain: async ({ text }) =>
       String(text).includes('追一句') ? '<message>在呢在呢</message>' : '',
@@ -75,13 +75,13 @@ test('runTurnInChat：在目标私聊里生成一轮，回复由 turn/end 自己
   assert.equal(r.ok, true, '这一轮正常结束')
   assert.match(r.sent, /在呢在呢/, '真发出去的正文要如实报给调用方')
   const turn = s.fake.turns.at(-1)
-  assert.match(turn.userText, /追一句/, '提示词进了这个私聊会话')
+  assert.match(turn.userText, /追一句/, '提示词进入后台会话')
 
   assert.ok(s.sent.length >= 1, '回复由 turn/end 正常落地')
   assert.match(JSON.stringify(s.sent), /在呢在呢/)
 })
 
-test('runTurnInChat：noTools 收走全局工具，轮次结束后还回来', async (t) => {
+test('runTurnInChat：noTools 不修改前台工具', async (t) => {
   const s = setup(t, { brain: async () => '在呢' })
   await s.hub.runTurnInChat(CHAT, '【系统提醒】追一句', { noTools: true })
   const agent = [...s.fake.agents.values()].pop()
@@ -177,6 +177,8 @@ test('runTurnInChat：suppressDelivery 状态用完即清，不残留给下一�
   })
   assert.equal(r2.ok, true)
   assert.equal(s.sent.length, 0, '两轮 suppress 都不许往 QQ 发')
+  const initial = [...s.fake.agents.keys()]
+  assert.equal(initial.length, 1)
 
   const chat = { kind: 'private', chatId: CHAT, userId: OWNER, groupId: '', nickname: '主人' }
   await s.hub.pushToSession(chat, [{ type: 'text', text: '你在干嘛' }], OWNER, {
@@ -188,9 +190,13 @@ test('runTurnInChat：suppressDelivery 状态用完即清，不残留给下一�
     '主人的正常消息必须照旧投递（suppressDelivery 不能泄漏到别人的轮次）',
   )
   assert.match(JSON.stringify(s.sent), /主人的正常回复/)
+  assert.equal(s.fake.agents.size, 2, '主动草稿与普通私聊必须分属两个会话')
+  await s.hub.runTurnInChat(CHAT, '主动找主人', { noTools: true, suppressDelivery: true })
+  assert.equal(s.fake.agents.size, 2, '重复主动生成复用独立会话')
+  assert.ok([...s.fake.agents.values()].every((agent) => agent.guestLocked === 0))
 })
 
-test('卸载过程中立即归还工具，迟到的模型回复不能投递', { timeout: 3000 }, async (t) => {
+test('独立生成时不锁前台工具，迟到的模型回复不能投递', { timeout: 3000 }, async (t) => {
   const started = Promise.withResolvers()
   const model = Promise.withResolvers()
   const { hub, fake, sent } = setup(t, {
@@ -203,11 +209,34 @@ test('卸载过程中立即归还工具，迟到的模型回复不能投递', { 
   const turn = hub.runTurnInChat(CHAT, '等一下', { noTools: true })
   await started.promise
   const agent = [...fake.agents.values()].at(-1)
-  assert.equal(agent.guestLocked, 1)
+  assert.equal(agent.guestLocked, 0)
   hub.dispose()
   assert.deepEqual(await turn, { ok: false, reason: 'disposed' })
   assert.equal(agent.guestLocked, 0)
   model.resolve('迟到的回复')
   await settle()
   assert.equal(sent.length, 0)
+})
+
+test('前台 → 主动草稿 → 前台保留同一会话和工具列表', async (t) => {
+  const offered = []
+  const { hub, fake } = setup(t, {
+    brain: async ({ offeredTools }) => {
+      offered.push(offeredTools())
+      return '<message>在呢</message>'
+    },
+  })
+  for (const noTools of [false, true, false]) {
+    const r = await hub.runTurnInChat(CHAT, noTools ? '后台草稿' : '正常聊天', {
+      noTools,
+      suppressDelivery: true,
+    })
+    assert.ok(r.ok, r.error || r.reason)
+    await settle()
+  }
+  const [before, draft, after] = fake.turns
+  assert.notEqual(draft.sessionId, before.sessionId)
+  assert.equal(after.sessionId, before.sessionId)
+  assert.ok(offered[0].length)
+  assert.deepEqual(offered[2], offered[0])
 })

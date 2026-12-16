@@ -1,5 +1,10 @@
 import { Schema, schemaToSettings } from '../../../src/core/config/shape/schema.ts'
 
+export const providerSettings = schemaToSettings(
+  Schema.object({
+    provider: Schema.dynamic('imagegen.providers', {}).title('生图服务'),
+  }),
+)
 export const modelSettings = schemaToSettings(
   Schema.object({
     model: Schema.dynamic('imagegen.models', {

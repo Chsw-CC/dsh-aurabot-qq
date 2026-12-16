@@ -1302,6 +1302,15 @@ function MemoryRow({
           {m.aboutName ? <b>{'[' + m.aboutName + '] '}</b> : null}
           {m.displayText || m.text}
           {m.validityText ? <div className="ab-muted ab-small">{m.validityText}</div> : null}
+          {Number.isFinite(m.strength) && (
+            <span
+              className="ab-muted ab-small"
+              title="重要度表示基础权重，强度随时间衰减，提及相关内容时会恢复。"
+            >
+              基础重要度 {Math.round((m.importance ?? 0.5) * 100)}% · 当前强度{' '}
+              {Math.round(m.strength * 100)}%
+            </span>
+          )}
           {m.importance >= 0.8 ? <span title="很重要">{' ★'}</span> : null}
         </div>
       )}

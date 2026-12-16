@@ -399,7 +399,7 @@ test('形状不合法的行动单直接 rejected：缺 id / 没有步骤', async
   assert.equal((await exec.run({ id: 'no-steps', steps: [] })).status, 'rejected')
 })
 
-test('hub 通道返回字符串（回复文本）算做成，不误判失败（2026-11-18 真机坑）', async () => {
+test('工作间自述写入成功但没有落盘回执，应判失败', async () => {
   let calls = 0
   const exec = createExecV5({
     hub: {
@@ -413,9 +413,9 @@ test('hub 通道返回字符串（回复文本）算做成，不误判失败（2
   const out = await exec.run(
     ticket({ id: 'hub-str', steps: [{ desc: '记一条笔记', level: 'write-data' }] }),
   )
-  assert.equal(out.status, 'done', '字符串返回应算做成')
+  assert.equal(out.status, 'failed')
   assert.equal(calls, 1, '做成后不应重试')
-  assert.match(out.results[0].observation, /记进技能库/)
+  assert.match(out.results[0].observation, /正文/)
 })
 
 test('hub 通道抛错仍按失败走（含瞬态退避语义不变）', async () => {
@@ -435,13 +435,13 @@ test('hub 通道抛错仍按失败走（含瞬态退避语义不变）', async (
   assert.ok(n >= 1, '至少调用过一次')
 })
 
-test('hub 通道返回无 ok 字段的对象按做成算（不冤死）', async () => {
+test('工作间缺少 done 时不判成功', async () => {
   const exec = createExecV5({
     hub: { runSystemTurn: async () => ({ observation: '看过了，没问题' }) },
     hooks: {},
   })
   const out = await exec.run(ticket({ id: 'hub-obj' }))
-  assert.equal(out.status, 'done')
+  assert.equal(out.status, 'failed')
 })
 
 test('预算传给 hub 自管超时，exec 侧 race 只兜底不抢跑（2026-11-18 真机坑）', async () => {
@@ -487,4 +487,77 @@ test('频控跨重启持久（lead 裁决 2026-11-17）：注入 feedback 后，
   )
   assert.equal(out.results[0].skipped, 'rate-limited', '重启后 24h 频控不重置')
   rm(dir, { recursive: true, force: true })
+})
+
+test('#696 工作间校验实际结果和每一步的账本状态', async () => {
+  const { createBook } = await import('../../packages/modules/autotelic/impl/plan/book.ts')
+  for (const [raw, expected] of [
+    ['没有可用执行通道', 'failed'],
+    ['{"done":false,"observation":"没做"}', 'failed'],
+    ['{"done":true,"observation":"推理结果"}', 'done'],
+    ['{"done":false,"waiting":true,"observation":"需要天气接口"}', 'blocked'],
+  ]) {
+    const book = createBook()
+    const exec = createExecV5({ book, hub: { runSystemTurn: async () => raw } })
+    const out = await exec.run(ticket())
+    assert.equal(out.status, expected)
+    assert.equal(book.list()[0].status, expected)
+    assert.equal(book.list()[0].steps[0].status, expected === 'done' ? 'done' : 'failed')
+  }
+})
+test('#696 投递未确认不记送达、不重复发送、不占用冷却，写入也需要回执', async () => {
+  let sent = 0,
+    noted = 0,
+    delivered = 0
+  const exec = createExecV5({
+    settings: () => ({ autoConfirmOwner: true }),
+    hub: {
+      runSystemTurn: async () =>
+        JSON.stringify({ done: true, content: '早点休息', observation: '完成' }),
+    },
+    feedback: {
+      recordDelivery() {
+        delivered++
+      },
+    },
+    hooks: {
+      selfCheck: () => ({ loss: '提醒' }),
+      sendOwner: async () => (++sent === 1 ? {} : { sent: '早点休息' }),
+      saveNote: () => ++noted > 1,
+    },
+  })
+  const step = (level) => ticket({ steps: [{ desc: '提醒', level }] })
+  assert.equal((await exec.run(step('touch-owner'))).status, 'blocked')
+  assert.equal(sent, 1)
+  assert.equal(delivered, 0)
+  assert.equal((await exec.run(step('touch-owner'))).status, 'done')
+  assert.equal(delivered, 1)
+  assert.equal((await exec.run(step('write-data'))).status, 'failed')
+  assert.equal((await exec.run(step('write-data'))).status, 'done')
+})
+
+test('#696 等待信号优先于完成声明，沉默标记不能充当实际发言', async () => {
+  for (const [content, waiting, status] of [
+    ['明早打卡', true, 'blocked'],
+    ['[沉默]', false, 'failed'],
+    ['/', false, 'failed'],
+  ]) {
+    let sends = 0
+    const exec = createExecV5({
+      settings: () => ({ autoConfirmOwner: true }),
+      hub: {
+        runSystemTurn: async () =>
+          JSON.stringify({ done: true, content, waiting, observation: '已安排' }),
+      },
+      hooks: {
+        sendOwner: async () => {
+          sends++
+          return { sent: content }
+        },
+      },
+    })
+    const out = await exec.run(ticket({ steps: [{ desc: '打卡', level: 'touch-owner' }] }))
+    assert.equal(out.status, status)
+    assert.equal(sends, 0)
+  }
 })

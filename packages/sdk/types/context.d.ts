@@ -181,6 +181,19 @@ export interface Scheduler {
   cron(name: string, expression: string, fn: ScheduledWork, options?: ScheduleOptions): () => void
   at(name: string, when: Date | number, fn: ScheduledWork, options?: ScheduleOptions): () => void
 }
+export interface ImageProvider {
+  label: string
+  /** Defaults to text only. Maximum 8 reference images. */
+  referenceLimit?: number
+  probe(signal: AbortSignal): Promise<boolean>
+  generate(input: {
+    prompt: string
+    size: string
+    references: Uint8Array[]
+    signal: AbortSignal
+  }): Promise<Uint8Array>
+}
+
 export interface Ctx extends AuraContext {}
 
 interface AuraContext {
@@ -252,6 +265,9 @@ interface AuraContext {
 
   readonly logger: Logger & ((name: string) => import('./platform.js').RuntimeLogger)
 
+  readonly imageProviders: {
+    register(provider: ImageProvider): Promise<() => void>
+  }
   readonly subscriptions?: {
     register(source: SubscriptionSource): void
     configured(feature: string): boolean | undefined

@@ -1105,6 +1105,15 @@ function PersonaFact({ m, tiers = [], toast, onChanged, onDeleted, onEdited, onR
         {!editing ? (
           <div className="sub">
             <span>{m.validityText || memoryDate(m.saidAt || m.at)}</span>
+            {Number.isFinite(m.strength) && (
+              <span
+                className="ab-muted ab-small"
+                title="重要度表示基础权重，强度随时间衰减，提及相关内容时会恢复。"
+              >
+                基础重要度 {Math.round((m.importance ?? 0.5) * 100)}% · 当前强度{' '}
+                {Math.round(m.strength * 100)}%
+              </span>
+            )}
             {tier ? <span className="ab-pm-tag">{tier}</span> : null}
             {status ? <span className="ab-pm-tag warn">{status}</span> : null}
             {memoryEnded(m) && m.supersededText ? (

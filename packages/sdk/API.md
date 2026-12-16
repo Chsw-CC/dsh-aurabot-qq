@@ -359,6 +359,7 @@ export function apply(ctx: Context) {
 | `ctx.accessOf(session)` | 返回 owner、whitelisted、blacklisted 或 ordinary。 |
 | `session.authority` | 当前发言人的有效权限等级。1 普通聊天，2 可画图、生成视频和翻唱，3 可编辑及删除表情包，4 管理员，5 为当前机器人的唯一主人。0 表示封禁。 |
 | `ctx.turnFromOwner(sessionId)` | 工具执行时，这一轮说话的人是否都是主人 |
+| `ctx.imageProviders.register` | 注册生图服务，连接成功后加入动态单选，[接入示例](../modules/imagegen/README.md) |
 | `ctx.llm.generateImage` / `ctx.llm.generateVideo` | 生成服务（需 `inject`） |
 | `ctx.text.clean / isSilence / sent` | 模型输出进平台前的清洗 |
 | `ctx.media.download / inspect` | 下载并识别媒体 |

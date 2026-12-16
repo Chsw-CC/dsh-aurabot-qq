@@ -116,21 +116,29 @@ export function createExecV5({
       : 30 * 60_000
 
   function settle(ticket, outcome) {
-    const bookStatus =
-      outcome.status === 'done' ? 'done' : outcome.status === 'failed' ? 'failed' : 'abandoned'
-    if (book && typeof book.addTask === 'function' && typeof book.close === 'function') {
-      try {
-        const added = book.addTask({
-          title: String(ticket.intent || ticket.id).slice(0, 80),
-          reason: String(ticket.intent || ''),
-          todos: ticket.steps,
-        })
-        if (added?.ok)
-          book.close(added.task.id, bookStatus, `[${outcome.status}] ${outcome.why}`.slice(0, 200))
-      } catch (error) {
-        log?.warn?.('自驱v5：终态写账本失败：', error?.message)
-      }
+    const bookStatus = ['done', 'failed', 'blocked'].includes(outcome.status)
+      ? outcome.status
+      : 'abandoned'
+    if (
+      !outcome.taskId &&
+      outcome.status === 'aborted' &&
+      !outcome.results &&
+      ticket.steps?.length
+    ) {
+      const entry = book?.addTask?.({
+        title: ticket.intent || ticket.id,
+        reason: ticket.intent || ticket.id,
+        todos: ticket.steps,
+        sourceId: ticket.id,
+      })
+      if (entry?.ok) outcome.taskId = entry.task.id
     }
+    if (outcome.taskId)
+      book.close(
+        outcome.taskId,
+        bookStatus,
+        ('[' + outcome.status + '] ' + outcome.why).slice(0, 200),
+      )
     auditNote?.({
       kind: 'autotelic/ticket-done',
       tool: 'exec-v5',
@@ -188,7 +196,9 @@ export function createExecV5({
       return { pass: true, loss: '（未配置自查通道，跳过）' }
     try {
       const r = await hooks.selfCheck({ ticket, step, text: step.text || step.desc || '' })
-      const loss = String(r?.loss ?? r ?? '').trim()
+      const loss = String(
+        typeof r === 'string' ? r : r?.pass === false ? '' : (r?.loss ?? ''),
+      ).trim()
       return { pass: loss.length > 0, loss }
     } catch (error) {
       log?.warn?.('自驱v5：自查调用出错，按不放行处理：', error?.message)
@@ -196,14 +206,46 @@ export function createExecV5({
     }
   }
 
-  function normalizeStepResult(r) {
-    if (typeof r === 'string') return { ok: r.trim().length > 0, observation: r }
-    if (r && typeof r === 'object') {
-      if (typeof r.ok === 'boolean') return { ok: r.ok, observation: String(r.observation ?? '') }
-
-      return { ok: r.ok !== false, observation: String(r.observation ?? '') }
+  async function stepResult(raw, ctx, viaHub) {
+    const fail = (observation, blocked = false) => ({ ok: false, observation, blocked })
+    if (!viaHub) {
+      // A trusted executor returns the actual operation's receipt.
+      return {
+        ok: raw?.ok === true && raw.done !== false,
+        observation: String(raw?.observation ?? ''),
+        blocked: false,
+      }
     }
-    return { ok: false, observation: String(r ?? '') }
+    let reply = raw
+    if (typeof raw === 'string') {
+      try {
+        reply = JSON.parse(raw.trim().replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi, ''))
+      } catch {
+        return fail('工作间未返回有效 JSON')
+      }
+    }
+    const observation = typeof reply?.observation === 'string' ? reply.observation.trim() : ''
+    if (reply?.waiting === true || reply?.done !== true || reply.ok === false || !observation)
+      return fail(observation || '未确认完成', reply?.waiting === true)
+    if (ctx.level === 'read-only') return { ok: true, observation, blocked: false }
+    const text = typeof reply.content === 'string' ? reply.content.trim() : ''
+    if (!text || text === '/' || text === '[沉默]' || text.length > 2000)
+      return fail('缺少可执行的正文或正文过长')
+    if (ctx.level === 'write-data') {
+      if (!hooks.saveNote || !(await hooks.saveNote(ctx, text))) return fail('没有写入笔记的回执')
+      return { ok: true, observation: '已保存工作间笔记：' + text, blocked: false }
+    }
+    if (!hooks.sendOwner || /[<>]/.test(text)) return fail('需要可投递的纯文本和主人私聊通道')
+    const check = await selfCheckOwner(ctx.ticket, { ...ctx.ticket.steps[ctx.index], text })
+    if (!check.pass) return fail('实际发言未通过自查', true)
+    try {
+      const receipt = await hooks.sendOwner(text)
+      if (!receipt?.sent || receipt.error || receipt.failed)
+        return fail('未确认送达，暂停等待核实', true)
+      return { ok: true, observation: String(receipt.sent), blocked: false }
+    } catch {
+      return fail('投递结果待确认，不自动重发', true)
+    }
   }
 
   async function runOneStep(ticket, step, ctx) {
@@ -229,18 +271,19 @@ export function createExecV5({
               : Promise.resolve({ ok: false, observation: '没有可用执行通道' }),
           raceMs,
         )
-        const { ok, observation } = normalizeStepResult(r)
-        if (ok || attempts >= 1) return { ok, observation }
+        const result = await stepResult(r, ctx, viaHub)
+        if (result.ok || viaHub || ctx.level !== 'read-only' || attempts >= 1) return result
         attempts++
       } catch (error) {
         const msg = String(error?.message || error)
         const transient = TRANSIENT_RE.test(msg)
+        if (ctx.level !== 'read-only') return { ok: false, observation: msg, blocked: transient }
         if (transient && transients < MAX_TRANSIENT) {
           transients++
           await sleep(500 * 2 ** transients)
           continue
         }
-        if (attempts >= 1) return { ok: false, observation: msg }
+        if (attempts >= 1) return { ok: false, observation: msg, blocked: false }
         attempts++
       }
     }
@@ -254,7 +297,13 @@ export function createExecV5({
     return [
       `${head}你在执行自己的行动单（tag=${ticket.tag}）。只做这一步：${step.desc}（分级 ${step.level}）。`,
       '边界：不碰配置与源码、不碰凭据登录态、不删流水与记忆原始数据、不跑 shell。',
-      '做完输出一个 JSON：{"done": true/false, "observation": "看到了/做了什么（≤200字）"}',
+      '只能根据给定资料思考。需要查询外部信息、执行其他操作或条件未满足时返回 {"done":false,"waiting":true,"observation":"原因"}，严禁凭空宣称完成。',
+      step.level === 'write-data'
+        ? '只可撰写工作间笔记，正文放 content 字段，框架负责落盘。'
+        : step.level === 'touch-owner'
+          ? '给主人的私聊纯文本放 content 字段，框架负责投递。'
+          : '只做输入资料的分析。',
+      '只返回 JSON {"done":true,"observation":"本步实际结果","content":"需要保存或发送的正文"}',
     ].join('\n')
   }
 
@@ -343,6 +392,14 @@ export function createExecV5({
   async function execute(ticket, { plan }, touchIndexes = []) {
     const budgetMax =
       Number(ticket.budget?.maxSteps) > 0 ? Number(ticket.budget.maxSteps) : ticket.steps.length
+    const added = book?.addTask?.({
+      title: String(ticket.intent || ticket.id).slice(0, 80),
+      reason: String(ticket.intent || ticket.id),
+      todos: ticket.steps,
+      sourceId: ticket.id,
+    })
+    if (added && !added.ok) return settle(ticket, { status: 'blocked', why: added.why, plan })
+    const taskId = added?.task?.id
     const results = []
     let doneCount = 0
     let why = ''
@@ -358,20 +415,22 @@ export function createExecV5({
         break
       }
 
-      if (level === 'write-data') snapshotFiles(step, now())
+      if (level === 'write-data' && hooks.execStep) snapshotFiles(step, now())
 
       if (level === 'touch-owner') {
         const last = spokeAt(ticket.tag)
-        if (now() - last < 24 * 3600_000) {
+        if (last && now() - last < 24 * 3600_000) {
           results.push({
             i,
             level,
             skipped: 'rate-limited',
             observation: '同 tag 24h 频控，跳过发言',
           })
-          continue
+          status = 'aborted'
+          why = '同 tag 24h 频控'
+          break
         }
-        const check = await selfCheckOwner(ticket, step)
+        const check = hooks.execStep ? await selfCheckOwner(ticket, step) : { pass: true, loss: '' }
         if (!check.pass) {
           results.push({
             i,
@@ -379,17 +438,35 @@ export function createExecV5({
             skipped: 'downgraded-diary',
             observation: `自查答不出「删掉主人会损失什么」（${check.loss || '无 loss'}），降级只写日记`,
           })
-          continue
+          status = 'aborted'
+          why = '发言未通过自查'
+          break
         }
-        markSpoke(ticket.tag, now())
       }
 
+      const started = taskId && book.beginStep?.(taskId)
+      if (started && !started.ok) {
+        status = 'blocked'
+        why = started.why
+        break
+      }
+      if (taskId) book.recordAction?.()
       const r = await runOneStep(ticket, step, { index: i, level, ticket })
+      if (taskId)
+        book.endStep?.(taskId, {
+          ok: r.ok,
+          observation: r.observation,
+          why: r.ok ? '' : r.observation,
+        })
+      if (r.ok && level === 'touch-owner') {
+        markSpoke(ticket.tag, now())
+        feedback?.recordDelivery?.({ id: ticket.id, tag: ticket.tag, text: r.observation })
+      }
       doneCount++
       results.push({ i, level, ok: r.ok, observation: r.observation.slice(0, 300) })
       if (!r.ok) {
-        status = 'failed'
-        why = `第 ${i + 1} 步失败（重试后仍失败）：${r.observation.slice(0, 120)}`
+        status = r.blocked ? 'blocked' : 'failed'
+        why = `第 ${i + 1} 步未完成：${r.observation.slice(0, 120)}`
         break
       }
     }
@@ -399,7 +476,7 @@ export function createExecV5({
       why = '全部发言步被频控/自查降级，没有实际动作'
     }
 
-    const outcome: Record<string, any> = { status, why, results, plan }
+    const outcome: Record<string, any> = { status, why, results, plan, taskId }
     auditNote?.({
       kind: 'autotelic/ticket-run',
       tool: 'exec-v5',

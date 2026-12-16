@@ -219,7 +219,9 @@ test('服务明确多图不支持或上限2张时按数量降级；未使用图�
   for (const cfg of [cfgOf({ img2img: false }), cfgOf({ model: 'dall-e-2' })]) {
     const refs = cfg.imageGen.img2img ? [{ image: PNG }, bad] : [bad]
     const s = setup(cfg, { look: { references: refs, appearance: '蓝发' } })
-    assert.equal((await s.tool.execute({ image: 'self', prompt: '散步' })).ok, true)
+    const out = await s.tool.execute({ image: 'self', prompt: '散步' })
+    assert.equal(out.ok, cfg.imageGen.img2img)
+    if (!out.ok) assert.match(out.message, /无法使用人设参考图/)
   }
 })
 
@@ -296,7 +298,7 @@ test('self 别名：OpenAI edits 收到原图、外貌、构图；发送存图�
   assert.match(s.events[0].text, /参考了一张图/)
 })
 
-test('能力矩阵与自画像文字回退：custom、Codex、img2img 关闭、本地旧脚本', async (t) => {
+test('能力矩阵与拒绝丢失人设图：custom、Codex、img2img 关闭、本地旧脚本', async (t) => {
   const dir = sandbox(t)
   for (const custom of [
     { url: 'https://image.example/draw?text={prompt}' },
@@ -347,11 +349,9 @@ test('能力矩阵与自画像文字回退：custom、Codex、img2img 关闭、�
   ]) {
     const s = setup(cfgOf(extra))
     const out = await s.tool.execute({ prompt: '散步', image: 'self' })
-    assert.equal(out.ok, true, out.message)
-    assert.match(out.message, /仅按外貌文字生成，形象一致性有限/)
-    assert.match(JSON.parse(seen.at(-1).init.body).prompt, /蓝色短发/)
-    assert.equal(JSON.parse(seen.at(-1).init.body).image, undefined)
-    assert.match(s.events[0].text, /按提示词画/)
+    assert.equal(out.ok, false)
+    assert.match(out.message, /参考图/)
+    assert.equal(seen.length, 0)
   }
   const cfg = cfgOf()
   cfg.local.image = true
@@ -364,8 +364,8 @@ test('能力矩阵与自画像文字回退：custom、Codex、img2img 关闭、�
   const s = setup(cfg, { local })
   assert.equal(await s.gen.supportsReference(), false)
   const out = await s.tool.execute({ prompt: '散步', image: 'self' })
-  assert.equal(out.ok, true, out.message)
-  assert.match(out.message, /形象一致性有限/)
+  assert.equal(out.ok, false)
+  assert.match(out.message, /参考图/)
 })
 
 test('custom GET 的图片参数放在 fragment 之前，能力声明与实际请求一致', async () => {
@@ -383,7 +383,7 @@ test('custom GET 的图片参数放在 fragment 之前，能力声明与实际�
   assert.equal(new URL(request.url).hash, '#preview')
 })
 
-test('仅明确不支持参考图才文字重试；其他错误不重试', async (t) => {
+test('服务拒绝参考图时不改用文字，临时故障保留图片重试', async (t) => {
   sandbox(t)
   for (const status of [404, 401, 429, 500]) {
     const seen = []
@@ -396,15 +396,10 @@ test('仅明确不支持参考图才文字重试；其他错误不重试', async
     const s = setup(cfgOf())
     const out = await s.tool.execute({ prompt: '散步', image: 'self' })
 
-    assert.equal(out.ok, status === 404 || status === 500)
-    assert.equal(seen.length, status === 404 || status === 500 ? 2 : 1)
-    if (status === 404) {
-      assert.match(seen[1].url, /generations$/)
-      assert.match(JSON.parse(seen[1].init.body).prompt, /蓝色短发/)
-      assert.match(out.message, /形象一致性有限/)
-      assert.equal(s.sent.length, 1)
-      assert.match(s.events[0].text, /按提示词画/)
-    } else assert.equal(s.sent.length, status === 500 ? 1 : 0)
+    assert.equal(out.ok, status === 500)
+    assert.equal(seen.length, status === 500 ? 2 : 1)
+    assert.ok(seen.every((item) => item.url.endsWith('/edits')))
+    assert.equal(s.sent.length, status === 500 ? 1 : 0)
     mock.mock.restore()
   }
   assert.equal(isUnsupportedReference(new Error('network error')), false)
@@ -435,7 +430,7 @@ test('缺少人设时行为不变；权限先于读图；只有文字也可画�
   const onlyImage = setup(cfgOf({ img2img: false }), { look: { image: PNG } })
   assert.match(
     (await onlyImage.tool.execute({ prompt: '散步', image: 'self' })).message,
-    /未配置外貌描述/,
+    /无法使用人设参考图/,
   )
 })
 
@@ -477,7 +472,7 @@ test('self 多图备用服务保留图片、显式尺寸、会话人格和进度
   assert.match(s.notices[1][1], /换个模型/)
 })
 
-test('仅外部文生图就绪时 self 使用外貌文字，不读取无法发送的人设图', async (t) => {
+test('仅外部文生图就绪时拒绝丢失人设图，不读取无法发送的图片', async (t) => {
   sandbox(t)
   const seen = []
   const external = {
@@ -501,10 +496,7 @@ test('仅外部文生图就绪时 self 使用外貌文字，不读取无法发�
     },
   })
   const out = await s.tool.execute({ prompt: '散步', image: 'self', size: '2048x2048' })
-  assert.equal(out.ok, true, out.message)
-  assert.equal(out.referenceCount, 0)
-  assert.match(out.message, /仅按外貌文字/)
-  assert.equal(seen.length, 1)
-  assert.match(seen[0].prompt, /蓝发/)
-  assert.equal(seen[0].opts.size, '2048x2048')
+  assert.equal(out.ok, false)
+  assert.match(out.message, /参考图/)
+  assert.equal(seen.length, 0)
 })

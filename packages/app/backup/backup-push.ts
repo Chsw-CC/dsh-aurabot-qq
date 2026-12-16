@@ -52,7 +52,7 @@ export function gitEnv(token: string, username = ''): NodeJS.ProcessEnv {
     ...process.env,
     GIT_TERMINAL_PROMPT: '0',
     GIT_CONFIG_NOSYSTEM: '1',
-    GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_COUNT: '2',
   }
 
   if (process.platform !== 'win32') env.GIT_CONFIG_GLOBAL = devNull
@@ -66,7 +66,10 @@ export function gitEnv(token: string, username = ''): NodeJS.ProcessEnv {
   const user = HELPER_USER_RE.test(String(username)) ? String(username) : 'oauth2'
   env.GIT_CONFIG_KEY_0 = 'credential.helper'
 
-  env.GIT_CONFIG_VALUE_0 = `!echo "username=${user}"; echo "password=$AURABOT_GITEE_TOKEN"`
+  // An empty helper resets inherited credential stores. Git appends get/store/erase.
+  env.GIT_CONFIG_VALUE_0 = ''
+  env.GIT_CONFIG_KEY_1 = 'credential.helper'
+  env.GIT_CONFIG_VALUE_1 = `!f() { if [ "$1" = get ]; then printf '%s\\n' "username=${user}" "password=$AURABOT_GITEE_TOKEN"; fi; }; f`
   return env
 }
 

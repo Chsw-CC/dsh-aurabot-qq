@@ -466,6 +466,17 @@ export function createPluginContext(
         accounts.withPage(site, read, signal ? AbortSignal.any([lifetime, signal]) : lifetime, onBlocked),
     }
   })
+  value('imageProviders', {
+    async register(provider) {
+      lifetime.throwIfAborted()
+      const registry =
+        services?.get<import('../../service/image-providers.ts').ImageProviders>('image-providers')
+      if (!registry) throw Error('生图服务注册表不可用')
+      const dispose = await registry.register(api.instanceId || api.id, provider, lifetime)
+      api.onDispose(dispose)
+      return dispose
+    },
+  })
   getter('subscriptions', () => {
     const dispatcher = services?.get('subscriptions') as
       import('../../../../packages/sdk/types/context.js').SubscriptionDispatcher | undefined
