@@ -99,7 +99,7 @@ test('制作队列固定账号和权限；面板、指令与工具共用片段�
   let tool,
     command,
     advance,
-    owner = true
+    rank = 4
   const renderer = {
     async render(input) {
       requests.push(input)
@@ -135,7 +135,7 @@ test('制作队列固定账号和权限；面板、指令与工具共用片段�
         },
       }),
     }),
-    services: { get: () => ({ level: ({ id }) => (owner && id === 'owner' ? 4 : 1) }) },
+    services: { get: () => ({ level: ({ id }) => (id === 'owner' ? rank : 1) }) },
     bots: { get: () => bot, list: () => [bot] },
     server: { body: async (b) => b, get() {}, post: (p, f) => routes.set(p, f) },
     h: { voice: (url) => ({ type: 'voice', url }) },
@@ -164,7 +164,7 @@ test('制作队列固定账号和权限；面板、指令与工具共用片段�
     rawArgs: '晴天 +2 开始=1 时长=4',
   })
   assert.equal(requests[2].pitch, 2)
-  owner = false
+  rank = 1
   await finish()
   assert.equal(sent.length, 1)
   assert.equal((await spec.execute({ song: '红日' })).ok, false)
@@ -172,6 +172,19 @@ test('制作队列固定账号和权限；面板、指令与工具共用片段�
     (await routes.get('/song/request')({ song: '测试', target: { ...target, id: 'other' } })).ok,
     false,
   )
+  cfg.song.ownerOnly = false
+  assert.deepEqual(tool({ target, chat: { userId: 'owner' } }), [])
+  let notice
+  await command({
+    session: { authority: 1, bot, target, userId: 'owner', send: (text) => { notice = text } },
+    rawArgs: '红日',
+  })
+  assert.match(notice, /翻唱需要二级权限/)
+  rank = 2
+  const member = tool({ target, chat: { userId: 'owner' } })
+  assert.equal((await member.execute({ song: '红日' })).ok, true)
+  await finish()
+  assert.equal(sent.length, 2)
   for (const off of disposal) off()
 })
 test('错误参数在探测和排队前拒绝', async () => {

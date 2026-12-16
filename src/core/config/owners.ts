@@ -29,10 +29,11 @@ function readOwners(value: unknown): Owner[] {
     if (seen.has(key)) continue
     seen.add(key)
     const note = typeof row.note === 'string' ? row.note.trim() : ''
-    const first = !rows.some(
+    const account = rows.filter(
       (other) => other.platform === platform && other.botId === (botId || undefined),
     )
-    const role = row.role === 4 || row.role === 5 ? row.role : first ? 5 : 4
+    const requested = row.role === 5 || (row.role !== 4 && !account.length)
+    const role = requested && !account.some((other) => other.role === 5) ? 5 : 4
     rows.push({ platform, userId, role, ...(botId && { botId }), ...(note && { note }) })
   }
   return rows
@@ -49,12 +50,17 @@ type AccountConfig = {
 
 export function accountOwners(cfg: AccountConfig, platform: string, botId: string) {
   const owners = (cfg.owners ?? []).filter((row) => row.platform === platform)
-  if (!owners.some((row) => !row.botId)) return owners.filter((row) => row.botId === botId)
+  const instances = owners.filter((row) => row.botId === botId)
+  if (!botId) return owners.filter((row) => !row.botId)
+  if (!owners.some((row) => !row.botId)) return instances
   const legacy = cfg.modules?.[oneBotModule]?.legacyOneBotInstances
   const managed = Object.values(cfg.modules ?? {}).some((module) =>
     module.instanceBotIds?.some((id) => oneBotAccountId(id, legacy) === botId),
   )
-  return owners.filter((row) => row.botId === botId || (!managed && !row.botId))
+  if (managed) return instances
+  const hasOwner = instances.some((row) => (row.role ?? 5) === 5)
+  const shared = owners.filter((row) => !row.botId && !instances.some((item) => item.userId === row.userId))
+  return [...instances, ...shared.map((row) => hasOwner ? { ...row, role: 4 as const } : row)]
 }
 
 export function isOwnerOf(
@@ -142,7 +148,7 @@ export function ownersForRoom(cfg: { owners?: Owner[] }, key: unknown): string[]
 }
 
 export function ownersOn(cfg: { owners?: Owner[] }, platform: string, botId: string): string[] {
-  return (cfg.owners ?? [])
-    .filter((row) => (row.role ?? 5) === 5 && row.platform === platform && (!row.botId || row.botId === botId))
+  return accountOwners(cfg, platform, botId)
+    .filter((row) => (row.role ?? 5) === 5)
     .map((row) => row.userId)
 }

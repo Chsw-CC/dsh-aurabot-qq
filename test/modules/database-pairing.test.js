@@ -107,18 +107,47 @@ test('绑定码限本机签发的账号、单次使用；管理员不能越级�
   assert.equal(identities.level(user), 4)
   await assert.rejects(async () => identities.authorize(scope, actor, 'member', 1, tg))
   await assert.rejects(async () => identities.authorize(scope, boss, 'member', 5, tg))
-  await identities.grantFromConsole(user, 5)
-  assert.equal(identities.level(user), 5)
+  await assert.rejects(identities.grantFromConsole(user, 5), /唯一主人/)
+  assert.equal(identities.level(user), 4)
   await assert.rejects(async () => identities.remove(user))
   await assert.rejects(async () => identities.edit(user, '', null))
   await assert.rejects(async () => identities.setLevel(user, 0))
   const paired = { ...scope, kind: 'user', id: 'admin' }
-  await identities.grantFromConsole(paired, 5)
-  assert.equal(identities.level(paired), 5)
-  await assert.rejects(async () => identities.authorize(scope, boss, 'admin', 3))
-  await identities.grantFromConsole(paired, 4)
+  await assert.rejects(identities.grantFromConsole(paired, 5), /唯一主人/)
+  assert.equal(identities.level(paired), 4)
+  assert.equal(identities.authority(scope, boss), 5)
+  let author = 'admin'
+  const adminContext = {
+    ...context,
+    session: {
+      authority: 4,
+      platformTurn: true,
+      userId: 'admin',
+      messageId: 'm1',
+      sourceMessage: (mid) => mid === 'm1' ? { userId: author, authority: 4 } : undefined,
+    },
+  }
+  actors = ['admin']
+  const authorize = buildTools(adminContext).find((tool) => tool.name === 'aura-tool-grant_user_authority')
+  assert.equal(authorize.parameters.properties.authority.maximum, 3)
+  author = 'other'
+  assert.equal((await authorize.execute({ user_id: 'member', authority: 1 })).ok, false)
+  author = 'admin'
+  assert.equal((await authorize.execute({ user_id: 'boss', authority: 1 })).ok, false)
+  assert.equal((await authorize.execute({ user_id: 'member', authority: 4 })).ok, false)
+  assert.equal((await authorize.execute({ user_id: 'member', authority: 2.5 })).ok, false)
+  assert.equal((await authorize.execute({ user_id: 'member', authority: 2, platform: 'telegram', bot_id: 'second' })).ok, false)
+  assert.equal((await authorize.execute({ user_id: 'member', authority: 2 })).effective, 2)
+  assert.equal(identities.authority(scope, { type: 'private', channelId: 'member', userId: 'member' }), 2)
+  actors = ['boss']
+  assert.equal((await authorize.execute({ user_id: 'member', authority: 1 })).ok, false)
+  actors = ['admin']
+  adminContext.session.participantRanks = [4, 5]
+  assert.equal((await authorize.execute({ user_id: 'member', authority: 1 })).ok, false)
+  adminContext.session.participantRanks = [4]
   await identities.authorize(scope, boss, 'admin', 2)
   assert.equal(identities.level(paired), 2)
+  assert.equal((await authorize.execute({ user_id: 'member', authority: 1 })).ok, false)
   assert.ok(!cfg.owners.some((row) => row.userId === 'admin'))
 })
 
@@ -162,9 +191,16 @@ test('数据库迁移、筛选、昵称编辑与跨平台关联互不转移权�
     ['same'],
   )
   assert.equal(directory.level({ ...key, platform: 'telegram', botId: 't' }), 1)
+  await directory.authorize(
+    { platform: 'qq', botId: 'q' },
+    { type: 'group', channelId: 'room', userId: 'same' },
+    'member',
+    2,
+  )
   await runtime.close()
   runtime = await open()
   db = await openIdentityGroups(runtime.service, path)
+  assert.equal(directory.level({ ...key, id: 'member' }), 2)
   assert.equal((await db.groups())[0].accounts.length, 2)
   await db.changeGroup('unlink', group, '', 'telegram', 'same')
   assert.equal((await db.linked('qq', 'same', 'telegram')).length, 0)

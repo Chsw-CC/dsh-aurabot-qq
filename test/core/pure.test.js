@@ -271,7 +271,7 @@ test('规则：画画、唱歌只在功能真的能用时告诉她', async () =>
   const { rulesText } = await import('../../src/persona/personas.ts')
   const { normalize } = await import('../../src/core/config/index.ts')
   const off = rulesText('social', normalize({ imageGen: { enabled: true } }))
-  assert.doesNotMatch(off, /你会画画|你会唱歌/, '没配生图服务就不说会画')
+  assert.doesNotMatch(off, /aura-tool-draw_image|aura-tool-song_cover/, '未配置服务就不提供创作提示')
   const on = rulesText(
     'social',
     normalize({
@@ -279,8 +279,12 @@ test('规则：画画、唱歌只在功能真的能用时告诉她', async () =>
       song: { enabled: true },
     }),
   )
-  assert.match(on, /你会画画：只给管理者画/)
-  assert.match(on, /你会唱歌/)
+  assert.match(on, /aura-tool-draw_image.*当前只给主人画/)
+  assert.match(on, /aura-tool-song_cover.*二级及以上/)
+  const shared = rulesText('social', normalize({
+    imageGen: { enabled: true, baseUrl: 'https://x/v1', model: 'm', ownerOnly: false },
+  }))
+  assert.match(shared, /aura-tool-draw_image.*群聊和私聊.*需二级及以上/)
 })
 
 test('更新：版本比较、仓库名、更新命令、更新说明', async () => {

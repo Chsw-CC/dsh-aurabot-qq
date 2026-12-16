@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { fullHost, permits } from '../../../../src/core/config/permissions.ts'
+import { creationNotice, fullHost, permits } from '../../../../src/core/config/permissions.ts'
 import { deferredChatTools } from '../../../../src/core/module/kernel/chat-tools.ts'
 import { type MountedRec, sessionKey } from '../context/context.ts'
 import { parseReply } from '../../../../src/chat/reply/index.ts'
@@ -368,7 +368,8 @@ export function createSessionBindings({
       groupGates.set(sid, { agent, off: null })
       applyGroupGate(sid, false)
     }
-    const rec = { agent, chat, level, chatId: chat.chatId, offs, toolsKey, toolRound }
+    const canGrant = names.has('aura-tool-grant_user_authority')
+    const rec = { agent, chat, level, chatId: chat.chatId, offs, toolsKey, toolRound, canGrant }
     mounted.set(sid, rec)
     mounts.add(rec)
   }
@@ -402,14 +403,25 @@ export function createSessionBindings({
     try {
       if (timeContextOn()) parts.push(currentTimeStamp(now))
     } catch (error) {}
-    if (requestNote) parts.push(requestNote)
+    if (!ranked && requestNote) parts.push(requestNote)
     if (ranked) {
       try {
         const key = sessionKey(sessionId)
         const rank = authorityFor(key, chat)
-        const level = mounted.get(key)?.level
+        const rec = mounted.get(key)
+        const level = rec?.level
+        if (requestNote && (rank < 2 || rank === 5)) parts.push(requestNote)
+        if (rank === 2 || rank === 3)
+          parts.push('本轮来源：最低权限为 ' + rank + ' 级。群聊和私聊共用等级，按本轮可用工具处理创作请求。')
+        if (rank === 1)
+          parts.push(
+            '一级用户要求画图或改图时请直接回复「' + creationNotice('画图') +
+            '」生成视频、翻唱同样需要二级。多人同时发言时核对请求者，勿借用他人权限。',
+          )
+        if (rank >= 4 && rec?.canGrant)
+          parts.push('仅在本轮发言人明确要求授权时，用 aura-tool-grant_user_authority 设置目标用户等级。1 聊天，2 增加画图、视频和翻唱，3 增加表情编辑和删除，4 管理员，5 唯一主人。只能管理下级，以回执为准。')
         if (rank === 4)
-          parts.push('本轮最低权限为 4 级管理员。仅使用当前已授权工具，本机文件须按工具回执等待主人审批，不能改用终端或消息标签绕过。')
+          parts.push('本轮来源：最低权限为 4 级管理员。仅使用当前已授权工具，本机文件须按工具回执等待主人审批，不能改用终端或消息标签绕过。')
         if (rank === 5 && fullHost(getConfig()) && (level === 'full' || level === 'group-full'))
           parts.push('工作区的 uploads 是附件，imports 是导入副本。新文件请存入 outputs 的独立任务子目录，未明确要求覆盖时保留原件。')
       } catch (error) {}

@@ -67,6 +67,7 @@ export interface MountedRec {
   chatId: string
   offs: Array<() => void>
   toolsKey: string
+  canGrant?: boolean
   toolRound?: symbol
 }
 

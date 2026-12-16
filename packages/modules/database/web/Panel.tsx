@@ -1,11 +1,11 @@
 import * as React from 'react'
 import { useEffect, useRef, useState } from 'react'
 import styles from './panel.css'
+import { rankNames as rank } from '../../../../src/core/config/permissions.ts'
 import { get, post } from '../../../../client/core/api/api.ts'
 import { Btn, Card, Seg, Select } from '../../../../client/core/ui/ui.ts'
 
 const api = '/database/'
-const rank = ['黑名单', '普通成员', '二级成员', '控制台成员', '管理员', '拥有者']
 const asText = (value) =>
   value == null ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value)
 
@@ -176,7 +176,8 @@ export function DatabasePage({ toast }: { toast(message: string, kind?: string):
         toast('字段值格式不正确', 'err')
       }
     }
-    if (authority)
+    if (authority) {
+      const options = table !== 'user' || value === 5 ? rank : rank.slice(0, row.botId ? 5 : 1)
       return (
         <div
           onBlur={(e) => {
@@ -191,7 +192,7 @@ export function DatabasePage({ toast }: { toast(message: string, kind?: string):
             ariaLabel={'编辑 ' + column}
             width="100%"
             value={edit.value}
-            options={rank.slice(0, table === 'user' && !row.botId ? 1 : 6).map((name, i) => ({
+            options={options.map((name, i) => ({
               value: String(i),
               label: i + ' · ' + name,
             }))}
@@ -199,6 +200,7 @@ export function DatabasePage({ toast }: { toast(message: string, kind?: string):
           />
         </div>
       )
+    }
     const editor = {
       autoFocus: true,
       'aria-busy': busy,

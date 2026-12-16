@@ -24,6 +24,7 @@ import { SIZE_OPTIONS } from './shape.ts'
 import { dataDir } from '../../../src/core/store/index.ts'
 import { mimeOf } from '../../../src/core/message/media/inspect.ts'
 import { drawFormat, gifFrameCount } from './format.ts'
+import { permits } from '../../../src/core/config/permissions.ts'
 import { mergeFromPanel } from '../../../src/core/config/index.ts'
 import { redact } from '../../../src/core/support/log/redact.ts'
 
@@ -39,7 +40,7 @@ function reason(error) {
 export const filter = true
 export const name = '生图'
 export const usage =
-  '选择并配置生图服务，然后在聊天中描述想生成的画面。生成结果会发回发起请求的会话。'
+  '绘图需要二级及以上权限。关闭「只给主人画」后，管理员可通过聊天给用户授权。生成结果会发回发起请求的会话。'
 
 export const version = '2.0.0'
 
@@ -197,11 +198,21 @@ export function apply(ctx, config) {
   })
   ctx.toolSummary?.('根据描述生成图片或用已有图片改图，并发送到当前会话。')
   ctx.tool(
-    ({ chat, sessionId, target }) => {
-      const permitted = () =>
-        !ctx.root.config.imageGen.ownerOnly ||
-        ctx.turnFromOwner(sessionId) ||
-        (chat.kind === 'group' && hub.turnDirectFromOwner(sessionId))
+    ({ chat, sessionId, target, session }) => {
+      const permitted = () => {
+        const cfg = ctx.root.config
+        if (
+          cfg.imageGen.ownerOnly &&
+          !ctx.turnFromOwner(sessionId) &&
+          !(chat.kind === 'group' && hub.turnDirectFromOwner(sessionId))
+        ) return false
+        const direct = session?.drawingAuthority
+        if (direct != null) return permits(cfg, direct, 'drawing')
+        const ranks = session?.participantRanks
+        if (ranks?.length) return ranks.every((rank) => permits(cfg, rank, 'drawing'))
+        if (session?.platformTurn === false && ctx.turnFromOwner(sessionId)) return permits(cfg, 5, 'drawing')
+        return session?.authority == null || permits(cfg, session.authority, 'drawing')
+      }
       return chat.kind !== 'system' && acceptsImage(target) && canDraw() && permitted()
         ? defineTool({
             name: 'draw_image',
@@ -257,11 +268,9 @@ export function apply(ctx, config) {
               if (!acceptsImage(target))
                 return { ok: false, message: '目标会话不支持发送图片，尚未开始生成。' }
               if (!current())
-                return {
-                  ok: false,
-                  message:
-                    '本轮未获绘图授权（当前开启了“只给主人画”），尚未开始生成。群聊也能画：请主人在群里直接 @ 我提出请求，改图时同时引用目标原图；多人同时提出请求时请分开发送。私聊也需要授权，转私聊不会自动放行。后续新请求会重新检查权限。',
-                }
+                return cfg.imageGen.ownerOnly && !permitted()
+                  ? { ok: false, message: '当前开启了“只给主人画”，本轮未获绘图授权。主人在群聊也能画，转私聊不会自动放行。' }
+                  : changed
               try {
                 drawFormat(format)
               } catch (error) {

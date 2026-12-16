@@ -206,7 +206,7 @@ export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>
       if (ctx.root.config.stickers.enabled && libraries.of(bot).available(1).length) {
         const idField = str('list_stickers 的准确 ID；用户明确指刚发的那张时可填 last，仅限当前聊天最近 15 分钟')
         const find = (store, id) => id === 'last' ? store.lastSent(current) : String(id || '')
-        if (permitted(4)) tools.push(accountTool({
+        if (permitted(3)) tools.push(accountTool({
           name: 'edit_sticker',
           description: '用户纠正角色或要求修改已收藏表情时，原位修改标注，保留原图。可直接提供字段，或只填 hint 按原图和纠正重新识别。目标不明先核对。',
           properties: {
@@ -216,10 +216,10 @@ export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>
           },
           required: ['id'],
           async execute(args, { store, currentAccount }) {
-            if (!permitted(4)) return { ok: false, message: '需要权限 4' }
+            if (!permitted(3)) return { ok: false, message: '需要权限 3' }
             const id = find(store, args.id)
             if (!id) return { ok: false, message: '请核对素材 ID' }
-            const r = args.hint ? await store.correct(id, String(args.hint), undefined, () => currentAccount() && permitted(4))
+            const r = args.hint ? await store.correct(id, String(args.hint), undefined, () => currentAccount() && permitted(3))
               : store.edit(id, args)
             return { ok: r.ok, message: r.ok ? '已更新 ' + [r.item.name, r.item.description, r.item.subject].filter(Boolean).join(' · ') : r.message }
           },
