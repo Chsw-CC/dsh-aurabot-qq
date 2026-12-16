@@ -98,9 +98,9 @@ function UpdateNotes({ st, toast }) {
       {upd ? (
         <div className={upd.newer ? 'ab-note' : 'ab-release-version'}>
           <b>{'当前 v' + upd.current + (upd.currentCommit ? ' · ' + upd.currentCommit.slice(0, 8) : '')}</b>
-          {source ? ' · 本地源码' : upd.channel && (upd.channel === 'development' ? ' · 开发版通道' : ' · 正式版通道')}
+          {source ? ' · 本地源码' : upd.channel && (upd.channel === 'development' ? ' · 开发版通道' : ' · 稳定版通道')}
           {upd.message && ' · ' + upd.message}
-          {upd.latest && !upd.commit && !upd.newer && ' · 最新正式版 v' + upd.latest}
+          {upd.latest && !upd.commit && !upd.newer && ' · 最新稳定版 v' + upd.latest}
           <Btn small kind="ghost" disabled={checking || installing || installed} onClick={() => refresh(true)}>
             {checking ? '检查中…' : '检查更新'}
           </Btn>

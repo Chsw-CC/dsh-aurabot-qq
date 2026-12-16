@@ -1,3 +1,5 @@
+import { isStableV2Tag } from './release-policy.ts'
+
 const VERSION = /^\d+\.\d+\.\d+(?:-[\da-z-]+(?:\.[\da-z-]+)*)?(?:\+[\da-z.-]+)?$/i
 
 export function compareVersions(a: string, b: string) {
@@ -108,9 +110,9 @@ export function createUpdateChecker({
       if (mode === 'stable') {
         const rows = await read(api + '/releases?per_page=100') as { tag_name: string; draft: boolean; prerelease: boolean }[]
         const latest = rows
-          .filter((r) => !r.draft && !r.prerelease && /^v2\.\d+\.\d+$/.test(r.tag_name))
+          .filter((r) => !r.draft && !r.prerelease && isStableV2Tag(r.tag_name))
           .map((r) => r.tag_name.slice(1)).sort(compareVersions).at(-1)
-        if (!latest) return { ...result, message: '暂无 V2 正式版' }
+        if (!latest) return { ...result, message: '暂无 V2 稳定版' }
         return { ...result, latest, newer: compareVersions(latest, pkg.version) > 0, releases: web + '/releases/tag/v' + latest }
       }
       const data = await read(developmentManifest) as {

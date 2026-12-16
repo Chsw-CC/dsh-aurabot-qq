@@ -14,11 +14,11 @@ function Security({ st, draft, setDraft }) {
         <Card title="更新推送" desc="在概览中检查更新，确认后才安装。可在全局设置中重装可用版本。">
           <Row
             label="更新通道"
-            hint="开发版按通过检查的代码提交更新，版本号可能不变。正式版只提示已发布的稳定版本。"
+            hint="开发版按通过检查的代码提交更新，版本号可能不变。稳定版只提示正式版和 Candy 版本。"
           >
             <Select
               value={draft.update?.channel || 'development'}
-              options={[{ value: 'development', label: '开发版（默认）' }, { value: 'stable', label: '正式版' }]}
+              options={[{ value: 'development', label: '开发版（默认）' }, { value: 'stable', label: '稳定版（正式版和 Candy）' }]}
               onChange={(v) => setDraft(setPath(draft, 'update.channel', v))}
             />
           </Row>
