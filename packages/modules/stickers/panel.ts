@@ -68,7 +68,7 @@ export function stickerPanel(ctx, libraries: ReturnType<typeof stickerLibraries>
   })
   ctx.server.get('/sticker/caption-status', async (req) => ({
     ok: true,
-    ...select(req).captionStatus(),
+    ...select(req).captionStatus(Number(http.query(req).since)),
   }))
   ctx.server.post('/sticker/caption-stop', async (req) => ({
     ok: true,

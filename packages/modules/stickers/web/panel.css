@@ -67,8 +67,37 @@
 .sticker-details .sticker-editor textarea {
   resize: vertical;
 }
-.sticker-details .sticker-editor .ab-flex {
-  flex-wrap: wrap;
+.sticker-detail-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 4px 8px 4px 20px;
+  background: var(--ab-card);
+}
+.sticker-detail-header [role='status'] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ab-dim);
+  font-size: 14px;
+}
+.sticker-details .sticker-close {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  font-size: 26px;
+  line-height: 1;
+  color: var(--ab-ink);
+  background: transparent;
+  cursor: pointer;
+}
+.sticker-details .sticker-close:hover {
+  background: var(--ab-card-2);
 }
 
 .ab-stickers-panel button.ab-sticker {
@@ -97,12 +126,14 @@
   accent-color: var(--ab-sea);
 }
 dialog.sticker-details {
+  padding: 0;
   width: min(460px, 92vw);
   max-height: 90dvh;
   overflow: auto;
   box-sizing: border-box;
 }
 .sticker-details .sticker-editor {
+  padding: 0 20px 20px;
   gap: 12px;
 }
 .sticker-details img {

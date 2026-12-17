@@ -257,7 +257,7 @@ function Library({ scope, toast }) {
   const [moreBusy, setMoreBusy] = useState(false)
   const fileRef = useRef(null)
   const load = () =>
-    getCached(scoped('/stickers?limit=40&offset=0')).then((r) => {
+    get(scoped('/stickers?limit=40&offset=0')).then((r) => {
       if (r.ok === false) {
         toast(r.message, 'err')
         setItems([])
@@ -272,7 +272,7 @@ function Library({ scope, toast }) {
     if (moreBusy || !hasMore) return
     setMoreBusy(true)
     try {
-      const r = await getCached(scoped('/stickers?limit=40&offset=' + (items || []).length))
+      const r = await get(scoped('/stickers?limit=40&offset=' + (items || []).length))
       if (r.ok === false) return toast(r.message || '加载失败', 'err')
       setItems((prev) => [...(prev || []), ...(r.items || [])])
       setHasMore(Boolean(r.hasMore))
@@ -346,38 +346,43 @@ function Library({ scope, toast }) {
       setStarting(false)
     }
   }
-  const shown = useRef(0)
-  const jobRunning = Boolean(job && job.running)
 
+  const jobRunning = Boolean(job?.running)
+  const pending = new Set(job?.pendingMd5s || [])
   useEffect(() => {
-    get(scoped('/sticker/caption-status')).then((r) => {
-      if (r && r.running) {
-        shown.current = r.done || 0
-        setJob(r)
-      }
-    })
-  }, [])
-  useEffect(() => {
-    if (!jobRunning) return undefined
     let live = true
-    const timer = setInterval(async () => {
-      const r = await get(scoped('/sticker/caption-status'))
-      if (!live || !r || r.ok === false) return
-      setJob(r)
-      if (!r.running) {
-        clearInterval(timer)
-        bustCache()
-        load()
-        toast(r.message || '整理完了', r.failed ? 'err' : 'ok')
-      } else if ((r.done || 0) - shown.current >= 5) {
-        shown.current = r.done || 0
-        bustCache()
-        load()
-      }
-    }, 2000)
+    get(scoped('/sticker/caption-status')).then((r) => {
+      if (live && r?.running) setJob((prev) => prev || r)
+    })
     return () => {
       live = false
-      clearInterval(timer)
+    }
+  }, [])
+  useEffect(() => {
+    if (!jobRunning) return
+    let live = true
+    let since = job.done || 0
+    let timer
+    async function poll() {
+      const r = await get(scoped('/sticker/caption-status?since=' + since))
+      if (!live) return
+      if (!r || r.ok === false) {
+        timer = setTimeout(poll, 2000)
+        return
+      }
+      since = r.done
+      if (r.changed?.length) {
+        const changed = new Map(r.changed.map((item) => [item.md5, item]))
+        setItems((rows) => rows?.map((item) => changed.get(item.md5) || item) ?? rows)
+      }
+      setJob(r)
+      if (!r.running) toast(r.message || '整理完了', r.failed ? 'err' : 'ok')
+      else timer = setTimeout(poll, 1500)
+    }
+    timer = setTimeout(poll, 1500)
+    return () => {
+      live = false
+      clearTimeout(timer)
     }
   }, [jobRunning])
   const startCaption = async (selection: { md5s?: string[]; batch?: string } = {}) => {
@@ -393,16 +398,7 @@ function Library({ scope, toast }) {
     if (!r.total) return
     setPicking(false)
     setPicked([])
-    shown.current = 0
-    setJob({
-      running: true,
-      total: r.total,
-      done: 0,
-      ok: 0,
-      failed: 0,
-      skipped: 0,
-      last: '',
-    })
+    setJob(r.status)
   }
   const toggle = (md5) =>
     setPicked((cur) => (cur.includes(md5) ? cur.filter((x) => x !== md5) : [...cur, md5]))
@@ -550,7 +546,7 @@ function Library({ scope, toast }) {
                 disabled={starting || jobRunning}
                 onClick={() => startCaption({ batch: batch.id })}
               >
-                将刚导入的表情包全部重做（{batch.pending}）
+                AI 补全刚导入的表情包（{batch.pending}）
               </Btn>
               <Btn small kind="ghost" disabled={starting || jobRunning} onClick={beginImport}>
                 再次导入
@@ -634,7 +630,7 @@ function Library({ scope, toast }) {
           )}
           <span key="t" className="ab-small">
             {job.running
-              ? 'AI 起名中 ' +
+              ? '正在 AI 补全中 ' +
                 (job.done || 0) +
                 ' / ' +
                 (job.total || 0) +
@@ -680,6 +676,7 @@ function Library({ scope, toast }) {
             <StickerCell
               key={it.md5}
               it={it}
+              captioning={pending.has(it.md5)}
               scoped={scoped}
               onChanged={load}
               onDeleted={(md5) => removeStickers([md5])}
@@ -711,6 +708,7 @@ function Library({ scope, toast }) {
 
 function StickerCell({
   it,
+  captioning,
   scoped,
   onChanged,
   onDeleted,
@@ -727,6 +725,7 @@ function StickerCell({
   const stop = () => clearTimeout(press.current)
   useEffect(() => stop, [])
 
+  const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState(null)
   const [hint, setHint] = useState('')
   const [busy, setBusy] = useState(false)
@@ -738,33 +737,46 @@ function StickerCell({
     category: '用途或情绪',
     tags: '标签（空格分隔）',
   }
-  const begin = () =>
-    setDraft({
-      name: it.name || '',
-      description: it.description || '',
-      subject: it.subject || '',
-      category: it.category || '',
-      tags: (it.tags || []).join(' '),
-      expected: it.edited || it.revision || '',
-    })
+  const outside = useRef(false)
+  function isOutside(e) {
+    if (e.target !== e.currentTarget) return false
+    const rect = e.currentTarget.getBoundingClientRect()
+    return (
+      e.clientX < rect.left ||
+      e.clientX >= rect.right ||
+      e.clientY < rect.top ||
+      e.clientY >= rect.bottom
+    )
+  }
+  const complete = Boolean(it.edited || (it.description && it.category))
+  const status = captioning ? '正在 AI 补全中' : complete ? '已补全' : '待补全'
+  const values = draft || {
+    name: it.name || '',
+    description: it.description || '',
+    subject: it.subject || '',
+    category: it.category || '',
+    tags: (it.tags || []).join(' '),
+    expected: it.edited || it.revision || '',
+  }
   useEffect(() => {
-    if (!draft) return
+    if (!open) return
     const dialog = modal.current
     dialog.showModal()
     return () => dialog.close()
-  }, [!!draft])
+  }, [open])
   const close = () => {
+    setOpen(false)
     setDraft(null)
     setHint('')
     setError('')
   }
   async function save(ai: boolean) {
-    if (busy || !draft) return
+    if (busy || captioning || !open) return
     setBusy(true)
     try {
       const body = ai
-        ? { hint: hint.trim(), expected: draft.expected }
-        : { ...draft, tags: draft.tags.split(/[\s,，、#]+/).filter(Boolean) }
+        ? { hint: hint.trim(), expected: values.expected }
+        : { ...values, tags: values.tags.split(/[\s,，、#]+/).filter(Boolean) }
       const r = await post(scoped('/sticker/rename'), { md5: it.md5, ...body })
       if (!r.ok) return setError(r.message || '无法修改表情')
       if (onEdited) onEdited(it.md5, r.item)
@@ -782,6 +794,7 @@ function StickerCell({
       <button
         type="button"
         className={cx('ab-sticker', picking && 'pick', selected && 'on')}
+        disabled={busy}
         aria-pressed={picking ? selected : undefined}
         onPointerDown={(e) => {
           held.current = false
@@ -800,7 +813,9 @@ function StickerCell({
             held.current = false
             return
           }
-          picking ? onToggle(it.md5) : begin()
+          if (picking) return onToggle(it.md5)
+          setError('')
+          setOpen(true)
         }}
       >
         <img
@@ -810,78 +825,103 @@ function StickerCell({
           loading="lazy"
         />
         {picking && <span className="ck">{selected ? '✓' : ''}</span>}
-        <strong className="nm">{it.name || '未命名'}</strong>
+        <strong className="nm" title={status}>
+          {captioning ? status : it.name || status}
+        </strong>
       </button>
-      {draft && (
+      {open && (
         <dialog
           ref={modal}
           className="ab-dialog sticker-details"
           aria-label="编辑表情标注"
           onCancel={(e) => {
             e.preventDefault()
-            if (!busy) close()
+            close()
+          }}
+          onPointerDown={(e) => {
+            outside.current = isOutside(e)
+          }}
+          onClick={(e) => {
+            if (outside.current && isOutside(e)) close()
           }}
         >
-          <div className="sticker-editor">
-            <img src={API + scoped('/sticker/image?md5=' + it.md5)} alt={it.name || '表情'} />
-            {error && (
-              <p role="alert" className="sticker-warning">
-                {error}
-              </p>
-            )}
-            {Object.entries(fields).map(([key, label]) => (
-              <label key={key}>
-                {label}
-                <input
-                  className="ab-input"
-                  value={draft[key]}
-                  disabled={busy}
-                  maxLength={{ name: 12, description: 80, subject: 24, category: 12 }[key] || 60}
-                  onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
-                />
-              </label>
-            ))}
-            <div className="ab-flex">
-              <Btn small disabled={busy} onClick={() => save(false)}>
-                保存
-              </Btn>
-              <Btn small kind="ghost" disabled={busy} onClick={close}>
-                取消
-              </Btn>
-            </div>
-            <label>
-              按已保存的标注纠正
-              <textarea
-                className="ab-input"
-                rows={2}
-                maxLength={300}
-                placeholder="例如，抱着礼盒的是米雪儿"
-                value={hint}
-                disabled={busy}
-                onChange={(e) => setHint(e.target.value)}
-              />
-            </label>
-            <Btn small disabled={!hint.trim() || busy} onClick={() => save(true)}>
-              {busy ? '处理中…' : 'AI 纠正这张'}
-            </Btn>
+          <div className="sticker-detail-header">
+            <span role="status">
+              {captioning && <i className="ab-spin" />}
+              {status}
+            </span>
             <button
               type="button"
-              className="ab-btn sm danger"
-              disabled={busy}
-              onClick={async () => {
-                if (!(await confirmAction('删掉这张表情？（平台收藏里也会删）'))) return
-                setBusy(true)
-                const r = await post(scoped('/sticker/delete'), { md5: it.md5 }).finally(() =>
-                  setBusy(false),
-                )
-                if (!r.ok) return setError(r.message || '删除失败')
-                close()
-                if (onDeleted) onDeleted(it.md5)
-                else onChanged()
-              }}
+              className="sticker-close"
+              aria-label="关闭表情详情"
+              onClick={close}
             >
-              删除表情
+              ×
             </button>
+          </div>
+          <div className="sticker-editor">
+            <img src={API + scoped('/sticker/image?md5=' + it.md5)} alt={it.name || '表情'} />
+            {captioning ? (
+              <p className="ab-small">补全后会自动显示名称、描述和标签。关闭窗口不会中断补全。</p>
+            ) : (
+              <>
+                {error && (
+                  <p role="alert" className="sticker-warning">
+                    {error}
+                  </p>
+                )}
+                {Object.entries(fields).map(([key, label]) => (
+                  <label key={key}>
+                    {label}
+                    <input
+                      className="ab-input"
+                      value={values[key]}
+                      disabled={busy}
+                      maxLength={
+                        { name: 12, description: 80, subject: 24, category: 12 }[key] || 60
+                      }
+                      onChange={(e) => setDraft({ ...values, [key]: e.target.value })}
+                    />
+                  </label>
+                ))}
+                <label>
+                  按已保存的标注纠正
+                  <textarea
+                    className="ab-input"
+                    rows={2}
+                    maxLength={300}
+                    placeholder="例如，抱着礼盒的是米雪儿"
+                    value={hint}
+                    disabled={busy}
+                    onChange={(e) => setHint(e.target.value)}
+                  />
+                </label>
+                <Btn small kind="primary" disabled={busy} onClick={() => save(false)}>
+                  保存
+                </Btn>
+                <Btn small disabled={!hint.trim() || busy} onClick={() => save(true)}>
+                  {busy ? '处理中…' : 'AI 纠正这张'}
+                </Btn>
+                <button
+                  type="button"
+                  className="ab-btn sm danger"
+                  disabled={busy}
+                  onClick={async () => {
+                    if (!(await confirmAction('删掉这张表情？（平台收藏里也会删）'))) return
+                    setBusy(true)
+                    const r = await post(scoped('/sticker/delete'), { md5: it.md5 }).finally(() =>
+                      setBusy(false),
+                    )
+                    if (!r.ok) return setError(r.message || '删除失败')
+                    close()
+                    if (onDeleted) onDeleted(it.md5)
+                    else onChanged()
+                  }}
+                >
+                  删除表情
+                </button>
+              </>
+            )}
           </div>
         </dialog>
       )}

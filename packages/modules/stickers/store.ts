@@ -644,12 +644,22 @@ export function createStickerStore({
   let captionJob = null
   let disposed = false
 
-  function captionStatus() {
+  function captionStatus(since = -1) {
     const t = captionModelOf(getConfig())
     const model = t ? t.provider + '/' + t.model : ''
     if (!captionJob)
-      return { running: false, total: 0, done: 0, ok: 0, failed: 0, skipped: 0, message: '', model }
+      return {
+        running: false, total: 0, done: 0, ok: 0, failed: 0, skipped: 0, message: '', model,
+        pendingMd5s: [], changed: [],
+      }
+    // 每次轮询只回传本次进度内的标注，避免整个表情库重新分页。
+    const { md5s, done, running } = captionJob
+    const completed = new Set(
+      Number.isSafeInteger(since) && since >= 0 && since < done ? md5s.slice(since, done) : [],
+    )
     return {
+      pendingMd5s: running ? md5s.slice(done) : [],
+      changed: completed.size ? loadLibrary().items.filter(item => completed.has(item.md5)) : [],
       running: captionJob.running,
       total: captionJob.total,
       done: captionJob.done,
@@ -728,6 +738,7 @@ export function createStickerStore({
       }
     const job = {
       running: true,
+      md5s: queue.map(item => item.md5),
       total: queue.length,
       done: 0,
       ok: 0,
