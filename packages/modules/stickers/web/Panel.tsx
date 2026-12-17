@@ -63,24 +63,14 @@ function Stickers({ st, draft, setDraft, toast }) {
         desc="模型按角色和画面选择图库中的原图，也可以单独发一张表情。"
       >
         <Row
-          label={draft.stickers.limitTagged ? '回复配表情的概率' : '自动配表情的概率'}
-          hint={
-            draft.stickers.limitTagged
-              ? draft.stickers.keywordExemption
-                ? '有正文且未命中关键词时按此概率；纯表情或命中关键词时保留。'
-                : '每段回复按此概率决定是否配表情；0% 不配，100% 不限。'
-              : '用于传统回复的自动配图。模型聊天根据画面选择具体素材，单独选择的表情会直接发送。'
-          }
+          label="自动配表情的概率"
+          hint="模型最终只回复文字时，按此概率从当前机器人的图库补一张表情。多条文字只抽一次。中途进度、代码块、已有媒体或没有可用素材时不补。"
         >
           {f.percent('stickers.autoChance')}
         </Row>
         <Row
           label="回复里的表情也受概率限制"
-          hint={
-            draft.stickers.keywordExemption && draft.stickers.limitTagged
-              ? '纯表情直接保留；带文字的回复按下方关键词判断，可能误放或漏判。'
-              : '会删掉没抽中的表情，但不改正文，可能“说要发图却没发”。更在意聊天连贯时请关闭；表情制作不受影响。'
-          }
+          hint="关闭时保留模型自己选的表情。开启后按上方概率决定是否保留，未抽中时仍发送正文，不再补图。单独调用工具发表情不受影响。"
         >
           {f.sw('stickers.limitTagged', { title: '回复里的表情也受概率限制' })}
         </Row>

@@ -266,9 +266,10 @@ export function createDeliver(deps: DeliverDeps) {
 
     let stickerAllowed,
       stickersFiltered = false
+    // Model replies use the slider directly. Keep the legacy mood multiplier for unframed replies.
     const allowReplySticker = () =>
-      (stickerAllowed ??=
-        random() < cfg.stickers.autoChance * (cfg.stickers.limitTagged ? 1 : mood().sticker))
+      (stickerAllowed ??= random() < cfg.stickers.autoChance *
+        (opts.modelReply || cfg.stickers.limitTagged ? 1 : mood().sticker))
     const limitReplyStickers = (list) => {
       if (
         !cfg.stickers.limitTagged ||
@@ -405,6 +406,23 @@ export function createDeliver(deps: DeliverDeps) {
         chatId,
         stickersFiltered ? '本轮表情被概率过滤，没有消息可发' : '回复清理后为空，没有消息可发',
       )
+
+    // Decide once for the final text, after extensions have had a chance to supply a sticker.
+    if (
+      opts.modelReply && !interim && !hasCodeBlock &&
+      cfg.stickers.enabled && cfg.stickers.autoChance > 0 &&
+      !stickersFiltered && !r.items.some(i => i.kind === 'sticker') &&
+      items.every(i => i.kind === 'text') &&
+      deps.botOf?.()?.supports?.('image', roomOf(chatId)?.kind) !== false &&
+      allowReplySticker()
+    ) {
+      try {
+        const pick = stickers?.pickForReply?.(items.map(i => i.value).join(' '))
+        if (pick) items.push({ kind: 'sticker', value: pick })
+      } catch (error) {
+        log.warn('自动选择表情失败，继续发送正文', error.message)
+      }
+    }
 
     const refs = inGroup ? groupRefs.get(chatId) || {} : {}
     const turnRefs = new Map<string, { mid: string; uid?: string }>(

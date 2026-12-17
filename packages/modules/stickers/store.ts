@@ -873,6 +873,11 @@ export function createStickerStore({
       const matches = names.length ? names : items.filter((item) => matchSticker([item], q))
       return matches.length === 1 ? matches[0] : null
     },
-    pickForReply: (t) => pickForReply(loadLibrary().items, t),
+    pickForReply: (t) => {
+      const pick = pickForReply(loadLibrary().items, t)
+      if (!pick || (pick.md5 && pick.file && existsSync(stickerPath(pick)))) return pick
+      // Only scan files when the chosen entry is stale.
+      return pickForReply(available(), t)
+    },
   }
 }

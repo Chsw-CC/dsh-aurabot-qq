@@ -1,7 +1,7 @@
 import { mockStickerSource } from '../helpers/sticker-source.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, unlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -48,6 +48,18 @@ function makeStore() {
   })
   return { store, calls }
 }
+
+test('#784 自动补图跳过已丢失的图片文件和标注为不随机的表情', async () => {
+  const { store } = makeStore()
+  const lost = await store.addFromBuffer(fakePng(1), { name: '开心', tags: ['开心'] })
+  const other = await store.addFromBuffer(fakePng(2), { name: '招手', tags: ['招手'] })
+  await store.addFromBuffer(fakePng(3), { name: '保留', tags: ['不随机'] })
+  assert.equal(store.pickForReply('开心').md5, lost.item.md5)
+  unlinkSync(store.stickerPath(lost.item))
+  assert.equal(store.pickForReply('开心').md5, other.item.md5)
+  unlinkSync(store.stickerPath(other.item))
+  assert.equal(store.pickForReply('开心'), null)
+})
 
 test('第一次收：正常入库，不带 existed', async () => {
   const { store } = makeStore()

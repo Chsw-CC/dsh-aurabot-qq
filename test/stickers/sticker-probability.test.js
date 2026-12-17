@@ -45,8 +45,9 @@ function setup(t, patch = {}, options = {}) {
     },
     stickers: {
       match: () => item,
-      pickForReply: () => {
+      pickForReply: (text) => {
         picks++
+        if (options.pick) return options.pick(text)
         return item
       },
       markUsed() {},
@@ -76,6 +77,79 @@ const words = (s) =>
     .filter((x) => x.type === 'text')
     .map((x) => x.data.text)
     .join('')
+
+const model = { modelReply: true, simulate: true }
+const group = 'group:2#qq/adapter-onebot'
+const dm = 'private:1#qq/adapter-onebot'
+
+for (const chat of [group, dm])
+  for (const limitTagged of [false, true])
+    test(`#784 模型纯文字按设置自动配图一次，${chat} limitTagged=${limitTagged}`, async t => {
+      const s = setup(t, { stickers: { enabled: true, limitTagged, autoChance: 1 } },
+        { roll: 0.999, mood: 0, pick: text => text === '今天真开心' ? item : null })
+      await s.hub.deliver(chat, '<message>今天真开心</message>', model)
+      assert.equal(words(s), '今天真开心')
+      assert.equal(images(s).length, 1)
+      assert.equal(s.draws(), 1)
+      assert.equal(s.picks(), 1)
+    })
+
+test('#784 多个消息块共用一次概率，23% 边界与心情无关', async t => {
+  const s = setup(t, { stickers: { autoChance: 0.23 } }, { roll: 0.23, mood: 2 })
+  const body = '<message>好呀</message><message>今天真开心</message>'
+  await s.hub.deliver(dm, body, model)
+  assert.equal(s.draws(), 1)
+  assert.equal(images(s).length, 0)
+  s.cfg.stickers.autoChance = 0.24
+  await s.hub.deliver(dm, body, model)
+  assert.equal(s.draws(), 2)
+  assert.equal(images(s).length, 1)
+})
+
+test('#784 模型指定表情时不重复选，概率拦下后不补发', async t => {
+  const s = setup(t, { stickers: { autoChance: 1, limitTagged: false } })
+  const body = '<message>今天真开心<sticker id="1234567890abcdef"/></message>'
+  await s.hub.deliver(dm, body, model)
+  assert.equal(images(s).length, 1)
+  assert.equal(s.draws(), 0)
+  s.cfg.stickers.limitTagged = true
+  s.cfg.stickers.autoChance = 0.25
+  await s.hub.deliver(dm, body, model)
+  assert.equal(images(s).length, 1)
+  assert.equal(s.draws(), 1)
+  assert.equal(s.picks(), 0)
+})
+
+test('#784 中间段、扩展已配图、关闭开关或概率为零时不自动选图', async t => {
+  const s = setup(t, { stickers: { autoChance: 1 } }, {
+    hooks: { items: (items, { text }) => text.includes('扩展') ? [...items, { kind: 'sticker', value: item }] : items },
+  })
+  await s.hub.deliver(group, '<message>正在查</message>', { ...model, interim: true })
+  await s.hub.deliver(group, '<message>扩展</message>', model)
+  s.cfg.stickers.enabled = false
+  await s.hub.deliver(dm, '<message>你好</message>', model)
+  s.cfg.stickers.enabled = true
+  s.cfg.stickers.autoChance = 0
+  await s.hub.deliver(group, '<message>今天真开心</message>', model)
+  assert.equal(images(s).length, 1)
+  assert.equal(s.picks(), 0)
+})
+
+test('#784 模型附带普通图片或代码块时不补图', async t => {
+  const s = setup(t, { stickers: { autoChance: 1 } })
+  await s.hub.deliver(dm, '<message>试试这个\n~~~js\nlet a = 1\n~~~</message>', model)
+  await s.hub.deliver(dm, '<message>看图<img src="data:image/png;base64,iVBORw0KGgo="/></message>', model)
+  assert.equal(s.picks(), 0)
+  assert.ok(words(s).includes('试试这个'))
+})
+
+test('#784 图库没有可用素材时保留正文', async t => {
+  const s = setup(t, { stickers: { autoChance: 1 } }, { pick: () => null })
+  await s.hub.deliver(group, '<message>早呀</message>', model)
+  assert.equal(s.picks(), 1)
+  assert.equal(words(s), '早呀')
+  assert.equal(images(s).length, 0)
+})
 
 test('升级默认不拦标签；面板保存新开关不改其他配置', () => {
   const before = normalize({ stickers: { autoChance: 0 }, persona: 'test' })
