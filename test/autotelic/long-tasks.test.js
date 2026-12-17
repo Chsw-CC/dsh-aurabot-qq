@@ -22,8 +22,9 @@ test('规则跟着开关走，只进主人私聊', () => {
 test('预设里不挂团队工具：DSH 的开关已经全局挂了，重复注册会让会话建不起来', () => {
   const yml = readFileSync(new URL('../../cordis.patch.yml', import.meta.url), 'utf8')
   assert.doesNotMatch(yml, /^\s*(- id:|name:).*agent-team/m)
-  assert.match(rulesText('private', normalize({})), /spawn_teammate/)
-  assert.doesNotMatch(rulesText('social', normalize({})), /spawn_teammate/)
+  assert.match(rulesText('private', normalize({})), /subagent.*subagent_fork/)
+  assert.doesNotMatch(rulesText('private', normalize({})), /spawn_teammate/)
+  assert.doesNotMatch(rulesText('social', normalize({})), /subagent|spawn_teammate/)
 })
 
 test('spawn_teammate 只有主人私聊能用', async () => {
@@ -39,8 +40,10 @@ test('spawn_teammate 只有主人私聊能用', async () => {
   })
   const run = (id, name = 'spawn_teammate') =>
     guard.preExecute({ name, agent: { session: { id } } }, async () => ({ kind: 'allow' }))
-  assert.equal((await run('own')).kind, 'allow')
-  for (const id of ['group', 'other', 'sys']) assert.equal((await run(id)).kind, 'deny', id)
+  for (const tool of ['subagent', 'subagent_fork', 'spawn_teammate', 'spawn_agent']) {
+    assert.equal((await run('own', tool)).kind, 'allow')
+    for (const id of ['group', 'other', 'sys']) assert.equal((await run(id, tool)).kind, 'deny', tool)
+  }
   assert.equal((await run('dsh-normal')).kind, 'allow', 'DSH 自己的会话不管')
   assert.equal((await run('group', 'send_message')).kind, 'allow')
 })

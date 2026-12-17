@@ -2,7 +2,8 @@ import {
   archiveHarnessSession,
   mappedIds,
   rememberSessions,
-  sameLogin,
+  sameProfile,
+  instanceProfile,
   type SessionAccount,
 } from './ownership.ts'
 import { roomKey } from '../../../../src/core/bot/room.ts'
@@ -123,7 +124,7 @@ export function createSessionReset({
     for (const [chatId, entry] of Object.entries(before.chats))
       rememberSessions(before, chatId, entry)
     for (const binding of Object.values(before.bindings || {})) {
-      if (!sameLogin(binding, account)) continue
+      if (!sameProfile(binding, account)) continue
       if (binding.selfId) logins.add(binding.selfId)
       const chat = binding.chatId
       if (
@@ -137,7 +138,7 @@ export function createSessionReset({
       }
       targets.set(sessionKey(binding.sessionId), binding.sessionId)
     }
-    if (!account.selfId && logins.size > 1) {
+    if (!account.selfId && logins.size > 1 && !instanceProfile(account.botId)) {
       return { ok: false, message: '此实例使用过多个机器人账号，请在机器人登录后重试' }
     }
     if (!targets.size) return { ok: true, message: '该机器人还没有绑定的 Harness 会话' }

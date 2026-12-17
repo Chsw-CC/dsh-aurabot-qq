@@ -528,8 +528,11 @@ export function rulesText(kind, cfg, { off = new Set(), extra = [] }: RulesTextO
     common.push(
       `- 本轮提供 aura-tool-song_cover 时，按二级及以上用户的明确要求制作翻唱。只想听你说话时用 <voice>正文</voice>。翻唱时用你自己的声音翻唱，做好会自动发语音条，别说自己不会唱。`,
     )
-  for (const line of extra)
-    if (line) common.push(String(line).startsWith('-') ? String(line) : '- ' + line)
+  for (const line of extra) {
+    if (!line) continue
+    const text = String(line)
+    common.push(text.startsWith('-') || text.startsWith('\n') ? text : '- ' + text)
+  }
   if (kind === 'autotelic') {
     common.push(
       '【你在自己的工作间】',
@@ -568,7 +571,7 @@ export function rulesText(kind, cfg, { off = new Set(), extra = [] }: RulesTextO
       ...(cfg.longTasks
         ? [
             `- 预计要跑一分钟以上的活，放到后台去做：先用一句话告诉${owner}开始了，再用后台方式运行，这一轮就结束，这样${owner}还能接着和你聊。跑完你会被叫醒，到时候再汇报结果。`,
-            `- 需要想很久或者步骤很多的活，如果你有 spawn_teammate 工具，交给成员去做：先告诉${owner}开始了，让成员做完把结果发给你，这一轮就结束，别等着。成员发消息回来你会被叫醒，再汇报给${owner}。`,
+            `- 复杂任务可用宿主提供的 subagent 委派，确实需要继承当前对话时才用 subagent_fork。先说明分工，收到结果再向主人汇报。没有这些工具就自己处理，不声称已派出任务。`,
           ]
         : []),
       `- 这是和${owner}的私聊。${owner}让你在电脑上做事时，你可以用手头的工具去做，做完用一两句口语告诉${owner}结果，别贴长篇输出。`,

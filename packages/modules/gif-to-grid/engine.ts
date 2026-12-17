@@ -149,14 +149,14 @@ export class Semaphore {
   }
 }
 
-async function invokeFfmpeg(
+export async function invokeFfmpeg(
   args: string[],
   options: GifGridOptions,
 ): Promise<{ stdout: Buffer; stderr: Buffer }> {
   const timeoutMs = Math.max(5_000, Math.min(60_000, options.timeoutMs ?? 25_000))
   if (options.runFfmpeg) return options.runFfmpeg(args, { timeoutMs })
   const bin = findFfmpeg(options.ffmpegPath || '')
-  if (!bin) throw Error('未找到 FFmpeg，无法解析 GIF 动图帧')
+  if (!bin) throw Error('未找到 FFmpeg，无法解析媒体帧')
   const res = await execFileAsync(bin, args, {
     encoding: 'buffer',
     timeout: timeoutMs,

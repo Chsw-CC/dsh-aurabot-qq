@@ -83,7 +83,7 @@ export function createIncomingMessages({
     const botSender = !admin && Boolean(policy.isBot?.(session.bot, session.userId) ?? session.author?.isBot)
     const senderRole = admin ? 'owner' : botSender ? 'bot' : senderAuthority >= 4 ? 'admin' : 'member'
     const msg = parseInbound(session, faces.nameOf)
-    if (msg.userId === activity.selfId) return
+    if (msg.userId === activity.selfId || store.excluded?.(msg.chatId, session.deletedId || msg.messageId)) return
     const limits = mediaLimits(cfg.media)
     const incoming = msg.media
     const accepted = new Set(incoming.slice(0, limits.maxImages))
@@ -112,8 +112,8 @@ export function createIncomingMessages({
     stats.bump('received')
 
     const allowed = checkAllowed(cfg, msg)
-    if (allowed.allowed && cfg.enabled && msg.kind === 'private') {
-      activity.lastPrivateAt.set(msg.userId, now)
+    if (allowed.allowed && cfg.enabled) {
+      if (msg.kind === 'private') activity.lastPrivateAt.set(msg.userId, now)
       conversation.noteArrival?.(msg.chatId)
     }
     let groupEntry = null
@@ -156,7 +156,7 @@ export function createIncomingMessages({
       const stillEligible = () =>
         currentMedia() === account && !wasCleared() &&
         canCollectSticker(getConfig(), { ...msg, authority: policy.currentLevel?.(session.bot, msg.userId) ?? senderAuthority })
-      account.stickers.remember(msg.chatId, msg.stickers)
+      account.stickers.remember(msg.chatId, msg.stickers, msg.messageId)
       for (const sticker of msg.stickers) {
         void stickers
           .collect(sticker, msg.chatId, stillEligible)

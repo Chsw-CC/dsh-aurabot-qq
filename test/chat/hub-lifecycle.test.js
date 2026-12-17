@@ -280,53 +280,69 @@ test('工具调 markSlowNotice 后，慢工具兜底不再发她当轮正文', a
   )
 })
 
-test('Satori 正文先分两条发送，再执行图片工具，最后发送结语', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
-  const order = []
-  const s = setup(t, {
-    brain: async ({ callTool }) => {
-      const agent = [...s.fake.agents.values()][0]
-      const content = [
-        { type: 'reasoning', text: '内部思考' },
-        {
-          type: 'text',
-          text: '过程备注<message>就是问你还想不想看图喵</message><message>顺便给你看一张</message>',
+for (const mixed of [false, true])
+  test(
+    mixed
+      ? '工具步混入候选旁白时只发送图片和正式结语'
+      : 'Satori 正文先分两条发送，再执行图片工具，最后发送结语',
+    async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout'] })
+      const order = []
+      const s = setup(t, {
+        brain: async ({ callTool }) => {
+          const agent = [...s.fake.agents.values()][0]
+          const content = [
+            { type: 'reasoning', text: '内部思考' },
+            {
+              type: 'text',
+              text:
+                (mixed ? '过程备注' : '') +
+                '<message>就是问你还想不想看图喵</message><message>顺便给你看一张</message>',
+            },
+            { type: 'tool-call', id: 'photo-1', name: 'send_file' },
+          ]
+          const event = {
+            type: 'assistant/message',
+            data: { turn: 1, step: 1, message: { content } },
+          }
+          s.fake.emit('session/event', agent.session, event)
+          s.fake.emit('session/event', agent.session, event)
+          await callTool('send_file', {})
+          return '<message>看 这张</message>'
         },
-        { type: 'tool-call', id: 'photo-1', name: 'send_file' },
-      ]
-      const event = { type: 'assistant/message', data: { turn: 1, step: 1, message: { content } } }
-      s.fake.emit('session/event', agent.session, event)
-      s.fake.emit('session/event', agent.session, event)
-      await callTool('send_file', {})
-      return '<message>看 这张</message>'
+        buildTools: () => [
+          {
+            name: 'send_file',
+            execute: () => s.hub.sendImage(CHAT, 'base64://' + png(1).toString('base64')),
+          },
+        ],
+        onebot: {
+          connected: true,
+          async call(action, params) {
+            if (action === 'send_private_msg') {
+              const text = params.message
+                .map((segment) => (segment.type === 'image' ? '图片' : segment.data.text || ''))
+                .join('')
+              order.push(text)
+            }
+            return { message_id: order.length }
+          },
+        },
+      })
+      await s.hub.onMessage(event())
+      t.mock.timers.tick(15001)
+      for (let i = 0; i < 10 && order.length < 4; i++) {
+        await settle()
+        t.mock.timers.tick(2000)
+      }
+      assert.deepEqual(
+        order,
+        mixed
+          ? ['图片', '看 这张']
+          : ['就是问你还想不想看图喵', '顺便给你看一张', '图片', '看 这张'],
+      )
     },
-    buildTools: () => [
-      {
-        name: 'send_file',
-        execute: () => s.hub.sendImage(CHAT, 'base64://' + png(1).toString('base64')),
-      },
-    ],
-    onebot: {
-      connected: true,
-      async call(action, params) {
-        if (action === 'send_private_msg') {
-          const text = params.message
-            .map((segment) => (segment.type === 'image' ? '图片' : segment.data.text || ''))
-            .join('')
-          order.push(text)
-        }
-        return { message_id: order.length }
-      },
-    },
-  })
-  await s.hub.onMessage(event())
-  t.mock.timers.tick(15001)
-  for (let i = 0; i < 10 && order.length < 4; i++) {
-    await settle()
-    t.mock.timers.tick(2000)
-  }
-  assert.deepEqual(order, ['就是问你还想不想看图喵', '顺便给你看一张', '图片', '看 这张'])
-})
+  )
 
 function config(patch = {}) {
   return normalize({

@@ -59,7 +59,7 @@ export function createSessionBindings({
     /^aura-tool-(workspace_attachment|workspace_output|workspace_environment|read_forward)$/,
     /^aura-tool-persona_supplement$/,
     /^aura-tool-load_tools$/,
-    /^aura-tool-gif_to_grid$/,
+    /^aura-tool-(gif_to_grid|video_frame|read_bilibili_video|autotelic_revisit)$/,
     /^unlag_refresh$/,
     /^mcp_probe$/,
     /^list_mcp_resource/,

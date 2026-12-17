@@ -1,6 +1,11 @@
 import { SourceUpgrade } from '../../core/ui/FrameworkUpdate.tsx'
 import { VersionDialog } from '../../core/ui/VersionDialog.tsx'
-import { availableFeatures, features, normalizePermissions, rankNames } from '../../../src/core/config/permissions.ts'
+import {
+  availableFeatures,
+  features,
+  normalizePermissions,
+  rankNames,
+} from '../../../src/core/config/permissions.ts'
 import { GITHUB_MIRRORS, proxyOptions } from '../../../src/core/config/github-mirrors.ts'
 import React from '../../core/ui/react.ts'
 import { Schema, schemaToField } from '../../../src/core/config/shape/schema.ts'
@@ -168,6 +173,20 @@ function HistoryRollback({ toast }) {
 }
 
 function ResetData({ toast, disabled }) {
+  const [legacy, setLegacy] = useState(false)
+  useEffect(() => {
+    get('/panel/v1/detected')
+      .then((r) => setLegacy(!!r?.detected))
+      .catch(() => {})
+  }, [])
+  const openLegacy = async () => {
+    try {
+      const result = await post('/panel/v1/open-folder', {})
+      if (!result?.ok) toast(result?.message || '打开数据文件夹失败', 'err')
+    } catch {
+      toast('打开数据文件夹失败', 'err')
+    }
+  }
   const [pending, setPending] = useState(false)
   const [restarting, setRestarting] = useState(false)
   const [confirming, setConfirming] = useState(false)
@@ -260,6 +279,16 @@ function ResetData({ toast, disabled }) {
         <Btn kind="danger" disabled={disabled} onClick={() => setConfirming(true)}>
           重置全部数据
         </Btn>
+      )}
+      {legacy && (
+        <Row
+          label="检测到 V1 数据"
+          hint="当前 V2 数据保存在 v2 文件夹。重置只影响 V2。若无需回退，可先备份，再手动删除确认属于 V1 的文件。请保留 v2 文件夹、独立备份和其他不确定的文件。"
+        >
+          <Btn disabled={disabled || busy} onClick={openLegacy}>
+            打开数据文件夹
+          </Btn>
+        </Row>
       )}
     </Card>
   )
@@ -613,7 +642,7 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
       <Card title="任务执行">
         <Row
           label="长任务模式"
-          hint="只在「完整」权限下生效。打开后ta能把命令放到后台跑、跑完自动回来告诉你，也能设定时任务；工具多一点，回话会稍慢。切换后同样换新会话。"
+          hint="主人私聊选择「完整」权限后，可运行后台命令和定时任务。宿主提供 subagent 时还可委派子任务。与自主计划独立，切换后请新建会话。"
         >
           <Choices
             value={draft.longTasks ? 'on' : 'off'}

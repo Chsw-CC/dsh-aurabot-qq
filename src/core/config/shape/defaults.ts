@@ -87,6 +87,7 @@ export const DEFAULTS = {
     DELEGATED_COMMANDS.map((name) => [name, [] as string[]]),
   ) as Record<string, string[]>,
   commands: {} as Record<string, CommandOverrideConfig>,
+  adapterRanges: {} as Record<string, import('../../bot/adapter-range.ts').AdapterRange>,
   pluginFilters: {} as Record<string, PluginFilterConfig>,
   longTasks: true,
 
@@ -357,7 +358,7 @@ export const DEFAULTS = {
     seedHistoryCount: 20,
     everyStep: 'auto' as const,
     dupSimilarity: 0.45,
-    rescueFromThinking: false,
+    retryEmptyReply: true,
     turnTimeoutMinutes: 30,
     maxInputWaitSec: 50,
     thinkingGuard: { enabled: true },

@@ -316,10 +316,7 @@ function startAuraBot(ctx) {
   }
   secrets()
   seedPersonas(true)
-  initUsage(
-    () => mods?.services.get('database') ?? null,
-    (platform, id) => botRegistry.get(id, platform)?.selfId || '',
-  )
+  initUsage(() => mods?.services.get('database') ?? null)
 
   const variable = (n, fn) =>
     onRunning(
@@ -814,7 +811,7 @@ function startAuraBot(ctx) {
               : groupOwnerTools(cfg, { kind: 'group', groupId: room.id }) !== 'off')
           if (
             (!host &&
-              /^(bash|pwsh|read|write|edit|glob|grep|read_file|write_file|edit_file|apply_patch|spawn_teammate|spawn_agent|list_directory|list_files|search_files)$/.test(
+              /^(bash|pwsh|read|write|edit|glob|grep|read_file|write_file|edit_file|apply_patch|subagent|subagent_fork|spawn_teammate|spawn_agent|list_directory|list_files|search_files)$/.test(
                 exec.name,
               )) ||
             (exec.name === 'web_search' &&
@@ -1321,6 +1318,7 @@ function startAuraBot(ctx) {
     })
   }
   versionBusy = registerV1Migration({
+    openFolder,
     currentVersion: VERSION,
     checkUpdate,
     dataBusy,
