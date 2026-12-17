@@ -74,7 +74,7 @@ export function createSubagent({
     if (!fromOwner && !fromBackground) {
       throw Object.assign(
         new Error(
-          '子智能体委派要主人开口：source 必须是主人私聊，或打开「后台子智能体」开关（没人应答时一律拒绝）',
+          '插件委派需要主人最近 5 分钟内在私聊中说过话，或开启「允许插件无人值守委派」',
         ),
         { code: 'OWNER_REQUIRED' },
       )

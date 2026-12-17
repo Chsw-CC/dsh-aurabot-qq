@@ -165,8 +165,8 @@ export function normalize(raw: RawConfig | null | undefined): AurabotConfig {
   c.permissions = migratePermissions(c.permissions, raw?.permissionVersion)
   c.permissionVersion = DEFAULTS.permissionVersion
   c.delegatedFiles = fileGrants(c.delegatedFiles)
-  c.longTasks = bool(c.longTasks, true)
-  c.forceDelegation = bool(c.forceDelegation, false)
+  delete (c as RawConfig).longTasks
+  delete (c as RawConfig).forceDelegation
   c.delegateAdminHost = bool(c.delegateAdminHost, false)
   c.delegatedTaskMinutes = Math.max(1, Math.min(1440, Math.round(Number(c.delegatedTaskMinutes) || 180)))
   c.subagentBackground = bool(c.subagentBackground, false)

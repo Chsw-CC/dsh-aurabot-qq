@@ -79,7 +79,7 @@ for (const stop of ['dispose', 'turn/end'])
     const sent = []
     const s = setup(t, {
       brain: async ({ callTool }) => {
-        await callTool('slow-probe', {})
+        await callTool('aura-tool-slow-probe', {})
         return ''
       },
       hooks: {
@@ -90,7 +90,7 @@ for (const stop of ['dispose', 'turn/end'])
       },
       buildTools: () => [
         {
-          name: 'slow-probe',
+          name: 'aura-tool-slow-probe',
           slow: '进度探针',
           execute: async () => {
             started = true
@@ -150,12 +150,12 @@ for (const [
             message: {
               content: [
                 { type: 'text', text: `<message>${notice}</message>` },
-                { type: 'tool-call', id: 'slow-auto-1', name: 'slow-auto', arguments: '{}' },
+                { type: 'tool-call', id: 'slow-auto-1', name: 'aura-tool-slow-auto', arguments: '{}' },
               ],
             },
           },
         })
-        await callTool('slow-auto', {})
+        await callTool('aura-tool-slow-auto', {})
         return ''
       },
       hooks: {
@@ -169,7 +169,7 @@ for (const [
         elementFor: () => ({ type: 'text', attrs: { content: '[表情] 开心' } }),
         markUsed() {},
       },
-      buildTools: () => [{ name: 'slow-auto', slow: true, execute: () => work.promise }],
+      buildTools: () => [{ name: 'aura-tool-slow-auto', slow: true, execute: () => work.promise }],
     })
     fake = s.fake
     await s.hub.onMessage(event())
@@ -203,7 +203,7 @@ test('慢工具提示等待发送挂钩时轮次结束，不再投递到 QQ', as
   const s = setup(t, {
     cfg: config({}),
     brain: async ({ callTool }) => {
-      await callTool('slow-probe', {})
+      await callTool('aura-tool-slow-probe', {})
       return ''
     },
     hooks: {
@@ -215,7 +215,7 @@ test('慢工具提示等待发送挂钩时轮次结束，不再投递到 QQ', as
         return segments
       },
     },
-    buildTools: () => [{ name: 'slow-probe', slow: '进度探针', execute: () => work.promise }],
+    buildTools: () => [{ name: 'aura-tool-slow-probe', slow: '进度探针', execute: () => work.promise }],
   })
   await s.hub.onMessage(event())
   t.mock.timers.tick(15001)
@@ -253,17 +253,17 @@ test('工具调 markSlowNotice 后，慢工具兜底不再发她当轮正文', a
           message: {
             content: [
               { type: 'text', text: '哟 憋半天是想要这款 行 给你画 别太兴奋' },
-              { type: 'tool-call', id: 'slow-mark-1', name: 'slow-mark', arguments: '{}' },
+              { type: 'tool-call', id: 'slow-mark-1', name: 'aura-tool-slow-mark', arguments: '{}' },
             ],
           },
         },
       })
       const [sid] = Object.values(s.hub.sessions()).map((x) => x.sessionId)
       s.hub.markSlowNotice(sid)
-      await callTool('slow-mark', {})
+      await callTool('aura-tool-slow-mark', {})
       return ''
     },
-    buildTools: () => [{ name: 'slow-mark', slow: true, execute: () => work.promise }],
+    buildTools: () => [{ name: 'aura-tool-slow-mark', slow: true, execute: () => work.promise }],
   })
   fake = s.fake
   await s.hub.onMessage(event())
@@ -299,7 +299,7 @@ for (const mixed of [false, true])
                 (mixed ? '过程备注' : '') +
                 '<message>就是问你还想不想看图喵</message><message>顺便给你看一张</message>',
             },
-            { type: 'tool-call', id: 'photo-1', name: 'send_file' },
+            { type: 'tool-call', id: 'photo-1', name: 'aura-tool-send_file' },
           ]
           const event = {
             type: 'assistant/message',
@@ -307,12 +307,12 @@ for (const mixed of [false, true])
           }
           s.fake.emit('session/event', agent.session, event)
           s.fake.emit('session/event', agent.session, event)
-          await callTool('send_file', {})
+          await callTool('aura-tool-send_file', {})
           return '<message>看 这张</message>'
         },
         buildTools: () => [
           {
-            name: 'send_file',
+            name: 'aura-tool-send_file',
             execute: () => s.hub.sendImage(CHAT, 'base64://' + png(1).toString('base64')),
           },
         ],
@@ -573,7 +573,7 @@ test(
 )
 
 test('会话恢复等待中卸载，恢复结果不能重新挂载工具或启动轮次', { timeout: 5000 }, async (t) => {
-  const { hub, fake } = setup(t, { buildTools: () => [{ name: 'test-tool' }] })
+  const { hub, fake } = setup(t, { buildTools: () => [{ name: 'aura-tool-test-tool' }] })
   await hub.pushToSession(ownerChat, [{ type: 'text', text: '先建会话' }], OWNER)
   const agent = [...fake.agents.values()][0]
   const entered = deferred()

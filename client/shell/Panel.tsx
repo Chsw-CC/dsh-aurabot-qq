@@ -1744,8 +1744,6 @@ function AurabotPage() {
       'notice',
       'approvalTimeoutSec',
       'approvalViaChat',
-      'longTasks',
-      'forceDelegation',
       'delegateAdminHost',
       'delegatedTaskMinutes',
       'subagentBackground',

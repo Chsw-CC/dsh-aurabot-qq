@@ -3,8 +3,6 @@ import { groupOwnerTools, isOwner } from '../../../../src/chat/policy/rules/acce
 import { roomOf } from '../../../../src/core/bot/room.ts'
 import { sessionKey } from '../context/context.ts'
 
-export const forced = (cfg) => cfg.longTasks === true && cfg.forceDelegation === true
-
 // Both the advertised list and the dispatch hook use this predicate. Deferred tools
 // and calls remembered from an older turn must obey the same policy.
 export function mainTool(name: string) {
@@ -14,7 +12,7 @@ export function mainTool(name: string) {
 
 export function access(cfg, chatId: string, user: string, rank: number) {
   const room = roomOf(chatId)
-  if (!room || !forced(cfg) || !cfg.enabled || !permits(cfg, rank, 'chat') ||
+  if (!room || !cfg.enabled || !permits(cfg, rank, 'chat') ||
       !permits(cfg, rank, 'tools') || (room.kind === 'private' && cfg.ownerLevel === 'chat' &&
         isOwner(cfg, user, { chatId }))) return
   const mode = groupOwnerTools(cfg, { kind: 'group', groupId: room.id })

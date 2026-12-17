@@ -79,7 +79,7 @@ test('levelFor：开了本机工具的群给 group-full，其余群仍旧 social
 test('presetFor：group-full 走专用 preset，不能落到 private', () => {
   assert.equal(presetFor('group-full', normalize({})), 'aurabot-group-owner')
   assert.equal(presetFor('social', normalize({})), 'aurabot-social')
-  assert.equal(presetFor('full', normalize({ longTasks: false })), 'aurabot-private')
+  assert.equal(presetFor('full', normalize({ longTasks: false })), 'aurabot-private-long')
   assert.equal(presetFor('full', normalize({ longTasks: true })), 'aurabot-private-long')
 })
 
@@ -101,11 +101,11 @@ test('配置归一化：默认仅管理员，非法值回落 off，群号列表�
   )
 })
 
-test('人格：group-owner 承认手里有工具，social 仍然明说没有', () => {
+test('人格：group-owner 按授权派活，social 仍然明说没有', () => {
   const base = normalize({ owners: [{ platform: 'qq', userId: '10001' }], ownerName: '主人' })
   const groupOwner = rulesText('group-owner', base)
-  assert.ok(groupOwner.includes('确实有命令和文件工具'), 'group-owner 应当承认有工具')
-  assert.ok(groupOwner.includes('工具会被收走'), 'group-owner 要说明没让动手时工具会消失')
+  assert.match(groupOwner, /只能通过 aura-tool-task 委派/)
+  assert.match(groupOwner, /按发起人的实际授权/)
   assert.ok(groupOwner.includes('别把命令输出'), 'group-owner 要有群可见的收敛提示')
   assert.ok(!groupOwner.includes('你不能跑命令'), 'group-owner 不能再说自己没有工具')
   const social = rulesText('social', base)
@@ -279,8 +279,8 @@ test('工具闸：新会话第一条消息就按说话人判定（首轮不再�
   await first.hub.pushToSession(chat, [{ type: 'text', text: 'pwd' }], OWNER, { queryText: 'pwd' })
   assert.equal(
     first.fake.agents.get([...first.fake.agents.keys()].pop())?.guestLocked,
-    0,
-    '主人说第一句就该有工具',
+    1,
+    '主会话始终限制原生工具',
   )
 
   const second = build()
@@ -292,7 +292,7 @@ test('工具闸：新会话第一条消息就按说话人判定（首轮不再�
   )
   assert.equal(
     second.fake.agents.get([...second.fake.agents.keys()].pop())?.guestLocked,
-    1,
-    '陌生人的第一句必须照旧锁住',
+    2,
+    '陌生人另加群访客限制',
   )
 })

@@ -51,7 +51,7 @@ import { createGroupEvents } from './events/group.ts'
 import { createNoticeHandler } from './events/notices.ts'
 import { createSubagent } from './subagent/index.ts'
 import { createTasks } from './subagent/tasks.ts'
-import { forced } from './subagent/policy.ts'
+import { mainTool } from './subagent/policy.ts'
 import { createOutboundGuard } from './delivery/guard.ts'
 import { createDirectory } from './directory.ts'
 import { createReact } from './media/react.ts'
@@ -421,13 +421,14 @@ export function createHub({
       const context = turnContext(where)
       const tools = buildTools?.(context, turn ? {
         turn, current, refresh: () => refreshChatTools(sid),
+        allowTool: where.chat.kind !== 'system' ? mainTool : undefined,
       } : undefined) || []
-      if (where.chat.kind !== 'system' && forced(getConfig())) {
+      if (where.chat.kind !== 'system') {
         return [...tools, tasks.tool(() => {
           const room = where.chat.chatId
           const token = turnState.get(sid)?.turnToken
           const parent = mounted.get(sid)?.agent
-          if (!parent || !turn || !token || !current() || !forced(getConfig()) ||
+          if (!parent || !turn || !token || !current() ||
               turnGuard.busyTurns.get(room) !== token || !turnGuard.isCurrentSession(room, sid)) return
           if (token.review) {
             const task = tasks.review(token.review)

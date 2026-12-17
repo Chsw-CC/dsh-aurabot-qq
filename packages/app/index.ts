@@ -62,15 +62,14 @@ import {
 } from '../../src/core/config/workspace.ts'
 import { createPersonaMemoryRuntime } from './runtime/persona-memory.ts'
 import { realWorkspace } from '../../src/core/runtime/workspace-move.ts'
-import { checkAllowed, groupOwnerTools } from '../../src/chat/policy/rules/access.ts'
-import { fullHost, permits } from '../../src/core/config/permissions.ts'
+import { checkAllowed } from '../../src/chat/policy/rules/access.ts'
 import { canDelegate, commandKey } from '../../src/chat/policy/rules/delegation.ts'
 import { localMediaServices } from '../../src/local/services.ts'
 import { createLocal } from '../../src/local/index.ts'
 
 import { createSendEvents } from '../../src/core/bot/send-events.ts'
 import { roomOf } from '../../src/core/bot/room.ts'
-import { childGuard, forced, mainTool } from '../modules/chat/subagent/policy.ts'
+import { childGuard, mainTool } from '../modules/chat/subagent/policy.ts'
 import { listHostModels } from '../../src/core/llm/catalog.ts'
 import { credentialFailure, resetModelAvailability } from '../../src/core/llm/availability.ts'
 import { defaultModel, type AskModelOptions } from '../../src/core/llm/index.ts'
@@ -812,30 +811,8 @@ function startAuraBot(ctx) {
               : { kind: 'deny', reason: '任务或权限已变更。' })
         }
         const room = sid && roomOf(hub.chatOfSession?.(sid))
-        if (room) {
-          const cfg = getConfig()
-          if (forced(cfg) && !mainTool(exec.name))
-            return { kind: 'deny', reason: '当前要求强制委派，请使用 aura-tool-task 交给独立子会话。' }
-          const owner = hub.turnSendersAllOwner?.(sid)
-          const rank = hub.turnAuthority?.(sid) || (owner ? 5 : 0)
-          const host =
-            owner &&
-            rank === 5 &&
-            fullHost(cfg) &&
-            (room.kind === 'private'
-              ? cfg.ownerLevel === 'full'
-              : groupOwnerTools(cfg, { kind: 'group', groupId: room.id }) !== 'off')
-          if (
-            (!host &&
-              /^(bash|pwsh|read|write|edit|glob|grep|read_file|write_file|edit_file|apply_patch|subagent|subagent_fork|spawn_teammate|spawn_agent|list_directory|list_files|search_files)$/.test(
-                exec.name,
-              )) ||
-            (exec.name === 'web_search' &&
-              (!permits(cfg, rank, 'web') ||
-                (owner && room.kind === 'private' && cfg.ownerLevel === 'chat')))
-          )
-            return { kind: 'deny', reason: '本轮发言者没有对应的本机或网页操作权限。' }
-        }
+        if (room && !mainTool(exec.name))
+          return { kind: 'deny', reason: '请使用 aura-tool-task 委派给独立子会话。' }
         return dangerGuard.preExecute(exec, next)
       })
     } catch (error) {

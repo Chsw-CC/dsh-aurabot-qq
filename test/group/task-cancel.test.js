@@ -12,7 +12,7 @@ test('群内取消无需再次 @，只唤醒原主会话一次', async t => {
   const root = mkdtempSync(join(tmpdir(), 'aura-group-task-'))
   const prev = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = join(root, 'data')
-  const cfg = normalize({ enabled: true, setupDone: true, forceDelegation: true,
+  const cfg = normalize({ enabled: true, setupDone: true, forceDelegation: false, longTasks: false,
     workspaceDir: join(root, 'workspace'),
     owners: [{ platform: 'qq', userId: '10001' }],
     inboundAccess: { groups: [{ platform: 'qq', id: '777' }] },

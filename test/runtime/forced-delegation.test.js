@@ -23,7 +23,7 @@ function setup(t, options = {}) {
   const prev = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = join(root, 'data')
   t.mock.timers.enable({ apis: ['setTimeout'] })
-  const cfg = normalize({ enabled: true, forceDelegation: true,
+  const cfg = normalize({ enabled: true,
     inboundAccess: { groups: [{ platform: 'qq', id: '123' }] },
     workspaceDir: join(root, 'work'), owners: [{ platform: 'qq', userId: owner }],
     group: { ownerTools: 'owner' }, delegatedTaskMinutes: 1 })
@@ -36,7 +36,7 @@ function setup(t, options = {}) {
     rankOf: () => ctx.rank, current: () => !options.reset,
     sendFile: async (...args) => { files.push(args); return true },
     dsh: { subagents: {
-      getProvider: () => ({ continuable: true }),
+      getProvider: () => ({ continuable: !options.unsupported }),
       startActivation: async spec => {
         if (options.startFailure) throw Error('startup failed')
         const result = Promise.withResolvers()
@@ -86,7 +86,8 @@ test('工具分层，四级必须另开授权，普通用户不能派本机操�
   cfg.permissions.level4 = cfg.permissions.level4.filter(k => k !== 'localWrite')
   assert.equal(access(cfg, room, 'other', 4), 'workspace')
   cfg.forceDelegation = false
-  assert.equal(access(cfg, room, owner, 5), undefined)
+  cfg.longTasks = false
+  assert.equal(access(cfg, room, owner, 5), 'host')
   for (const name of ['bash', 'pwsh', 'run_code', 'subagent', 'aura-tool-edit_local_text', 'aura-tool-browser_click'])
     assert.equal(mainTool(name), false)
   assert.ok(mainTool('aura-tool-task'))
@@ -245,4 +246,64 @@ test('浏览器绑定独立子会话，收回权限后禁止继续操作，重�
   assert.equal(s.calls[0].disposed, 1)
   assert.deepEqual(registered, [])
   assert.deepEqual(s.notices, [])
+})
+
+test('宿主不支持子会话时明确拒绝，不改用前台工具', async t => {
+  const s = setup(t, { unsupported: true })
+  const r = await s.run('start', { goal: '跑脚本' })
+  assert.equal(r.ok, false)
+  assert.match(r.message, /宿主不支持独立子会话/)
+  assert.equal(s.calls.length, 0)
+})
+
+test('仅原发起人可定向补充要求，取消后恢复使用独立子会话核对上次产物', async t => {
+  const s = setup(t)
+  const id = await s.start()
+  const messages = []
+  const child = childGuard(s.calls[0].spec.childId)
+  assert.ok(child.prepare({ steer: m => messages.push(m) }))
+  assert.ok(child.allow('pwsh'))
+  s.ctx.user = '旁人'
+  assert.equal((await s.run('steer', { id, goal: '无关消息' })).ok, false)
+  s.ctx.user = owner
+  assert.ok((await s.run('steer', { id, goal: '保留两位小数' })).ok)
+  assert.equal(messages.length, 1)
+  assert.equal(messages[0].content[0].text, '发起人补充：保留两位小数')
+  assert.ok((await s.run('cancel', { id })).ok)
+  await tick(t)
+  assert.equal((await s.run('steer', { id, goal: '迟到消息' })).ok, false)
+  s.ctx.review = id
+  assert.equal((await s.run('resume', { id })).ok, false)
+  delete s.ctx.review
+  const next = await s.run('resume', { id })
+  assert.ok(next.ok, next.message)
+  await t.waitFor(() => assert.equal(s.calls.length, 2))
+  assert.notEqual(s.calls[1].spec.childId, s.calls[0].spec.childId)
+  assert.notEqual(s.calls[1].spec.cwd, s.calls[0].spec.cwd)
+  const text = s.calls[1].spec.prompt[0].text
+  assert.match(text, /保留两位小数/)
+  assert.match(text, /先核实.*pwsh/s)
+  assert.ok(text.includes(JSON.stringify(s.calls[0].spec.cwd)))
+  assert.doesNotMatch(text, /无关消息|迟到消息/)
+  assert.equal((await s.run('retry', { id })).ok, false)
+})
+
+test('启动失败后允许手动重试，重启不自动重跑，原权限失效禁止恢复', async t => {
+  const options = { startFailure: true }
+  const s = setup(t, options)
+  const id = await s.start()
+  options.startFailure = false
+  const r = await s.run('retry', { id })
+  assert.ok(r.ok, r.message)
+  await t.waitFor(() => assert.equal(s.calls.length, 1))
+  await tick(t)
+  assert.doesNotMatch(s.calls[0].spec.prompt[0].text, /从上次任务继续/)
+  s.restart()
+  await tick(t, 1600)
+  assert.equal(s.calls.length, 1)
+  s.ctx.rank = 1
+  assert.equal((await s.run('resume', { id: r.id })).ok, false)
+  s.ctx.rank = 5
+  assert.ok((await s.run('resume', { id: r.id })).ok)
+  await t.waitFor(() => assert.equal(s.calls.length, 2))
 })
