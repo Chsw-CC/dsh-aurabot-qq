@@ -1,4 +1,5 @@
 import type { PluginContext } from '../../../../../src/types/plugin/ctx.ts'
+import { gatewayAddress } from './endpoint.ts'
 import { oneBotAccountId } from '../../../../../src/core/config/state/onebot.ts'
 import type { AdapterSpec } from '../../../../../src/types/adapter/adapter.ts'
 import { faceService, stickerService } from '../../../../../src/core/message/media/sticker.ts'
@@ -37,7 +38,7 @@ export function createOneBotSchema(opts?: { wsDefault?: string; selfIdHint?: str
       .description(opts?.selfIdHint || '填写后会核对网关当前登录的账号。'),
     wsUrl: Schema.string()
       .default(opts?.wsDefault ?? 'ws://127.0.0.1:3001')
-      .description('OneBot WebSocket 地址（正向）'),
+      .description('正向 WebSocket 地址。Docker 分容器部署可填 ws://onebot:3001，请替换为实际服务名和端口。'),
     wsToken: Schema.string().role('secret').description('WebSocket 访问令牌'),
     httpEnabled: Schema.boolean().default(false).description('使用 HTTP 接口'),
     httpUrl: Schema.string()
@@ -56,7 +57,7 @@ export function createOneBotSchema(opts?: { wsDefault?: string; selfIdHint?: str
     ])
       .default('auto')
       .title('本机图片投递方式')
-      .description('自动沿用已有设置，默认先发送路径。网关无法读取本机目录时可选择直接上传。'),
+      .description('自动模式下，远程网关直接上传图片，本机网关沿用文件设置。跨容器且未共享目录时可选直接上传。'),
   })
 }
 
@@ -91,9 +92,9 @@ export function applyOneBotAdapter(
   > &
     OneBotRuntimeConfig = {
     ...config,
-    wsUrl: config.wsUrl || '',
+    wsUrl: config.wsUrl?.trim() || '',
     wsToken: config.wsToken || '',
-    httpUrl: config.httpEnabled ? config.httpUrl || '' : '',
+    httpUrl: config.httpEnabled ? config.httpUrl?.trim() || '' : '',
     httpToken: config.httpEnabled ? config.httpToken || '' : '',
   }
   let activeConfig = normalizedConfig
@@ -160,7 +161,8 @@ export function applyOneBotAdapter(
           activeConfig.imageTransport === 'upload'
             ? false
             : activeConfig.imageTransport === 'path' ||
-              ctx.root.config.files?.imageByPath !== false,
+              (ctx.root.config.files?.imageByPath !== false &&
+                gatewayAddress(activeConfig.httpUrl || activeConfig.wsUrl)?.local === true),
         recordFile: (source, release) => recordFile(ctx, source, options.mode, release),
         endpoint: () => activeConfig,
         expectedAccount: () => activeConfig.selfId || undefined,

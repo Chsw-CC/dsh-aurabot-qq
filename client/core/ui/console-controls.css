@@ -553,3 +553,5 @@
 .ab-scope-add-wrap{position:relative;flex:none}
 .ab-scope-add-menu{min-width:220px;max-width:min(320px,84vw)}
 .ab-scope-strip-hint{margin:8px 2px 0;font-size:12.5px;color:var(--sub,var(--ab-sub));line-height:1.5}
+
+.ab-root .ab-identity-row b,.ab-root .ab-account-name b,.ab-root .ab-list-main .ab-full-name{overflow:visible;white-space:normal;overflow-wrap:anywhere;text-overflow:clip}

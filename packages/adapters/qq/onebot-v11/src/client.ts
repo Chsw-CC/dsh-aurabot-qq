@@ -254,12 +254,11 @@ export function createOneBotClient({
       return
     }
     setState('connecting')
-    let url = ep.wsUrl
-    if (ep.wsToken)
-      url += (url.includes('?') ? '&' : '?') + 'access_token=' + encodeURIComponent(ep.wsToken)
     let sock
     try {
-      sock = new WebSocket(url)
+      const url = new URL(ep.wsUrl)
+      if (ep.wsToken) url.searchParams.set('access_token', ep.wsToken)
+      sock = new WebSocket(url.href)
     } catch (error) {
       log.warn('WS 连接失败：', error.message)
       schedule()

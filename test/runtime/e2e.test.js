@@ -91,6 +91,9 @@ async function answer({ preset, text, images, callTool, toolNames }) {
     .filter((line) => !line.startsWith('【当前本机时间】') && !line.startsWith('（你现在'))
     .join('\n')
 
+  // 戳一戳没有消息 ID，有历史气泡时也要保留当前平台事件。
+  if (text.includes('【平台事件】{"type":"poke"') && text.includes('[戳了戳你]'))
+    return '<message>干嘛戳我<onebot:poke/></message>'
   const chatLine = text.match(/【(?:私聊|群聊)[\s\S]*$/)
   if (chatLine) text = chatLine[0]
   const freshGroup = text.match(/【群聊 [^\n]*?】刚才新说的[\s\S]*$/)
@@ -151,8 +154,6 @@ async function answer({ preset, text, images, callTool, toolNames }) {
     await sleep(1200)
     return '第一轮好了'
   }
-  if (/<message\b[^>]*>[^\n]*戳了戳你/.test(text))
-    return '<message>干嘛戳我<onebot:poke/></message>'
   if (text.includes('翻聊天记录')) {
     const r = await callTool('aura-tool-chat_history', { count: 5 })
     return r.message.split('\n')[0]
@@ -245,6 +246,7 @@ async function answer({ preset, text, images, callTool, toolNames }) {
   if (text.includes('没人叫你')) return '[沉默]'
   if (images.length) return '这表情好可爱|||哪来的'
   if (text.includes('[语音]')) return '白米饭yyds'
+  if (text.includes('私聊原文测试')) return '已收到原文'
   if (text.includes('在吗'))
     return String(preset).startsWith('aurabot-private') ? '在呢|||刚睡醒 嗯…' : '在呀'
   return '嗯'
@@ -502,6 +504,8 @@ test('不在白名单的私聊：不理', async () => {
   await sleep(16000)
   assert.ok(!api.hub.sessions()[key])
   assert.ok(!fake.turns.slice(start).some((t) => t.userText.includes('白名单外的独立请求。')))
+  assert.ok(fake.logs.some((line) => line.includes('未加入当前机器人的私聊白名单')))
+  assert.ok(!fake.logs.some((line) => line.includes('白名单外的独立请求。')))
   assert.equal(sentTo('private', id).length, 0)
 })
 
@@ -2640,4 +2644,42 @@ test('OneBot 主人在获准群中可放行私聊联系人', async () => {
   )
   mock.push(priv('30000098', text('在吗')))
   await until(() => sentTo('private', '30000098').length > 0)
+})
+
+test('独立识图模型保存后只给聊天传描述，清空后恢复原图', async (t) => {
+  const original = fake.ctx.llm.stream
+  const empty = { provider: '', model: '' }
+  t.after(async () => {
+    fake.ctx.llm.stream = original
+    await fake.call('/save', { chatModels: { vision: empty } })
+  })
+  const requests = []
+  fake.ctx.llm.stream = function (options) {
+    if (options.model === 'm-pdef') requests.push(options)
+    return original.call(this, options)
+  }
+  const vision = { provider: 'fake', model: 'm-pdef' }
+  const image = { type: 'image', data: { sub_type: 0, file: 'base64://' + fakePng(640, 480, 19).toString('base64') } }
+  for (const selected of [vision, empty]) {
+    const saved = (await fake.call('/save', { chatModels: { vision: selected } })).json()
+    assert.ok(saved.ok, saved.message)
+    const n = fake.turns.length
+    const label = selected.model ? '独立识图演示' : '恢复聊天看图'
+    mock.push(priv(OWNER, [image, ...text(label)]))
+    const turn = await until(() => fake.turns.slice(n).find((row) => row.userText.includes(label)))
+    assert.equal(turn.images, selected.model ? 0 : 1)
+    if (selected.model) assert.match(turn.userText, /图片描述.*小鲸鱼/)
+    assert.equal(requests.length, 1)
+    assert.equal(requests[0].model, vision.model)
+    assert.ok(requests[0].messages.at(-1).content.some((p) => p.type === 'image'))
+  }
+})
+
+test('非调试模式下网关只有 raw_message 时仍能处理主人私聊', async () => {
+  const before = sentTo('private', OWNER).length
+  const n = fake.turns.length
+  assert.ok(!api.getConfig().debug)
+  mock.push(priv(OWNER, undefined, { raw_message: '私聊原文测试' }))
+  await until(() => sentTo('private', OWNER).slice(before).some(c => c.params.message[0].data.text === '已收到原文'))
+  assert.equal(fake.turns.slice(n).filter(t => t.userText.includes('私聊原文测试')).length, 1)
 })

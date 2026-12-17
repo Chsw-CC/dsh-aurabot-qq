@@ -224,11 +224,9 @@ export function CommandEditor({
             {'插件声明最低权限 ' + (info.authority ?? 1) + ' 级'}
           </span>
         </div>
-      </Card>
-      <Card
-        title="别名设置"
-        desc="可为指令添加自定义别名，或单独禁用主指令名与任意别名。全部禁用时该指令将无法被触发。"
-        right={
+        <div className="ab-cmd-section">
+          <b>指令名称与别名</b>
+          <span className="ab-muted ab-small">全部禁用后将无法触发</span>
           <ResetValue
             label="别名与禁用设置"
             value={aliasState}
@@ -246,8 +244,7 @@ export function CommandEditor({
           >
             <span />
           </ResetValue>
-        }
-      >
+        </div>
         <div className="ab-cmd-alias-list">
           {allNames.map((entry) => {
             const off = isDisabled(entry.name)
@@ -295,38 +292,34 @@ export function CommandEditor({
             添加别名
           </Btn>
         </div>
-      </Card>
-      <Card
-        title="指令设置"
-        desc="主框架级权限校验优先级高于插件内部逻辑；未在允许等级中的用户触发该指令时会被静默忽略。"
-        className="ab-schema-form"
-      >
-        <Row label="触发间隔（秒）" hint="同一用户在当前会话中的触发冷却时间，0 表示不限制。">
-          <SchemaField
-            field={{ ...COOLDOWN_FIELD, label: '触发间隔（秒）' }}
-            value={cooldownSec}
-            savedValue={savedCooldown}
-            onReset={() => updateOverride({ cooldownSec: 0 })}
-            onChange={(next) =>
-              updateOverride({
-                cooldownSec: Math.max(0, Math.min(86400, Math.round(Number(next) || 0))),
-              })
-            }
-          />
-        </Row>
-        <Row label="允许触发的权限等级" hint="勾选允许使用该指令的用户权限等级（0–5）。">
-          <SchemaField
-            field={{ ...AUTHORITY_FIELD, label: '允许触发的权限等级', default: defaultAuth }}
-            value={authorities}
-            savedValue={savedAuthorities}
-            onReset={() => updateOverride({ authorities: defaultAuth })}
-            onChange={(next) =>
-              updateOverride({
-                authorities: Array.isArray(next) ? next.map(Number) : [],
-              })
-            }
-          />
-        </Row>
+        <div className="ab-schema-form ab-cmd-controls">
+          <Row label="触发间隔（秒）" hint="同一用户在当前会话中的触发冷却时间，0 表示不限制。">
+            <SchemaField
+              field={{ ...COOLDOWN_FIELD, label: '触发间隔（秒）' }}
+              value={cooldownSec}
+              savedValue={savedCooldown}
+              onReset={() => updateOverride({ cooldownSec: 0 })}
+              onChange={(next) =>
+                updateOverride({
+                  cooldownSec: Math.max(0, Math.min(86400, Math.round(Number(next) || 0))),
+                })
+              }
+            />
+          </Row>
+          <Row label="允许触发的权限等级" hint="勾选允许使用的等级（0–5）。框架权限优先，未勾选的等级将被静默忽略。">
+            <SchemaField
+              field={{ ...AUTHORITY_FIELD, label: '允许触发的权限等级', default: defaultAuth }}
+              value={authorities}
+              savedValue={savedAuthorities}
+              onReset={() => updateOverride({ authorities: defaultAuth })}
+              onChange={(next) =>
+                updateOverride({
+                  authorities: Array.isArray(next) ? next.map(Number) : [],
+                })
+              }
+            />
+          </Row>
+        </div>
       </Card>
     </div>
   )

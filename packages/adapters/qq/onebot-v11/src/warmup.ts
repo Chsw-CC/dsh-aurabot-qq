@@ -5,7 +5,7 @@ interface Logger {
   debug(...args: unknown[]): void
 }
 
-function portOpen(port: number, host = '127.0.0.1', timeoutMs = 800) {
+export function portOpen(port: number, host = '127.0.0.1', timeoutMs = 800) {
   return new Promise<boolean>((resolve) => {
     const socket = new net.Socket()
     const finish = (value: boolean) => {

@@ -16,7 +16,8 @@ import { isDeepStrictEqual } from 'node:util'
 import { InvalidPluginPackage, pluginPackage } from '../../store/plugin-package.ts'
 import { sandboxAdapterId } from '../../bot/sandbox.ts'
 import { migrateSandbox } from './sandbox.ts'
-import { legacyOneBot, migrateOneBot, oneBotModule } from './onebot.ts'
+import { legacyOneBot, oneBotModule } from './onebot.ts'
+import { migrateOneBot } from './migrate-onebot.ts'
 import { sectionsByPlugin } from '../plugin-sections.ts'
 import { layoutPath, storageRoot } from '../../store/layout.ts'
 
@@ -222,6 +223,7 @@ function transaction<T>(
       if (!Object.keys(changes).length) return
       const imported = checked(preferred)
       const used = new Set([...entries.values()].map((e) => e.uuid))
+      const renamed = new Set<string>()
 
       for (const [previous, current] of [
         [legacyOneBot, oneBotModule],
@@ -232,8 +234,10 @@ function transaction<T>(
           if (
             entry.id === previous &&
             imported.get(keyOf(current, entry.instance))?.uuid === entry.uuid
-          )
+          ) {
             used.delete(entry.uuid)
+            renamed.add(entry.uuid)
+          }
       }
       const next = new Map(entries)
       const put: Parts = Object.create(null)
@@ -241,13 +245,13 @@ function transaction<T>(
         const key = keyOf(id, instance)
         const candidate = imported.get(key)
         const entry =
-          entries.get(key) ||
+          (candidate && renamed.has(candidate.uuid) ? candidate : entries.get(key)) ||
           (candidate && !used.has(candidate.uuid)
             ? candidate
             : { id, instance, uuid: UUID.test(instance) && !used.has(instance) ? instance : randomUUID() })
         used.add(entry.uuid)
         next.set(key, entry)
-        if (!entries.has(key) || !isDeepStrictEqual(parse(file(entry)), value)) put[key] = value
+        if (entries.get(key)?.uuid !== entry.uuid || !isDeepStrictEqual(parse(file(entry)), value)) put[key] = value
         return entry.uuid
       }
       for (const [name, value] of Object.entries(changes)) {
@@ -276,7 +280,7 @@ function transaction<T>(
         format: 3,
         entries: [...next.values()],
         put,
-        retired: [...entries].filter(([key]) => !next.has(key)).map(([, e]) => e),
+        retired: [...entries].filter(([key, e]) => next.get(key)?.uuid !== e.uuid).map(([, e]) => e),
         legacy,
         ...(Object.hasOwn(changes, 'global') && { global: changes.global }),
       }
@@ -360,7 +364,8 @@ export function readSettings() {
     if (migrateSandbox(config)) rename.set('sandbox', sandboxAdapterId)
     if (rename.size) {
       const renamed = mapping()
-        .filter((entry) => rename.has(entry.id))
+        .filter((entry) => rename.has(entry.id) &&
+          (entry.id !== legacyOneBot || config.modules[oneBotModule]?.legacyOneBotInstances))
         .map((entry) => ({ ...entry, id: rename.get(entry.id)! }))
       const next = split(config)
       apply(delta(parts, next), renamed)

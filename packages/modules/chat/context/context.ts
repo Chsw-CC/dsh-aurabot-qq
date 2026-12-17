@@ -113,7 +113,7 @@ export function assistantReplyText(message, requireMarker = false) {
     .join('\n')
   const body = requireMarker ? extractMarkedReply(text).text : text
   const parts = splitReplyMessages(body)
-  // 纯消息帧是明示的发送序列，即使完全相同也要保留。只有混入旁白时才处理候选草稿。
+  // 先排除工具调用前夹杂旁白的候选草稿，再处理正式回复。
   const narration = (p) =>
     !p.framed && !/^(?:<(?:affinity|mood|sticker-note)\b[^>]*\/>\s*)+$/i.test(p.body)
   const last = parts.findLastIndex((p) => p.framed)
@@ -125,8 +125,15 @@ export function assistantReplyText(message, requireMarker = false) {
     return ''
   const start = parts.slice(0, last).findLastIndex(narration) + 1
   const final = parts.slice(start).filter((p) => p.framed)
+  // 只折叠相邻的双发。保留刻意三连、不同的数字/标点和带目标的消息。
+  const plain = final.map(({ body }) => body.replace(/^<text>([^<>]*)<\/text>$/i, '$1').trim())
   return final
-    .filter((p, i) => !start || p.body !== final[i - 1]?.body)
+    .filter((p, i) => {
+      if (start && p.body === final[i - 1]?.body) return false
+      const text = plain[i]
+      return !text || /[<>`]/.test(text) || text !== plain[i - 1] ||
+        text === plain[i - 2] || text === plain[i + 1]
+    })
     .map((p) => '<message>' + p.body + '</message>')
     .join('')
 }

@@ -32,7 +32,7 @@ export function apply(ctx: PluginContext) {
       ask: (options) => askModel(ctx.harness, {
         cfg: ctx.root.config,
         ...options,
-        signal: ctx.signal,
+        signal: options.signal ? AbortSignal.any([ctx.signal, options.signal]) : ctx.signal,
       }),
       log: ctx.logger,
     }),

@@ -2,6 +2,7 @@ import type { LlmFacade, LlmSummaryOptions, LlmTextOptions } from '../../types/p
 import { ModelUnavailable } from './availability.ts'
 
 export type AskText = (options: {
+  signal?: AbortSignal
   text: string
   sessionId?: string
   system?: string

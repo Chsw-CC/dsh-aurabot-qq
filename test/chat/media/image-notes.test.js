@@ -94,3 +94,18 @@ test('无效识别和平台占位符不吞图，下次可以重试，账号切�
   assert.equal(retry.count, 0)
   assert.equal(notes.inspect(raw).description, '猫咪举手')
 })
+
+test('独立识图只换普通图片，不串表情标签、顺序或原图，失败时提供文字提示', async () => {
+  const notes = createImageNotes()
+  const raw = Buffer.from('sticker')
+  notes.remember(raw, raw, true, '')
+  const content = [image('photo'), image('sticker'), image('oops')]
+  const review = await notes.prepare(content, null, {
+    describe: async ({ data }) => data === content[0].data ? '收据 35 元' : '',
+  })
+  assert.equal(review.count, 1)
+  assert.match(review.blocks[0].text, /收据 35 元/)
+  assert.equal(review.blocks[1], content[1])
+  assert.match(review.blocks[2].text, /识别失败/)
+  assert.equal((await notes.prepare(content)).count, 3)
+})

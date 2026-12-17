@@ -36,7 +36,7 @@ function CommandList({
   return (
     <Card
       title="已注册指令"
-      desc="点击任意指令进入编辑页面，可设置别名、禁用名称、触发间隔与权限等级；触发前缀由全局设置统一管理。"
+      desc="点击指令可在同一页修改名称、触发间隔和权限。触发前缀在全局设置中管理。"
     >
       {failed || !list?.length ? (
         <p className="ab-muted" role="status">
