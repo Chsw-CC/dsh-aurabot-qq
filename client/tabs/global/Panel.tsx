@@ -653,6 +653,21 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
             ]}
           />
         </Row>
+        {draft.longTasks && (
+          <Row label="强制委派" hint="主会话负责聊天、派活和验收。命令和本机文件操作交给独立子会话。普通用户仅可在隔离工作区生成文本。需要宿主支持本地子智能体，切换后建议新建会话。">
+            {f.sw('forceDelegation')}
+          </Row>
+        )}
+        {draft.longTasks && draft.forceDelegation && (
+          <>
+            <Row label="单次执行上限（分钟）" hint="默认 180 分钟，超时会中止任务并通知原会话。">
+              {f.num('delegatedTaskMinutes', { min: 1, max: 1440 })}
+            </Row>
+            <Row label="允许四级管理员委派本机命令" hint="默认关闭。开启后，具备全部本机文件和网页权限的管理员可通过子会话执行终端命令，能访问工作区之外的文件。群聊还须开放本机工具。">
+              {f.sw('delegateAdminHost')}
+            </Row>
+          </>
+        )}
         <Row
           label="后台子智能体"
           hint="默认关。关着时只有你本人最近 5 分钟内说过话，模块才被允许派子智能体（拿本机命令/文件能力干活动）；打开后，定时任务这类没人应答的后台流程也能派——等于把这份能力也交给后台。"

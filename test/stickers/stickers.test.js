@@ -258,6 +258,31 @@ test('单张纠正结合原标注和原图，保留原文件，过期 AI 结果�
   assert.equal(store.library().items.length,1)
 })
 
+test('动图批量起名连续抽帧失败时说明 FFmpeg 问题，保留原标注', async t => {
+  let calls = 0
+  const store = createStickerStore({
+    dsh: {}, log, getConfig: () => normalize({ model: { vision: 'on' } }),
+    directory: mkdtempSync(join(tmpdir(), 'sticker-grid-error-')),
+    grid: async () => { throw Error('FFmpeg failed') },
+    generate: async () => { calls++; return '' },
+  })
+  t.after(() => store.dispose())
+  for (let i = 1; i <= 6; i++) {
+    const added = await store.addFromBuffer(gif(i), { name: '原图', upload: false, deferLabel: true })
+    assert.ok(added.ok)
+  }
+  const first = store.library().items[0]
+  assert.match((await store.correct(first.md5, '修正角色')).message, /GIF 抽帧失败/)
+  assert.equal((await store.captionLibrary({ all: true })).total, 6)
+  await t.waitFor(() => assert.equal(store.captionStatus().running, false), { timeout: 10000 })
+  const status = store.captionStatus()
+  assert.equal(status.failed, 5)
+  assert.match(status.message, /连续失败 5 张.*GIF 抽帧失败.*FFmpeg/)
+  assert.doesNotMatch(status.message, /模型或网络/)
+  assert.equal(calls, 0)
+  assert.equal(store.library().items[0].name, first.name)
+})
+
 test('平台收藏可查看进度，只重做新图，手动修改和未勾选的图不会被覆盖', async t => {
   let release
   const pause = new Promise(resolve => { release = resolve })

@@ -533,6 +533,7 @@ export function createTurnQueue({
       p.chat.kind === 'private' &&
       running.has(chatId) &&
       !busyTurns.get(chatId)?.superseded &&
+      !busyTurns.get(chatId)?.review &&
       p.chat.replyTo
     ) {
       pending.delete(chatId)

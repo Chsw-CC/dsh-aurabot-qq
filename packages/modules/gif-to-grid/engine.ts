@@ -185,26 +185,35 @@ export async function gifBufferToGrid(
   try {
     writeFileSync(inFile, input)
 
-    const { stdout: grayStream } = await invokeFfmpeg(
-      [
-        '-hide_banner',
-        '-loglevel',
-        'error',
-        '-nostdin',
-        '-i',
-        inFile,
-        '-vsync',
-        '0',
-        '-vf',
-        `scale=${SAMPLE_SIZE}:${SAMPLE_SIZE}:flags=fast_bilinear,format=gray`,
-        '-f',
-        'rawvideo',
-        '-pix_fmt',
-        'gray',
-        'pipe:1',
-      ],
-      options,
-    )
+    // 两次解码必须保留相同的原始帧序号。旧版只在明确不认识新选项时回退。
+    const inputArgs = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-i', inFile]
+    let legacy = false
+    async function render(output: string[]) {
+      const run = () => invokeFfmpeg([
+        ...inputArgs,
+        ...(legacy ? ['-vsync', '0'] : ['-fps_mode', 'passthrough']),
+        ...output,
+      ], options)
+      try {
+        return await run()
+      } catch (error) {
+        const diagnostic = String(error?.stderr || error?.message || '')
+        if (legacy || !/\b(?:unrecognized|unknown) option\s+['"]?-?fps_mode\b/i.test(diagnostic))
+          throw error
+        legacy = true
+        return run()
+      }
+    }
+
+    const { stdout: grayStream } = await render([
+      '-vf',
+      `scale=${SAMPLE_SIZE}:${SAMPLE_SIZE}:flags=fast_bilinear,format=gray`,
+      '-f',
+      'rawvideo',
+      '-pix_fmt',
+      'gray',
+      'pipe:1',
+    ])
 
     const { totalFrames, indices } = selectMotionKeyframes(grayStream, {
       maxFrames,
@@ -247,26 +256,7 @@ export async function gifBufferToGrid(
         format === 'webp'
           ? ['-c:v', 'libwebp', '-quality', String(quality), '-compression_level', '4']
           : ['-c:v', 'mjpeg', '-q:v', String(quality)]
-      await invokeFfmpeg(
-        [
-          '-hide_banner',
-          '-loglevel',
-          'error',
-          '-nostdin',
-          '-y',
-          '-i',
-          inFile,
-          '-vsync',
-          '0',
-          '-vf',
-          filter,
-          '-frames:v',
-          '1',
-          ...codecArgs,
-          outFile,
-        ],
-        options,
-      )
+      await render(['-vf', filter, '-frames:v', '1', ...codecArgs, outFile])
       const buf = readFileSync(outFile)
       bestBuf = buf
       if (buf.length <= maxBytes) break

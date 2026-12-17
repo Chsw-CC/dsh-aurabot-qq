@@ -50,6 +50,8 @@ import { createOutbox } from './delivery/outbox.ts'
 import { createGroupEvents } from './events/group.ts'
 import { createNoticeHandler } from './events/notices.ts'
 import { createSubagent } from './subagent/index.ts'
+import { createTasks } from './subagent/tasks.ts'
+import { forced } from './subagent/policy.ts'
 import { createOutboundGuard } from './delivery/guard.ts'
 import { createDirectory } from './directory.ts'
 import { createReact } from './media/react.ts'
@@ -409,20 +411,40 @@ export function createHub({
     outbound,
     cleaningFor,
     assertActive,
-    buildTools: typeof buildTools === 'function'
-      ? (where) => {
-          const key = sessionKey(where.sessionId)
-          const turn = turnState.get(key)?.toolRound
-          return buildTools(turnContext(where), turn ? {
-            turn,
-            current: () => !isDisposed() && turnState.get(key)?.toolRound === turn &&
-              !turnState.get(key)?.turnToken?.superseded &&
-              !turnState.get(key)?.turnToken?.blocked &&
-              !turnState.get(key)?.turnToken?.toolsBlocked,
-            refresh: () => refreshChatTools(key),
-          } : undefined)
-        }
-      : buildTools,
+    buildTools: (where) => {
+      const sid = sessionKey(where.sessionId)
+      const turn = turnState.get(sid)?.toolRound
+      const current = () => !isDisposed() && turnState.get(sid)?.toolRound === turn &&
+        !turnState.get(sid)?.turnToken?.superseded &&
+        !turnState.get(sid)?.turnToken?.blocked &&
+        !turnState.get(sid)?.turnToken?.toolsBlocked
+      const context = turnContext(where)
+      const tools = buildTools?.(context, turn ? {
+        turn, current, refresh: () => refreshChatTools(sid),
+      } : undefined) || []
+      if (where.chat.kind !== 'system' && forced(getConfig())) {
+        return [...tools, tasks.tool(() => {
+          const room = where.chat.chatId
+          const token = turnState.get(sid)?.turnToken
+          const parent = mounted.get(sid)?.agent
+          if (!parent || !turn || !token || !current() || !forced(getConfig()) ||
+              turnGuard.busyTurns.get(room) !== token || !turnGuard.isCurrentSession(room, sid)) return
+          if (token.review) {
+            const task = tasks.review(token.review)
+            if (task?.sid === sid && task.room === room)
+              return { room, sid, parent, user: task.user, rank: task.rank, review: token.review }
+            return
+          }
+          const user = context.session.userId
+          const source = context.sourceMessage(context.session.messageId)
+          if (!user || !source || source.userId !== user) return
+          const rank = Math.min(context.session.authority, source.authority)
+          if (rank < 1) return
+          return { room, sid, parent, user, rank }
+        })]
+      }
+      return tools
+    },
     hooks: turnHooks,
     botSelfId: () => botOf()?.selfId,
     replyDifferencesFor(chatId) {
@@ -759,6 +781,7 @@ export function createHub({
     resetPersonChat,
     resetSessions: archiveSessions,
   } = createSessionReset({
+    forgetTasks: (sid) => tasks.forget(sid),
     scope,
     dsh,
     log,
@@ -841,6 +864,15 @@ export function createHub({
     activity,
     onActivity,
   })
+  const tasks = createTasks({
+    scope, getConfig, botOf, dsh, log, sendFile, buildTools,
+    current: (room, sid) => !resettingSessions && turnGuard.isCurrentSession(room, sid),
+    wake: directTurns.runTaskReview,
+    rankOf: (target, userId) => services?.('session-authority')?.read(
+      { platform: target.platform, botId: target.botId },
+      { type: target.type, channelId: target.id, userId },
+    ) ?? 0,
+  })
   const { onSessionEvent } = createTurnEvents({
     recoverInput,
     refreshQueuedTools: refreshChatTools,
@@ -891,6 +923,7 @@ export function createHub({
     },
     media: { ...media, faces, stickers, currentMedia },
     conversation: {
+      cancelTask: tasks.cancelText,
       stats,
       logChat,
       recall,
@@ -921,6 +954,7 @@ export function createHub({
   function dispose() {
     if (disposed) return
     disposed = true
+    tasks.dispose()
     deliveryLifetime.abort(disposedError())
 
     stats.save(true)

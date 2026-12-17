@@ -14,7 +14,11 @@ test('新安装默认打开长任务模式，老用户存过的不变', () => {
 })
 
 test('规则跟着开关走，只进主人私聊', () => {
-  assert.match(rulesText('private', normalize({ ownerName: '主人' })), /放到后台/)
+  const rules = rulesText('private', normalize({ ownerName: '主人' }))
+  assert.match(rules, /放到后台/)
+  assert.match(rules, /<message>.*优先用 subagent.*不重复派活/)
+  assert.match(rules, /接单成功.*结束本轮.*核对产物/)
+  assert.doesNotMatch(rulesText('private', normalize({ longTasks: false })), /优先用 subagent/)
   assert.doesNotMatch(rulesText('private', normalize({ longTasks: false })), /放到后台/)
   assert.doesNotMatch(rulesText('social', normalize({})), /放到后台/)
 })

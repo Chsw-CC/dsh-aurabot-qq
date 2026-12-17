@@ -312,6 +312,17 @@ export function createIncomingMessages({
       await logIncoming()
       return
     }
+    const stop = !msg.atOthers && (!msg.replyId || quotedBot) &&
+      conversation.cancelTask?.(msg.chatId, msg.userId, msg.wakeText)
+    if (stop === 'cancelled') {
+      await logIncoming()
+      return
+    }
+    if (stop === 'clarify') {
+      await logIncoming()
+      await conversation.sendText(msg.chatId, '你有多个任务正在执行。请发「取消任务 任务编号」指定一个，也可以先问我任务进度。')
+      return
+    }
     let mode = 'must'
     if (msg.kind === 'group') {
       const effectiveWakeWords = sessionWakeWords(cfg, session.target, msg.userId)

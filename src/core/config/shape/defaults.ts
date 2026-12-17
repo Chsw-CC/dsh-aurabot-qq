@@ -90,6 +90,9 @@ export const DEFAULTS = {
   adapterRanges: {} as Record<string, import('../../bot/adapter-range.ts').AdapterRange>,
   pluginFilters: {} as Record<string, PluginFilterConfig>,
   longTasks: true,
+  forceDelegation: false,
+  delegateAdminHost: false,
+  delegatedTaskMinutes: 180,
 
   subagentBackground: false,
   workspaceDir: '',

@@ -15,6 +15,9 @@ import { imageSize, mimeOf, stickerSizeOk } from '../../../src/core/message/medi
 import type { GifGridResult } from '../gif-to-grid/engine.ts'
 import { askModel, canSeeImages } from '../../../src/core/llm/index.ts'
 
+type Recognition = StickerLabel & { gifFailed?: boolean }
+const gifHint = 'GIF 抽帧失败，请检查动图文件和 FFmpeg 服务'
+
 interface AddOptions {
   deferLabel?: boolean
   name?: string
@@ -187,7 +190,13 @@ export function createStickerStore({
         log.debug('模型不支持看图，跳过表情起名')
         return { name: '', tags: [], noVision: true }
       }
-      const image = await preview(buf)
+      let image
+      try {
+        image = await preview(buf)
+      } catch (error) {
+        log.warn('表情预览失败：', error.message)
+        return { name: '', tags: [], gifFailed: mimeOf(buf) === 'image/gif' }
+      }
       const text = await generate({
         module: 'stickers',
         signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(30_000)]),
@@ -228,9 +237,9 @@ export function createStickerStore({
   }
 
   // 同一账号下聊天、自动收录、上传和批量整理共用识别任务。只保存结果，不保留图片。
-  const running = new Map<string, Promise<StickerLabel>>()
+  const running = new Map<string, Promise<Recognition>>()
   const labels = createStickerLabels(join(directory, 'recognition.json'))
-  function recognize(buf: Buffer, hint = '', force = false): Promise<StickerLabel> {
+  function recognize(buf: Buffer, hint = '', force = false): Promise<Recognition> {
     if (disposed) return Promise.resolve({ name: '', tags: [] })
     const key = createHash('sha256').update(buf).digest('hex')
     const active = running.get(key)
@@ -537,6 +546,7 @@ export function createStickerStore({
     const label = await caption(readFileSync(stickerPath(it)), JSON.stringify({
       原标记: { name, description, subject, category, tags }, 用户纠正: hint.trim()
     }), hint)
+    if (label.gifFailed) return { ok: false, message: gifHint + '，原标注已保留' }
     if (!label.name || !active()) return { ok: false, message: '未能重新识别，原标注已保留，请检查视觉模型或手动编辑' }
     return edit(md5, { name: label.title || label.name, description: label.name, subject: label.subject,
       category: label.category, tags: label.tags }, revision)
@@ -736,10 +746,11 @@ export function createStickerStore({
     )
     ;(async () => {
       let streak = 0
+      let gifFailures = 0
       for (const want of queue) {
         if (job.cancel) break
         if (streak >= 5) {
-          job.message = `连续失败 ${streak} 张，先停了（模型或网络有问题）`
+          job.message = `连续失败 ${streak} 张，已暂停，请查看日志`
           break
         }
 
@@ -761,7 +772,7 @@ export function createStickerStore({
           job.done++
         }
         if (!buf) continue
-        const { name, title, category, subject, tags, noVision } = await recognize(
+        const { name, title, category, subject, tags, noVision, gifFailed } = await recognize(
           buf,
           it.summary || '',
           true,
@@ -775,6 +786,7 @@ export function createStickerStore({
             job.message = '模型看不了图，先停了：换一个能看图的模型再试'
             break
           }
+          if (gifFailed) gifFailures++
           streak++
           continue
         }
@@ -811,6 +823,7 @@ export function createStickerStore({
         job.message =
           (job.cancel ? '停下来了：这轮' : '整理完了：') +
           `起了 ${job.ok} 张名字，跳过 ${job.skipped} 张，失败 ${job.failed} 张`
+      if (gifFailures) job.message += `（${gifFailures} 张${gifHint}）`
       log.info(job.message)
     })().catch((error) => {
       job.running = false

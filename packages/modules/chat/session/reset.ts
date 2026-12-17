@@ -28,6 +28,7 @@ export function createSessionReset({
   saidElsewhere,
   currentMedia,
   scenes = undefined,
+  forgetTasks = (_sid: string) => {},
   groupBuf,
 }) {
   const { map, saveMap }: ReturnType<typeof createSessionStore> = store
@@ -61,6 +62,7 @@ export function createSessionReset({
     const sessions = mappedIds(entry)
     for (const sessionId of sessions) {
       const key = sessionKey(sessionId)
+      forgetTasks(key)
       sessionToChat.delete(key)
       turnState.delete(key)
       if (cutoff) {
@@ -186,6 +188,7 @@ export function createSessionReset({
     }
     if (changed) saveMap(state)
     for (const key of archived) {
+      forgetTasks(key)
       const rec = mounted.get(key)
       if (rec) unmount(rec)
       mounted.delete(key)

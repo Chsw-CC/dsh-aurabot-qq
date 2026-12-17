@@ -70,6 +70,7 @@ import { createLocal } from '../../src/local/index.ts'
 
 import { createSendEvents } from '../../src/core/bot/send-events.ts'
 import { roomOf } from '../../src/core/bot/room.ts'
+import { childGuard, forced, mainTool } from '../modules/chat/subagent/policy.ts'
 import { listHostModels } from '../../src/core/llm/catalog.ts'
 import { credentialFailure, resetModelAvailability } from '../../src/core/llm/availability.ts'
 import { defaultModel, type AskModelOptions } from '../../src/core/llm/index.ts'
@@ -758,7 +759,7 @@ function startAuraBot(ctx) {
     deliver: (chatId, text) => hub.sendText(chatId, text),
     chatOfSession: (sessionId) => {
       try {
-        return hub.chatOfSession?.(sessionId) || ''
+        return childGuard(sessionId)?.chatId || hub.chatOfSession?.(sessionId) || ''
       } catch (error) {
         return ''
       }
@@ -766,7 +767,7 @@ function startAuraBot(ctx) {
 
     isOwnedSession: safeOwnedSession(
       typeof hub?.isOwnedSession === 'function'
-        ? (sessionId) => hub.isOwnedSession(sessionId)
+        ? (sessionId) => Boolean(childGuard(sessionId)) || hub.isOwnedSession(sessionId)
         : null,
     ),
   })
@@ -792,14 +793,29 @@ function startAuraBot(ctx) {
       } catch (error) {}
     }
   }, 'aurabot: QQ 审批')
+  onRunning(() => ctx.on('agent/pre-step', ({ agent }, next) => {
+    const child = childGuard(agent.session?.id ?? agent.id)
+    if (child && !child.prepare(agent)) return { kind: 'reject' }
+    return next()
+  }), 'aurabot: 委派任务权限')
   onRunning(() => {
     let off = null
     try {
       off = ctx.on('tools/pre-execute', (exec, next) => {
         const sid = exec.agent?.session?.id
+        const child = childGuard(sid)
+        if (child) {
+          if (!child.allow(exec.name)) return { kind: 'deny', reason: '子任务已结束或没有此操作的授权。' }
+          return dangerGuard.preExecute(exec, async () =>
+            childGuard(sid) === child && child.allow(exec.name)
+              ? next()
+              : { kind: 'deny', reason: '任务或权限已变更。' })
+        }
         const room = sid && roomOf(hub.chatOfSession?.(sid))
         if (room) {
           const cfg = getConfig()
+          if (forced(cfg) && !mainTool(exec.name))
+            return { kind: 'deny', reason: '当前要求强制委派，请使用 aura-tool-task 交给独立子会话。' }
           const owner = hub.turnSendersAllOwner?.(sid)
           const rank = hub.turnAuthority?.(sid) || (owner ? 5 : 0)
           const host =
