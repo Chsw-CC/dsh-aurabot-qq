@@ -15,6 +15,7 @@ import {
   type BotOwnerOption,
 } from '../../core/ui/bot-mood.ts'
 import { boundPersona } from '../../../src/persona/bindings.ts'
+import { resetAccounts, resetTargets } from '../../core/ui/reset-accounts.ts'
 import { confirmAction } from '../../core/ui/dialog.ts'
 import { useState, useEffect, useRef, Fragment } from '../../core/ui/react.ts'
 import { get, panelGet, post } from '../../core/api/api.ts'
@@ -29,6 +30,7 @@ import { ModelAvailability } from '../../core/ui/ModelAvailability.tsx'
 import { DebugChat } from '../system/system.ts'
 import styles from './panel.css'
 function UpdateNotes({ st, toast }) {
+  const [hidden, setHidden] = useState('')
   const [upd, setUpd] = useState(null)
   const [notes, setNotes] = useState(null)
   const [checkingSince, setCheckingSince] = useState(0)
@@ -38,6 +40,12 @@ function UpdateNotes({ st, toast }) {
   const installing = update.busy
   const source = st.sourceCheckout || upd?.channel === 'source'
   const installed = update.task?.phase === 'done'
+  const updateKey = JSON.stringify([upd?.channel, upd?.latest, upd?.commit])
+  const showUpdate = (upd?.newer || upd?.switchable) && hidden !== updateKey
+  const ignore = () => {
+    setHidden(updateKey)
+    try { localStorage.setItem('aurabot.ignoredUpdate', updateKey) } catch {}
+  }
   const install = async () => {
     const target = 'v' + upd.latest + (upd.commit ? ' · ' + upd.commit.slice(0, 8) : '')
     if (!(await confirmAction('确认安装 ' + target + '？请先备份。安装会重载框架，可能需要重启 Harness。'))) return
@@ -53,6 +61,11 @@ function UpdateNotes({ st, toast }) {
       registry,
     })
     if (registry !== checks.current) return
+    let ignored = ''
+    if (!force) {
+      try { ignored = localStorage.getItem('aurabot.ignoredUpdate') || '' } catch {}
+    }
+    setHidden(ignored)
     setUpd({ current: st.version, ...result })
     setCheckingSince(0)
   }
@@ -96,15 +109,18 @@ function UpdateNotes({ st, toast }) {
         </div>
       ) : null}
       {upd ? (
-        <div className={upd.newer ? 'ab-note' : 'ab-release-version'}>
+        <div className={showUpdate ? 'ab-note' : 'ab-release-version'}>
           <b>{'当前 v' + upd.current + (upd.currentCommit ? ' · ' + upd.currentCommit.slice(0, 8) : '')}</b>
           {source ? ' · 本地源码' : upd.channel && (upd.channel === 'development' ? ' · 开发版通道' : ' · 稳定版通道')}
-          {upd.message && ' · ' + upd.message}
+          {(!upd.ok || hidden !== updateKey) && upd.message && ' · ' + upd.message}
           {upd.latest && !upd.commit && !upd.newer && ' · 最新稳定版 v' + upd.latest}
           <Btn small kind="ghost" disabled={checking || installing || installed} onClick={() => refresh(true)}>
             {checking ? '检查中…' : '检查更新'}
           </Btn>
-          {upd.newer || upd.switchable ? (
+          {showUpdate ? (
+            <Btn small kind="ghost" disabled={checking || installing} onClick={ignore}>忽略此版本</Btn>
+          ) : null}
+          {showUpdate ? (
             <div className="ab-small">
               {upd.count ? '新增 ' + upd.count + ' 次提交 · ' : ''}
               {source && upd.commit ? 'GitHub v2 · ' + upd.commit.slice(0, 8) : 'v' + upd.latest + (upd.commit ? ' · ' + upd.commit.slice(0, 8) : '')}{' '}
@@ -122,7 +138,7 @@ function UpdateNotes({ st, toast }) {
           {source && !upd.ok && upd.releases && (
             <a href={upd.releases} target="_blank" rel="noopener noreferrer">查看变更 ↗</a>
           )}
-          {source && (upd.newer || !upd.ok) && <SourceUpgrade toast={toast} />}
+          {source && (showUpdate || !upd.ok) && <SourceUpgrade toast={toast} />}
         </div>
       ) : null}
       <FrameworkUpdate update={update} checkingSince={checkingSince} />
@@ -152,6 +168,22 @@ function Overview({ st, boot, toast, go, reload, lastSyncAt, onAddBot, runState,
   }, [moodEnabled, st.connections, st.mood, st.moodBots])
 
   const botRows = buildBotMoodRows(st, cfg, fetchedMoodBots)
+  const targets = resetTargets(st.connections || [])
+  const [resetReport, setResetReport] = useState([] as string[])
+  const restartAll = async () => {
+    if (busyKey || !targets.length) return
+    if (!(await confirmAction(`重新开始全部 ${targets.length} 个机器人账号的会话？旧会话会归档，保留记忆和用量统计。忙碌的账号将跳过，沙盒不受影响。`))) return
+    setBusyKey('reset-all')
+    setResetReport([])
+    try {
+      const { done, failed } = await resetAccounts(targets, post)
+      setResetReport(failed)
+      toast(`已处理 ${done} 个账号，${failed.length} 个未完成`, failed.length ? 'err' : 'ok')
+      if (done) await reload?.()
+    } finally {
+      setBusyKey('')
+    }
+  }
   const handleAddBot = () => {
     if (typeof onAddBot === 'function') onAddBot()
     else go('bots')
@@ -259,12 +291,22 @@ function Overview({ st, boot, toast, go, reload, lastSyncAt, onAddBot, runState,
                 {lastSyncAt ? (
                   <small className="ab-muted">{timeAgo(lastSyncAt) + '更新'}</small>
                 ) : null}
+                {targets.length > 0 && (
+                  <Btn small disabled={!!busyKey} onClick={restartAll}>
+                    {busyKey === 'reset-all' ? '归档中…' : '重新开始所有会话'}
+                  </Btn>
+                )}
                 <Btn small kind="ghost" onClick={handleAddBot}>
                   ＋ 添加机器人
                 </Btn>
               </div>
             }
           >
+            {resetReport.length > 0 && (
+              <div className="ab-note warn" role="status">
+                {resetReport.map((message, i) => <div key={i}>{message}</div>)}
+              </div>
+            )}
             {botRows.length === 0 ? (
               <div className="ab-quick-empty">
                 <p className="ab-muted">暂未接入任何平台机器人。先添加适配器并登录机器人。</p>
@@ -334,7 +376,7 @@ function Overview({ st, boot, toast, go, reload, lastSyncAt, onAddBot, runState,
                         </span>
                         <span className="ab-ov-bot-info">
                           <span className="ab-ov-bot-name-line">
-                            <b>{row.displayName}</b>
+                            <b title={row.displayName}>{row.displayName}</b>
                             <span
                               className="ab-ov-bot-status"
                               data-online={row.isOnline || undefined}

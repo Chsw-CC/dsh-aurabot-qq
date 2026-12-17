@@ -8,6 +8,8 @@ AuraBot 是运行在 DeepSeek Harness 上的跨平台聊天机器人框架。你
 
 ## 快速开始
 
+使用容器的开发者可参阅 [Docker 接入与回归测试](docker/README.md)。
+
 打开 DeepSeek Harness 的「插件 → 添加插件」，粘贴以下地址，安装并启用 AuraBot V2 开发版。桌面端无需另装 Git。
 
 ```text

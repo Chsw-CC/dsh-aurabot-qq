@@ -112,6 +112,7 @@ test('指定模型已移除时退回下一级，未读取时保留偏好，空�
 test('配置：默认值、保存后原样读回、面板删掉的条目真的删掉', () => {
   const d = normalize({})
   assert.deepEqual(d.chatModels, {
+    vision: { provider: '', model: '', reasoningEffort: '' },
     pendingBots: {},
     bots: {},
     privateDefault: { provider: '', model: '', reasoningEffort: '' },
@@ -122,6 +123,7 @@ test('配置：默认值、保存后原样读回、面板删掉的条目真的�
   const a = mergeFromPanel(d, {
     chatModels: {
       privateDefault: sel('pdef'),
+      vision: sel('vision'),
       privates: { 1: sel('a'), 2: sel('b') },
       groups: { 7: sel('g') },
     },
@@ -133,6 +135,7 @@ test('配置：默认值、保存后原样读回、面板删掉的条目真的�
   })
   assert.deepEqual(Object.keys(b.chatModels.privates), ['2'], '1 被删了')
   assert.deepEqual(b.chatModels.groups, {}, '群表清空也生效')
+  assert.deepEqual(b.chatModels.vision, sel('vision'))
   assert.equal(b.chatModels.privateDefault.model, 'pdef', '没动的默认保留')
   assert.deepEqual(
     normalize(JSON.parse(JSON.stringify(b))).chatModels,

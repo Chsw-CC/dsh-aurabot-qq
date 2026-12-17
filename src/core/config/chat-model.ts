@@ -37,6 +37,7 @@ export function normalizeChatModels(raw) {
     )
   const entries = Object.entries(normalizeBots(r.bots))
   return {
+    vision: normalizeSelection(r.vision) || EMPTY(),
     privateDefault: normalizeSelection(r.privateDefault) || EMPTY(),
     groupDefault: normalizeSelection(r.groupDefault) || EMPTY(),
     bots: Object.fromEntries(entries.filter(([id]) => id.startsWith('['))),

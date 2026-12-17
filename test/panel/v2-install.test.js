@@ -15,7 +15,7 @@ import { join, relative } from 'node:path'
 import { ROOT } from '../../scripts/client-options.mjs'
 import { setTimeout as delay } from 'node:timers/promises'
 import { cleanupDir } from '../helpers/cleanup.js'
-import { find, findAll, loadPanel } from '../helpers/panel-render.js'
+import { find, findAll, loadPanel, text } from '../helpers/panel-render.js'
 import { registerV2Install } from '../../packages/app/panel/system/v2-install.ts'
 import { runningInstallation } from '../../packages/app/panel/system/v1-rollback.ts'
 import { installError } from '../../packages/app/panel/system/install-error.ts'
@@ -389,4 +389,38 @@ test('安装失败展示镜像下载入口，进度和取消界面复用', () =>
   const { tree } = render('FrameworkUpdate', { update: { task } })
   assert.equal(find(tree, (n) => n.type === 'a').props.href, manualUrl)
   assert.ok(find(tree, (n) => n.props.role === 'alert'))
+})
+
+test('概览忽略当前提交，刷新后仍隐藏，手动检查或新提交时恢复', async () => {
+  const st = { sourceCheckout: true, version: '2.0.0-beta.47' }
+  const renderUpdate = async (commit, ignored) => {
+    const ui = loadPanel(['UpdateNotes'])
+    ui.env.AbortController = AbortController
+    ui.env.fetch = async () => Response.json({
+      ok: true, newer: true, channel: 'source', latest: '2.0.0-beta.48', commit,
+    })
+    if (ignored) ui.store.set('aurabot.ignoredUpdate', ignored)
+    const draw = () => {
+      ui.React.reset()
+      ui.React.beginRender()
+      return ui.panelTest.UpdateNotes({ st, toast() {} })
+    }
+    draw()
+    // 同一版本只在首次挂载发起检查。
+    ui.React.commit()
+    await delay(0)
+    return { draw, store: ui.store }
+  }
+  const button = (node, name) => find(node, n => n.props.onClick && text(n) === name)
+  const first = await renderUpdate('aaa')
+  button(first.draw(), '忽略此版本').props.onClick()
+  assert.ok(!button(first.draw(), '忽略此版本'))
+  const key = first.store.get('aurabot.ignoredUpdate')
+  assert.ok(key)
+  const again = await renderUpdate('aaa', key)
+  const hidden = again.draw()
+  assert.ok(!button(hidden, '忽略此版本'))
+  await button(hidden, '检查更新').props.onClick()
+  assert.ok(button(again.draw(), '忽略此版本'))
+  assert.ok(button((await renderUpdate('bbb', key)).draw(), '忽略此版本'))
 })

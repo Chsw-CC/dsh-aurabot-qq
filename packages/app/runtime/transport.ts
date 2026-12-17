@@ -162,10 +162,24 @@ export function createTransport({
     )
   }
 
+  // 按机器人和原因限频，不把被拦截的私聊内容写入日志。
+  const deniedPrivate = new WeakMap<BotLike, Map<string, number>>()
+  function privateNotice(bot: BotLike, message: InboundMessage, reason: string): undefined {
+    if (message.type !== 'private') return
+    const times = deniedPrivate.get(bot) ?? new Map<string, number>()
+    const now = Date.now()
+    if (now - (times.get(reason) || 0) < 60000) return
+    times.set(reason, now)
+    deniedPrivate.set(bot, times)
+    log.warn(`私聊未进入对话 · ${bot.platform}/${bot.id} · ${reason}`)
+  }
+
   async function dispatchInbound(bot: BotLike, message: InboundMessage, fromAdapter = false) {
     let slot: ReturnType<typeof reserve> | undefined
     try {
-      if (!allowed(bot) || !accepts(bot, message.type, message.channelId)) return
+      if (!allowed(bot)) return
+      if (!accepts(bot, message.type, message.channelId))
+        return privateNotice(bot, message, '该实例未开启私聊，请检查接入范围')
       const gate = getConfig().inboundAccess
       const code = message.content?.trim() || toText(message.elements ?? []).trim()
       if (/^AB-[a-f0-9]{20}$/i.test(code)) {
@@ -181,7 +195,7 @@ export function createTransport({
         }
         return
       }
-      if (!hasOwner(bot)) return
+      if (!hasOwner(bot)) return privateNotice(bot, message, '请先使用验证码绑定主人')
       const scope = { platform: bot.platform, botId: bot.id }
       const membership = listMembership(gate ?? defaultInboundAccess, bot, message)
       if (membership !== 'whitelisted') {
@@ -198,6 +212,7 @@ export function createTransport({
           })
           if (result) return result
         }
+        privateNotice(bot, message, membership === 'blacklisted' ? '命中用户黑名单' : '未加入当前机器人的私聊白名单')
         if (membership === 'blacklisted') await directory.observe(scope, message)
         else if (
           addressedToBot(
@@ -217,7 +232,7 @@ export function createTransport({
           ) &&
           directory.authority(scope, message) >= 4
         ) {
-          const preview = redact(code)
+          const preview = message.type === 'private' ? '' : redact(code)
             .replace(/[\r\n\t]+/g, ' ')
             .slice(0, 160)
           log.warn(
@@ -233,7 +248,8 @@ export function createTransport({
         void directory.resolveChannelName?.(bot, message.type, message.channelId)
       const nickname = directory.nickname?.({ ...scope, id: message.userId, kind: 'user' })
       if (nickname) message = { ...message, userName: nickname }
-      if (!authority || beforeMessage(bot, message)) return
+      if (!authority) return privateNotice(bot, message, '用户权限为 0，请检查身份目录')
+      if (beforeMessage(bot, message)) return
       emit('adapter/message', { ...message, platform: bot.platform, botId: bot.id })
       let reparsed = false
       if (hasListeners('before-parse')) {

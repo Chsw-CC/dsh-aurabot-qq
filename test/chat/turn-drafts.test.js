@@ -83,3 +83,15 @@ test('混杂候选草稿仅使用最后定稿段，明确沉默和工具后无�
   assert.deepEqual(s.sent, [final])
   assert.equal(s.rewrites.length, 0)
 })
+
+test('同一轮只去掉相邻的重复文本，保留不同数值、引用和下一轮相同回复', () => {
+  const s = setup()
+  const one = '<message>还有 10 分钟</message>'
+  const two = '<message>还有 11 分钟</message>'
+  const quote = '<message><quote id="1"/>好</message>'
+  s.step(1, [text(one + '<message><text>还有 10 分钟</text></message>' + two + quote + quote)])
+  s.end(1)
+  s.step(2, [text(one + one)])
+  s.end(2)
+  assert.deepEqual(s.sent, [one + two + quote + quote, one])
+})

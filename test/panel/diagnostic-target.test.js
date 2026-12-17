@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { resetAccounts } from '../../client/core/ui/reset-accounts.ts'
 import { registerDiagnostics } from '../../packages/app/panel/platform/diagnostics.ts'
 
 test('自测只发送到所选在线账号绑定的主人，发送前重新核对登录和授权', async () => {
@@ -90,4 +91,34 @@ test('只有概览明确请求且归档全部成功、登录未变化时才重�
   }
   assert.equal((await reset(true)).ok, false)
   assert.equal(calls.length, 1)
+})
+
+
+test('所有会话按平台和账号去重，跳过沙盒，忙碌或连接失败不影响其余账号', async () => {
+  const a = { id: 'a', platform: 'qq', selfId: '123' }
+  const calls = []
+  const rows = [a, a, { ...a, platform: 'sandbox' }, { ...a, platform: 'other' }, { id: 'b', platform: 'qq' }]
+  const report = await resetAccounts(rows, async (path, body) => {
+    assert.equal(path, '/sessions/reset')
+    calls.push(body)
+    if (body.platform === 'other') throw Error('断开')
+    return body.botId === 'a' ? { ok: false, message: '忙碌' } : { ok: true }
+  })
+  assert.deepEqual(report, { done: 1, failed: ['a（qq）忙碌', 'a（other）断开'] })
+  assert.deepEqual(calls, [
+    { platform: 'qq', botId: 'a', selfId: '123' },
+    { platform: 'other', botId: 'a', selfId: '123' },
+    { platform: 'qq', botId: 'b', selfId: '' },
+  ])
+})
+
+test('批量归档期间机器人从未登录变成登录，跳过刚上线的身份', async () => {
+  const routes = new Map()
+  registerDiagnostics({
+    http: { route: (path, fn) => routes.set(path, fn), readBody: (req) => req.body },
+    getConfig: () => ({}), connections: () => [{ platform: 'qq', id: 'a', selfId: 'new' }],
+    mods: {}, hub: { resetSessions: () => assert.fail('不应归档其他身份') },
+  })
+  const body = { platform: 'qq', botId: 'a', selfId: '' }
+  assert.equal((await routes.get('/sessions/reset')({ method: 'POST', body })).ok, false)
 })

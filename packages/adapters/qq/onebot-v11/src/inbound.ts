@@ -6,7 +6,8 @@ interface MessageEvent {
   user_id: string | number
   group_id?: string | number
   group_name?: string
-  message: unknown
+  message?: unknown
+  raw_message?: string
   message_id?: string | number
   time?: number
   sender?: { card?: string; nickname?: string }
@@ -23,6 +24,8 @@ export function isMessageEvent(event: unknown): event is MessageEvent {
 }
 
 export function inboundOf(event: MessageEvent): InboundMessage {
+  const { message, raw_message } = event
+  const empty = message == null || message === '' || (Array.isArray(message) && !message.length)
   const userId = String(event.user_id)
   const groupId = event.message_type === 'group' ? String(event.group_id) : undefined
   return {
@@ -36,7 +39,7 @@ export function inboundOf(event: MessageEvent): InboundMessage {
     ...(groupId && event.sender?.card && { memberName: event.sender.card }),
     messageId: event.message_id == null ? undefined : String(event.message_id),
     timestamp: event.time ? event.time * 1000 : undefined,
-    elements: fromOneBot(event.message),
+    elements: fromOneBot(empty && typeof raw_message === 'string' ? raw_message : message),
     raw: event,
   }
 }

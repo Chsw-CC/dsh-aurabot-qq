@@ -244,7 +244,10 @@ test('HTTP 失败选择 text：保留原错误，不调用其他语音引擎', a
   )
 })
 
-test('HTTP 失败选择 Edge 但未安装：报缺少组件，不调用 Windows 语音', async () => {
+test('HTTP 失败选择 Edge 但未安装：报缺少组件，不调用 Windows 语音', async (t) => {
+  const original = process.env.PATH
+  process.env.PATH = dataDir
+  t.after(() => { process.env.PATH = original })
   respond = (res) => {
     res.writeHead(502)
     res.end('fixture-upstream-failure')

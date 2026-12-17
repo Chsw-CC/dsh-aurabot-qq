@@ -34,7 +34,7 @@ export function registerDiagnostics({ http, getConfig, connections, mods, hub, r
       await new Promise((resolve) => setTimeout(resolve, 500))
     return ready()
       ? { ok: true, message: '连上了' }
-      : { ok: false, message: '没连上：' + (connectionProblem() || '机器人还在连接中') }
+      : { ok: false, message: '没连上：' + (connections().find((row) => row.instance === instance)?.reason || '该机器人还在连接中') }
   })
 
   route('/test-send', async (req) => {
@@ -87,7 +87,7 @@ export function registerDiagnostics({ http, getConfig, connections, mods, hub, r
     if (req.method !== 'POST') return { ok: false, message: '请使用 POST' }
     const { platform, botId, selfId, resetUsage } = await readBody(req)
     const bot = connections().find((row) => row.platform === platform && row.id === botId)
-    if (!platform || !botId || !bot || (selfId && selfId !== bot.selfId)) {
+    if (!platform || !botId || !bot || (selfId !== undefined && selfId !== (bot.selfId || ''))) {
       return { ok: false, message: '请选择一个已接入的机器人账号' }
     }
     const account = { platform, botId, selfId: bot.selfId }

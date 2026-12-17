@@ -29,6 +29,7 @@ function ChatModels({ draft, setDraft, list, connections = [] }) {
       ? { provider: p, model: m.join('::'), reasoningEffort: '' }
       : { provider: '', model: '', reasoningEffort: '' }
   }
+  const visionModels = (list || []).filter((m) => m.vision !== false)
   const base = [{ value: '', label: '跟随全局模型', desc: '使用全局设置中的模型' }].concat(
     (list || []).map((m) => ({
       value: key(m),
@@ -133,6 +134,27 @@ function ChatModels({ draft, setDraft, list, connections = [] }) {
             </Row>
           )
         })}
+      <Row
+        label="识图模型"
+        hint="普通照片和截图可交给独立模型识别，聊天模型只接收描述。每张图会额外调用一次。表情包仍按表情库设置处理。"
+        dirty={val(cm.vision) !== val(savedCm.vision)}
+      >
+        <Select
+          ariaLabel="识图模型"
+          value={val(cm.vision)}
+          options={[
+            { value: '', label: '跟随聊天模型', desc: '直接发送原图' },
+            ...visionModels.map((m) => ({
+              value: key(m), label: m.name, group: m.provider,
+              desc: m.vision === true ? m.provider : m.provider + ' · 视觉能力待确认',
+            })),
+          ]}
+          onChange={(v) => setCm({ vision: toSel(v) })}
+        />
+        {val(cm.vision) && list && !visionModels.some((m) => key(m) === val(cm.vision)) ? (
+          <span className="ab-muted ab-small">所选模型不可用或不支持图片，请重新选择。</span>
+        ) : null}
+      </Row>
       <Row label="私聊默认模型" dirty={val(cm.privateDefault) !== val(savedCm.privateDefault)}>
         <Select
           ariaLabel="私聊默认模型"

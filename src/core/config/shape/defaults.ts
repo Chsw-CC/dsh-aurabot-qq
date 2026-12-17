@@ -114,6 +114,7 @@ export const DEFAULTS = {
   chatRooms: {} as Record<string, Record<string, unknown>>,
   chatEfforts: {},
   chatModels: {
+    vision: { provider: '', model: '', reasoningEffort: '' },
     pendingBots: {} as Record<
       string,
       { provider: string; model: string; reasoningEffort?: string }

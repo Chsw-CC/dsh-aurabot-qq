@@ -1,0 +1,14 @@
+FROM node:24-bookworm-slim
+ENV CI=1 AURABOT_TEST_GATEWAY=aurabot-check AURABOT_SKIP_HARNESS_UPDATE=1 AURABOT_DATA_DIR=/data/aurabot
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && npm install -g pnpm@12.29.0 \
+    && mkdir -p /data/aurabot /app && chown node:node /data/aurabot /app
+USER node
+WORKDIR /app
+COPY --chown=node:node package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY --chown=node:node scripts/ scripts/
+RUN pnpm install --frozen-lockfile
+COPY --chown=node:node . .
+RUN pnpm run build
+CMD ["node", "scripts/with-dsh-node.mjs", "--test", "--test-concurrency=2", "test/adapters/onebot-feedback.test.js", "test/adapters/onebot-panel.test.js", "test/modules/organized-data.test.js", "test/modules/qq-silk.test.js", "test/chat/media/image-notes.test.js", "test/panel/diagnostic-target.test.js"]

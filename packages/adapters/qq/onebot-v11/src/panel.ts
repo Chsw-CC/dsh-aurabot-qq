@@ -1,4 +1,5 @@
-import net from 'node:net'
+import { portOpen } from './warmup.ts'
+import { gatewayAddress } from './endpoint.ts'
 import type { PluginContext } from '../../../../../src/types/plugin/ctx.ts'
 import type { createOneBotConnection } from './connection.ts'
 import type { createWarmup } from './warmup.ts'
@@ -30,21 +31,6 @@ const REACT_EMOJIS = [
   { char: '🙏', name: '拜托', id: '128591' },
 ]
 
-function portOpen(port: number, timeoutMs = 800) {
-  return new Promise<boolean>((resolve) => {
-    const socket = new net.Socket()
-    const finish = (value: boolean) => {
-      socket.destroy()
-      resolve(value)
-    }
-    socket.setTimeout(timeoutMs)
-    socket.once('connect', () => finish(true))
-    socket.once('timeout', () => finish(false))
-    socket.once('error', () => finish(false))
-    socket.connect(port, '127.0.0.1')
-  })
-}
-
 export function oneBotState(
   connection: Connection | undefined,
   warmup: Warmup,
@@ -58,7 +44,7 @@ export function oneBotState(
     verified,
     login: verified ? { uin: connection!.login.uin, nickname: connection!.login.nickname } : null,
     wrongAccount: connection?.wrongAccount ?? '',
-    endpoint: { wsUrl: endpoint.wsUrl || '', httpUrl: endpoint.httpUrl || '' },
+    endpoint: { wsUrl: gatewayAddress(endpoint.wsUrl)?.display || '', httpUrl: gatewayAddress(endpoint.httpUrl)?.display || '' },
     warmup: snap.since
       ? {
           since: snap.since,
@@ -81,13 +67,16 @@ export function oneBotProblem(
       return '正在等待内置 OneBot 协议端初始化并分配本地连接，请确认本机 QQ 客户端已启动且已登录对应账号'
     return '还没填 OneBot 的 WebSocket 地址：填你的 OneBot v11 正向 WebSocket 地址（收消息要靠它；HTTP 可以不填）'
   }
+  const gateway = gatewayAddress(endpoint.wsUrl)
+  if (!gateway || !gateway.ws) return 'WebSocket 地址无效，请填写 ws:// 或 wss:// 开头的正向连接地址。'
   if (view.wrongAccount)
     return `连上的是 ${view.wrongAccount}，不是限定的机器人号 ${endpoint.selfId}，已经断开：让 OneBot 服务登录机器人号，再点「重新连接」`
-  if (view.warmup && view.warmup.seconds < 300)
+  if (view.state === 'connected') return 'WebSocket 已连接，正在核验登录账号。若一直未上线，请核对令牌、HTTP 地址和账号。'
+  if (view.warmup?.label && view.warmup.seconds < 300)
     return `网关预热中（已等 ${Math.max(1, view.warmup.seconds)} 秒）：${view.warmup.label || '正在等 OneBot 会话'}`
   if (mode === 'notrainmeow')
-    return `内置 OneBot 协议端连接 ${endpoint.wsUrl} 失败：请检查本机 QQ 客户端状态以及是否存在冲突的注入进程`
-  return `连 ${endpoint.wsUrl} 没连上：确认 OneBot 服务开着、地址和 token 填对了（Docker 里要用 DSH 能访问到的主机名 / 端口）`
+    return `内置 OneBot 协议端连接 ${gateway.display} 失败：请检查本机 QQ 客户端状态以及是否存在冲突的注入进程`
+  return `连 ${gateway.display} 没连上：确认 OneBot 服务开着、地址和 token 填对了（Docker 里要用 DSH 能访问到的主机名 / 端口）`
 }
 
 export function registerOneBotPanel(
@@ -118,15 +107,17 @@ export function registerOneBotPanel(
       []
     const add = (id: string, label: string, ok: unknown, detail: string, hint = '') =>
       items.push({ id, label, ok: Boolean(ok), detail, hint })
+    const ws = gatewayAddress(ep.wsUrl)
+    const http = gatewayAddress(ep.httpUrl)
     add(
       'onebot-config',
       managed?.mode === 'notrainmeow' ? '内置 OneBot 协议端连接' : 'OneBot 地址',
-      ep.wsUrl,
+      ws?.ws && (!ep.httpUrl || (http && !http.ws)),
       managed?.mode === 'notrainmeow'
         ? ep.wsUrl
-          ? `内部 WS ${ep.wsUrl}`
+          ? `内部 WS ${ws?.display || '无效地址'}`
           : '尚未分配内部 WS 端口'
-        : `WS ${ep.wsUrl || '—'} / HTTP ${ep.httpUrl || '—'}`,
+        : `WS ${ws?.display || '未配置或地址错误'} / HTTP ${http?.display || '—'}`,
       managed?.mode === 'notrainmeow'
         ? '由适配器自动托管内部 OneBot WebSocket 端口，无需手动填写'
         : '填 OneBot v11 正向 WebSocket 地址（收消息靠它；HTTP 可选）',
@@ -135,26 +126,26 @@ export function registerOneBotPanel(
       ['http', ep.httpUrl, 'OneBot HTTP'],
       ['ws', ep.wsUrl, 'OneBot WebSocket'],
     ]) {
-      let port = 0
-      try {
-        port = url ? Number(new URL(url).port || 80) : 0
-      } catch {}
-      if (!port) continue
-      const open = await portOpen(port)
+      if (!url) continue
+      const gateway = gatewayAddress(url)
+      if (!gateway || gateway.ws !== (kind === 'ws')) {
+        add(kind + '-port', label, false, '协议或地址有误', kind === 'ws' ? '请使用 ws 或 wss' : '请使用 http 或 https')
+        continue
+      }
+      const { host, port } = gateway
+      const open = await portOpen(port, host)
       add(
-        `${kind}-port`,
-        `${label} 端口 ${port}`,
-        open,
-        open ? '端口正在监听' : '端口没有监听',
-        '确认 OneBot 服务已启动并监听该端口',
+        `${kind}-port`, `${label} · ${host}:${port}`, open,
+        open ? '端口可达' : '无法从 DSH 连接这个端口',
+        gateway.local ? '如果 DSH 在容器里，回环地址指向容器本身。请填写网关服务名和容器端口。' : '检查服务名解析、容器网络和网关监听端口',
       )
     }
     const current = view()
     add(
       'gateway',
       'OneBot 网关',
-      current.state === 'connected',
-      current.state === 'connected' ? '已连接' : current.state,
+      current.state === 'connected' && current.verified,
+      current.verified ? '登录核验成功' : oneBotProblem(current, ep, managed?.mode),
       '连不上时看上面几项，或者点「重新连接」',
     )
     return {

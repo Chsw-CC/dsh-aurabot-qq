@@ -568,7 +568,7 @@ function ConnectionProgress({ instance, enabled }) {
       </span>
       <div className="ab-connect-meta">
         <div className="ab-connect-name-line">
-          <b>{displayName}</b>
+          <b className="ab-full-name" title={displayName}>{displayName}</b>
           <span className="ab-connect-id">{displayId}</span>
         </div>
         <p className="ab-connect-state-text" role="status" title={statusText}>
@@ -813,7 +813,7 @@ function BotList({ rows, owners, toast, reload, go }) {
               <i className={cx('ab-dot', STATUS_DOT[row.status])} data-presence={presence} />
             </span>
             <div className="ab-list-main">
-              <b>{displayName}</b>
+              <b className="ab-full-name" title={displayName}>{displayName}</b>
               <span className="ab-muted ab-small">
                 {[row.platform, accountNumber(row) || '未登录', !row.appId && row.instance]
                   .filter(Boolean)

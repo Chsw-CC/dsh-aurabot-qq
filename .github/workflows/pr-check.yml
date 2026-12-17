@@ -42,6 +42,15 @@ jobs:
           test "${#files[@]}" -gt 0
           pnpm test "${files[@]}"
 
+  docker:
+    name: Docker integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f docker/Dockerfile.test -t aurabot-check .
+      - run: docker run --rm --hostname aurabot-check aurabot-check
+
   browser:
     name: Chrome integration
     runs-on: windows-latest

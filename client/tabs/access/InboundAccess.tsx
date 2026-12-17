@@ -3,8 +3,11 @@ import React from '../../core/ui/react.ts'
 import {
   type InboundAccess,
   type InboundRule,
+  listMembership,
   defaultInboundAccess,
 } from '../../../src/chat/inbound/filter/global-access.ts'
+import { chatSettingsKey, roomSettings } from '../../../src/chat/policy/room-settings.ts'
+import { accountOwners } from '../../../src/core/config/owners.ts'
 import { isAccountEnabled } from '../../core/ui/bot-account.ts'
 import { get } from '../../core/api/api.ts'
 import { useState, useEffect } from '../../core/ui/react.ts'
@@ -17,6 +20,9 @@ interface Account {
   nickname?: string
   selfId?: string
   appId?: string
+  instance?: string
+  instanceId?: string
+  status?: string
 }
 const lists: { key: ListKey; title: string; target: string }[] = [
   { key: 'groups', title: '群与频道白名单', target: '群或频道 ID' },
@@ -25,7 +31,22 @@ const lists: { key: ListKey; title: string; target: string }[] = [
   { key: 'blockedUsers', title: '用户黑名单', target: '用户 ID' },
 ]
 
-function RuleList({ rules, setRules, accounts, platform, target, names, users, botScopes }) {
+function privateAccessHint(cfg, bot: Account, id: string) {
+  if (!cfg.enabled) return '机器人总开关已关闭。'
+  if (bot.status !== 'online') return '机器人未上线，请先检查平台连接。'
+  if (cfg.adapterRanges?.[bot.instanceId || bot.instance || bot.id]?.private === false)
+    return '此实例关闭了私聊，请在机器人接入设置里开启。'
+  if (!accountOwners(cfg, bot.platform, bot.id).some((o) => (o.role ?? 5) === 5))
+    return '此账号还没有绑定主人，请先私聊绑定验证码。'
+  const membership = listMembership(cfg.inboundAccess, bot, { type: 'private', userId: id, channelId: id })
+  if (membership === 'blacklisted') return '命中用户黑名单，添加白名单也不会放行。'
+  if (membership !== 'whitelisted') return '此私聊未放行。点击添加并保存后，只放行当前账号的这位用户。'
+  const key = chatSettingsKey({ platform: bot.platform, type: 'private', id })
+  if (roomSettings(cfg, key).chat?.triggers?.private === false) return '已允许收信，但聊天设置里关闭了私聊回复。'
+  return cfg.debug ? '名单已放行。调试模式只记录回复，不向平台发送。' : '私聊范围和名单已放行，无需开启调试模式。'
+}
+
+function RuleList({ rules, setRules, accounts, platform, target, names, users, botScopes, privateConfig }) {
   const label = (rule: InboundRule) => {
     const name = names[JSON.stringify([users, rule.platform, rule.botId || '', rule.id])]
     return name ? name + ' · ' + rule.id : rule.id
@@ -97,12 +118,19 @@ function RuleList({ rules, setRules, accounts, platform, target, names, users, b
           添加
         </button>
       </form>
+      {privateConfig && (
+        <div className="ab-small ab-muted" role="status">
+          {selected && value
+            ? '当前设置 · ' + privateAccessHint(privateConfig, selected, value)
+            : '选择具体机器人，输入用户 ID 即可检查私聊范围和名单。检查不会发送消息。'}
+        </div>
+      )}
       {rules.map(
         (rule: InboundRule, i: number) =>
           (platform === '*' || rule.platform === platform) && (
             <div key={JSON.stringify(rule)} className="ab-list-row">
               <div className="ab-list-main">
-                <b>{label(rule)}</b>
+                <b className="ab-full-name" title={label(rule)}>{label(rule)}</b>
                 <small>
                   {[
                     account(rule),
@@ -302,6 +330,7 @@ export function InboundAccessPage({ st, draft, setDraft, blacklist }) {
           >
             <RuleList
               key={platform}
+              privateConfig={key === 'privateUsers' ? draft : null}
               rules={settings[key] || []}
               setRules={(next) => change({ [key]: next })}
               accounts={accounts}

@@ -16,7 +16,7 @@ import { isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { fetchImage } from '../../../../../../src/core/net/index.ts'
 import { readImageSource } from '../../../../messaging.ts'
-import { isDefiniteFailure } from '../../../../../../src/core/bot/delivery.ts'
+import { DeliveryError, isDefiniteFailure } from '../../../../../../src/core/bot/delivery.ts'
 import { planPokes, sendPoke } from './poke.ts'
 
 type Target = { group_id?: string; user_id?: string }
@@ -99,6 +99,17 @@ export class OneBotMessageEncoder extends MessageEncoder {
 
   private async append(segment: OneBotSegment) {
     if (segment.type === 'face') return
+    if (segment.type !== 'record') return this.prepareSegment(segment)
+    // 转码/读取发生在网关请求前。只有此处可以确定语音没有投递。
+    try {
+      await this.prepareSegment(segment)
+    } catch (error) {
+      this.signal?.throwIfAborted()
+      throw new DeliveryError(error.message, 'rejected')
+    }
+  }
+
+  private async prepareSegment(segment: OneBotSegment) {
     if (segment.type === 'record' && this.recordFile && typeof segment.data.file === 'string') {
       segment = {
         ...segment,
