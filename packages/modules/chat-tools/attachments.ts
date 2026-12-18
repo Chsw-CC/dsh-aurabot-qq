@@ -101,14 +101,15 @@ export function attachmentTools(ctx, { bot, hub, chat, target, session, environm
     defineTool({
       name: 'workspace_attachment',
       description:
-        '按要求拷贝本聊天半小时内收到的附件或语音到工作区，原件不改。指定 seconds 可仅保留前几秒并转换为 WAV。普通用户仅能处理自己的附件，须设 send=true 发回当前聊天，发送后删除临时副本。管理员可保留副本继续编辑，禁止向聊天公开本机路径。',
+        '用 media list 的 asset ID 提取缓存的历史附件、视频或语音，或拷贝本聊天半小时内收到的附件到工作区，原件不改。指定 seconds 可仅保留前几秒并转换为 WAV。普通用户仅能处理自己的附件，须设 send=true 发回当前聊天，发送后删除临时副本。管理员可保留副本继续编辑，禁止向聊天公开本机路径。',
       properties: {
+        asset: str('可选，指定当前聊天的历史媒体 ID，找不到不改用其他文件'),
         name: str('可选，附件文件名。语音条填「语音」。默认最近一项'),
         seconds: int('可选，保留前 1 至 600 秒音频'),
         send: bool('是否发回当前聊天'),
       },
       required: [],
-      execute: async ({ name, seconds, send }) => {
+      execute: async ({ name, seconds, send, asset }) => {
         const user = session.userId
         const elevated = session.authority >= 4
         const valid = () =>
@@ -130,7 +131,12 @@ export function attachmentTools(ctx, { bot, hub, chat, target, session, environm
           return { ok: false, message: '秒数应为 1 至 600 的整数' }
         if (send && !bot.supports?.('file', target.type))
           return { ok: false, message: '当前会话不支持发送文件' }
-        const file = items().findLast(
+        const cached = asset && ctx.assets?.list(chat.chatId, '', '', undefined, String(asset)).find(row => row.id === asset &&
+          ['file', 'voice', 'video'].includes(row.kind) && (session.authority === 5 || row.uid === user))
+        const file = asset ? cached && {
+          name: cached.name || (cached.kind === 'voice' ? '语音' : 'video.mp4'),
+          size: cached.size, kind: cached.kind, userId: cached.uid,
+        } : items().findLast(
           (f) =>
             f.kind !== 'forward' && (session.authority === 5 || f.userId === user) && (!name || f.name === name),
         )
@@ -146,7 +152,8 @@ export function attachmentTools(ctx, { bot, hub, chat, target, session, environm
         let keep = false
         let stage = file.kind === 'voice' ? '读取语音' : '获取附件下载地址或下载文件'
         try {
-          const bytes = await attachmentBytes(ctx, bot, chat, file, limit)
+          const bytes = asset ? await ctx.assets.read(chat.chatId, String(asset)) :
+            await attachmentBytes(ctx, bot, chat, file, limit)
           if (!bytes?.length || bytes.length > limit || !valid())
             return { ok: false, message: '附件无效、过大或会话已变更' }
           stage = '写入工作区副本'

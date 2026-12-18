@@ -78,6 +78,10 @@ export async function bundleAdapters(root, output) {
     }
     if (folder.startsWith('qq/'))
       await copyFile(join(silk, 'LICENSE'), join(target, 'LICENSE.silk-wasm.txt'))
+    if (folder === 'qq/onebot-v11') {
+      const loader = 'notrainmeow-media.mjs'
+      await copyFile(join(source, 'src', loader), join(target, loader))
+    }
     if (folder === 'qq/onebot-v11' || folder === 'qq/qq-official') {
       await copyFile(join(silk, 'lib/silk.wasm'), join(target, 'silk.wasm'))
       await build({

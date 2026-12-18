@@ -126,6 +126,9 @@ test('真实入站管线用同一份名单处理绑定、跨会话授权、黑�
       },
       true,
     )
+  assert.match(warnings[0], /请先使用验证码绑定主人/)
+  assert.match(warnings[1], /未加入当前机器人的私聊白名单/)
+  warnings.splice(0, 2)
   await mention('guest')
   assert.equal(warnings.length, 0)
   await mention('boss')
@@ -169,7 +172,8 @@ test('真实入站管线用同一份名单处理绑定、跨会话授权、黑�
   const scope = { platform: 'alpha', botId: 'bot' }
   await directory.authorize(scope, { type: 'group', channelId: 'room', userId: 'boss' }, 'admin', 4)
   assert.equal(await pm('admin'), false)
-  assert.match(warnings.at(-1), /白名单.*私聊 admin.*hi/)
+  assert.match(warnings.at(-1), /白名单.*私聊 admin/)
+  assert.doesNotMatch(warnings.at(-1), /hi/)
   const previousWarnings = warnings.length
   await transport.dispatchInbound(
     bot,

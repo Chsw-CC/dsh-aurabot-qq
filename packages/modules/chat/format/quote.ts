@@ -105,6 +105,7 @@ export function createQuoteResolver({
       isBot: false,
       at: 0,
       chatId,
+      messageId: id,
       time: 0,
     }
     const account = bot()
@@ -175,6 +176,11 @@ export function createQuoteResolver({
           log.debug('读取引用消息的来源失败：', error.message)
         }
       }
+      const disk = currentMedia()?.assets?.list(chatId, id)?.filter(r => r.kind === 'image' &&
+        (!message?.userId || r.uid === String(message.userId)) && historyVisible(chatId, r.uid, r.at))
+      if (!message && disk?.length) {
+        message = { id, channelId, userId: disk[0].uid, createdAt: disk[0].at, content: '[图片]' }
+      }
       if (!message) return null
       out.time = Number(message.createdAt) || 0
       out.uid = String(message.userId ?? '')
@@ -200,6 +206,9 @@ export function createQuoteResolver({
       out.text = String(parsed.text || message.content || '')
         .trim()
         .slice(0, forwarded ? QUOTE_FORWARD_MAX_CHARS : 300)
+      if (disk?.length && !parsed.images.length && !parsed.stickers.length) {
+        parsed.images = disk.map(row => ({ type:'image', attrs:{ assetId:row.id } }))
+      }
       out.images = parsed.images
       out.stickers = parsed.stickers
       out.records = parsed.records.length
@@ -224,7 +233,7 @@ export function createQuoteResolver({
     if (!q?.ok || take <= 0) return []
     const segs = [...q.images, ...q.stickers].slice(0, take)
     if (!segs.length) return []
-    const got = await imagesOf({ stickers: [], images: segs })
+    const got = await imagesOf({ stickers: [], images: segs, chatId: q.chatId, messageId: q.messageId, media: q.stickers.length ? undefined : segs })
     return got.map((x, i) => ({
       type: 'image',
       data: x.data,

@@ -547,6 +547,13 @@ export interface PluginContext extends ScopeFactory {
   thinkCooldown(key?: string): { retryAt: number; message?: string } | null
   chatLog: ChatLogFacade
   chat: ChatFacade
+  readonly tasks: {
+    handoffs(room: string, userId: string, taskId?: string): Array<{ id: string, description: string, receipt: string }>
+  }
+  readonly assets: {
+    list(room: string, mid?: string, uid?: string, before?: number, id?: string): Array<{id:string,mid:string,uid:string,kind:string,slot:number,name:string,at:number,size:number}>
+    read(room: string, id: string): Promise<Buffer | undefined>
+  }
   http: HttpHelpers | undefined
   media: {
     download(url: string, maxBytes: number): Promise<Buffer>

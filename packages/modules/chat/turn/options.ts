@@ -44,6 +44,7 @@ export interface PushToSessionOptions {
   speakers?: Array<string | number>
   directRequester?: unknown
   messageId?: string
+  taskSourceId?: string
   inputIds?: string[]
   quoteIds?: string[]
   archiveMessages?: Record<string, unknown>[]

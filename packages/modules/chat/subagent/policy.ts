@@ -1,3 +1,5 @@
+import { lstatSync, realpathSync } from 'node:fs'
+import { basename, join } from 'node:path'
 import { fullHost, permits } from '../../../../src/core/config/permissions.ts'
 import { groupOwnerTools, isOwner } from '../../../../src/chat/policy/rules/access.ts'
 import { roomOf } from '../../../../src/core/bot/room.ts'
@@ -24,7 +26,7 @@ export function access(cfg, chatId: string, user: string, rank: number) {
   if (cfg.files?.enabled && permits(cfg, rank, 'outputs')) return 'workspace'
 }
 
-type Guard = { chatId: string; allow: (name: string) => boolean; prepare: (agent: any) => boolean }
+type Guard = { chatId: string; allow: (name: string, args?: Record<string, unknown>) => boolean; prepare: (agent: any) => boolean }
 const children = new Map<string, Guard>()
 export const childGuard = (id: string) => children.get(sessionKey(id))
 export function guardChild(id: string, guard: Guard) {
@@ -34,5 +36,27 @@ export function guardChild(id: string, guard: Guard) {
     if (children.get(key) === guard) children.delete(key)
   }
 }
+
+// Once an open collaboration has influenced a worker, the restriction lasts
+// for that worker and any continuation: the text is still in its context.
+export const scopedFileTools = ['read', 'read_image', 'write', 'edit']
+export function scopedFileAllowed(root: string, name: string, args: Record<string, unknown>) {
+  if (!root || !scopedFileTools.includes(name) || !args) return false
+  const raw = args.file_path ?? args.path
+  if (typeof raw !== 'string' || !raw || (args.file_path != null && args.path != null && args.file_path !== args.path)) return false
+  // Only plain files in the job's own output directory. Reject aliases,
+  // alternate streams, links and traversal before passing a path to DSH.
+  const leaf = basename(raw)
+  if (!/^[\p{L}\p{N}_ -][\p{L}\p{N}_ .-]{0,159}$/u.test(leaf) || /[. ]$/.test(leaf) ||
+      /^(con|prn|aux|nul|com\d|lpt\d) *(\.|$)/i.test(leaf)) return false
+  const file = join(root, leaf)
+  if (raw !== leaf && raw !== file) return false
+  try {
+    if (realpathSync(root) !== root) return false
+    const info = lstatSync(file, { throwIfNoEntry: false })
+    return info ? info.isFile() && info.nlink === 1 && realpathSync(file) === file : name === 'write'
+  } catch { return false }
+}
+
 export const workerTool = (name: string) =>
   /^(?:pwsh|bash|read|read_image|write|edit|apply_patch|glob|grep|list_directory|list_files|search_files|web_search|web_fetch|aura-tool-browser_\w+)$/.test(name)

@@ -793,7 +793,9 @@ function startAuraBot(ctx) {
     }
   }, 'aurabot: QQ 审批')
   onRunning(() => ctx.on('agent/pre-step', ({ agent }, next) => {
-    const child = childGuard(agent.session?.id ?? agent.id)
+    const sid = agent.session?.id ?? agent.id
+    const child = childGuard(sid)
+    if (!child && sid && hub.taskRoundState?.(sid) === 'stopped') return { kind: 'reject' }
     if (child && !child.prepare(agent)) return { kind: 'reject' }
     return next()
   }), 'aurabot: 委派任务权限')
@@ -801,16 +803,18 @@ function startAuraBot(ctx) {
     let off = null
     try {
       off = ctx.on('tools/pre-execute', (exec, next) => {
-        const sid = exec.agent?.session?.id
+        const sid = exec.agent?.session?.id ?? exec.agent?.id
         const child = childGuard(sid)
         if (child) {
-          if (!child.allow(exec.name)) return { kind: 'deny', reason: '子任务已结束或没有此操作的授权。' }
+          if (!child.allow(exec.name, exec.arguments)) return { kind: 'deny', reason: '子任务已结束或没有此操作的授权。' }
           return dangerGuard.preExecute(exec, async () =>
-            childGuard(sid) === child && child.allow(exec.name)
+            childGuard(sid) === child && child.allow(exec.name, exec.arguments)
               ? next()
               : { kind: 'deny', reason: '任务或权限已变更。' })
         }
         const room = sid && roomOf(hub.chatOfSession?.(sid))
+        if (room && hub.taskRoundState?.(sid))
+          return { kind: 'deny', reason: '本轮任务操作已结束，请直接回复，不再调用工具。' }
         if (room && !mainTool(exec.name))
           return { kind: 'deny', reason: '请使用 aura-tool-task 委派给独立子会话。' }
         return dangerGuard.preExecute(exec, next)

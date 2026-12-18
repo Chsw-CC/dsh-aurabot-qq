@@ -394,6 +394,10 @@ function ChatSettingsForm({ draft, setDraft, perRoom = false }) {
           <Row label="单条消息最多接收的图片数（张）">
             {f.num('media.maxImages', { min: 1, max: 16 })}
           </Row>,
+          !perRoom && <Row key="cache" label="缓存平台媒体" hint="图片和语音保存到本机，沉默时也可稍后查看。关闭后停止新增和读取，原缓存到期清理。">{f.sw('media.cacheEnabled')}</Row>,
+          !perRoom && <Row key="large" label="同时缓存视频和附件" hint="仍受单文件上限限制。">{f.sw('media.cacheLarge')}</Row>,
+          !perRoom && <Row key="hours" label="媒体保留时间（小时）" hint="默认 12 小时，容量不足时可能提前清理。">{f.num('media.cacheHours', { min: 6, max: 720 })}</Row>,
+          !perRoom && <Row key="gb" label="每个登录账号的缓存容量（GB）">{f.num('media.cacheGB', { min: 1, max: 1024 })}</Row>,
           !perRoom && (
             <Row
               key="d"

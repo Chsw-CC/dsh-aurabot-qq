@@ -15,7 +15,7 @@ import {
   type BotOwnerOption,
 } from '../../core/ui/bot-mood.ts'
 import { boundPersona } from '../../../src/persona/bindings.ts'
-import { resetAccounts, resetTargets } from '../../core/ui/reset-accounts.ts'
+import { resetAccount, resetAccounts, resetTargets } from '../../core/ui/reset-accounts.ts'
 import { confirmAction } from '../../core/ui/dialog.ts'
 import { useState, useEffect, useRef, Fragment } from '../../core/ui/react.ts'
 import { get, panelGet, post } from '../../core/api/api.ts'
@@ -172,14 +172,20 @@ function Overview({ st, boot, toast, go, reload, lastSyncAt, onAddBot, runState,
   const [resetReport, setResetReport] = useState([] as string[])
   const restartAll = async () => {
     if (busyKey || !targets.length) return
-    if (!(await confirmAction(`重新开始全部 ${targets.length} 个机器人账号的会话？旧会话会归档，保留记忆和用量统计。忙碌的账号将跳过，沙盒不受影响。`))) return
+    if (!(await confirmAction(
+      `重新开始全部 ${targets.length} 个机器人账号的会话（含离线账号）？旧会话将归档，记忆保留。` +
+        '成功重开的账号将清零本地 Token 用量、费用和插件占比。忙碌账号和沙盒将跳过。模型服务商已产生的账单不变。',
+    ))) return
     setBusyKey('reset-all')
     setResetReport([])
     try {
       const { done, failed } = await resetAccounts(targets, post)
       setResetReport(failed)
       toast(`已处理 ${done} 个账号，${failed.length} 个未完成`, failed.length ? 'err' : 'ok')
-      if (done) await reload?.()
+      if (done) {
+        resetUsageView((value) => value + 1)
+        await reload?.()
+      }
     } finally {
       setBusyKey('')
     }
@@ -202,12 +208,10 @@ function Overview({ st, boot, toast, go, reload, lastSyncAt, onAddBot, runState,
       return
     setBusyKey('reset:' + row.key)
     try {
-      const result = await post('/sessions/reset', {
-        platform: row.platform,
-        botId: row.botId,
-        selfId: row.selfId,
-        resetUsage: true,
-      })
+      const result = await resetAccount(
+        { platform: row.platform, id: row.botId, selfId: row.selfId },
+        post,
+      )
       toast(result.message || (result.ok ? '已重新开始会话' : '操作失败'), result.ok ? 'ok' : 'err')
       if (result.ok) {
         resetUsageView((value) => value + 1)

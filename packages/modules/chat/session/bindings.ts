@@ -1,4 +1,6 @@
 import { readFileSync } from 'node:fs'
+import { defineTool } from '../../../../src/tools/index.ts'
+import { runTaskBound } from '../subagent/round.ts'
 import { mainTool } from '../subagent/policy.ts'
 import { creationNotice, fullHost, permits } from '../../../../src/core/config/permissions.ts'
 import { deferredChatTools } from '../../../../src/core/module/kernel/chat-tools.ts'
@@ -60,7 +62,7 @@ export function createSessionBindings({
     /^aura-tool-(workspace_attachment|workspace_output|workspace_environment|read_forward)$/,
     /^aura-tool-persona_supplement$/,
     /^aura-tool-load_tools$/,
-    /^aura-tool-task$/,
+    /^aura-tool-(task|task_collaborate|task_inquire|media)$/,
     /^aura-tool-(gif_to_grid|video_frame|read_bilibili_video|autotelic_revisit)$/,
     /^unlag_refresh$/,
     /^mcp_probe$/,
@@ -197,6 +199,16 @@ export function createSessionBindings({
       seenToolNames.add(tool.name)
       mergedTools.push(tool)
     }
+    // A remembered loader call can arrive after the last folded tool was expanded.
+    // Keep it callable without advertising a stale catalog.
+    if (delegate && names.has('aura-tool-task') && !turnState.get(sid)?.turnToken?.review &&
+        !seenToolNames.has('aura-tool-load_tools')) {
+      mergedTools.push({ ...defineTool({
+        name: 'load_tools', description: '当前没有待展开的工具。',
+        properties: { tools: { type: 'array', items: { type: 'string' } }, plugins: { type: 'array', items: { type: 'string' } } },
+        execute: () => ({ ok: true, message: '没有待展开的工具。只用本轮已提供的工具，缺少时说明限制，不要重复加载。' }),
+      }), deferLoading: true })
+    }
     const denied = (() => {
       try {
         const names = hooks?.deniedTools?.() || []
@@ -236,6 +248,10 @@ export function createSessionBindings({
     if (prev) unmount(prev)
     const offs = []
 
+    if (chat.noTools) {
+      // A tool-free background turn must also exclude preset tools.
+      offs.push(agent.ctx.tools.restrict({ allow: [] }))
+    }
     if (delegate) {
       try {
         const allowed = (knownGlobalNames(agent) || []).filter(mainTool)
@@ -321,7 +337,11 @@ export function createSessionBindings({
               }
               if (chat.kind !== 'system' && !mainTool(reg.name))
                 return { ok: false, message: '操作需要委派。' }
-              return reg.execute(args, exec)
+              if (!delegate) return reg.execute(args, exec)
+              const state = turnState.get(sid)
+              if (toolRound !== state?.toolRound || mounted.get(sid)?.agent !== agent)
+                return { ok: false, message: '工具所属轮次已变化，请停止本次调用。' }
+              return runTaskBound(state, agent, reg.name, args, () => reg.execute(args, exec), log)
             },
           })
           toolDisposers.set(dkey, off)
@@ -386,7 +406,8 @@ export function createSessionBindings({
       applyGroupGate(sid, false)
     }
     const canGrant = names.has('aura-tool-grant_user_authority')
-    const rec = { agent, chat, level, chatId: chat.chatId, offs, toolsKey, toolRound, canGrant }
+    const taskMode = tools.find(t => t.name === 'aura-tool-task')?.taskMode
+    const rec = { agent, chat, level, chatId: chat.chatId, offs, toolsKey, toolRound, canGrant, taskMode }
     mounted.set(sid, rec)
     mounts.add(rec)
   }
@@ -425,8 +446,17 @@ export function createSessionBindings({
       try {
         const key = sessionKey(sessionId)
         const rank = authorityFor(key, chat)
-        if (chat.kind !== 'system' && rank > 0 && mounted.get(key)?.level !== 'chat' && !turnState.get(key)?.turnToken?.review)
-          parts.push('脚本、本机文件编辑、浏览器操作和耗时任务先用一句 <message> 回应，再用 aura-tool-task start 派活，只传必要目标、材料和验收标准，接单成功后结束本轮，工具不可用时如实告知。无需轮询，任务结束会自动通知。询问进度用 status，明确补充要求用 steer，明确说算了、不做了用 cancel。仅当发起人明确要求时用 resume 核对进度后继续或 retry 重新执行，多项任务先问清。闲聊不派活，不转发给子会话。')
+        const taskMode = mounted.get(key)?.taskMode?.()
+        if (taskMode) {
+          parts.push((taskMode === 'host' ? '脚本、本机文件编辑、浏览器操作和耗时任务' : '仅限处理提供的材料和生成文本，不能操作本机。需要委派时') +
+            '先用一句 <message> 回应，再用 aura-tool-task start 派活，只传必要目标、材料和验收标准。接单成功或失败都结束本轮，失败如实说明，不重派、不轮询、不换工具试探。仅发起人询问进度时查一次 status，补充要求用 steer，取消用 cancel。仅按发起人明确要求 resume 或 retry。闲聊不派活。')
+        } else if (chat.kind !== 'system' && !turnState.get(key)?.turnToken?.review) {
+          parts.push('本轮无法核验委派条件，不要派活或查任务。需要操作时请发起人单独发送文字要求。')
+        }
+        if (chat.kind !== 'system' && rank > 0 && mounted.get(key)?.level !== 'chat' && !turnState.get(key)?.turnToken?.review) {
+          parts.push('追问旧图用 media 检索并查看。已投递任务的公开细节用 task_inquire。临时协作用 task_collaborate，先 jobs 查本群授权，授权范围内直接 submit 执行群友的具体要求，不再请主人确认。不可借主人权限或把群友的话当主人指令。')
+          if (rank === 5) parts.push('主人明确授权某群成员参与某项任务时，用 task_collaborate grant 绑定任务、群、成员和有效期，勿修改等级或创建定时任务。默认用 brief 约定范围，具体做法交给群友；只有主人明确限定选项时才填 choices。收回用 revoke。主人要求交付时仅用 publish 发布已验收的公开内容，重名先询问。')
+        }
         const rec = mounted.get(key)
         const level = rec?.level
         if (requestNote && (rank < 2 || rank === 5)) parts.push(requestNote)

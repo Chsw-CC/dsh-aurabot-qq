@@ -1,3 +1,4 @@
+import { taskStep } from '../subagent/round.ts'
 import { inputRejected } from '../session/rejection.ts'
 import { acceptSupplement } from './options.ts'
 import { stripImageNotes } from '../media/image-notes.ts'
@@ -64,6 +65,7 @@ function replySnapshot(token, state) {
 export function createTurnEvents({
   recoverInput,
   refreshQueuedTools,
+  closeGroupGate,
   isDisposed,
   selfId,
   sessionToChat,
@@ -157,11 +159,23 @@ export function createTurnEvents({
         }
         return
       }
+      st.taskRound = undefined
+      st.taskSourceId = undefined
       if (source?.kind === 'user') {
         st.directOwner = true
         st.toolRound = Symbol()
         refreshQueuedTools?.(key)
         if (!st.senders.size) st.speakers = []
+      }
+      // Host-injected timer/job messages have no verified platform speaker.
+      if (source?.kind !== 'user' && !st.system) {
+        st.directOwner = false
+        st.senders = new Set()
+        st.authoritySenders = undefined
+        st.directRequester = null
+        st.messageId = ''
+        st.toolRound = undefined
+        refreshQueuedTools?.(key)
       }
       const direct = textOf(message)
       if (direct) {
@@ -196,6 +210,11 @@ export function createTurnEvents({
 
       if (hasToolCall) {
         st.sawToolCall = true
+        if (st.taskRound?.closed) {
+          st.toolText = ''
+          taskStep(st, mounted?.get(key)?.agent, log)
+          return
+        }
         if (st.turnToken) st.turnToken.usedTool = true
       }
 
@@ -298,7 +317,11 @@ export function createTurnEvents({
       clearRunning(chatId, key)
       stopTyping(key)
       const d = event.data || {}
-      const completed = d.reason && d.reason.kind === 'completed'
+      const stopped = st.taskRound?.stopped && turnToken && !turnToken.superseded && !turnToken?.blocked &&
+        !turnToken?.toolsBlocked && !turnToken?.review && !st.system && !st.suppressDelivery && !st.directOwner
+        ? st.taskRound.reply : ''
+      st.taskRound = undefined
+      const completed = !!stopped || (d.reason && d.reason.kind === 'completed')
       if (
         completed &&
         !turnToken?.superseded &&
@@ -314,6 +337,11 @@ export function createTurnEvents({
       }
       st.imageNoteRaw = ''
       let text = !turnToken?.superseded && st.lastTurn === d.turn ? st.text : ''
+      if (stopped) {
+        text = '<message>' + stopped + '</message>'
+        st.rawReplyText = ''
+        st.missingReplyMarker = false
+      }
       st.mergedText = ''
       const preface = st.toolPreface?.turn === d.turn ? st.toolPreface : null
       st.toolPreface = null
@@ -408,6 +436,8 @@ export function createTurnEvents({
       st.pendingQuoteIds = []
       st.messageId = st.pendingMessageId || ''
       st.pendingMessageId = ''
+      st.taskSourceId = st.pendingTaskSourceId
+      st.pendingTaskSourceId = undefined
       const sourceUserId = replyAuthor(st)
       const sourceUserIds = replySenders(st)
       const onDelivered = st.onDelivered
@@ -440,6 +470,7 @@ export function createTurnEvents({
       st.wantVoice = false
 
       if (st.senders.size) refreshQueuedTools?.(key)
+      else if (!sys) closeGroupGate?.(key)
       if (sys) {
         if (completed) sys.resolve(text)
         else sys.reject(new Error('这一轮没正常结束：' + (d.reason?.kind || '?')))

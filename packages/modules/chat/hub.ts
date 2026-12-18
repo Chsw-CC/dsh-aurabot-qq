@@ -50,6 +50,7 @@ import { createOutbox } from './delivery/outbox.ts'
 import { createGroupEvents } from './events/group.ts'
 import { createNoticeHandler } from './events/notices.ts'
 import { createSubagent } from './subagent/index.ts'
+import { mediaLibrary } from './media/library.ts'
 import { createTasks } from './subagent/tasks.ts'
 import { mainTool } from './subagent/policy.ts'
 import { createOutboundGuard } from './delivery/guard.ts'
@@ -126,6 +127,7 @@ export function createHub({
     () => (botOf()?.status === 'online' ? String(botOf().selfId || '') || null : null),
     log,
     [...scopeDir, 'media'],
+    { getConfig, botOf },
   )
   let previousMedia: AccountMedia | undefined
   function clearGroupMedia() {
@@ -419,17 +421,22 @@ export function createHub({
         !turnState.get(sid)?.turnToken?.blocked &&
         !turnState.get(sid)?.turnToken?.toolsBlocked
       const context = turnContext(where)
-      const tools = buildTools?.(context, turn ? {
+      const build = () => buildTools?.(context, turn ? {
         turn, current, refresh: () => refreshChatTools(sid),
         allowTool: where.chat.kind !== 'system' ? mainTool : undefined,
       } : undefined) || []
       if (where.chat.kind !== 'system') {
-        return [...tools, tasks.tool(() => {
+        const resolveActor = (forTask = false) => {
+          const unavailable = (reason: string) => {
+            if (forTask) throw Error(reason)
+            return undefined
+          }
           const room = where.chat.chatId
           const token = turnState.get(sid)?.turnToken
           const parent = mounted.get(sid)?.agent
-          if (!parent || !turn || !token || !current() ||
-              turnGuard.busyTurns.get(room) !== token || !turnGuard.isCurrentSession(room, sid)) return
+          if (!turn || !token) return unavailable('本轮没有可核验的平台请求，不能委派，请由发起人在聊天里直接提出要求。')
+          if (!parent || !current() || turnGuard.busyTurns.get(room) !== token || !turnGuard.isCurrentSession(room, sid))
+            return unavailable('本轮请求已撤回、被替换或会话已变化，不能操作任务。')
           if (token.review) {
             const task = tasks.review(token.review)
             if (task?.sid === sid && task.room === room)
@@ -437,14 +444,21 @@ export function createHub({
             return
           }
           const user = context.session.userId
-          const source = context.sourceMessage(context.session.messageId)
-          if (!user || !source || source.userId !== user) return
+          if (!user) return unavailable('本轮无法确认唯一发起人，请由一位用户单独发送任务要求。')
+          const source = context.sourceMessage(context.session.messageId) ||
+            (forTask && context.sourceMessage(turnState.get(sid)?.taskSourceId))
+          if (!source || source.userId !== user) return unavailable('本轮缺少可核验的文字指令，请发起人用文字单独说明任务。')
           const rank = Math.min(context.session.authority, source.authority)
-          if (rank < 1) return
-          return { room, sid, parent, user, rank }
-        })]
+          if (rank < 1) return unavailable('无法核实发起人的权限等级。')
+          return { room, sid, parent, user, rank, token }
+        }
+        const { collaborate, inquire } = tasks.coordination.tools(resolveActor)
+        // Let the built-in chat plugin register optional tools in the normal folded
+        // catalog. Keep the original task tool resident for isolated review turns.
+        Object.assign(context, { chatUtilities: [collaborate, inquire, library.tool(resolveActor)] })
+        return [...build(), tasks.tool(() => resolveActor(true))]
       }
-      return tools
+      return build()
     },
     hooks: turnHooks,
     botSelfId: () => botOf()?.selfId,
@@ -772,6 +786,7 @@ export function createHub({
     applyGroupGate,
     turnSendersAllOwner,
     turnPreamble: bindings.turnPreamble,
+    taskNotice: (room, uid) => tasks.coordination.takeNotice(room, uid),
   })
   async function agentFor(...args: Parameters<typeof manager.agentFor>) {
     if (resettingSessions) throw new Error('该机器人正在归档会话，请稍后再试')
@@ -883,18 +898,22 @@ export function createHub({
     activity,
     onActivity,
   })
+  const library = mediaLibrary({ currentMedia, getConfig, botOf, store, dsh })
+  const rankOf = (target, userId) => services?.('session-authority')?.read(
+    { platform: target.platform, botId: target.botId },
+    { type: target.type, channelId: target.id, userId },
+  ) ?? 0
   const tasks = createTasks({
     scope, getConfig, botOf, dsh, log, sendFile, buildTools,
+    collaboration: { sendText, askModel, muted: isMuted, checkSendableFile },
     current: (room, sid) => !resettingSessions && turnGuard.isCurrentSession(room, sid),
     wake: directTurns.runTaskReview,
-    rankOf: (target, userId) => services?.('session-authority')?.read(
-      { platform: target.platform, botId: target.botId },
-      { type: target.type, channelId: target.id, userId },
-    ) ?? 0,
+    rankOf,
   })
   const { onSessionEvent } = createTurnEvents({
     recoverInput,
     refreshQueuedTools: refreshChatTools,
+    closeGroupGate: (key) => applyGroupGate(key, false),
     isDisposed,
     selfId: () => activity.selfId,
     sessionToChat,
@@ -1034,6 +1053,9 @@ export function createHub({
       return { ...account.imageNotes.inspect(raw, stickers?.library?.(), stickers?.labels?.()), raw, messageId: row.messageId }
     },
     recentMedia: recentMediaOf,
+    taskHandoffs: tasks.coordination.handoffs,
+    listAssets: library.list,
+    readAsset: async (room, id) => (await library.read(room, id))?.bytes,
     recentImages: (id: string) => recentMediaOf(id),
     stickerElement: (id: string, index: number) => currentMedia()?.stickers.of(id, index),
     referenceImage,
@@ -1118,6 +1140,10 @@ export function createHub({
     personaOf,
     busy: hubBusy,
     isOwnedSession,
+    taskRoundState: sid => {
+      const guard = turnState.get(sessionKey(sid))?.taskRound
+      return guard?.stopped ? 'stopped' : guard?.closed ? 'closed' : undefined
+    },
     resetSessions,
     lastTextOf: (sessionId) => turnState.get(sessionKey(sessionId))?.lastText || '',
     prevTextOf: (sessionId) => turnState.get(sessionKey(sessionId))?.prevText || '',

@@ -1,4 +1,5 @@
 import { dataDir } from '../../../../src/core/store/index.ts'
+import { assetStore } from './assets.ts'
 import { createRecentMedia } from './recent.ts'
 import type { Element } from '../../../../src/types/core/element.ts'
 import { createImageNotes } from './image-notes.ts'
@@ -19,16 +20,17 @@ export interface CachedQuote {
   stickers?: Element[]
 }
 
-function openMedia(selfId: string, log: Log, base: string[]) {
+function openMedia(selfId: string, log: Log, base: string[], deps) {
   const path = (name: string) =>
     /^[\w.-]+$/.test(selfId) ? dataDir(...base, selfId, name) : undefined
+  const assets = deps && path('assets') ? assetStore(path('assets'), deps.getConfig, deps.botOf, log) : undefined
   const lifetime = new AbortController()
   const images = createRecentMedia({ file: path('recent-media.json'), log })
   const stickers = createStickerStash(path('sticker-stash.json'))
   const files = new Map<string, Record<string, unknown>[]>()
   const quotes = new Map<string, CachedQuote>()
   return {
-    selfId,
+    selfId, assets,
     images,
     imageNotes: createImageNotes(path('image-notes.json')),
     stickers,
@@ -36,6 +38,7 @@ function openMedia(selfId: string, log: Log, base: string[]) {
     quotes,
     signal: lifetime.signal,
     discard(chatId: string, ids: Set<string>) {
+      assets?.discard(chatId, ids)
       images.discard(chatId, ids)
       stickers.clear(chatId, ids)
       const kept = files.get(chatId)?.filter(f => f.messageId && !ids.has(String(f.messageId)))
@@ -44,6 +47,7 @@ function openMedia(selfId: string, log: Log, base: string[]) {
       for (const id of ids) quotes.delete(chatId + '|' + id)
     },
     clear(chatId: string) {
+      assets?.discard(chatId)
       images.clear(chatId)
       stickers.clear(chatId)
       files.delete(chatId)
@@ -51,6 +55,7 @@ function openMedia(selfId: string, log: Log, base: string[]) {
     },
     dispose() {
       lifetime.abort()
+      assets?.dispose()
       images.dispose()
       stickers.dispose()
       files.clear()
@@ -61,7 +66,7 @@ function openMedia(selfId: string, log: Log, base: string[]) {
 
 export type AccountMedia = ReturnType<typeof openMedia>
 
-export function createMediaScope(account: () => string | null, log: Log, base = ['primary-media']) {
+export function createMediaScope(account: () => string | null, log: Log, base = ['primary-media'], deps?: { getConfig: Function; botOf: Function }) {
   let media: AccountMedia | undefined
   let active = true
   function reset() {
@@ -73,7 +78,7 @@ export function createMediaScope(account: () => string | null, log: Log, base = 
       const id = active ? account() : null
       if (media && media.selfId !== id) reset()
       if (id === null) return undefined
-      return (media ??= openMedia(id, log, base))
+      return (media ??= openMedia(id, log, base, deps))
     },
     reset,
     dispose() {

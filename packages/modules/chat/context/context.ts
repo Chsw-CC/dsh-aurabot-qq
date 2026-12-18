@@ -71,6 +71,7 @@ export interface MountedRec {
   offs: Array<() => void>
   toolsKey: string
   canGrant?: boolean
+  taskMode?: () => string | undefined
   toolRound?: symbol
 }
 

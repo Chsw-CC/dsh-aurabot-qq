@@ -1411,7 +1411,8 @@ export async function ensureNotRainMeowDaemon(opts?: {
     }
     installExitHooks()
 
-    const child = spawn(node.binary, ['index.mjs'], {
+    const mediaLoader = new URL('./notrainmeow-media.mjs', import.meta.url)
+    const child = spawn(node.binary, ['--import', mediaLoader.href, 'index.mjs'], {
       cwd: runtimeDir,
       env: {
         ...process.env,
@@ -1441,7 +1442,8 @@ export async function ensureNotRainMeowDaemon(opts?: {
         if (!line) continue
         active.logs.push(line)
         if (active.logs.length > 60) active.logs.shift()
-        opts?.log?.debug?.(`[notrainmeow] ${line}`)
+        if (line.startsWith('[aurabot-media]')) opts?.log?.warn?.(line)
+        else opts?.log?.debug?.(`[notrainmeow] ${line}`)
       }
     }
     child.stdout?.on('data', pushLog)

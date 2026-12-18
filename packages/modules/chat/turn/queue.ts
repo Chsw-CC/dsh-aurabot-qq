@@ -765,6 +765,10 @@ export function createTurnQueue({
         queryText: query,
         speakers: p.speakers,
         messageId: [...p.messageIds].at(-1),
+        // An attachment can be the last bubble after a text instruction.
+        // Bind only to a verified text message in this very batch.
+        taskSourceId: p.senders.size === 1 && !p.revoked.size
+          ? [...p.messageIds].findLast(mid => p.sourceMessages.get(mid)?.userId === first) : undefined,
         inputIds: [...inputIds],
         quoteIds:
           p.chat.kind === 'group'

@@ -459,6 +459,13 @@ export function createPluginContext(
   )
   value('thinkCooldown', (key?: string) => api.thinkCooldown(key))
   value('chat', createChatFacade(api.core))
+  value('tasks', {
+    handoffs: (room, userId, taskId) => api.core.hub?.taskHandoffs?.(room, userId, taskId) ?? [],
+  })
+  value('assets', {
+    list: (room, mid, uid, before, id) => api.core.hub?.listAssets?.(room, mid, uid, before, id) ?? [],
+    read: async (room, id) => api.core.hub?.readAsset?.(room, id),
+  })
   value('media', {
     ...api.media,
     download: (url: string, maxBytes: number) => scope.run(() => api.media.download(url, maxBytes)),

@@ -7,7 +7,7 @@ import { defineTool, str } from '../../../src/tools/index.ts'
 
 type Bucket = 'uploads' | 'imports' | 'outputs'
 
-export async function taskDirectory(cfg, bucket: Bucket, scope?: { target: any; user: string }) {
+export async function taskBucket(cfg, bucket: Bucket, scope?: { target: any; user: string }) {
   const root = workspaceDirOf(cfg)
   await mkdir(root, { recursive: true })
   const base = await realpath(root)
@@ -28,6 +28,11 @@ export async function taskDirectory(cfg, bucket: Bucket, scope?: { target: any; 
     const diff = relative(dir, await realpath(dir))
     if (diff) throw Error('工作区分类目录不能指向其他位置')
   }
+  return dir
+}
+
+export async function taskDirectory(cfg, bucket: Bucket, scope?: { target: any; user: string }) {
+  const dir = await taskBucket(cfg, bucket, scope)
   return mkdtemp(join(dir, new Date().toISOString().slice(0, 10) + '-'))
 }
 

@@ -94,7 +94,7 @@ test('只有概览明确请求且归档全部成功、登录未变化时才重�
 })
 
 
-test('所有会话按平台和账号去重，跳过沙盒，忙碌或连接失败不影响其余账号', async () => {
+test('批量重开逐账号请求重置用量，去重并跳过沙盒，忙碌或连接失败不影响其余账号', async () => {
   const a = { id: 'a', platform: 'qq', selfId: '123' }
   const calls = []
   const rows = [a, a, { ...a, platform: 'sandbox' }, { ...a, platform: 'other' }, { id: 'b', platform: 'qq' }]
@@ -106,9 +106,9 @@ test('所有会话按平台和账号去重，跳过沙盒，忙碌或连接失�
   })
   assert.deepEqual(report, { done: 1, failed: ['a（qq）忙碌', 'a（other）断开'] })
   assert.deepEqual(calls, [
-    { platform: 'qq', botId: 'a', selfId: '123' },
-    { platform: 'other', botId: 'a', selfId: '123' },
-    { platform: 'qq', botId: 'b', selfId: '' },
+    { platform: 'qq', botId: 'a', selfId: '123', resetUsage: true },
+    { platform: 'other', botId: 'a', selfId: '123', resetUsage: true },
+    { platform: 'qq', botId: 'b', selfId: '', resetUsage: true },
   ])
 })
 

@@ -35,6 +35,7 @@ export function createTurnSubmission({
   applyGroupGate,
   turnSendersAllOwner,
   turnPreamble = undefined,
+  taskNotice = undefined,
 }) {
   const { filterHistory, memoryResetAt } = store
   const { checkTurn, groupChatAllowed, running, busySessions, markRunning } = turnGuard
@@ -285,6 +286,8 @@ export function createTurnSubmission({
       origins.some((index) => index >= 0) &&
       content.filter((block) => block.type === 'image').length === imageReview.count
     if (classify) turnNotes.push(classifyImages)
+    const notice = senderId && taskNotice?.(chat.chatId, senderId)
+    if (notice) turnNotes.push(notice)
     for (const block of admitted.filter((c) => c.type === 'text')) {
       for (const r of memoryPromptRanges(block.text, { toEndOfText: true }))
         sources.memory.push(block.text.slice(r.start, r.end))
@@ -354,8 +357,14 @@ export function createTurnSubmission({
       st.archiveContextAt = archiveContextAt
     }
     const incomingId = senderId ? String(opts.messageId || message.id) : ''
-    if (queuedNextTurn) st.pendingMessageId = incomingId
-    else st.messageId = incomingId
+    if (queuedNextTurn) {
+      st.pendingMessageId = incomingId
+      st.pendingTaskSourceId = opts.taskSourceId
+    } else {
+      st.messageId = incomingId
+      st.taskSourceId = opts.taskSourceId
+      if (!steer) st.taskRound = undefined
+    }
     const addSender = (u) => {
       st.senders.add(String(u))
       if (queuedNextTurn) {

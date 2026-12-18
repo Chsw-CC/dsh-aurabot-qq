@@ -1,5 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { voiceSource } from '../../packages/adapters/qq/onebot-v11/src/voice.ts'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -28,6 +30,53 @@ import { normalize } from '../../src/core/config/state/normalize.ts'
 import { BUILTINS } from '../../packages/index.ts'
 import { pluginChange } from '../../client/core/ui/plugin-draft.ts'
 import { schemaToSettings } from '../../src/core/config/shape/schema.ts'
+
+test('托管协议端只为原生媒体命令等待两分钟，不修改发行文件或其他调用', (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'aurabot-meow-'))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  const entry = join(cwd, 'index.mjs')
+  const loader = new URL('../../packages/adapters/qq/onebot-v11/src/notrainmeow-media.mjs', import.meta.url)
+  const run = (source) => {
+    writeFileSync(entry, source)
+    const child = spawnSync(process.execPath, ['--import', loader.href, 'index.mjs'], { cwd, encoding: 'utf8' })
+    assert.equal(child.status, 0, child.stderr)
+    assert.equal(readFileSync(entry, 'utf8'), source)
+    return child
+  }
+  const source = `
+    const client = {
+      defaultReplyTimeoutMs: 30000,
+      send(cmd, body, { replyTimeoutMs = this.defaultReplyTimeoutMs } = {}) { return replyTimeoutMs }
+    }
+    const requireNativeMediaClient = () => client
+    async function sendMediaCommand(command, body) {
+      const client = requireNativeMediaClient();
+      let reply;
+      try {
+        reply = await client.send(command, body);
+      } catch (e) { throw e }
+      return reply
+    }
+    console.log(await sendMediaCommand('NotRainMeow.Media.Probe', ''), client.send('other', ''))
+  `
+  assert.equal(run(source).stdout.trim(), '120000 30000')
+  const newer = run(source.replace('send(command, body)', 'send(command, body, { replyTimeoutMs: 180000 })'))
+  assert.equal(newer.stdout.trim(), '180000 30000')
+  assert.match(newer.stderr, /aurabot-media/)
+})
+
+test('托管语音读取沿用外层默认超时，外置网关维持原设置', async () => {
+  for (const mode of ['notrainmeow', 'external']) {
+    const source = voiceSource({
+      async internal(action, params, options) {
+        assert.equal(action, 'get_record')
+        assert.equal(options?.timeoutMs, mode === 'external' ? 30000 : undefined)
+        throw Error('已检查超时')
+      },
+    }, mode)
+    await assert.rejects(source({ attrs: { file: 'test' } }).read(), /已检查超时/)
+  }
+})
 
 function makeStoredZip(entries) {
   const locals = []

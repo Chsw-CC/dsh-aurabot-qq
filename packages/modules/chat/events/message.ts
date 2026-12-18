@@ -95,6 +95,7 @@ export function createIncomingMessages({
 
     if (isDisposed() || wasCleared()) return
     if (session.trigger === 'message-deleted') {
+      account.discard?.(msg.chatId, new Set([String(session.deletedId)]))
       if (!cfg.enabled || (msg.kind === 'private' && cfg.chat?.triggers?.private === false) ||
           !checkAllowed(cfg, msg).allowed || isMuted?.(msg.chatId)) return
       const mid = String(session.deletedId)
@@ -113,6 +114,7 @@ export function createIncomingMessages({
 
     const allowed = checkAllowed(cfg, msg)
     if (allowed.allowed && cfg.enabled) {
+      account.assets?.remember(msg, session.elements || [], now)
       if (msg.kind === 'private') activity.lastPrivateAt.set(msg.userId, now)
       conversation.noteArrival?.(msg.chatId)
     }

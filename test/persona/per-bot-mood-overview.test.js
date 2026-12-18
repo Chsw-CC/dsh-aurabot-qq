@@ -550,6 +550,14 @@ test('概览页与心情页共用 bot 心情数据源：概览每 bot 一行、�
     resetUsage: true,
   })
 
+  const resetAll = findAll(ovTree, (n) => n.type === 'button' && text(n) === '重新开始所有会话')[0]
+  await resetAll.props.onClick()
+  assert.equal(dialogs.length, 2)
+  const batch = fetchCalls.filter((c) => c.url.includes('/sessions/reset')).slice(1)
+  assert.deepEqual(batch.map((c) => c.body), sharedState.connections.map(({ platform, id, selfId }) => ({
+    platform, botId: id, selfId, resetUsage: true,
+  })))
+
   const fireBtnB = findAll(rows[1], (n) => n.type === 'button' && text(n) === '让他现在来找你')[0]
   assert.equal(fireBtnB.props.disabled, true)
   assert.match(text(rows[1]), /没有在线主人私聊/)

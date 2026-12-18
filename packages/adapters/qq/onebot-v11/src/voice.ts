@@ -21,14 +21,15 @@ export async function recordFile(
   return 'base64://' + (await qqVoiceData(ctx, silkVoice(source)))
 }
 
-export function voiceSource(bot: OneBotBot) {
+export function voiceSource(bot: OneBotBot, mode: 'external' | 'notrainmeow') {
   return (element: Element, messageId?: string) => ({
     async read() {
       const file = String(element.attrs.file || element.attrs.url || '')
       const info = await bot.internal(
         'get_record',
         { file, out_format: 'wav' },
-        { timeoutMs: 30000 },
+        // 托管协议端可能串行探测、解码，外层沿用 OneBot 默认的 5 分钟。
+        mode === 'notrainmeow' ? undefined : { timeoutMs: 30000 },
       )
       const url = info?.base64 ? 'base64://' + info.base64 : info?.file || info?.url
       return fetchImage(url, { maxBytes: 30 * 1048576, timeoutMs: 20000 })

@@ -11,17 +11,21 @@ export function resetTargets(rows: Account[]) {
   return [...accounts.values()]
 }
 
-// 逐个复用单账号接口，保留忙碌检查和登录身份校验，不清除用量。
+// 两个入口使用相同的登录身份校验和用量重置规则。
+export function resetAccount({ id, platform, selfId }: Account, post) {
+  return post('/sessions/reset', { platform, botId: id, selfId: selfId || '', resetUsage: true })
+}
+
 export async function resetAccounts(rows: Account[], post) {
   const failed: string[] = []
   let done = 0
-  for (const { id, platform, selfId, nickname } of resetTargets(rows)) {
+  for (const row of resetTargets(rows)) {
     try {
-      const result = await post('/sessions/reset', { platform, botId: id, selfId: selfId || '' })
+      const result = await resetAccount(row, post)
       if (!result.ok) throw Error(result.message || '归档失败')
       done++
     } catch (error) {
-      failed.push(`${nickname || id}（${platform}）${error.message}`)
+      failed.push(`${row.nickname || row.id}（${row.platform}）${error.message}`)
     }
   }
   return { done, failed }

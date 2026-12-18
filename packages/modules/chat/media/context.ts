@@ -70,6 +70,14 @@ export function createMessageMedia({
         recentMediaOf(chat.chatId).find(
           (x) => x.messageId === match[1] && x.imageIndex === Number(match[2]),
         )
+      if (match && sourceAccount?.assets) {
+        const row = sourceAccount.assets.list(chat.chatId, match[1]).find(r => r.slot === Number(match[2]) && r.kind === 'image')
+        if (row) {
+          const hit = await sourceAccount.assets.read(chat.chatId, row.id, r =>
+            !store.excluded?.(chat.chatId, r.mid) && !isBeforeMemoryReset(chat.chatId, r.uid, r.at))
+          if (hit && currentMedia() === sourceAccount) return hit.bytes
+        }
+      }
       if (!item)
         throw new Error(
           '这张指定图片已过期、已被缓存淘汰或不在当前聊天中，请重新发送或引用目标原图；不会改用其他图片',

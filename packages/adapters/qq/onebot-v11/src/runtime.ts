@@ -246,7 +246,7 @@ export function applyOneBotAdapter(
         },
       })
       ctx.provide('voice-source/' + JSON.stringify(['qq', botId]), {
-        open: voiceSource(conn.bot),
+        open: voiceSource(conn.bot, options.mode),
       })
       const cancel = () => {
         conn.client.stop()

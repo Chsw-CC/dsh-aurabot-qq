@@ -1,4 +1,4 @@
-export const defaultMediaLimits = { maxImages: 8 }
+export const defaultMediaLimits = { maxImages: 8, cacheEnabled: true, cacheHours: 12, cacheGB: 10, cacheLarge: true }
 
 function bounded(value: unknown, fallback: number, max: number) {
   const n = Number(value)
@@ -7,6 +7,10 @@ function bounded(value: unknown, fallback: number, max: number) {
 
 export function mediaLimits(value?: Partial<typeof defaultMediaLimits>) {
   return {
+    cacheEnabled: value?.cacheEnabled !== false,
+    cacheHours: Math.max(6, bounded(value?.cacheHours, 12, 720)),
+    cacheGB: bounded(value?.cacheGB, 10, 1024),
+    cacheLarge: value?.cacheLarge !== false,
     maxImages: bounded(value?.maxImages, defaultMediaLimits.maxImages, 16),
   }
 }

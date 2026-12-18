@@ -11,7 +11,7 @@ export interface CreateImageReaderOptions {
   getConfig: () => Record<string, any>
   log: { debug(message: string, error?: unknown): void }
   currentMedia: () =>
-    | { imageNotes?: ReturnType<typeof import('./image-notes.ts').createImageNotes> }
+    | { assets?: import('./account.ts').AccountMedia['assets']; imageNotes?: ReturnType<typeof import('./image-notes.ts').createImageNotes> }
     | undefined
   recentMediaOf: (chatId: string, userId?: string) => Array<Record<string, any>>
 }
@@ -38,7 +38,11 @@ export function createImageReader({
     for (const [index, el] of media.slice(0, limits.maxImages).entries()) {
       if (!account || currentMedia() !== account) return []
       try {
-        const raw = await elementBytes(el, bot(), { maxBytes: fileLimitBytes(getConfig()) })
+        const store = account.assets
+        const row = msg.chatId && msg.messageId && (msg.media || el.attrs?.assetId) && store?.list(msg.chatId, String(msg.messageId))
+          .find(r => r.kind === 'image' && (el.attrs?.assetId ? r.id === el.attrs.assetId : r.slot === index + 1))
+        const cached = row && await store.read(msg.chatId, row.id)
+        const raw = cached?.bytes ?? await elementBytes(el, bot(), { maxBytes: fileLimitBytes(getConfig()) })
         const frames = gifFrames(raw)
         const mime = mimeOf(raw)
         if (!mime.startsWith('image/')) continue

@@ -20,7 +20,7 @@ test('聊天默认设置与旧下载配置共用同一份规范化结果', () =>
   }
   const saved = normalize(old)
   assert.equal(fileLimitBytes(saved), 70 * 1048576)
-  assert.deepEqual(saved.media, { maxImages: 3 })
+  assert.deepEqual(saved.media, { cacheEnabled: true, cacheHours: 12, cacheGB: 10, cacheLarge: true, maxImages: 3 })
   assert.deepEqual(saved.github, { proxyEnabled: false, proxies: ['hk'] })
   assert.deepEqual(saved.ext.market, { registry: 'local' })
   assert.equal(old.ext.market.proxyEnabled, false)

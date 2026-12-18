@@ -91,7 +91,9 @@ async function answer({ preset, text, images, callTool, toolNames }) {
     .filter((line) => !line.startsWith('【当前本机时间】') && !line.startsWith('（你现在'))
     .join('\n')
 
-  // 戳一戳没有消息 ID，有历史气泡时也要保留当前平台事件。
+  // 审批提示与平台事件都可能跟在历史气泡后面，先读取本轮提示再筛消息。
+  const approval = text.match(/^（这是一条提示信息，通知你的主人：[^]*?有个会话卡在 ([^\n]+?) 上，等他点批准/m)
+  if (approval) return `老大，${approval[1]} 那个会话卡住了，等你点批准`
   if (text.includes('【平台事件】{"type":"poke"') && text.includes('[戳了戳你]'))
     return '<message>干嘛戳我<onebot:poke/></message>'
   const chatLine = text.match(/【(?:私聊|群聊)[\s\S]*$/)
@@ -121,7 +123,6 @@ async function answer({ preset, text, images, callTool, toolNames }) {
     })
     return result?.ok ? '联系人已放行' : '未能放行'
   }
-  if (text.includes('这是一条提示信息')) return '老大，pwsh 那个会话卡住了，等你点批准'
   if (text.includes('at+表情测试')) return '<at id="10000001"/> 看这个<sticker name="开心"/>'
   if (text.includes('本轮静音测试')) {
     if (!toolNames.includes('aura-tool-set_chat_activity'))
@@ -1873,7 +1874,7 @@ test('生图工具按需加载：旧订阅接口停用后提示选择支持的�
       .find((x) => (x.toolCalls || []).some((c) => c.name === 'aura-tool-draw_image'))
     const call = t.toolCalls.find((c) => c.name === 'aura-tool-draw_image')
     assert.equal(call.result.ok, false, '旧接口应停止生成')
-    assert.match(String(call.result.message), /OpenAI 格式或自定义接口/, '应引导选择受支持的接口')
+    assert.equal(call.result.message, '请在生图设置中选择可用的生图服务', '应引导选择受支持的接口')
   } finally {
     await fake.call('/save', { imageGen: { provider: prevProvider, enabled: true } })
   }
