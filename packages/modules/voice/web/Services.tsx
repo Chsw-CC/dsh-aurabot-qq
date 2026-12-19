@@ -519,7 +519,15 @@ export function VoiceServiceFields({ id, st, draft, setDraft, toast, reload, go 
         </Row>
       </Fragment>
     )
-  if (id === 'volcano') return <VolcanoVoice key="volcano" draft={draft} setDraft={setDraft} />
+  if (id === 'volcano')
+    return (
+      <VolcanoVoice
+        key={st.activeBotScope?.key || 'volcano'}
+        bot={st.activeBotScope?.key}
+        draft={draft}
+        setDraft={setDraft}
+      />
+    )
   if (id === 'breeze')
     return [
       (() => {

@@ -1660,6 +1660,7 @@ function AurabotPage() {
     activeBotScope && !curTab.ext
       ? {
           ...st,
+          activeBotScope,
           config: buildScopedDraft(st.config, pageMod.id, activeBotScope),
         }
       : st

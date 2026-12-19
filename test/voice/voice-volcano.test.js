@@ -175,3 +175,114 @@ test('面板没动密码框（传空串）时保留原来的 Key', () => {
   const next = mergeFromPanel(cur, { voice: { volcano: { apiKey: '' } } })
   assert.equal(next.voice.volcano.apiKey, 'sk-keep-me')
 })
+
+test('保存后的复刻音色通过语音服务使用选定资源；清空后恢复预置音色', async () => {
+  hits.length = 0
+  respond = (res) => res.end(stream())
+  const { apply } = await import('../../packages/modules/voice/index.ts')
+  const cfg = normalize({ voice: { engine: 'volcano', volcano: conf({
+    resourceId: 'seed-tts-2.0', customVoiceType: '  S_TestSpeaker  ',
+    customResourceId: 'seed-icl-1.0-concurr',
+  }) } })
+  const routes = new Map()
+  const ctx = {
+    root: { config: cfg },
+    get: () => undefined,
+    server: { get() {}, post(path, fn) { routes.set(path, fn) }, body: async (req) => req },
+    provide() {},
+  }
+  const voice = apply(ctx, {})
+  const r = await voice.speak('你好呀')
+  assert.equal(r.engine, 'volcano')
+  assert.equal(hits[0].headers['x-api-resource-id'], 'seed-icl-1.0-concurr')
+  assert.equal(JSON.parse(hits[0].body).req_params.speaker, 'S_TestSpeaker')
+
+  const preview = routes.get('/voice/volcano-preview')
+  const draft = await preview({ customVoiceType: ' S_Draft ', customResourceId: 'seed-icl-1.0' })
+  assert.equal(draft.ok, true, draft.message)
+  assert.equal(hits[1].headers['x-api-resource-id'], 'seed-icl-1.0')
+  assert.equal(hits[1].headers['x-api-key'], 'sk-test-key')
+  assert.equal(JSON.parse(hits[1].body).req_params.speaker, 'S_Draft')
+  const preset = await preview({
+    customVoiceType: '', resourceId: '', voiceType: 'zh_female_qinqienvsheng_moon_bigtts',
+  })
+  assert.equal(preset.ok, true, preset.message)
+  assert.equal(hits[2].headers['x-api-resource-id'], 'seed-tts-1.0')
+  assert.equal(JSON.parse(hits[2].body).req_params.speaker, 'zh_female_qinqienvsheng_moon_bigtts')
+  assert.equal(cfg.voice.volcano.customVoiceType, 'S_TestSpeaker', '试听不修改已保存的设置')
+
+  ctx.root.config = normalize(mergeFromPanel(cfg, { voice: { volcano: { customVoiceType: '' } } }))
+  await voice.speak('你好呀')
+  assert.equal(hits[3].headers['x-api-resource-id'], 'seed-tts-2.0')
+  assert.equal(JSON.parse(hits[3].body).req_params.speaker, cfg.voice.volcano.voiceType)
+})
+
+test('复刻资源不合法时采用 2.0，复刻失败时不建议切换预置音色', async () => {
+  const cfg = normalize({ voice: { volcano: conf({
+    customVoiceType: ' S_TestSpeaker ', customResourceId: 'unsupported',
+  }) } })
+  assert.equal(cfg.voice.volcano.customResourceId, 'seed-icl-2.0')
+  respond = (res) => res.end(JSON.stringify({ code: 55000000, message: 'mismatched with speaker' }))
+  await assert.rejects(() => volcanoSynth('你好呀', cfg.voice.volcano), /训练状态.*复刻版本/)
+})
+
+test('复刻音色遇到额度错误时优先提示额度，切换预置音色后保留复刻 ID', async () => {
+  const clone = conf({ customVoiceType: 'S_Test', customResourceId: 'seed-icl-1.0' })
+  respond = (res) => res.end(JSON.stringify({ code: 55000000, message: 'quota exceeded' }))
+  await assert.rejects(() => volcanoSynth('测试', clone), /额度/)
+  respond = (res) => res.end(stream())
+  const preset = normalize({ voice: { volcano: { ...clone, voiceSource: 'preset' } } }).voice.volcano
+  await volcanoSynth('测试', preset)
+  assert.equal(JSON.parse(hits.at(-1).body).req_params.speaker, preset.voiceType)
+  assert.equal(preset.customVoiceType, 'S_Test')
+  await volcanoSynth('测试', { ...preset, voiceSource: 'clone' })
+  assert.equal(JSON.parse(hits.at(-1).body).req_params.speaker, 'S_Test')
+})
+
+test('同一适配器下的方案试听和正式合成使用各自的密钥、音色和 HTTP 服务', async () => {
+  const { apply } = await import('../../packages/modules/voice/index.ts')
+  const { bindProfile, activeProfile } = await import('../../src/core/service/profile-scope.ts')
+  const { profileKey } = await import('../../src/core/config/runtime-profiles.ts')
+  const bot = { platform: 'qq', botId: 'adapter-onebot' }
+  const profiles = ['a', 'b'].map(id => ({
+    id, name: id, persona: '', isolate: ['voice'], services: {},
+    proxy: 'http://proxy-' + id + '.test',
+    bindings: [{ ...bot, groupId: id }],
+  }))
+  const voice = {}
+  for (const { id } of profiles) {
+    voice[profileKey(id)] = {
+      platform: '@profile', botId: id,
+      config: { volcano: { customVoiceType: 'S_' + id, apiKey: 'key-' + id } },
+    }
+  }
+  const cfg = normalize({
+    voice: { engine: 'volcano', volcano: conf({ apiKey: 'base' }) },
+    runtimeProfiles: profiles,
+    botOverrides: { voice },
+  })
+  const routes = new Map()
+  const calls = []
+  const service = apply({
+    root: { config: cfg },
+    get: () => undefined,
+    server: { get() {}, post(path, fn) { routes.set(path, fn) }, body: async req => req },
+    provide() {},
+    http: {
+      async fetch(url, init) {
+        const data = JSON.parse(init.body)
+        calls.push([activeProfile()?.proxy, data.req_params.speaker, init.headers['X-Api-Key']])
+        return new Response(stream())
+      },
+    },
+  }, {})
+  for (const { id, proxy } of profiles) {
+    const result = await routes.get('/voice/volcano-preview')({ bot: profileKey(id), apiKey: '' })
+    assert.equal(result.ok, true, result.message)
+    await bindProfile(cfg, { ...bot, id, type: 'group' })(() => service.speak('测试', { bot }))
+    const expected = [proxy, 'S_' + id, 'key-' + id]
+    assert.deepEqual(calls.splice(0), [expected, expected])
+  }
+  await service.speak('测试', { bot })
+  assert.deepEqual(calls, [[undefined, cfg.voice.volcano.voiceType, 'base']])
+})

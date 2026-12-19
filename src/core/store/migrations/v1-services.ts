@@ -120,7 +120,13 @@ export function serviceSettings(cfg): Service[] {
     })
   }
   add('Fish Audio', 'voice', '', 'fishApiKey fishReferenceId', 'fish-free')
-  add('火山语音', 'voice', 'volcano', 'apiKey resourceId voiceType speedRatio', 'volcano')
+  add(
+    '火山语音',
+    'voice',
+    'volcano',
+    'apiKey resourceId voiceType speedRatio customVoiceType customResourceId',
+    'volcano',
+  )
   add(
     'Breeze',
     'voice',

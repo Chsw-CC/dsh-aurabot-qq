@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { Target } from '../../types/core/target.ts'
 import { targetOfRoom } from '../bot/room.ts'
-import { profileFor, type RuntimeProfile } from '../config/runtime-profiles.ts'
+import { profileFor, profilePlatform, type RuntimeProfile } from '../config/runtime-profiles.ts'
 
 type Scope = { target: Target; profile?: RuntimeProfile }
 const current = new AsyncLocalStorage<Scope | undefined>()
@@ -22,4 +22,19 @@ export function bindProfile(cfg: { runtimeProfiles?: RuntimeProfile[] }, room: T
     active.target.botId === target.botId && active.target.type === target.type && active.target.id === target.id
   const scope = same ? active : target ? { target, profile: profileFor(cfg, target) } : undefined
   return <T>(fn: () => T): T => current.run(scope, fn)
+}
+
+// 面板试听没有聊天事件，按所选方案继承配置，不借用其他群的上下文。
+export function withProfilePreview<T>(profile: RuntimeProfile, fn: (target: Target) => T): T {
+  const first = profile.bindings[0]
+  const single = first && profile.bindings.every(
+    b => b.platform === first.platform && b.botId === first.botId,
+  )
+  const target: Target = {
+    platform: single ? first.platform : profilePlatform,
+    botId: single ? first.botId : profile.id,
+    type: 'private',
+    id: '',
+  }
+  return current.run({ target, profile }, () => fn(target))
 }
