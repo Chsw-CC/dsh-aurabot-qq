@@ -1,3 +1,4 @@
+import { activeProfile } from '../../../src/core/service/profile-scope.ts'
 import { fileLimitBytes } from '../../../src/core/message/media/limits.ts'
 import { configForBot } from '../../../src/core/config/bot-overrides.ts'
 import { importWorkspaceFile } from './import-file.ts'
@@ -507,16 +508,20 @@ export function apply(ctx, config) {
 
       if (maySend()) {
         const voice = configForBot<{ enabled?: boolean }>(ctx.root.config, 'voice', chat.chatId)
-        const tts = ctx.get?.('voice')
+        const provider = activeProfile()?.services.voice
+        let tts
+        try { tts = ctx.get?.('voice') } catch (error) {
+          ctx.logger.warn('当前方案的语音不可用', error.message)
+        }
         const canSpeak =
-          voice?.enabled &&
+          (voice?.enabled || (provider && provider !== 'voice')) &&
           typeof tts?.speak === 'function' &&
           ['private', 'group'].some((type) => bot.supports?.('voice', type)) &&
           tts.configured?.(chat.chatId) !== false
         tools.push(
           defineTool({
             name: 'send_message',
-            description: '向同账号下白名单内的其他私聊或群主动发消息（不用于回复当前聊天）。群内提醒某人用 <at id="用户ID"/>，纯文本 @昵称 不会提醒。',
+            description: '向同账号下白名单内的其他私聊或群主动发消息（不用于回复当前聊天）。群内提醒某人必须在 <message> 内写 <at id="用户ID"/>，禁止用纯文本 @数字 或 @昵称 代替。',
             properties: {
               target: str('private:用户ID 或 group:群ID'),
               text: str(canSpeak ? '普通消息用 <message>…</message>；voice=true 时只填纯正文' : '消息内容用 <message>…</message>'),

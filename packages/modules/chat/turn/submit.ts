@@ -1,3 +1,5 @@
+import { bindProfile, activeProfile } from '../../../../src/core/service/profile-scope.ts'
+import { personaScope } from '../../../../src/persona/personas.ts'
 import { stageInput } from './principals.ts'
 import { combineBatch, inputRejected } from '../session/rejection.ts'
 import { sessionKey, SOURCE_KIND } from '../context/context.ts'
@@ -102,7 +104,7 @@ export function createTurnSubmission({
       if (chat.kind === 'private' && memoryResetAt(chat.userId) !== cutoff)
         throw new Error('私聊记忆已清理，取消旧轮次')
     }
-    const { agent, sessionId, previousPersona, persona } = await agentFor(
+    const { agent, sessionId, previousPersona, persona, switched } = await agentFor(
       chat,
       turnToken,
       assertMemoryCurrent,
@@ -135,7 +137,8 @@ export function createTurnSubmission({
     sources.userText += '\n' + userText
 
     const archiveNamespace = store.archiveNamespace?.(botOf?.()?.selfId) || 'account:' + (botOf?.()?.selfId || '')
-    const isolated = store.rejection?.(chat.chatId)?.failures >= 3
+    if (switched) historySeeded.add(key)
+    const isolated = switched || store.rejection?.(chat.chatId)?.failures >= 3
     const archivePersona = persona || { id: store.pnow?.() || getConfig().persona?.current || '' }
     const archiveContextAt = Date.now()
     let recentMessages = [],
@@ -427,6 +430,7 @@ export function createTurnSubmission({
       st.turnToken = turnToken
       st.toolRound = Symbol()
     }
+    st.runProfile = bindProfile(getConfig(), chat.roomTarget ?? chat.chatId)
     turnState.set(key, st)
     refreshTools?.(key)
     // 时间、本轮来源、权限提示和轮次提醒都随这条消息下发，运行时上下文保持不变。
@@ -482,5 +486,12 @@ export function createTurnSubmission({
     } catch (error) {}
   }
 
-  return { pushToSession, clearSeed: (key: string) => historySeeded.delete(key) }
+  return {
+    pushToSession: (...args: Parameters<typeof pushToSession>) =>
+      bindProfile(getConfig(), args[0].roomTarget ?? args[0].chatId)(() => {
+        const persona = activeProfile()?.persona
+        return persona ? personaScope.run(persona, () => pushToSession(...args)) : pushToSession(...args)
+      }),
+    clearSeed: (key: string) => historySeeded.delete(key),
+  }
 }

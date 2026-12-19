@@ -1,3 +1,4 @@
+import { activeProfile, bindProfile } from '../../../../src/core/service/profile-scope.ts'
 import { matchesPluginFilter } from '../../../../src/core/module/filter.ts'
 import { isSharedRoom, roomOf } from '../../../../src/core/bot/room.ts'
 import { isOwnerRoom } from '../../../../src/core/config/owners.ts'
@@ -285,7 +286,8 @@ export function createDeliver(deps: DeliverDeps) {
     const hasCodeBlock = /```|~~~/.test(text)
     const voiceCfg = configForBot<typeof cfg.voice>(cfg, 'voice', chatId)
     const allowVoice = () => {
-      if (!voiceCfg.enabled) return false
+      const provider = activeProfile()?.services.voice
+      if (!voiceCfg.enabled && (!provider || provider === 'voice')) return false
       const filter = getConfig().pluginFilters?.voice
       if (!filter) return true
       const room = roomOf(chatId)
@@ -631,6 +633,10 @@ export function createDeliver(deps: DeliverDeps) {
   }
 
   function deliver(chatId, text, opts: DeliverOptions = {}) {
+    return bindProfile(getConfig(), chatId)(() => deliverScoped(chatId, text, opts))
+  }
+
+  function deliverScoped(chatId, text, opts: DeliverOptions) {
     if (opts.replyToken?.superseded || (opts.incomingReply && !groupChatAllowed(chatId)))
       return Promise.resolve({ silent: true })
     const active = currentPromptSources()

@@ -383,6 +383,28 @@ test('图片上传缺少凭据时，先前文字的成功回执不能使图片�
   assert.equal(requests.filter((r) => r.url.endsWith('/messages')).length, 1)
 })
 
+test('QQ 网关重复 HELLO 替换心跳，断开后迟到的 HELLO 不会重建任务', async (t) => {
+  const harness = createHarness()
+  const active = new Map()
+  harness.runtime.timers = {
+    setInterval(fn, ms) {
+      active.set(fn, ms)
+      return () => active.delete(fn)
+    },
+  }
+  const bot = await harness.spec.connect({}, harness.runtime)
+  t.after(() => harness.spec.disconnect(bot, {}))
+  assert.deepEqual([...active.values()], [30000])
+  const hello = { op: 10, d: { heartbeat_interval: 10000 } }
+  harness.socket.push(hello)
+  assert.deepEqual([...active.values()], [10000])
+  for (const tick of active.keys()) tick()
+  assert.equal(harness.socket.sent.at(-1).op, 1)
+  await harness.spec.disconnect(bot, {})
+  harness.socket.push(hello)
+  assert.equal(active.size, 0)
+})
+
 test('网关掉线、恢复与迟到的旧连接事件只影响原实例', async (t) => {
   const { BotRegistry } = await import('../../src/core/bot/instance/registry.ts')
   const { AdapterRegistry } = await import('../../src/core/bot/adapter/registry.ts')

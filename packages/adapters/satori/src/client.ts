@@ -1,3 +1,6 @@
+import { standaloneTimers } from '../../../../src/core/module/kernel/scheduler.ts'
+import type { AdapterRuntime } from '../../../../src/types/adapter/adapter.ts'
+
 export interface SatoriLogger {
   debug: (...args: unknown[]) => void
   info: (...args: unknown[]) => void
@@ -62,6 +65,7 @@ export interface SatoriLogin {
 }
 
 export interface SatoriClientOptions {
+  timers?: AdapterRuntime['timers']
   endpoint: string
   token?: string
 
@@ -110,7 +114,7 @@ export class SatoriClient {
   private socket: WebSocket | null = null
   private closed = false
   private attempt = 0
-  private pingTimer: ReturnType<typeof setInterval> | null = null
+  private cancelPing?: () => void
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
   private lastSn: number | undefined
   private lastPongAt = 0
@@ -209,6 +213,7 @@ export class SatoriClient {
       this.cancelHandshake = () => finish(new Error('Satori 连接已关闭'))
 
       socket.onopen = () => {
+        if (this.closed || this.socket !== socket) return
         this.options.log.debug(`Satori 已连上 ${this.endpoints.ws}，发送 IDENTIFY`)
         const identify: Record<string, unknown> = {
           op: OP_IDENTIFY,
@@ -220,6 +225,7 @@ export class SatoriClient {
       }
 
       socket.onmessage = (event) => {
+        if (this.closed || this.socket !== socket) return
         let packet: { op?: number; body?: any }
         try {
           packet = JSON.parse(String(event.data))
@@ -256,6 +262,7 @@ export class SatoriClient {
       }
 
       socket.onclose = (event) => {
+        if (this.socket !== socket) return
         this.clearTimers()
         this.socket = null
         this.logins = []
@@ -270,10 +277,12 @@ export class SatoriClient {
 
   private startHeartbeat(): void {
     this.clearTimers()
-    const interval = Math.max(3000, Number(this.options.heartbeatMs) || 10_000)
+    const requested = Number(this.options.heartbeatMs) || 10_000
+    const interval = Number.isSafeInteger(requested) ? Math.max(3000, requested) : 10_000
     this.lastPongAt = Date.now()
 
-    this.pingTimer = setInterval(() => {
+    const ctx = this.options.timers ?? standaloneTimers
+    this.cancelPing = ctx.setInterval(() => {
       const socket = this.socket
       if (!socket || socket.readyState !== this.WebSocketImpl.OPEN) return
 
@@ -287,8 +296,7 @@ export class SatoriClient {
       try {
         socket.send(JSON.stringify({ op: OP_PING }))
       } catch {}
-    }, interval)
-    this.pingTimer.unref?.()
+    }, interval, 'Satori 心跳')
   }
 
   private scheduleReconnect(): void {
@@ -309,9 +317,9 @@ export class SatoriClient {
   }
 
   private clearTimers(): void {
-    if (this.pingTimer) clearInterval(this.pingTimer)
+    this.cancelPing?.()
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
-    this.pingTimer = null
+    this.cancelPing = undefined
     this.reconnectTimer = null
   }
 }

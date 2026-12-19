@@ -105,7 +105,7 @@ test('四个在线实例各自向模型声明扩展，已挂载的会话随连�
         ['12345', '12345'],
       )
     }
-    const context = fake.agents.get(turn.sessionId).contexts.get('aurabot-context')
+    const context = fake.agents.get(turn.sessionId).sections.get('aurabot:chat')
     assert.equal(context.text(), turn.ctxText)
     return () => context.text()
   }

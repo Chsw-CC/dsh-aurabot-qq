@@ -1,3 +1,5 @@
+import { bindProfile } from '../../../src/core/service/profile-scope.ts'
+import { isSandboxBot } from '../../../src/core/config/owners.ts'
 import { registerRecords, type Report } from './records.ts'
 import { createHash, randomInt } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs'
@@ -52,6 +54,7 @@ function storage<T>(file: string) {
   }
 }
 function listed(ctx: PluginContext, t: Address) {
+  if (isSandboxBot(t)) return false
   const bot = ctx.bots.get(t.botId, t.platform)
   const gate = ctx.root.config.inboundAccess
   if (
@@ -82,7 +85,7 @@ export function destinations(ctx: PluginContext) {
   const gate = ctx.root.config.inboundAccess
   if (!gate) return result
   for (const bot of ctx.bots.list()) {
-    if (!bot.selfId) continue
+    if (!bot.selfId || isSandboxBot(bot)) continue
     const add = (id: string, type: Target['type'], name = '', seenIn: string[] = []) => {
       const t = { platform: bot.platform, botId: bot.id, selfId: bot.selfId, type, id }
       if (!id || id.endsWith('*') || !listed(ctx, t)) return
@@ -396,10 +399,10 @@ export function apply(ctx: PluginContext) {
     row.retryAt = now + Math.min(120000, 5000 * 2 ** row.attempts++)
     ledger.save()
     try {
-      const result =
+      const result = await bindProfile(ctx.root.config, t)(() =>
         t.type === 'private'
-          ? await bot.sendPrivateMessage(t.id, n.content)
-          : await bot.sendMessage(t.id, n.content)
+          ? bot.sendPrivateMessage(t.id, n.content)
+          : bot.sendMessage(t.id, n.content))
       if (!ctx.text.sent(result)) throw Error('未确认')
       row.done.push(destination)
       ledger.save()

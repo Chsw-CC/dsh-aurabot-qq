@@ -222,8 +222,8 @@ export function createCommunity({
     )
     if (revoked) return '发行版已撤回：' + revoked.reason
     const missing = [...new Set(entry.requires?.filter((id) => !installed.has(id) && !mods.services?.get(id)).map((id) => {
-      const provider = index.entries.find((row) => row.provides?.includes(id))
-      return provider?.displayName || provider?.id || id
+      const providers = index.entries.filter(row => row.provides?.includes(id)).map(row => row.displayName || row.id)
+      return providers.length ? providers.join(' 或 ') + '（service:' + id + '）' : id
     }))]
     return missing?.length ? '要先装：' + missing.join('、') : ''
   }

@@ -75,7 +75,7 @@ function matchesRecentLocalPath(
 }
 
 export function apply(ctx: PluginContext) {
-  ctx.reminder?.add(
+  ctx.prompt.section('gallery',
     '图库按人格隔离。有保存图片的明确要求或长期收图约定时，按约定分类保存。需要查询或发图时，若工具尚未提供，先加载 gallery。收图约定由主人或权限等级 ≥ 4 的发言者通过人格补全设置。',
   )
 

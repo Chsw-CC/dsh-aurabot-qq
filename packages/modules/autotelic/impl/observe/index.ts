@@ -1,3 +1,4 @@
+import { isSandboxRoom } from '../../../../../src/core/config/owners.ts'
 import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { isSharedRoom, sameRoomKind } from '../../../../../src/core/bot/room.ts'
@@ -9,7 +10,7 @@ type CreateObserveOptions = Partial<
     any
   >
 >
-type AppendOptions = Partial<Record<'source' | 'tag' | 'text' | 'salience' | 'ts', any>>
+type AppendOptions = Partial<Record<'source' | 'tag' | 'text' | 'salience' | 'ts' | 'chatId' | 'scopeId', any>>
 type ObserveCorrectionOptions = Partial<Record<'tag' | 'source', any>>
 type ListOptions = Partial<Record<'since' | 'until' | 'source' | 'tag' | 'limit', any>>
 
@@ -98,7 +99,7 @@ export function createObserve({
     }, flushMs)
   }
 
-  function append({ source, tag, text, salience, ts }: AppendOptions = {}) {
+  function append({ source, tag, text, salience, ts, chatId, scopeId }: AppendOptions = {}) {
     if (!OBSERVE_SOURCES.includes(source)) return { ok: false, reason: 'bad-source' }
     const tags = tagsOf() || DEFAULT_TAGS
     const t = String(tag ?? '').trim()
@@ -112,6 +113,7 @@ export function createObserve({
     if (sal < minSalience) return { ok: false, reason: 'low-salience' }
     const row = {
       id: randomUUID(),
+      ...(chatId && { chatId, scopeId }),
       ts: Number(ts) || now(),
       source,
       tag: t,
@@ -264,7 +266,7 @@ export function createChatCollector({
         continue
       }
       for (const e of entries) {
-        if (!e?.chatId || e.forgottenAt) continue
+        if (!e?.chatId || e.forgottenAt || isSandboxRoom(e.chatId)) continue
         if (e.who === 'bot') continue
         const text = String(e.text || '').trim()
         if (!text) continue
@@ -287,6 +289,8 @@ export function createChatCollector({
             : '生活'
         const r = observe.append({
           source: 'chat',
+          chatId: e.chatId,
+          scopeId: identity.scopeId?.(e.chatId),
           tag,
           text,
           salience: salienceOf(text),

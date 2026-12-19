@@ -64,6 +64,7 @@ export function registerV2Install({
   busy,
   prepareV1 = prepareRollback,
   currentVersion = '',
+  pluginCheck = () => ({}),
 }) {
   type Job = { task: Progress; controller: AbortController; cancel?: CancelInstall }
   let current: Job | undefined
@@ -115,8 +116,15 @@ export function registerV2Install({
 
   http.route('/panel/v2/install', async (req) => {
     if (!owner(req)) throw Error('需要 DSH 所有者权限')
-    if (req.method === 'GET')
-      return { ok: true, active, task: current?.task.kind === 'v2' ? { ...current.task } : null }
+    if (req.method === 'GET') {
+      const task = current?.task.kind === 'v2' ? { ...current.task } : null
+      // The on-disk marker can already point to the new package while DSH is
+      // still activating it. Only probe the new runtime on reconnection.
+      const running = active && !task
+        ? { ...active, runtimeVersion: currentVersion, ...pluginCheck() }
+        : active
+      return { ok: true, active: running, task }
+    }
     if (req.method !== 'POST') throw Error('需要所有者提交安装确认')
     if (process.env.AURABOT_DEV === '1')
       throw Error('请停止开发实例，在主框架根目录运行 pnpm run upgrade。')

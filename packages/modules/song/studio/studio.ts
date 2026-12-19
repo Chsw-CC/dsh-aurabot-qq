@@ -58,6 +58,7 @@ import {
   songFailureReason,
   cutFirstWith,
 } from './vocal/audio.ts'
+import { standaloneTimers } from '../../../../src/core/module/kernel/scheduler.ts'
 import type { PluginContext } from '../../../../src/types/plugin/ctx.ts'
 import { run as runProcess } from './env/run.ts'
 
@@ -78,12 +79,14 @@ type CreateSongStudioOptions = Partial<
     any
   >
 > & {
+  timers?: Pick<PluginContext, 'setInterval'>
   python?: () => PluginContext['python']
   ffmpeg?: () => PluginContext['ffmpeg']
 }
 type ConvertSpeechOptions = Partial<Record<'voice' | 'pitch' | 'outDir', any>>
 
 export function createSongStudio({
+  timers: ctx = standaloneTimers,
   getConfig,
   log,
   sendVoiceFile,
@@ -469,16 +472,15 @@ export function createSongStudio({
     let last = { at: Date.now(), bytes: dirSize(dir) }
     const base = last.bytes
 
-    const t = setInterval(() => {
+    const cancel = ctx.setInterval(() => {
       const bytes = dirSize(dir)
       const now = Date.now()
       const speed = Math.max(0, (bytes - last.bytes) / ((now - last.at) / 1000))
       install.progress = { kind: 'download', done: bytes - base, speed }
       last = { at: now, bytes }
-    }, 4000)
-    t.unref?.()
+    }, 4000, '翻唱下载进度')
     const stop = () => {
-      clearInterval(t)
+      cancel()
       signal.removeEventListener('abort', stop)
     }
     signal.addEventListener('abort', stop, { once: true })

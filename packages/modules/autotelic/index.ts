@@ -1,3 +1,5 @@
+import { targetOfRoom } from '../../../src/core/bot/room.ts'
+import { observationScope, observationWindows, ticketEvidence } from './impl/observe/evidence.ts'
 import { createHash } from 'node:crypto'
 import { registerRevisits } from './revisit.ts'
 import { careSuggestion } from './impl/plan/upcoming.ts'
@@ -24,7 +26,7 @@ import { probeTakeovers, findFlipped, repressTakeover, takeoverView } from './im
 import { createJournal } from './impl/observe/reflect.ts'
 import { inQuietHours } from '../../../src/core/support/time/clock.ts'
 import { dataDir, writeJson } from '../../../src/core/store/index.ts'
-import { isOwnerRoom, ownerRoom } from '../../../src/core/config/owners.ts'
+import { isOwnerRoom, ownerRoom, isSandboxBot, isSandboxRoom } from '../../../src/core/config/owners.ts'
 import { personaDataDir, personaNow, currentPersonaText } from '../../../src/persona/personas.ts'
 
 export const name = '自主计划'
@@ -57,6 +59,8 @@ export function apply(ctx, config) {
     return dir === dataDir() ? ctx.dataDir(...parts) : join(dir, 'autotelic', ...parts)
   }
   const hub = ctx.chat
+  const hasBackgroundBot = () =>
+    ctx.bots.list().some((bot) => !isSandboxBot(bot)) && !isSandboxRoom(ownerRoom(ctx.root.config))
   const settings = () => ({ ...ctx.config, enabled: true })
 
   const tagsOf = () => {
@@ -81,7 +85,7 @@ export function apply(ctx, config) {
   })
   const chatCollector = createChatCollector({
     hub,
-    identity: { owner: () => ctx.chat.owner() },
+    identity: { owner: () => ctx.chat.owner(), scopeId: (room) => observationScope(ctx.root.config, room) },
     observe,
   })
 
@@ -164,7 +168,7 @@ export function apply(ctx, config) {
           const cfg = ctx.root.config
           const room = ownerRoom(cfg)
           if (
-            !room ||
+            !room || isSandboxRoom(room) ||
             room !== originalOwner ||
             !active() ||
             !cfg.enabled ||
@@ -208,7 +212,7 @@ export function apply(ctx, config) {
     return m ? JSON.parse(m[0]) : null
   }
 
-  async function selfCheckOwner({ ticket, step, text }) {
+  async function selfCheckOwner({ ticket, step, text, roomTarget }) {
     if (!hub?.runSystemTurn) return { pass: false, loss: '' }
     const raw = await hub.runSystemTurn(
       'autotelic-selfcheck',
@@ -218,7 +222,7 @@ export function apply(ctx, config) {
         '答不出具体损失就输出 {"loss":""}（那就不该发）；答得出输出 {"loss":"一句话"}。只输出 JSON。',
         `场景：${ticket?.intent || ''}；内容：${String(text || '').slice(0, 400)}`,
       ].join('\n'),
-      { timeoutMs: 60000, noTools: true, key: 'selfcheck' },
+      { timeoutMs: 60000, noTools: true, key: 'selfcheck', roomTarget },
     )
     const m = String(raw ?? '').match(/\{[\s\S]*\}/)
     const loss = m ? String(JSON.parse(m[0]).loss || '') : ''
@@ -249,15 +253,18 @@ export function apply(ctx, config) {
     igniteQueuedAt = Date.now()
   }
 
-  function makeReviewer() {
+  function makeReviewer(roomTarget, current: () => boolean) {
     const c = ctxOf()
     return async (review) => {
+      if (!current()) return
       const artifact = await reviewRound(review, {
+        roomTarget,
         decisionFile: own('decisions.jsonl'),
         hub,
         settings,
         log,
       })
+      if (!current()) return
       const ing = await c.skillsStore.ingestReflection(artifact)
       if (ing.ok) {
         note({
@@ -279,6 +286,7 @@ export function apply(ctx, config) {
   }
 
   async function runRound(reason, meta: { scheduled?: boolean } = {}) {
+    if (!hasBackgroundBot()) return { outcome: 'skipped-no-bot' }
     const c = ctxOf()
     const s = settings()
 
@@ -302,29 +310,29 @@ export function apply(ctx, config) {
     const kept = observe
       .list({ since, limit: 100000 })
       .filter((r) => c.feedback.weightOf(r.tag) > 0)
-    const window = [
-      ...kept.filter((r) => r.source === 'chat').slice(-40),
-      ...kept.filter((r) => r.source !== 'chat').slice(-40),
-    ]
-      .sort((a, b) => a.ts - b.ts)
-      .map((r) => ({ id: r.id, at: r.ts, source: r.source, tag: r.tag, text: r.text }))
-    if (window.length < 2) return { outcome: 'skipped-no-observation' }
-
-    const signature = createHash('sha256')
-      .update(JSON.stringify(window.map((row) => row.id)))
-      .digest('hex')
+    const scopeOf = (room: string) => observationScope(ctx.root.config, room)
+    const cfg = ctx.root.config
+    const windows = observationWindows(kept, room => observationScope(cfg, room))
+    if (!windows.length) return { outcome: 'skipped-no-observation' }
     const cursor = own('last-planned-observations.json')
-    if (meta.scheduled && readJsonSafe(cursor, null)?.signature === signature) {
-      return { outcome: 'skipped-unchanged' }
-    }
+    const prior = readJsonSafe(cursor, {})
+    const seen = new Set<string>(Array.isArray(prior?.seen) ? prior.seen : [])
+    const chosen = windows.find(w => !seen.has(w.signature)) ?? (!meta.scheduled ? windows[0] : null)
+    if (!chosen) return { outcome: 'skipped-unchanged' }
+    const roomTarget = targetOfRoom(chosen.room) ?? undefined
+    const current = () => ctx.scope?.isActive !== false && c === engine && c.dir === own('') &&
+      (!chosen.room || chosen.scopeId === scopeOf(chosen.room))
+    const waiting = own('waiting-observations.json')
+    const blocked = () => new Set<string>(readJsonSafe(waiting, []))
 
     let personaSummary = ''
     try {
-      personaSummary = String(currentPersonaText(personaNow(ctx.root.config)) || '').slice(0, 1200)
+      // Room-bound turns already have the effective persona and group supplement.
+      if (!roomTarget) personaSummary = String(currentPersonaText(personaNow(ctx.root.config)) || '').slice(0, 1200)
     } catch {
       personaSummary = ''
     }
-    const instincts = c.skillsStore
+    const instincts = roomTarget ? [] : c.skillsStore
       .list('instinct')
       .map((d) => ({ id: d.id, title: d.meta.title, content: String(d.body || '').slice(0, 300) }))
     const instinctExtra = instincts.map((d) => `【本能·${d.title}】${d.content}`).join('\n')
@@ -333,11 +341,11 @@ export function apply(ctx, config) {
       instincts,
       constraints: constraintRulesText,
     })
-    const skillIndex = (c.skillsStore.index().items || [])
+    const skillIndex = roomTarget ? '' : (c.skillsStore.index().items || [])
       .filter((i) => i.layer === 'skills' || i.layer === 'instinct')
       .map((i) => `${i.id} | ${i.title || ''} | ${(i.tags || []).join('/')}`)
       .join('\n')
-    const selfState = `近期行动：${
+    const selfState = roomTarget ? '本会话观察数 ' + chosen.rows.length : `近期行动：${
       getBook()
         .list()
         .slice(-3)
@@ -350,14 +358,17 @@ export function apply(ctx, config) {
       round,
       persona: { summary: personaSummary, instinctExtra },
       constraintRulesText,
-      observations: window,
+      observations: chosen.rows,
+      current, roomTarget,
       selfState,
       skillIndex,
       ticketBudget: { maxSteps: 4, timeoutMs: Number(s.scriptTimeoutMs) || 120000 },
 
       systemPrefix: prefixText,
     })
-    writeJson(cursor, { signature })
+    if (!current()) return { outcome: 'skipped-stale' }
+    seen.add(chosen.signature)
+    writeJson(cursor, { seen: windows.map(w => w.signature).filter(key => seen.has(key)) })
     const dead = res.outcome !== 'tickets'
     const breaker = c.feedback.recordRound({ dead })
     if (dead)
@@ -365,7 +376,7 @@ export function apply(ctx, config) {
 
     for (const p of res.parked || []) recordParked(p)
 
-    const reviewer = makeReviewer()
+    const reviewer = makeReviewer(roomTarget, current)
     const results = []
     for (const tk of res.tickets) {
       const veto = constraintCheck(rules, tk)
@@ -386,13 +397,26 @@ export function apply(ctx, config) {
 
       tk.constraintRulesText = constraintRulesText
 
-      const method = c.skillsStore.resolveMethod(tk.tag, {
+      const method = !roomTarget && c.skillsStore.resolveMethod(tk.tag, {
         kind: tk.tag,
         text: `${tk.intent} ${tk.reason}`,
       })
       if (method?.doc?.meta?.id) tk.skillId = method.doc.meta.id
 
-      const outcome = await exec.run(tk, { plan: { reviewRound: reviewer } })
+      const snapshot = ticketEvidence(chosen, tk.evidence)
+      if (!current() || !snapshot || blocked().has(snapshot.signature)) {
+        results.push({ ticket: tk.id, status: 'blocked', why: '等待新的同会话观察' })
+        continue
+      }
+      const outcome = await exec.run(tk, { plan: {
+        reviewRound: reviewer,
+        resolveEvidence: () => current() ? snapshot : undefined,
+        onBlocked() {
+          const keys = blocked()
+          keys.add(snapshot.signature)
+          writeJson(waiting, [...keys].slice(-256))
+        },
+      } })
 
       if (!tk.skillId && (outcome.status === 'done' || outcome.status === 'failed')) {
         try {
@@ -511,7 +535,7 @@ export function apply(ctx, config) {
     for (const w of windows) {
       const replies = entries.filter(
         (e) =>
-          isOwnerRoom(ctx.root.config, e?.chatId) && e.who !== 'bot' && (Number(e.t) || 0) >= w.at,
+          !isSandboxRoom(e?.chatId) && isOwnerRoom(ctx.root.config, e?.chatId) && e.who !== 'bot' && (Number(e.t) || 0) >= w.at,
       )
       if (!replies.length) continue
 
@@ -544,7 +568,7 @@ export function apply(ctx, config) {
       return
     }
     const ownerMsgs = entries.filter(
-      (e) => isOwnerRoom(ctx.root.config, e?.chatId) && e.who !== 'bot',
+      (e) => !isSandboxRoom(e?.chatId) && isOwnerRoom(ctx.root.config, e?.chatId) && e.who !== 'bot',
     )
     for (const tag of tags) {
       const sinceAt = park[tag]?.at || 0
@@ -565,7 +589,7 @@ export function apply(ctx, config) {
   ctx.setInterval(
     async () => {
       const s = settings()
-      if (!s.enabled) return
+      if (!s.enabled || !hasBackgroundBot()) return
 
       try {
         const flipped = findFlipped({ getConfig: () => ctx.root.config, backup: takeoverBackup() })
@@ -681,7 +705,7 @@ export function apply(ctx, config) {
     }
     return done
   }
-  repressIfNeeded()
+  if (hasBackgroundBot()) repressIfNeeded()
 
   ctx.tool(
     (where) => {

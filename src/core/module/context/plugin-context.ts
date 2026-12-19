@@ -1,3 +1,6 @@
+import { profileFor, type RuntimeProfile } from '../../config/runtime-profiles.ts'
+import { fetchImage } from '../../net/index.ts'
+import { activeProfile, bindProfile } from '../../service/profile-scope.ts'
 import { createPlatformAccountBackend } from '../../../../packages/modules/bilibili/protocol-client.ts'
 import { caller } from '../../llm/caller.ts'
 import { personaHeader } from '../../../persona/frontmatter.ts'
@@ -111,8 +114,8 @@ interface KernelApi {
   every: (ms: number, fn: () => unknown, label?: string) => () => void
   later: (ms: number, fn: () => unknown) => () => void
   onDispose: (fn: () => unknown) => () => void
-  context: (fn: (args: any) => unknown) => () => void
-  turnReminder?: (chatId: string, text: string) => () => void
+  context: (kind: import('../../../types/plugin/ctx.ts').PromptKind, id: string, entry: import('../../../types/plugin/ctx.ts').PromptEntry) => () => void
+  turnReminder: (chatId: string, text: string) => () => void
   rule: (fn: any) => () => void
   pluginHome?: () => string
   tempDir: (...parts: string[]) => string
@@ -210,6 +213,19 @@ export function createPluginContext(
   value('pluginDir', api.dir || '')
 
   const readRoot = () => (extras.rootConfig ? extras.rootConfig() : api.config())
+  getter('profileId', () => activeProfile()?.id)
+  const profileScope = (profile?: RuntimeProfile) => {
+    const id = profile?.id || ''
+    const partition = profile?.isolate.includes(api.id) ? id : ''
+    const instance = api.instanceId ?? api.id
+    return { id, partition, storageKey: partition ? JSON.stringify([instance, partition]) : instance }
+  }
+  value('profileScope', (target?: Target) => profileScope(target ? profileFor(readRoot(), target) : activeProfile()))
+  value('storageScopes', () => [...new Set([
+    profileScope().storageKey,
+    ...(readRoot().runtimeProfiles || []).map(p => profileScope(p).storageKey),
+  ])])
+  value('withProfile', (target, fn) => bindProfile(readRoot(), target)(() => withActiveBot(target, fn)))
   const readConfigForBot = (bot?: BotRef) => {
     if (!bot) return api.settings()
     const ref = resolveBotRef(bot)
@@ -310,10 +326,10 @@ export function createPluginContext(
           ),
       },
     )
-  value('provide', (name: string, impl: any) => {
+  value('provide', (name: string, impl: any, options?: { profile?: boolean }) => {
     if (!services) return () => {}
     api.assertActive?.()
-    const off = services.provide(name, impl, api.instanceId ?? api.id)
+    const off = services.provide(name, impl, api.instanceId ?? api.id, options?.profile === true)
     api.onDispose(off)
     return off
   })
@@ -432,14 +448,18 @@ export function createPluginContext(
     return client
   })
   value('defineTool', (spec: any) => api.defineTool(spec))
-  const addReminder = (entry: any) => api.context(entry)
-  value('reminder', {
-    add: addReminder,
-    push: addReminder,
-    turn: (chatId: string, text: string) =>
-      api.turnReminder ? api.turnReminder(chatId, text) : () => {},
-  })
-  value('prompt', addReminder)
+  // Pre-beta.50 ZIPs and standalone scripts used ctx.prompt(callback).
+  // Keep the runtime bridge private to old callers. New SDKs expose the partitioned API.
+  let legacyIndex = 0
+  const legacyContext = (entry: any) => api.context('context', 'legacy-' + ++legacyIndex, entry)
+  const prompt = {
+    section: (id, entry) => api.context('section', id, entry),
+    context: (id, entry) => api.context('context', id, entry),
+    turn: (id, entry) => api.context('turn', id, entry),
+    append: (chatId, text) => api.turnReminder(chatId, text),
+  } satisfies PluginContext['prompt']
+  value('prompt', Object.assign(legacyContext, prompt))
+  value('reminder', { add: legacyContext, push: legacyContext, turn: prompt.append })
   value('rule', (entry: any) => {
     if (typeof entry !== 'string') return api.rule(entry)
     const markdown = entry.replace(/^\uFEFF/, '')
@@ -468,14 +488,23 @@ export function createPluginContext(
   })
   value('media', {
     ...api.media,
-    download: (url: string, maxBytes: number) => scope.run(() => api.media.download(url, maxBytes)),
+    download: (url: string, maxBytes: number) => scope.run(signal => {
+      const profile = activeProfile()
+      if (!profile?.proxy && !profile?.services.http) return api.media.download(url, maxBytes)
+      if (!/^https?:\/\//i.test(url)) throw new Error('图片需要 HTTP 地址')
+      // Keep the URL, redirect and size checks. Never forward local gateway files to a proxy.
+      return fetchImage(url, {
+        maxBytes, signal, allowLocal: false, allowLanFile: false, cache: false,
+        fetchImpl: (url, init) => publicRoot.http!.fetch(String(url), init),
+      })
+    }),
   })
   value('turnFromOwner', (sessionId: string) => api.turnFromOwner(sessionId))
   value('text', api.text)
   value('tempDir', (...parts: string[]) => api.tempDir(...parts))
   value('dataDir', (...parts: string[]) => api.dataDir(...parts))
 
-  value('createPlatformAccountBackend', () => createPlatformAccountBackend(ctx))
+  value('createPlatformAccountBackend', () => createPlatformAccountBackend(publicRoot))
   getter('platformAccounts', () => {
     const accounts = services?.get<NonNullable<PluginContext['platformAccounts']>>('platform-accounts')
     if (!accounts) return undefined
@@ -923,7 +952,8 @@ export function createPluginContext(
       route: (...args) => track(api.route(...args)),
       tool: (...args) => track(api.tool(...args)),
       toolSummary: (entry) => track(api.toolSummary(entry)),
-      context: (fn) => track(api.context(fn)),
+      context: (...args) => track(api.context(...args)),
+      turnReminder: (...args) => track(api.turnReminder(...args)),
       rule: (fn) => track(api.rule(fn)),
     }
     const childExtras = {
@@ -1404,12 +1434,40 @@ function installScopes(
     const readService = (name: string) =>
       scopedModel(name, selection.get(availability(name))?.read())
     const clients = new WeakMap<object, PluginContext['http']>()
+    const client = () => {
+      const service = readService('http') ?? (activeProfile()?.services.http ? ctx.services.require('http') : selection.get('http'))
+      if (!service) return undefined
+      if (!clients.has(service)) clients.set(service, httpFor(selection, service))
+      return clients.get(service)
+    }
+    // Plugins often retain ctx.http or destructure fetch at startup.
+    const handles = new WeakMap<object, any>()
     Object.defineProperty(view, 'http', {
       get: () => {
-        const service = readService('http') ?? selection.get('http')
-        if (!service) return undefined
-        if (!clients.has(service)) clients.set(service, httpFor(selection, service))
-        return clients.get(service)
+        const base = client()
+        if (!base) return base
+        if (!handles.has(base)) {
+          const scoped = Boolean(activeProfile()?.services.http)
+          const resolve = () => scoped || activeProfile()?.services.http ? client() : base
+          handles.set(base, new Proxy(base, {
+            apply: (_, receiver, args) => Reflect.apply(resolve(), receiver, args),
+            get(target, prop) {
+              const value = Reflect.get(target, prop)
+              if (typeof value !== 'function') return Reflect.get(resolve(), prop)
+              return new Proxy(value, {
+                apply(_, _receiver, args) {
+                  const current = resolve()
+                  return Reflect.apply(Reflect.get(current, prop), current, args)
+                },
+                get(_, key) {
+                  const current = Reflect.get(resolve(), prop)
+                  return Reflect.get(current, key)
+                },
+              })
+            },
+          }))
+        }
+        return handles.get(base)
       },
     })
     Object.defineProperty(view, 'database', {
@@ -1417,15 +1475,16 @@ function installScopes(
     })
     view.get = (name) => {
       if (name === 'http' || name === 'database' || name === 'model') return view[name] as any
+      if (name === 'tts' && activeProfile()?.services.voice) return ctx.services.get(name)
       return (readService(name) ??
         selection.get(name) ??
         (ctx.services.has(name) ? null : ctx.get(name))) as any
     }
-    view.provide = (name, service) => {
+    view.provide = (name, service, options) => {
       const key = serviceKey(selection, name)
       return selection[RuntimeContext.isolate][key] !== native.app[RuntimeContext.isolate][key]
         ? view.set(name, service)
-        : ctx.provide(name, service)
+        : ctx.provide(name, service, options)
     }
     return new Proxy(view, {
       has(target, key) {

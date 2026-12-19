@@ -1,3 +1,4 @@
+import { observationWindows, ticketEvidence } from '../../packages/modules/autotelic/impl/observe/evidence.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, appendFileSync, rmSync, readFileSync } from 'node:fs'
@@ -33,6 +34,20 @@ test('identity 有效时，主人私聊流水进观察层', (t) => {
   const now = Date.now()
   const ownerQQ = '1240819805'
   const rows = [
+    {
+      t: now - 6000,
+      chatId: 'group:100#sandbox/one',
+      who: '测试',
+      uid: '10001',
+      text: '给我记住这次沙盒测试，观察层不该记录它',
+    },
+    {
+      t: now - 5500,
+      chatId: 'private:' + ownerQQ + '#sandbox/one',
+      who: '主人',
+      uid: ownerQQ,
+      text: '沙盒里和主人的对话也不能被观察',
+    },
     {
       t: now - 5000,
       chatId: 'private:999999#qq/adapter-onebot',
@@ -83,7 +98,20 @@ test('观察窗按来源分配额，情绪打点挤不掉聊天', () => {
   const mod = read('../../packages/modules/autotelic/index.ts')
   assert.doesNotMatch(mod, /observe\.list\(\{\s*since,\s*limit:\s*120\s*\}\)/)
   assert.match(mod, /limit:\s*100000/)
-  assert.match(mod, /source\s*===\s*'chat'/)
+  const chat = (id, room) => ({ id, source: 'chat', chatId: room, scopeId: room, text: id, ts: Number(id) })
+  const a = 'group:1#qq/a', b = 'group:2#qq/a'
+  const rows = [
+    chat('1', a), chat('2', b), chat('3', a), chat('4', b), chat('5', ''),
+    { ...chat('6', a), scopeId: '旧方案' },
+    ...Array.from({ length: 100 }, (_, i) => ({ id: 'm' + i, source: 'emotion', ts: i, text: '心情' })),
+  ]
+  const windows = observationWindows(rows, room => room)
+  assert.equal(windows.length, 3)
+  const selected = windows.find(w => w.room === a)
+  assert.deepEqual(selected.rows.map(r => r.id), ['1', '3'])
+  assert.equal(ticketEvidence(selected, ['1', '2']), undefined, '不可跨群拼接观察')
+  assert.deepEqual(ticketEvidence(selected, ['1', '3']).rows.map(r => r.text), ['1', '3'])
+  assert.equal(windows.find(w => !w.room).rows.length, 40)
   assert.match(mod, /lastEmoKey/, '情绪桥只在 top 变化时打点')
 })
 

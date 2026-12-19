@@ -31,6 +31,7 @@ export function registerV1Migration({
   openFolder = undefined,
   prepareV1 = undefined,
   currentVersion = '',
+  pluginCheck = () => ({}),
   checkUpdate = undefined,
   dataBusy = () => false,
   use,
@@ -153,6 +154,7 @@ export function registerV1Migration({
     checkUpdate,
     prepareV1,
     currentVersion,
+    pluginCheck,
     busy: () => running || dataBusy() || hub.busy(),
   })
   function startRollback() {

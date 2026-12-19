@@ -72,6 +72,7 @@ export interface ReceiveOwnerMessageOptions {
 }
 
 export interface RunSystemTurnOptions {
+  maxOutputTokens?: number
   roomTarget?: import('../../../../src/types/core/target.ts').Target
   timeoutMs?: number
   noTools?: boolean

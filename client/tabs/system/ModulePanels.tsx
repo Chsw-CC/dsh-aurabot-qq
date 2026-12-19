@@ -256,6 +256,7 @@ const CATEGORY_LABEL = {
   service: '服务',
   platform: '逛平台',
   social: '聊天互动',
+  prompt: '系统提示词',
   creative: '创作',
   desktop: '桌面',
   manage: '管理',
@@ -533,11 +534,14 @@ function PluginMarket({ st, toast, reload, go }) {
   const updates = source.filter((m) => m.installed && m.update && !m.blocked && !m.foreign)
   const cats = [...new Set<string>(source.flatMap(marketCategories))]
   const activeCategory = cats.includes(cat) ? cat : ''
-  const word = query.keyword.toLowerCase()
+  const terms = query.keyword.toLowerCase().split(/\s+/)
+  const services = terms.filter(term => term.startsWith('service:')).map(term => term.slice(8))
+  const word = terms.filter(term => !term.startsWith('service:')).join(' ')
   const list = useMemo(
     () =>
       source.filter(
         (m) =>
+          services.every(name => m.provides?.some(id => !name || id.toLowerCase() === name)) &&
           (!activeAuthor || marketAuthor(m).toLowerCase() === activeAuthor) &&
           (!activeCategory || marketCategories(m).includes(activeCategory)) &&
           (!word ||
@@ -546,7 +550,7 @@ function PluginMarket({ st, toast, reload, go }) {
               .toLowerCase()
               .includes(word)),
       ),
-    [source, activeAuthor, activeCategory, word],
+    [source, activeAuthor, activeCategory, query.keyword],
   )
   const stats = (data && data.downloads) || {}
   const counts = {
@@ -632,6 +636,20 @@ function PluginMarket({ st, toast, reload, go }) {
             {(timeMode === 'updated' ? '最近更新 ' : '发布于 ') + dateTextOf(m)}
           </div>
         ) : null}
+        {!!m.provides?.length && (
+          <div className="ab-flex" style={{ flexWrap: 'wrap', gap: 4 }}>
+            {m.provides.map(name => (
+              <button key={name} type="button" className="ab-chip" title={'查找提供 ' + name + ' 的插件'}
+                onClick={() => {
+                  setQ('service:' + name)
+                  setAuthor('')
+                  setCat('')
+                  setShow('all')
+                  search.current?.focus()
+                }}>service:{name}</button>
+            ))}
+          </div>
+        )}
         {m.description ? <MarketDescription source={m.description} /> : null}
         {capText(m).length ? (
           <div className="ab-small ab-muted" style={{ marginBottom: 10 }}>
@@ -755,7 +773,7 @@ function PluginMarket({ st, toast, reload, go }) {
               ref={search}
               type="search"
               aria-label="搜索插件"
-              placeholder={author ? '继续搜索插件' : '搜索插件或输入 author:用户名'}
+              placeholder={author ? '继续搜索插件' : '搜索插件、author:用户名、service:服务名'}
               value={q}
               onChange={(e) => {
                 const value = e.target.value
@@ -768,7 +786,11 @@ function PluginMarket({ st, toast, reload, go }) {
               onKeyDown={(e) => {
                 if (e.nativeEvent.isComposing) return
                 if (e.key === 'Backspace' && !q) setAuthor('')
-                if (e.key === 'Enter' && query.author) selectAuthor(query.author)
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  if (query.author) selectAuthor(query.author)
+                  if (services.length) { setCat(''); setShow('all') }
+                }
               }}
             />
           </div>

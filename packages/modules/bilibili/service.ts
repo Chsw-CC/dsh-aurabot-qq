@@ -10,9 +10,10 @@ export type BilibiliProvider = Omit<ReturnType<typeof createBilibiliService>, 'f
 export function createBilibiliService(
   ctx: Pick<
     PluginContext,
-    'signal' | 'emit' | 'parallel' | 'setTimeout' | 'root' | 'dataDir' | 'logger'
+    'signal' | 'emit' | 'parallel' | 'setTimeout' | 'root' | 'dataDir' | 'logger' | 'profileId'
   >,
   directory?: string,
+  requestHttp?: (url: string | URL, init?: RequestInit) => Promise<Response>,
 ) {
   function credentials(uid: string) {
     const cookie = readSession(accountFile(uid, directory))
@@ -35,10 +36,11 @@ export function createBilibiliService(
       cookie,
       AbortSignal.any([ctx.signal, accountSignal(uid), signal]),
       timeout,
+      requestHttp,
     )
   }
   async function open(uid: string, cookie: string, signal: AbortSignal) {
-    const api = await openAccount(uid, cookie, signal, 10000)
+    const api = await openAccount(uid, cookie, signal, 10000, requestHttp)
     signal.throwIfAborted()
     let native: ReturnType<typeof api.native>
     function call(action: string, params: Record<string, unknown>) {
@@ -60,6 +62,7 @@ export function createBilibiliService(
   const sessions = new Map<
     string,
     {
+      uid: string
       cookie: string
       stop: AbortController
       pending: ReturnType<typeof open>
@@ -68,7 +71,8 @@ export function createBilibiliService(
   function client(uid: string) {
     ctx.signal.throwIfAborted()
     const cookie = credentials(uid)
-    const previous = sessions.get(uid)
+    const key = JSON.stringify([uid, ctx.profileId])
+    const previous = sessions.get(key)
     if (previous?.cookie === cookie) return previous.pending
     previous?.stop.abort()
     const stop = new AbortController()
@@ -77,11 +81,11 @@ export function createBilibiliService(
       cookie,
       AbortSignal.any([ctx.signal, accountSignal(uid), stop.signal]),
     ).catch((error) => {
-      if (sessions.get(uid)?.stop === stop) sessions.delete(uid)
+      if (sessions.get(key)?.stop === stop) sessions.delete(key)
       stop.abort()
       throw error
     })
-    sessions.set(uid, { cookie, stop, pending })
+    sessions.set(key, { uid, cookie, stop, pending })
     return pending
   }
 
@@ -147,7 +151,7 @@ export function createBilibiliService(
     rmSync(accountFile(uid, directory), { force: true })
     accountStops.get(uid)?.abort()
     accountStops.delete(uid)
-    sessions.delete(uid)
+    for (const [key, session] of sessions) if (session.uid === uid) sessions.delete(key)
     monitor.reset(uid)
   }
   return { ...service, connect, forget }

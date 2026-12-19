@@ -370,7 +370,8 @@ export function registerPersonaRoutes({
       return { ok: false, message: '没有这个人格' }
     if (id === safeId(getConfig().persona.current))
       return { ok: false, message: '正在用的人格不能删' }
-    if (getConfig().persona.bindings?.some((row) => row.persona === id))
+    if (getConfig().persona.bindings?.some((row) => row.persona === id) ||
+        getConfig().runtimeProfiles?.some((row) => row.persona === id))
       return { ok: false, message: '先在人格页的「配置单个会话的人格卡」中解除这张卡的绑定' }
 
     deletePersona(id)

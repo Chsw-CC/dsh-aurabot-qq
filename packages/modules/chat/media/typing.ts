@@ -1,11 +1,39 @@
+import type { PluginContext } from '../../../../src/types/plugin/ctx.ts'
+
+// Hubs live across chat plugin reloads. Drop their session entries as well as
+// the scheduled work so a new turn can start typing on the same session.
+export function registerTyping(ctx: PluginContext) {
+  const active = new Set<() => void>()
+  ctx.on('dispose', () => {
+    for (const stop of active) stop()
+  })
+  ctx.provide('chat-typing', {
+    repeat(ping: () => void, ended: () => void) {
+      const started = Date.now()
+      const cancel = ctx.setInterval(() => {
+        if (Date.now() - started > 6 * 60_000) return stop()
+        ping()
+      }, 15_000, '私聊输入状态')
+      function stop() {
+        if (!active.delete(stop)) return
+        cancel()
+        ended()
+      }
+      active.add(stop)
+      return stop
+    },
+  })
+}
+
 export interface TypingDeps {
+  service: () => { repeat(ping: () => void, ended: () => void): () => void } | undefined
   isDisposed: () => boolean
   getConfig: () => any
   bot: () => any
 }
 
-export function createTyping({ isDisposed, getConfig, bot }: TypingDeps) {
-  const typing = new Map<string, ReturnType<typeof setInterval>>()
+export function createTyping({ isDisposed, getConfig, bot, service }: TypingDeps) {
+  const typing = new Map<string, () => void>()
 
   function startTyping(key: string, chat: any) {
     if (isDisposed()) return
@@ -17,20 +45,12 @@ export function createTyping({ isDisposed, getConfig, bot }: TypingDeps) {
       if (!isDisposed()) account.sendTyping(String(chat.userId), 'private').catch(() => {})
     }
     ping()
-    const started = Date.now()
-
-    const t = setInterval(() => {
-      if (Date.now() - started > 6 * 60_000) return stopTyping(key)
-      ping()
-    }, 15_000)
-    t.unref?.()
-    typing.set(key, t)
+    const stop = service()?.repeat(ping, () => typing.delete(key))
+    if (stop) typing.set(key, stop)
   }
 
   function stopTyping(key: string) {
-    const t = typing.get(key)
-    if (t) clearInterval(t)
-    typing.delete(key)
+    typing.get(key)?.()
   }
 
   function stopAll() {

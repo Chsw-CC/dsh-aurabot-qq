@@ -169,6 +169,7 @@ function mkApi(
   apply(
     {
       ...api,
+      bots: { list: () => [{ platform: 'qq', id: 'one' }] },
       config: { ...api.settings(), awakeFrom: 0, awakeTo: 24, ...settings },
       root: { config: api.config() },
       chat: {

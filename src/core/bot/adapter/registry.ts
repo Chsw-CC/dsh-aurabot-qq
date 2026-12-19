@@ -76,6 +76,7 @@ export class AdapterRegistry {
     owner?: AbortSignal,
     instance?: string,
     scoped = false,
+    timers?: AdapterRuntime['timers'],
   ): Promise<AdapterHandle> {
     const resolved = spec?.resolvePlatform?.(config)
     const platform = String(resolved || spec?.platform || '').trim()
@@ -126,6 +127,7 @@ export class AdapterRegistry {
     }
     const runtime: AdapterRuntime = {
       signal,
+      timers,
       platform,
       log: this.deps.log,
       speak: this.deps.speak,

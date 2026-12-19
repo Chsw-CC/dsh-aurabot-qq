@@ -4,6 +4,7 @@ import { id, video } from './comments.ts'
 import { creator, uploadVideo } from './video-upload.ts'
 
 interface PublishingClient {
+  requestHttp?: (url: string | URL, init?: RequestInit) => Promise<Response>
   csrf: string
   signal: AbortSignal
   json(url: string, body: string | undefined, origin: string): Promise<any>
@@ -12,7 +13,7 @@ interface PublishingClient {
   ): Promise<{ image_url: string; image_width: number; image_height: number; img_size?: number }>
 }
 
-export function publishing({ csrf, signal, json, uploadImage }: PublishingClient) {
+export function publishing({ requestHttp, csrf, signal, json, uploadImage }: PublishingClient) {
   async function commit<T>(
     url: string,
     origin: string,
@@ -97,7 +98,7 @@ export function publishing({ csrf, signal, json, uploadImage }: PublishingClient
     if (rights.copyright !== 1 && !(rights.copyright === 2 && rights.source?.trim()))
       throw Error('请选择自制或转载，转载稿件须提供来源')
     const tag = tags.map((value) => value.trim()).join(',')
-    const part = await uploadVideo(file, fileName, signal, (url) => json(url, undefined, creator))
+    const part = await uploadVideo(file, fileName, signal, (url) => json(url, undefined, creator), requestHttp)
     return commit(
       creator + '/x/vu/web/add/v3',
       creator,

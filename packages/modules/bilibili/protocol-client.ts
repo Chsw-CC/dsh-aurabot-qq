@@ -3,14 +3,15 @@ import { join } from 'node:path'
 import { pluginDataDir } from '../../../src/core/store/index.ts'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
 import { qrSessions } from '../../qr-sessions.ts'
-import { startBiliQr, biliQrFailureMessage } from './qr.ts'
+import { biliQr, biliQrFailureMessage } from './qr.ts'
 import { accountFile, writeSession } from './session.ts'
 import { createBilibiliService } from './service.ts'
 
 export function createPlatformAccountBackend(ctx: PluginContext) {
-  const service = createBilibiliService(ctx)
+  const requestHttp = (url: string | URL, init?: RequestInit) => ctx.http!.fetch(url, init)
+  const service = createBilibiliService(ctx, undefined, requestHttp)
   const { forget, ...provider } = service
-  const scans = qrSessions(startBiliQr, biliQrFailureMessage)
+  const scans = qrSessions(biliQr(requestHttp), biliQrFailureMessage)
   function startScan(requestId: string) {
     return scans.start(requestId, async (key) => {
       const login = scans.credentials(key, requestId)
