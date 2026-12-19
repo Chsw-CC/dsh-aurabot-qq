@@ -91,14 +91,13 @@ export interface SavePersonaPersonOptions {
   tags?: string[]
 }
 
-export interface SaveChatOptions extends SavePersonaPersonOptions {
+export interface SaveChatOptions {
   vibe?: string
   topics?: string
   impression?: string
-  /** 清空整群印象：连相处经验、说话习惯、群名一起清（不只是气氛/常聊/印象三字段） */
   clearAll?: boolean
-  /** 清空后不再让消化流程自动再生这个群的印象 */
-  noRegen?: boolean
+  /** null 恢复跟随全局设置，省略时保留原值。 */
+  autoUpdate?: boolean | null
 }
 
 export interface GistsOptions {

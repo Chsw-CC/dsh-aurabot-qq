@@ -1291,6 +1291,20 @@ function PersonaChatCard({ chat, toast, onChanged }) {
   return (
     <div className="ab-pm-group">
       <div className="name">{name}</div>
+      <Row
+        label="自动整理群印象"
+        hint={chat.globalAutoUpdate === false ? '全局记忆或群印象已关闭' : '关闭后保留现有内容，仍可手动编辑'}
+      >
+        <Seg
+          value={chat.autoUpdate == null ? 'inherit' : chat.autoUpdate ? 'on' : 'off'}
+          options={[
+            { value: 'inherit', label: '跟随全局' },
+            { value: 'on', label: '开启' },
+            { value: 'off', label: '关闭' },
+          ]}
+          onChange={value => save({ autoUpdate: value === 'inherit' ? null : value === 'on' })}
+        />
+      </Row>
       <div className={cx('vibe', !chat.vibe && 'empty')}>{chat.vibe || '还说不上来是什么气氛'}</div>
       {topics.length ? (
         <div className="chips">
@@ -1325,13 +1339,13 @@ function PersonaChatCard({ chat, toast, onChanged }) {
             onClick={async () => {
               const r = await askDialog({
                 title: '清空群印象',
-                message: '清空这个群的气氛、常聊、印象、相处经验和说话习惯？',
-                check: '不再让这个群自动重新生成印象',
+                message: '将清空本群的气氛、话题、印象、相处经验和说话习惯。聊天记录、个人印象和其他记忆会保留。',
+                check: chat.autoUpdate === false ? undefined : '同时关闭自动整理群印象',
                 defaultChecked: false,
                 accept: '清空',
               })
               if (r.action === 'accept')
-                return save({ clearAll: true, noRegen: r.checked })
+                return save({ clearAll: true, ...(r.checked ? { autoUpdate: false } : {}) })
             }}
           >
             清空
