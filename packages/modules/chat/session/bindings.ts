@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { defineTool } from '../../../../src/tools/index.ts'
+import { withToolRequest } from '../subagent/plugin-turn.ts'
 import { runTaskBound } from '../subagent/round.ts'
 import { mainTool } from '../subagent/policy.ts'
 import { creationNotice, fullHost, permits } from '../../../../src/core/config/permissions.ts'
@@ -25,6 +26,8 @@ const groupReadingGuide = readFileSync(
 ).trim()
 
 export function createSessionBindings({
+  checkChatTool = undefined,
+  canDelegate = undefined,
   authorityFor = (_key, _chat) => 1,
   log,
   getConfig = (): any => ({}),
@@ -341,7 +344,13 @@ export function createSessionBindings({
               const state = turnState.get(sid)
               if (toolRound !== state?.toolRound || mounted.get(sid)?.agent !== agent)
                 return { ok: false, message: '工具所属轮次已变化，请停止本次调用。' }
-              return runTaskBound(state, agent, reg.name, args, () => reg.execute(args, exec), log)
+              return runTaskBound(state, agent, reg.name, args, () => {
+                const reason = checkChatTool?.(sid, reg.name)
+                if (reason) return { ok: false, message: reason }
+                return withToolRequest(sid, () =>
+                  turnState.get(sid)?.toolRound === toolRound && canDelegate?.(sid, chat),
+                  () => reg.execute(args, exec))
+              }, log)
             },
           })
           toolDisposers.set(dkey, off)

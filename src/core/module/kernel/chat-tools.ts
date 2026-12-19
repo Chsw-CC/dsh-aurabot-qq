@@ -2,7 +2,7 @@ import { defineTool, stripAuraToolPrefix, withAuraToolPrefix, type ToolDefinitio
 import { estimateDefinition, estimateText } from '../../llm/usage/context.ts'
 import type { ModuleRecord } from '../loader.ts'
 import { matchesPluginFilter, supportsPluginFilter } from '../filter.ts'
-import { permits, toolFeature } from '../../config/permissions.ts'
+import { permits, permitsTool, toolFeature } from '../../config/permissions.ts'
 
 export const loaderName = withAuraToolPrefix('load_tools')
 const deferredByLoader = new WeakMap<object, ToolDefinition[]>()
@@ -145,11 +145,7 @@ export function createChatTools(getConfig, collect, note) {
           const requester = where.session?.drawingAuthority
           if (requester != null) return permits(cfg, requester, feature)
         }
-        return ranks.every(
-          (rank) =>
-            permits(cfg, rank, feature) ||
-            (name === 'persona_supplement' && permits(cfg, rank, 'teaching')),
-        )
+        return ranks.every(rank => permitsTool(cfg, rank, name))
       })
     }
     const entries = read()

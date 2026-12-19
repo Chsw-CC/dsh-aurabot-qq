@@ -245,5 +245,15 @@ export function createCoordination(deps) {
     })
     return { collaborate, inquire }
   }
-  return { tools, handoffs, takeNotice }
+  function recheckGrant(t: Task) {
+    const g = t.grant
+    if (!g) return
+    const target = targetForAccount(g.room, botOf())
+    if (target && delegated(t, { room: g.room, user: g.uid }) &&
+        permits(getConfig(), rankOf(target, g.uid), 'tools')) return
+    // Restoring access to the group must not restore an old temporary grant.
+    delete t.grant
+    save()
+  }
+  return { tools, handoffs, takeNotice, recheckGrant }
 }

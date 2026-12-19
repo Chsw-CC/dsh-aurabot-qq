@@ -8,7 +8,7 @@ import { sessionKey } from '../context/context.ts'
 // Both the advertised list and the dispatch hook use this predicate. Deferred tools
 // and calls remembered from an older turn must obey the same policy.
 export function mainTool(name: string) {
-  return name.startsWith('aura-tool-') &&
+  return typeof name === 'string' && name.startsWith('aura-tool-') &&
     !/^aura-tool-(?:device_control|autotelic_run_python|autotelic_write_module|edit_local_text|import_workspace_file|browser_.+)$/.test(name)
 }
 
@@ -26,14 +26,55 @@ export function access(cfg, chatId: string, user: string, rank: number) {
   if (cfg.files?.enabled && permits(cfg, rank, 'outputs')) return 'workspace'
 }
 
-type Guard = { chatId: string; allow: (name: string, args?: Record<string, unknown>) => boolean; prepare: (agent: any) => boolean }
+// The job service is shared by all DSH sessions. Check ownership even if
+// the host accepts a session filter, and attempt every stop independently.
+export function stopChildJobs(dsh, child: string, log) {
+  if (!child) return false
+  let stopped = true
+  const failed = (error) => {
+    stopped = false
+    log.warn('无法确认子会话的后台作业已停止', child, error?.message)
+  }
+  try {
+    const jobs = dsh.get?.('jobs') ?? dsh.jobs
+    for (const job of jobs?.list?.(child) ?? []) {
+      if (job.owner !== child) continue
+      try {
+        if (jobs.kill(job.id, child, '任务结束或权限收紧') === false) failed(Error('停止失败'))
+      } catch (error) { failed(error) }
+    }
+  } catch (error) { failed(error) }
+  return stopped
+}
+
+type Guard = { chatId: string; allow: (name: string, args?: Record<string, unknown>, host?: unknown) => boolean; prepare: (agent: any) => boolean }
 const children = new Map<string, Guard>()
+// A delayed guard can outlive disposal of the activation that asked for approval.
+const retired = new Set<string>()
+export function retireChild(id: string) {
+  if (!id) return
+  retired.add(sessionKey(id))
+  if (retired.size > 2048) retired.delete(retired.values().next().value)
+}
+export function toolDenial(hub, exec) {
+  const id = exec.agent?.session?.id ?? exec.agent?.id
+  if (!id) return
+  const child = childGuard(id)
+  if (child) return child.allow(exec.name, exec.arguments, exec.host)
+    ? undefined : '子任务已结束或没有此操作的授权。'
+  if (retired.has(sessionKey(id))) return '子任务已结束。'
+  if (hub.taskRoundState?.(id)) return '本轮任务操作已结束，请直接回复，不再调用工具。'
+  return hub.checkChatTool?.(id, exec.name)
+}
 export const childGuard = (id: string) => children.get(sessionKey(id))
 export function guardChild(id: string, guard: Guard) {
   const key = sessionKey(id)
   children.set(key, guard)
   return () => {
-    if (children.get(key) === guard) children.delete(key)
+    if (children.get(key) === guard) {
+      children.delete(key)
+      retireChild(key)
+    }
   }
 }
 

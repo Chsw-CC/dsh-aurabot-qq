@@ -52,7 +52,9 @@ import { createNoticeHandler } from './events/notices.ts'
 import { createSubagent } from './subagent/index.ts'
 import { mediaLibrary } from './media/library.ts'
 import { createTasks } from './subagent/tasks.ts'
-import { mainTool } from './subagent/policy.ts'
+import { actors, currentInput, participants } from './turn/principals.ts'
+import { permitsTool } from '../../../src/core/config/permissions.ts'
+import { access, mainTool } from './subagent/policy.ts'
 import { createOutboundGuard } from './delivery/guard.ts'
 import { createDirectory } from './directory.ts'
 import { createReact } from './media/react.ts'
@@ -355,12 +357,12 @@ export function createHub({
       ...where,
       target,
       selfId: target ? account?.selfId : undefined,
-      actors: () => turnSenders(where.sessionId),
+      actors: () => actors(turnState.get(sessionKey(where.sessionId))),
       sourceMessage,
       session: {
         bot: account && { id: account.id, platform: account.platform, selfId: account.selfId },
         get userId() {
-          const senders = turnSenders(where.sessionId)
+          const senders = actors(turnState.get(sessionKey(where.sessionId)))
           return senders.length === 1 ? senders[0] : undefined
         },
         get messageId() {
@@ -374,7 +376,7 @@ export function createHub({
         get drawingAuthority() {
           const state = turnState.get(sessionKey(where.sessionId))
           const requester = state?.directRequester
-          if (!requester || !state.senders.has(requester.uid)) return
+          if (!requester || !actors(state).includes(requester.uid)) return
           const source = sourceMessage(requester.mid)
           if (source?.userId !== requester.uid) return
           if (this.participantRanks.length > 1 && !directDrawingRequest.test(source.text.trim())) return
@@ -382,9 +384,7 @@ export function createHub({
         },
         get participantRanks() {
           const state = turnState.get(sessionKey(where.sessionId))
-          const senders = [
-            ...new Set([...turnSenders(where.sessionId), ...(state?.authoritySenders || [])]),
-          ]
+          const senders = participants(state)
           if (!target || !senders.length) return []
           const directory = services?.('session-authority')
           return senders.map(
@@ -405,7 +405,41 @@ export function createHub({
   const turnHooks = hooks?.prompt
     ? { ...hooks, prompt: (content, info) => hooks.prompt(content, turnContext(info)) }
     : hooks
+  // Shared by mounted tools, DSH pre-execution, and the last guard after approval.
+  function checkChatTool(sessionId, name: string) {
+    const key = sessionKey(sessionId)
+    const room = chatOfSession(key)
+    if (!room) return '会话已失效。'
+    if (room.startsWith('system:')) return
+    const state = turnState.get(key)
+    if (!mainTool(name)) return '请使用 aura-tool-task 委派给独立子会话。'
+    const token = state?.turnToken
+    if (token?.blocked || token?.superseded || token?.toolsBlocked) return '本轮请求已结束。'
+    if (token?.review) {
+      const task = tasks.review(state.turnToken.review)
+      return name === 'aura-tool-task' && task?.room === room && task.sid === key && tasks.eligible(task)
+        ? undefined : '只能验收本轮获准的任务。'
+    }
+    if (!currentInput(state)) return '本轮没有可核验的请求者，只能回复。'
+    const session = turnContext({sessionId, chat: {chatId: room}}).session
+    const tool = name.slice('aura-tool-'.length)
+    const ranks = session.participantRanks
+    if (state.directOwner) ranks.push(5)
+    const requester = tool === 'draw_image' ? session.drawingAuthority : undefined
+    const cfg = getConfig()
+    const allowed = requester != null ? permitsTool(cfg, requester, tool) :
+      ranks.length && ranks.every(rank => permitsTool(cfg, rank, tool))
+    if (!cfg.enabled || !allowed) return '本轮请求者没有此操作权限或权限已变更。'
+  }
   const bindings = createSessionBindings({
+    checkChatTool,
+    canDelegate(sid, chat) {
+      const state = turnState.get(sid)
+      if (!currentInput(state) || !turnSendersAllOwner(sid) || !state.turnToken ||
+          state.turnToken.review || turnGuard.busyTurns.get(chat.chatId) !== state.turnToken) return false
+      const ids = participants(state)
+      return ids.length === 1 && access(getConfig(), chat.chatId, ids[0], 5) === 'host'
+    },
     authorityFor: (sessionId, chat) => turnContext({sessionId, chat}).session.authority,
     log,
     getConfig,
@@ -985,13 +1019,13 @@ export function createHub({
     assertActive,
     capabilitiesOf,
     log,
-    getLastOwnerChatAt: () => activity.lastOwnerChatAt,
   })
   const { subagentFor, runSubagentTurn } = subagent
 
   function dispose() {
     if (disposed) return
     disposed = true
+    subagent.dispose()
     tasks.dispose()
     deliveryLifetime.abort(disposedError())
 
@@ -1053,6 +1087,8 @@ export function createHub({
       return { ...account.imageNotes.inspect(raw, stickers?.library?.(), stickers?.labels?.()), raw, messageId: row.messageId }
     },
     recentMedia: recentMediaOf,
+    checkChatTool,
+    recheckTasks() { tasks.recheck(); subagent.recheck() },
     taskHandoffs: tasks.coordination.handoffs,
     listAssets: library.list,
     readAsset: async (room, id) => (await library.read(room, id))?.bytes,

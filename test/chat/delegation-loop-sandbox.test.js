@@ -44,6 +44,8 @@ test('沙盒：同一发起人的文字和图片合并，派遣失败停止工�
     calls.push(await callTool(task,{action:'status'}))
     return '<message>已查过</message>'
   } })
+  // Older DSH builds have only the middleware and approval hooks.
+  delete fake.ctx.tools.guard
   const on = fake.ctx.on.bind(fake.ctx)
   fake.ctx.on = (name,fn) => {
     const off = on(name,fn)

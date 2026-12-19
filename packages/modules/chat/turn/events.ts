@@ -1,3 +1,4 @@
+import { acceptInput } from './principals.ts'
 import { taskStep } from '../subagent/round.ts'
 import { inputRejected } from '../session/rejection.ts'
 import { acceptSupplement } from './options.ts'
@@ -148,6 +149,11 @@ export function createTurnEvents({
       const source = event.data?.source ?? message?.source
 
       if (source?.kind === SOURCE_KIND) {
+        if (!acceptInput(st, message.id)) {
+          // A repair, restored history or an unrecognized host message confers no rights.
+          if (!st.accepted) st.accepted = new Set()
+          return
+        }
         const token = st.turnToken
         if (token?.steerId && message.id === token.steerId) {
           token.steerId = undefined
@@ -157,18 +163,20 @@ export function createTurnEvents({
           st.missingReplyMarker = false
           log.debug?.(chatId + '：模型已接收补充，丢弃上一版草稿')
         }
+        refreshQueuedTools?.(key)
         return
       }
-      st.taskRound = undefined
-      st.taskSourceId = undefined
-      if (source?.kind === 'user') {
+      if (!st.accepted?.size) st.taskSourceId = undefined
+      const operator = source?.kind === 'user' && !source.principal
+      if (operator) {
         st.directOwner = true
         st.toolRound = Symbol()
         refreshQueuedTools?.(key)
         if (!st.senders.size) st.speakers = []
       }
       // Host-injected timer/job messages have no verified platform speaker.
-      if (source?.kind !== 'user' && !st.system) {
+      if (!operator && !st.system && !st.accepted?.size) {
+        st.accepted = new Set()
         st.directOwner = false
         st.senders = new Set()
         st.authoritySenders = undefined
@@ -366,6 +374,8 @@ export function createTurnEvents({
         st.missingReplyMarker = false
         if (!st.markerRetried) {
           st.markerRetried = true
+          st.accepted = new Set()
+          st.directOwner = false
           const rec = mounted.get(key)
           const agent = rec && rec.agent
           if (agent && typeof agent.followup === 'function') {
@@ -453,6 +463,7 @@ export function createTurnEvents({
       st.markerRetried = false
       st.missingReplyMarker = false
 
+      st.accepted = undefined
       st.senders = st.pendingSenders || new Set()
       st.pendingSenders = new Set()
       st.authoritySenders = st.pendingAuthoritySenders

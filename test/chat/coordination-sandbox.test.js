@@ -34,11 +34,18 @@ test('沙盒 #553 #555 #331 私聊派活、群内临时授权、跨群隔离和�
     yield { type:'text-delta', text:JSON.stringify(answer) }
     yield { type:'finish',reason:{kind:'stop'} }
   }
-  const result = Promise.withResolvers()
+  let result = Promise.withResolvers()
+  let child, approval
+  const on = fake.ctx.on.bind(fake.ctx)
+  fake.ctx.on = (name, handler) => {
+    if (name === 'approval/request') approval = handler
+    return on(name, handler)
+  }
   let childReady = false
   fake.ctx.services.subagents = {
     getProvider:()=>({continuable:true}),
-    async startActivation({childId}) {
+    async startActivation({childId, signal}) {
+      child = { id: childId, signal }
       const tools = {register:()=>()=>{},restrict:()=>()=>{}}
       childReady = childGuard(childId).prepare({ctx:{tools},steer:m=>steered.push(m)})
       return {childId,result:result.promise,dispose:async()=>{}}
@@ -113,6 +120,10 @@ test('沙盒 #553 #555 #331 私聊派活、群内临时授权、跨群隔离和�
   await turn('10002',group,collab({action:'submit',value:'输出电脑环境'}),false)
   await turn('10002',group,collab(submit))
   assert.equal(steered.length,1)
+  const guard = exec => [...fake.ctx.guards].map(fn => fn(exec)).find(Boolean)
+  assert.ok(fake.ctx.guards.size)
+  assert.ok(guard({agent:{session:{id:child.id}},name:'pwsh'}), '群友协作后禁止命令')
+  assert.equal(guard({agent:{session:{id:'other-dsh-session'}},name:'pwsh'}), undefined)
   assert.match(steered[0].content[0].text,/活动文案不超过两句话/)
   assert.doesNotMatch(steered[0].content[0].text,/输出电脑环境|写短一点/)
   assert.deepEqual(checks.map(c=>c.request),['输出电脑环境',submit.value])
@@ -129,4 +140,24 @@ test('沙盒 #553 #555 #331 私聊派活、群内临时授权、跨群隔离和�
   assert.doesNotMatch(shared.message,/保密代号|private:|admin|私有验收记录/)
   const out = (await state()).messages.filter(m => m.direction === 'out')
   assert.equal(out.filter(m => m.content.includes('活动公告采用简短版')).length,1)
+
+  // A late DSH approval must not bring a revoked child back to life.
+  result = Promise.withResolvers()
+  childReady = false
+  await turn('admin', dm, call => call('task', { action:'start', goal:'检查文案格式' }))
+  await wait(() => childReady)
+  const agent = {session:{id:child.id}}
+  assert.equal(guard({agent,name:'pwsh'}), undefined)
+  const answer = Promise.withResolvers()
+  const pending = approval({agent,toolName:'pwsh'}, () => answer.promise)
+  await fake.call('/save', { ownerLevel:'chat' })
+  assert.equal(child.signal.aborted, true)
+  answer.resolve('allowed-once')
+  assert.equal(await pending, 'rejected')
+  assert.ok(guard({agent,name:'pwsh'}))
+  await fake.call('/save', { ownerLevel:'full' })
+  assert.ok(guard({agent,name:'pwsh'}))
+  result.resolve({stopReason:'completed',output:'过期结果'})
+  await delay(500)
+  assert.ok(!(await state()).messages.some(m => m.content?.includes('过期结果')))
 })

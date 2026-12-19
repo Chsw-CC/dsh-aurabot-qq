@@ -1,3 +1,4 @@
+import { stageInput } from './principals.ts'
 import { combineBatch, inputRejected } from '../session/rejection.ts'
 import { sessionKey, SOURCE_KIND } from '../context/context.ts'
 import { requestIdentity } from '../context/identity.ts'
@@ -357,27 +358,23 @@ export function createTurnSubmission({
       st.archiveContextAt = archiveContextAt
     }
     const incomingId = senderId ? String(opts.messageId || message.id) : ''
+    if (!steer && !queuedNextTurn) st.stagedInputs?.clear()
+    stageInput(st, message.id, senderId, opts, incomingId)
     if (queuedNextTurn) {
       st.pendingMessageId = incomingId
       st.pendingTaskSourceId = opts.taskSourceId
-    } else {
+    } else if (!steer) {
+      st.accepted = undefined
       st.messageId = incomingId
       st.taskSourceId = opts.taskSourceId
-      if (!steer) st.taskRound = undefined
+      st.taskRound = undefined
     }
     const addSender = (u) => {
-      st.senders.add(String(u))
-      if (queuedNextTurn) {
-        if (!st.pendingSenders) st.pendingSenders = new Set()
-        st.pendingSenders.add(String(u))
-      }
+      if (queuedNextTurn) (st.pendingSenders ??= new Set()).add(String(u))
+      else if (!steer) st.senders.add(String(u))
     }
     if (senderId) addSender(senderId)
     for (const s of opts.extraSenders || []) addSender(s)
-    if (opts.steerVersion != null && steer) {
-      st.authoritySenders = [...new Set([...(st.authoritySenders || []), ...(opts.authoritySenders || [])])]
-      st.directRequester = opts.directRequester || null
-    }
     if (!steer) {
       if (queuedNextTurn) st.pendingAuthoritySenders = opts.authoritySenders
       else st.authoritySenders = opts.authoritySenders
@@ -454,6 +451,7 @@ export function createTurnSubmission({
       try {
         await withPromptCapture(sources, () => agent.steer(message))
       } catch (error) {
+        st.stagedInputs.delete(message.id)
         if (turnToken?.steerId === message.id) turnToken.steerId = undefined
         if (recoverInput && inputRejected(error) && st[batchKey]) {
           recoverInput(chat.chatId, key, st[batchKey])
@@ -468,6 +466,7 @@ export function createTurnSubmission({
       try {
         await withPromptCapture(sources, () => agent.followup(message))
       } catch (error) {
+        st.stagedInputs.delete(message.id)
         if (recoverInput && inputRejected(error) && st[batchKey]) {
           recoverInput(chat.chatId, key, st[batchKey])
           throw new Error('模型拒绝本轮输入，已隔离')

@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { dataDir } from '../../src/core/store/index.ts'
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { cleanupDir } from '../helpers/cleanup.js'
@@ -36,7 +37,7 @@ function setup(t, options = {}) {
     collaboration: options.collaboration,
     rankOf: () => ctx.rank, current: () => !options.reset,
     sendFile: async (...args) => { files.push(args); return true },
-    dsh: { subagents: {
+    dsh: { jobs: options.jobs, subagents: {
       getProvider: () => ({ continuable: !options.unsupported }),
       startActivation: async spec => {
         if (options.startFailure) throw Error('startup failed')
@@ -73,9 +74,39 @@ function setup(t, options = {}) {
     return res.id
   }
   return { ctx, cfg, bot, run, calls, notices, start, files, interrupts, get tasks() { return tasks },
-    restart() { tasks.dispose(); tasks = createTasks(deps) } }
+    restart() { tasks.dispose(); tasks = createTasks(deps) },
+    recoverFromCrash() {
+      const dir = dataDir('modules-data', 'chat', 'tasks')
+      const path = join(dir, readdirSync(dir).find(name => name.endsWith('.json')))
+      const running = readFileSync(path)
+      tasks.dispose()
+      writeFileSync(path, running)
+      tasks = createTasks(deps)
+    } }
 }
 
+
+test('降权立即停止关联作业，保留其他会话，恢复权限也不回传旧结果', async t => {
+  const killed = []
+  const s = setup(t, { jobs: {
+    list: owner => [{id:'ours', owner}, {id:'other', owner:'someone-else'}],
+    kill: (id, owner) => killed.push([id, owner]),
+  } })
+  const id = await s.start()
+  const { spec, result } = s.calls[0]
+  s.tasks.recheck()
+  assert.equal(spec.signal.aborted, false)
+  s.ctx.rank = 1
+  s.tasks.recheck()
+  assert.equal(spec.signal.aborted, true)
+  assert.equal(s.tasks.review(id).state, 'interrupted')
+  assert.deepEqual(killed, [['ours', spec.childId]])
+  s.ctx.rank = 5
+  result.resolve(success)
+  await tick(t, 2000)
+  assert.equal(s.notices.length, 0)
+  assert.equal(s.tasks.review(id).notice, 'expired')
+})
 
 test('开放协作接入正在执行的任务，后续工具限定在原任务目录，验收前不向群友泄露任务上下文',async t=>{
   const s = setup(t, {collaboration:{askModel:async()=>JSON.stringify({allowed:true,change:'缩短为两句'})}})
@@ -106,6 +137,7 @@ test('开放协作接入正在执行的任务，后续工具限定在原任务�
   assert.doesNotMatch(messages[0].content[0].text,/压缩一下/)
   assert.equal(readFileSync(file,'utf8'),'活动开始。欢迎参加。')
   assert.equal(guard.allow('edit',{file_path:file}),true)
+  assert.equal(guard.allow('edit',{file_path:file},'remote'),false)
   assert.equal(guard.allow('write',{file_path:join(cwd,'新公告.txt')}),true)
   assert.equal(guard.allow('read',{file_path:join(cwd,'..','其他任务.txt')}),false)
   assert.equal(guard.allow('write',{file_path:'../其他任务.txt'}),false)
@@ -239,6 +271,22 @@ test('启动失败、模型拒绝和重启中断都回报，不重跑', async t 
   s.restart()
   await tick(t, 2000)
   assert.equal(s.notices.length, 3)
+})
+
+test('异常退出时从运行记录恢复，仅通知原会话一次，不恢复授权和执行', async t => {
+  const s = setup(t)
+  const id = await s.start()
+  s.recoverFromCrash()
+  assert.equal(s.tasks.review(id).state, 'interrupted')
+  assert.equal(s.tasks.review(id).grant, undefined)
+  await tick(t, 1600)
+  assert.equal(s.notices[0].room, room)
+  assert.match(s.notices[0].text, /结果未知，未自动重跑/)
+  assert.ok(s.notices[0].text.includes(id))
+  s.restart()
+  await tick(t, 2000)
+  assert.equal(s.notices.length, 1)
+  assert.equal(s.calls.length, 1)
 })
 
 test('普通用户仅能在工作区新建文件，重置会话后禁止回传', async t => {

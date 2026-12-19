@@ -1,6 +1,9 @@
 import { recordHarnessSession } from '../session/ownership.ts'
 import { openHarnessSession } from '../session/reset-guard.ts'
-import { isOwnerRoom, ownerRoom } from '../../../../src/core/config/owners.ts'
+import { randomUUID } from 'node:crypto'
+import { currentToolRequest } from './plugin-turn.ts'
+import { guardChild, stopChildJobs, workerTool } from './policy.ts'
+import { fullHost } from '../../../../src/core/config/permissions.ts'
 
 export interface SubagentDeps {
   systemChatId?: (name: string) => string
@@ -10,10 +13,9 @@ export interface SubagentDeps {
   assertActive: () => void
   capabilitiesOf: (moduleId: string) => string[]
   log: any
-  getLastOwnerChatAt: () => number
 }
 
-type RunSubagentTurnOptions = Partial<Record<'timeoutMs' | 'moduleId' | 'source', any>>
+type RunSubagentTurnOptions = Partial<Record<'timeoutMs' | 'moduleId', any>>
 
 export function createSubagent({
   systemChatId = (name) => `system:${name}`,
@@ -23,7 +25,6 @@ export function createSubagent({
   assertActive,
   capabilitiesOf,
   log,
-  getLastOwnerChatAt,
 }: SubagentDeps) {
   async function parent() {
     const chat = {
@@ -35,25 +36,29 @@ export function createSubagent({
     return agent
   }
 
-  const OWNER_ACTIVE_MS = 5 * 60_000
-
-  function ownerSourceNow() {
-    const chatId = ownerRoom(getConfig())
-    const last = getLastOwnerChatAt()
-    if (chatId && last && Date.now() - last <= OWNER_ACTIVE_MS) return { kind: 'owner', chatId }
-    return { kind: 'system', reason: 'background' }
+  const active = new Map<AbortController, () => boolean>()
+  let disposed = false
+  function recheck() {
+    for (const [controller, allowed] of active) {
+      try {
+        if (allowed()) continue
+      } catch (error) {
+        log.warn('无法复核插件委派权限', error.message)
+      }
+      controller.abort(Error('插件委派授权已失效，已停止任务'))
+    }
   }
 
   function subagentFor(moduleId: string) {
     return (name: string, title: string, prompt: string, opts: any = {}) =>
-      runSubagentTurn(name, title, prompt, { ...opts, moduleId, source: ownerSourceNow() })
+      runSubagentTurn(name, title, prompt, { ...opts, moduleId })
   }
 
   async function runSubagentTurn(
     name: string,
     title: string,
     prompt: string,
-    { timeoutMs = 600000, moduleId = '', source = null }: RunSubagentTurnOptions = {},
+    { timeoutMs = 600000, moduleId = '' }: RunSubagentTurnOptions = {},
   ) {
     assertActive()
 
@@ -66,15 +71,17 @@ export function createSubagent({
         { code: 'CAPABILITY_REQUIRED' },
       )
     }
-    const c = getConfig()
-    const ownerChat = source && source.kind === 'owner' ? String(source.chatId || '') : ''
-    const fromOwner = isOwnerRoom(c, ownerChat)
-    const fromBackground =
-      Boolean(source && source.kind === 'system') && c.subagentBackground === true
-    if (!fromOwner && !fromBackground) {
+    const origin = currentToolRequest()
+    const allowed = () => {
+      const cfg = getConfig()
+      return !disposed && cfg.enabled && fullHost(cfg) &&
+        capabilitiesOf(moduleId)?.includes('plugin-internals') &&
+        (origin ? origin.authorized() : cfg.subagentBackground === true)
+    }
+    if (!allowed()) {
       throw Object.assign(
         new Error(
-          '插件委派需要主人最近 5 分钟内在私聊中说过话，或开启「允许插件无人值守委派」',
+          '插件委派需要本轮主人授权的请求，后台任务须开启「允许插件无人值守委派」',
         ),
         { code: 'OWNER_REQUIRED' },
       )
@@ -100,7 +107,16 @@ export function createSubagent({
     }
     const parentAgentRef = await parent()
     assertActive()
+    if (!allowed()) throw Error('委派授权已变化')
     const ac = new AbortController()
+    active.set(ac, allowed)
+    const childId = randomUUID()
+    const guard = {
+      chatId: '',
+      allow: (tool: string) => !ac.signal.aborted && allowed() && workerTool(tool),
+      prepare: () => !ac.signal.aborted && allowed(),
+    }
+    const unregister = [guardChild(childId, guard)]
     const limit = Math.max(5000, Number(timeoutMs) || 600000)
     const timer = setTimeout(
       () => ac.abort(new Error(`子智能体超时（${Math.round(limit / 1000)} 秒）`)),
@@ -120,7 +136,9 @@ export function createSubagent({
     }
     try {
       await openHarnessSession(dsh, async () => {
+        if (!allowed()) throw Error('委派授权已变化')
         const request = {
+          childId,
           prompt: [{ type: 'text', text: String(prompt) }],
           parent: parentAgentRef,
           agentPreset: 'aurabot-subagent',
@@ -142,10 +160,13 @@ export function createSubagent({
           }
           return child
         })])
+        if (activation.childId && activation.childId !== childId)
+          unregister.push(guardChild(activation.childId, guard))
         if (activation.childId) recordHarnessSession(activation.childId)
       })
       // DSH 接单后不再监听启动信号，超时也要进入 finally 释放本次执行。
       const r = await Promise.race([timeout, activation.result])
+      if (!allowed()) throw Error('委派授权已变化')
       if (r && r.error) throw new Error(`子智能体执行失败：${r.error}`)
       if (r && typeof r === 'object' && 'stopReason' in r && r.stopReason !== 'completed') {
         throw Object.assign(new Error('子智能体没有正常完成'), { code: 'SUBAGENT_INCOMPLETE' })
@@ -180,7 +201,10 @@ export function createSubagent({
         })
       return parts[parts.length - 1]
     } finally {
+      active.delete(ac)
+      for (const off of unregister) off()
       clearTimeout(timer)
+      stopChildJobs(dsh, activation?.childId || childId, log)
       if (activation) {
         if (ac.signal.aborted && activation.childId) {
           try { subagents.interrupt?.(activation.childId, { kind: 'user' }) } catch {}
@@ -190,5 +214,5 @@ export function createSubagent({
     }
   }
 
-  return { subagentFor, runSubagentTurn }
+  return { subagentFor, runSubagentTurn, recheck, dispose() { disposed = true; recheck() } }
 }

@@ -246,7 +246,8 @@ test('排队给下一轮的主人请求不能授权正在执行的群友轮次',
     directRequester: { uid: OWNER, mid: '999' },
   })
   const sid = [...s.fake.agents.keys()][0]
-  await until(() => s.hub.turnSenders(sid).includes(OWNER))
+  await until(() => s.fake.agents.get(sid).submitted === 2)
+  assert.deepEqual(s.hub.turnSenders(sid), [OTHER])
   assert.equal(s.hub.turnDirectFromOwner(sid), false)
   release()
   await Promise.all([first, second])

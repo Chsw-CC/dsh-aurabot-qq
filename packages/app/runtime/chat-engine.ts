@@ -1,3 +1,4 @@
+import { currentToolRequest } from '../../modules/chat/subagent/plugin-turn.ts'
 import { personaScope } from '../../../src/persona/personas.ts'
 import { createHub, withChatSettings } from '../../modules/chat/index.ts'
 import type { BotLike } from '../../../src/types/adapter/bot.ts'
@@ -162,10 +163,10 @@ const BY_SESSION = new Set([
   'personaOf',
   'isOwnedSession',
   'taskRoundState',
+  'checkChatTool',
   'lastTextOf',
   'prevTextOf',
   'speakersOf',
-  'subagentFor',
 ])
 const BY_CHAT = new Set(['referenceImage', 'pushToSession', 'modelFor'])
 const ANY = [
@@ -189,6 +190,7 @@ const ANY = [
   'groupNames',
 ]
 const BROADCAST = new Set([
+  'recheckTasks',
   'remountAll',
   'refreshFriends',
   'setOutboundGuard',
@@ -311,6 +313,13 @@ export function createChatEngines({ registry, create, log, ownerChat = () => '',
             withChatSettings(room, () => ofRoom(room)?.[name](room, ...args))
         if (name === 'chatOfSession')
           return (sessionId) => ofSession(sessionId)?.chatOfSession(sessionId) ?? ''
+        if (name === 'subagentFor')
+          return (moduleId) => (...args) => {
+            const request = currentToolRequest()
+            const hub = request ? ofSession(request.sessionId) : ofRoom(ownerChat()) || any()
+            if (!hub) throw Error('没有可用的聊天引擎')
+            return hub.subagentFor(moduleId)(...args)
+          }
         if (BY_SESSION.has(name)) return routed(ofSession, name)
         if (BY_CHAT.has(name)) return routed(ofChat, name)
         if (BROADCAST.has(name))

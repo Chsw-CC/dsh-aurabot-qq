@@ -103,10 +103,12 @@ export function createFakeDsh({ brain }) {
         return agent.followup(msg)
       },
       followup(msg) {
+        agent.submitted = (agent.submitted || 0) + 1
         chain = chain.then(async () => {
           turn++
           const myTurn = turn
           for (;;) {
+            emit('session/event', session, { type: 'user/message', data: msg })
             const text = msg.content
               .filter((c) => c.type === 'text')
               .map((c) => c.text)
@@ -179,7 +181,6 @@ export function createFakeDsh({ brain }) {
             const next = agent.inbox?.nextStep.shift()
             if (!next) break
             msg = next
-            emit('session/event', session, { type: 'user/message', data: msg })
           }
           emit('session/event', session, {
             type: 'turn/end',
@@ -192,11 +193,14 @@ export function createFakeDsh({ brain }) {
     return agent
   }
 
+  const guards = new Set()
   const globalTools = new Map()
   const provided = new Map()
   const ctx = {
     globalTools,
+    guards,
     tools: {
+      guard(fn) { guards.add(fn); return () => guards.delete(fn) },
       register: (t) => {
         if (globalTools.has(t.name)) throw new Error('dup ' + t.name)
         globalTools.set(t.name, t)
