@@ -258,6 +258,7 @@ export function createSessionBindings({
       return
     if (prev) unmount(prev)
     const offs = []
+    const available = new Set<string>()
 
     if (chat.noTools) {
       // A tool-free background turn must also exclude preset tools.
@@ -361,6 +362,7 @@ export function createSessionBindings({
               }, log))
             },
           })
+          available.add(reg.name)
           toolDisposers.set(dkey, off)
           offs.push(() => {
             toolDisposers.delete(dkey)
@@ -400,6 +402,8 @@ export function createSessionBindings({
       register('aurabot:chat', 900, () => {
         const parts = []
         if (chat.kind === 'group') parts.push(groupReadingGuide)
+        if (available.has('aura-tool-chat_history') && !denied.includes('aura-tool-chat_history'))
+          parts.push('想翻这个聊天更早的记录，用 aura-tool-chat_history。')
         if (chat.kind === 'private' || chat.kind === 'group') {
           parts.push(
             '【回复格式】请使用 Satori <message>...</message> XML 块包裹要发送的回复；块外文字不会发送。沉默时不输出或只写 /，不加 XML。',

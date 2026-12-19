@@ -24,7 +24,7 @@ export function trackDependencies(
         )
           continue
         stop(key, { quiet: true })
-        const service = new ServiceError(name, true, `等待服务「${name}」重新上线`)
+        const service = new ServiceError(name, true, `等待服务「${name}」重新上线。可在插件市场搜索 service:${name}`)
         errors.set(key, { source: rec.source, message: service.message, at: Date.now(), service })
       }
     }

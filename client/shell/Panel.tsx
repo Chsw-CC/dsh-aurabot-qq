@@ -1,3 +1,4 @@
+import { moduleFailures } from './module-failures.ts'
 import { RuntimeProfiles } from '../tabs/system/RuntimeProfiles.tsx'
 import { AdapterRangeCard } from '../tabs/system/AdapterRangeCard.tsx'
 import { sandboxAdapterId } from '../../src/core/bot/sandbox.ts'
@@ -156,6 +157,38 @@ const nativePages = {
   ...appearancePages,
   about: About,
   backup: Backup,
+}
+
+function PluginAlerts({ modules, go, toastMsg }) {
+  const [failures, setFailures] = useState([] as string[])
+  const lastFailures = useRef(new Map<string, string>())
+  useEffect(() => {
+    if (!modules) return
+    const next = moduleFailures(modules)
+    const changed = [...next].filter(([key, message]) => lastFailures.current.get(key) !== message)
+    lastFailures.current = next
+    const active = new Set(next.values())
+    if (changed.length) setFailures([...new Set([...changed.map(([, value]) => value), ...active])])
+    else setFailures(prev => prev.some(item => !active.has(item)) ? prev.filter(item => active.has(item)) : prev)
+  }, [modules])
+  useEffect(() => {
+    if (!failures.length) return
+    const timer = setTimeout(() => setFailures([]), 12000)
+    return () => clearTimeout(timer)
+  }, [failures])
+  return failures.length ? (
+    <div className="ab-toast err ab-plugin-alert" role="alert">
+      <button type="button" onClick={() => { setFailures([]); void go('logs') }}>
+        <strong>{failures.length > 1 ? failures.length + ' 个插件或实例报错' : '插件报错'} · 查看日志 ↗</strong>
+        {failures.slice(0, 3).map((message, i) => <span key={i} title={message}>{message}</span>)}
+      </button>
+      <button type="button" aria-label="关闭插件错误提示" onClick={() => setFailures([])}>×</button>
+    </div>
+  ) : toastMsg ? (
+    <div className={cx('ab-toast', toastMsg.kind)} role="status">
+      {toastMsg.text}
+    </div>
+  ) : null
 }
 
 function PanelLayout({ navigation, children }) {
@@ -2315,11 +2348,7 @@ function AurabotPage() {
                 </div>
               ))}
       </PanelLayout>
-      {toastMsg ? (
-        <div className={cx('ab-toast', toastMsg.kind)} role="status">
-          {toastMsg.text}
-        </div>
-      ) : null}
+      <PluginAlerts modules={st.modules} go={go} toastMsg={toastMsg} />
       {spotlight ? (
         <div
           key={spotlight.seq}

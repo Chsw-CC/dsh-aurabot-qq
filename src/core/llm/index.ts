@@ -135,13 +135,19 @@ const isUnsupportedTemperature = (error) => {
 let lastEmpty = ''
 export const lastEmptyInfo = () => lastEmpty
 
-async function runStream(llm, params) {
+async function runStream(llm, params, noTools = false) {
+  if (noTools) {
+    if (params.tools?.length || params.toolHistory) throw Error('无工具请求中出现了工具，已阻止发送')
+    Object.freeze(params)
+  }
   let out = ''
   const types: Record<string, any> = {}
   let finish = ''
   for await (const chunk of llm.stream(params)) {
     params.signal?.throwIfAborted()
     if (!chunk) continue
+    if (noTools && (chunk.type === 'tool-call' || chunk.block?.type === 'tool-call' ||
+        chunk.reason?.kind === 'tool-calls')) throw Error('无工具回合拒绝模型的工具调用')
     types[chunk.type] = (types[chunk.type] || 0) + 1
     if (chunk.type === 'finish') finish = JSON.stringify(chunk.reason || {}).slice(0, 120)
     if (chunk.type === 'text-delta') out += chunk.text
@@ -175,6 +181,8 @@ export interface AskModelHistoryItem {
 
 export interface AskModelOptions {
   singleAttempt?: boolean
+  noTools?: boolean
+  preamble?: string
   signal?: AbortSignal
   observeChat?: (request: ChatRequest) => void
   turn?: ToolTurn
@@ -253,6 +261,7 @@ async function generateModel(dsh, llm, o: AskModelOptions, t): Promise<string> {
         ? { kind: 'model', provider: t.provider, model: t.model }
         : { kind: 'plugin', plugin: 'aurabot' },
   }))
+  if (o.preamble) content.unshift({ type: 'text', text: cleanText(o.preamble) })
   const messages = [
     ...priorMessages,
     { role: 'user', id: randomUUID(), content, source: { kind: 'plugin', plugin: 'aurabot' } },
@@ -281,6 +290,7 @@ async function generateModel(dsh, llm, o: AskModelOptions, t): Promise<string> {
   const proxy = modelProxy(
     llm,
     {
+      ...(o.noTools && { chat: o.sessionId }),
       module: moduleLabel(caller.getStore() || o.module || 'background'),
       task: o.usageTask,
       provider: t.provider,
@@ -288,6 +298,7 @@ async function generateModel(dsh, llm, o: AskModelOptions, t): Promise<string> {
     },
     o.observeChat,
   )
+  if (o.noTools && o.turn) throw Error('无工具回合禁止绑定工具')
   if (o.turn?.available().length) {
     return runToolTurn(
       proxy,
@@ -307,10 +318,10 @@ async function generateModel(dsh, llm, o: AskModelOptions, t): Promise<string> {
       params.temperature = temperature
     if (effort) params.reasoningEffort = effort
     try {
-      const out = await runStream(proxy, params)
+      const out = await runStream(proxy, params, o.noTools)
       o.signal?.throwIfAborted()
 
-      if (out || widened || o.singleAttempt) return out
+      if (out || widened || o.singleAttempt || o.noTools) return out
       widened = true
       base.maxTokens = Math.max(base.maxTokens, Math.min(4000, base.maxTokens * 3))
     } catch (error) {

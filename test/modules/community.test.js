@@ -409,3 +409,14 @@ test('旧插件先以原压缩包校验解压内容，同版本新包也可更�
   assert.equal((await market.updateMany([{id,from:entry.version,to:entry.version,sha256:entry.artifact.sha256}])).ok,false)
   assert.equal(readFileSync(join(target,'lib','index.js'),'utf8'),'// 修改过')
 })
+
+test('依赖服务有多个提供者时列出可选插件，并允许使用已启动的服务', async () => {
+  const { market, entry, index, deps } = fixture('service-choice')
+  entry.requires = ['tts']
+  for (const name of ['first', 'other']) {
+    index.entries.push({ ...entry, id: 'author/' + name, name, provides: ['tts'], requires: [] })
+  }
+  assert.match((await market.list()).list[0].blocked, /author\/first 或 author\/other（service:tts）/)
+  deps.mods.services = { get: name => name === 'tts' ? {} : null }
+  assert.equal((await market.list()).list[0].blocked, '')
+})

@@ -84,7 +84,7 @@ export class ServiceRegistry {
       throw new ServiceError(
         key,
         false,
-        `服务「${key}」已由「${current.provider}」提供，「${provider}」无法重复注册`,
+        `服务「${key}」已由「${current.provider}」提供，「${provider}」无法重复注册。要切换服务，请先停用原提供者。`,
       )
     const item = { impl, provider }
     this.table.set(key, item)
