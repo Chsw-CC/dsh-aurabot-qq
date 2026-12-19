@@ -344,3 +344,31 @@ test('仅有聊天流水的旧人格仍可被发现，不读取其他分区和�
   assert.deepEqual(preview.scripts, [])
   assert.deepEqual(preview.services, [])
 })
+
+test('V1 记忆的 pin/cls/pinOrder 在迁移后原样保留', async (t) => {
+  const { dir, put } = fixture(t)
+  const db = new DatabaseSync(join(dir, 'memory.sqlite'))
+  try {
+    db.exec(`PRAGMA user_version=1;
+      CREATE TABLE kv (key TEXT PRIMARY KEY,json TEXT);
+      CREATE TABLE items (id TEXT PRIMARY KEY,json TEXT);
+      CREATE TABLE gists (id TEXT PRIMARY KEY,json TEXT);
+      INSERT INTO items VALUES
+        ('p1','{"id":"p1","source":"tool","text":"置顶机密","cls":"secret","pin":true,"pinOrder":3,"importance":1,"tags":["家"]}'),
+        ('n1','{"id":"n1","source":"auto","text":"普通记忆","cls":"internal","importance":0.5}');`)
+    const { memories } = await scanV1()
+    const items = memories[0].data.items
+    const pinned = items.find((m) => m.id === 'p1')
+    const normal = items.find((m) => m.id === 'n1')
+    assert.ok(pinned, '置顶条目应被迁移')
+    assert.equal(pinned.pin, true)
+    assert.equal(pinned.pinOrder, 3)
+    assert.equal(pinned.cls, 'secret')
+    assert.equal(pinned.importance, 1)
+    assert.ok(normal, '普通条目应被迁移')
+    assert.equal(normal.cls, 'internal')
+    assert.equal(normal.pin, undefined)
+  } finally {
+    db.close()
+  }
+})

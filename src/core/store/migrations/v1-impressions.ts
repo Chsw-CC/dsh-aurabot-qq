@@ -137,6 +137,11 @@ export function collectImpressions(state: MemoryState, blocked: Set<string>): Im
       if (Number.isFinite(m[k])) item[k] = m[k]
     if (typeof m.tier === 'string' || Number.isFinite(m.tier)) item.tier = m.tier
     if (Array.isArray(m.tags)) item.tags = m.tags.map(clean).filter(Boolean)
+    // V1 的置顶与密级字段：本体不消费，但迁移时原样保留，交给上层模块（如记忆总库）接着用。
+    // pin/pinOrder 决定置顶顺序，cls 是密级标记（如 secret）。丢在这层就再也找不回。
+    if (typeof m.cls === 'string' && m.cls) item.cls = m.cls
+    if (m.pin === true) item.pin = true
+    if (Number.isFinite(m.pinOrder)) item.pinOrder = m.pinOrder
     items.push(item)
   }
   for (const g of state.gists || []) {
