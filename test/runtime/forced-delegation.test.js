@@ -177,6 +177,19 @@ test('工具分层，四级必须另开授权，普通用户不能派本机操�
   assert.ok(mainTool('aura-tool-task'))
 })
 
+test('仅单个四级平台请求者可走文件审批，主人操作仍须委派', () => {
+  const admin = { platformTurn: true, userId: 'admin', participantRanks: [4] }
+  for (const name of ['aura-tool-edit_local_text', 'aura-tool-import_workspace_file']) {
+    assert.equal(mainTool(name, admin), true)
+    for (const participantRanks of [[5], [3], [4, 4], [4, 1], []])
+      assert.equal(mainTool(name, { ...admin, participantRanks }), false)
+    assert.equal(mainTool(name, { ...admin, platformTurn: false }), false)
+    assert.equal(mainTool(name, { ...admin, userId: undefined }), false)
+  }
+  assert.equal(mainTool('pwsh', admin), false)
+  assert.equal(mainTool('aura-tool-browser_click', admin), false)
+})
+
 test('主会话忙时等候，验收、返工与自动返工上限', async t => {
   const options = { busy: true }
   const s = setup(t, options)

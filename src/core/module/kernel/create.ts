@@ -670,6 +670,7 @@ export function createModules({
               signal,
               rec.key,
               def.kind === 'adapter' && modCfg(id).instanceBotIds?.includes(rec.key),
+              { setInterval: ctx.setInterval },
             )),
         services,
         registerPage: (page, onRemove) => registerPage(rec, page, onRemove),

@@ -28,6 +28,7 @@ export interface InboundMessage {
 
 export interface AdapterRuntime {
   signal?: AbortSignal
+  timers?: Pick<import('../plugin/ctx.ts').PluginContext, 'setInterval'>
   platform: string
   log: (message: string) => void
 

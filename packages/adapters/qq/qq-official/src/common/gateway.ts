@@ -1,3 +1,6 @@
+import { standaloneTimers } from '../../../../../../src/core/module/kernel/scheduler.ts'
+import type { AdapterRuntime } from '../../../../../../src/types/adapter/adapter.ts'
+
 export const QQ_OP = {
   DISPATCH: 0,
   HEARTBEAT: 1,
@@ -22,6 +25,7 @@ export interface GatewaySocket {
 export type GatewaySocketFactory = (url: string) => GatewaySocket
 
 export interface QQGatewayOptions {
+  timers?: AdapterRuntime['timers']
   url: string
 
   token: () => Promise<string>
@@ -49,7 +53,7 @@ export class QQGateway {
   private socket: GatewaySocket | null = null
   private seq: number | null = null
   private sessionId = ''
-  private heartbeatTimer: ReturnType<typeof setInterval> | null = null
+  private cancelHeartbeat?: () => void
   private retries = 0
   private closed = false
   private handshakeTimer?: ReturnType<typeof setTimeout>
@@ -196,16 +200,15 @@ export class QQGateway {
 
   private startHeartbeat(intervalMs: number): void {
     this.stopHeartbeat()
-    const interval = Math.max(5_000, intervalMs)
+    const interval = Number.isSafeInteger(intervalMs) ? Math.max(5_000, intervalMs) : 30_000
 
-    this.heartbeatTimer = setInterval(() => this.sendHeartbeat(), interval)
-    this.heartbeatTimer.unref?.()
+    const ctx = this.options.timers ?? standaloneTimers
+    this.cancelHeartbeat = ctx.setInterval(() => this.sendHeartbeat(), interval, 'QQ 官方网关心跳')
   }
 
   private stopHeartbeat(): void {
-    if (!this.heartbeatTimer) return
-    clearInterval(this.heartbeatTimer)
-    this.heartbeatTimer = null
+    this.cancelHeartbeat?.()
+    this.cancelHeartbeat = undefined
   }
 
   private sendHeartbeat(): void {

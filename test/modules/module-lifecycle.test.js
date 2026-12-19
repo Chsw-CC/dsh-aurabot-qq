@@ -647,6 +647,87 @@ test('导入途中配置变化，不按旧快照关闭后面的内置模块', as
   assert.equal(f.modules.running('builtin-late'), 'builtin')
 })
 
+test('聊天插件重载后同一会话能重新提示输入，卸载清空定时任务', async (t) => {
+  const { registerTyping, createTyping } = await import('../../packages/modules/chat/media/typing.ts')
+  const f = fixture(t, { builtins: [{ id: 'typing-probe', apply: registerTyping }] })
+  let pings = 0
+  const typing = createTyping({
+    isDisposed: () => false,
+    getConfig: () => ({ enabled: true }),
+    bot: () => ({ async sendTyping() { pings++ } }),
+    service: () => f.modules.services.get('chat-typing'),
+  })
+  const start = () => typing.startTyping('session', { kind: 'private', userId: '42' })
+  await f.modules.boot()
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
+  start()
+  start()
+  assert.equal(pings, 1)
+  t.mock.timers.tick(15_000)
+  await new Promise(setImmediate)
+  assert.equal(pings, 2)
+  assert.deepEqual(f.modules.tasks().map(row => row.schedule), ['15000ms'])
+  f.modules.stop('typing-probe')
+  assert.deepEqual(f.modules.tasks(), [])
+  t.mock.timers.tick(45_000)
+  await new Promise(setImmediate)
+  assert.equal(pings, 2)
+  t.mock.timers.reset()
+  await f.modules.sync()
+  start()
+  assert.equal(pings, 3)
+  assert.equal(f.modules.tasks().length, 1)
+  typing.stopTyping('session')
+  assert.deepEqual(f.modules.tasks(), [])
+  start()
+  typing.stopAll()
+  assert.deepEqual(f.modules.tasks(), [])
+})
+
+test('Satori 适配器心跳归属插件，重载时忽略旧连接的 READY 和关闭事件', async (t) => {
+  const { AdapterRegistry } = await import('../../src/core/bot/adapter/registry.ts')
+  const { satoriAdapter } = await import('../../packages/adapters/satori/src/index.ts')
+  const adapters = new AdapterRegistry({ bots: new BotRegistry(), log() {} })
+  t.after(() => adapters.stopAll())
+  const ready = { data: JSON.stringify({ op: 4, body: { logins: [{ platform: 'qq', user: { id: '42' } }] } }) }
+  let socket
+  class Socket {
+    static OPEN = 1
+    readyState = 1
+    constructor() {
+      socket = this
+      queueMicrotask(() => this.onmessage(ready))
+    }
+    close() { this.readyState = 3 }
+  }
+  const id = 'satori-probe'
+  const f = fixture(t, {
+    core: { adapters },
+    builtins: [{
+      id,
+      async apply(ctx) {
+        await ctx.adapter(satoriAdapter(undefined, Socket), { platform: 'qq', endpoint: 'http://localhost' })
+      },
+    }],
+  })
+  await f.modules.boot()
+  const oldReady = socket.onmessage
+  const oldClose = socket.onclose
+  assert.deepEqual(f.modules.tasks().map(row => row.owner), [id])
+  socket.onmessage(ready)
+  assert.equal(f.modules.tasks().length, 1)
+  f.modules.stop(id)
+  assert.deepEqual(f.modules.tasks(), [])
+  await f.modules.sync()
+  const current = f.modules.tasks().map(row => row.id)
+  assert.equal(current.length, 1)
+  oldReady(ready)
+  oldClose({ code: 1006 })
+  assert.deepEqual(f.modules.tasks().map(row => row.id), current)
+  f.modules.stop(id)
+  assert.deepEqual(f.modules.tasks(), [])
+})
+
 test('旧实例清理时启动同名新实例，路由和监听器仍属于新实例', async (t) => {
   let f
   let starts = 0

@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { modelPreferences } from '../../packages/modules/llm/selection.ts'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
+import { changePermissions } from '../../src/chat/policy/rules/permission.ts'
 import { canDelegate, commandKey } from '../../src/chat/policy/rules/delegation.ts'
 import { normalize } from '../../src/core/config/index.ts'
 
@@ -99,7 +100,13 @@ test('私聊扩展命令只在已授权的账号上执行；撤销与受限操�
         })
       ).sent,
     )
-  const edit = (changes) => request('/permissions/subject', { id: guest, changes })
+  // 私聊已迁移到分级权限。已有的逐命令授权仍须能从配置加载和撤销。
+  const edit = async (changes) => {
+    const commands = (await request('/commands')).list
+    const result = changePermissions(api.getConfig(), { id: guest, kind: 'private', changes }, commands)
+    if (!result.ok) return result
+    return request('/save', { commandAllow: result.config.commandAllow })
+  }
   const grant = await request('/panel/identities/edit', {
     action: 'save',
     platform: 'alpha',
@@ -112,6 +119,9 @@ test('私聊扩展命令只在已授权的账号上执行；撤销与受限操�
   assert.ok(grant.ok, grant.message)
   assert.doesNotMatch(await say(), /probe ok/)
   const key = 'ext:probe:hello'
+  const oldRoute = await request('/permissions/subject', { id: guest, changes: { [key]: true } })
+  assert.equal(oldRoute.ok, false)
+  assert.doesNotMatch(await say(), /probe ok/)
   const enabled = await edit({ [key]: true })
   assert.ok(enabled.ok, enabled.message)
   assert.match(await say(), /probe ok/)

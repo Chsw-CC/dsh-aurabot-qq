@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { accountSettings } from '../../src/chat/proactive-settings.ts'
 import { loadConfig } from '../../src/core/config/state/persist.ts'
 import { startMockOneBot } from '../helpers/mock-onebot.js'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
@@ -113,7 +114,7 @@ test('面板代理 /panel/purpose/status：聚合 purpose，token 已脱敏', as
 const account = { platform: 'qq', botId: 'adapter-onebot', selfId: BOT, type: 'private', id: OWNER }
 const save = (patch) => call('/panel/purpose/config', { target: account, ...patch })
 
-test('调参需要当前账号，保存的时间仅属于所选实例和登录账号', async () => {
+test('调参需校验在线账号，保存的时间跟随适配器实例', async () => {
   assert.equal((await call('/panel/purpose/config', { idleMinutes: 11 })).ok, false)
   assert.equal(
     (
@@ -130,8 +131,10 @@ test('调参需要当前账号，保存的时间仅属于所选实例和登录�
   assert.equal(result.purpose.quietEnd, '09:00')
   assert.equal(result.purpose.dailyMax, 2)
   const saved = loadConfig()
-  const key = JSON.stringify([account.platform, account.botId, account.selfId])
+  const key = JSON.stringify([account.platform, account.botId])
   assert.equal(saved.speakUp.accounts[key].awakeFrom, 9)
+  assert.equal(accountSettings(saved, { ...account, selfId: 'new-login' }).awakeFrom, 9)
+  assert.equal(accountSettings(saved, { ...account, botId: 'other' }).awakeFrom, 8)
   assert.equal(saved.speakUp.awakeFrom, 8)
   assert.equal((await save({ carrier: 'pet' })).ok, false)
 })
@@ -150,13 +153,13 @@ test('预览零副作用：/panel/purpose/preview 收素材拼提示词，但不
   assert.equal(sentToOwner().length, before, '预览不得向 QQ 发送任何消息')
 })
 
-test('可以单独关闭一个账号的追问', async () => {
+test('可以单独关闭一个适配器实例的追问', async () => {
   const result = await save({ nudge: false, enabled: false })
   assert.equal(result.ok, true)
   assert.equal(result.purpose.enabled, false)
   const saved = loadConfig()
   assert.equal(
-    saved.speakUp.accounts[JSON.stringify([account.platform, account.botId, account.selfId])].nudge,
+    saved.speakUp.accounts[JSON.stringify([account.platform, account.botId])].nudge,
     false,
   )
   assert.equal(saved.speakUp.nudge, true)

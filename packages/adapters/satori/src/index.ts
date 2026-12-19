@@ -570,6 +570,7 @@ export function satoriAdapter(
       let bound = false
       let bot: SatoriBot | null = null
       const client = new SatoriClient({
+        timers: runtime.timers,
         webSocketImpl,
         endpoint: cfg.endpoint,
         token: cfg.token,

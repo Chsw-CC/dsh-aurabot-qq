@@ -413,7 +413,8 @@ export function createHub({
     if (!room) return '会话已失效。'
     if (room.startsWith('system:')) return
     const state = turnState.get(key)
-    if (!mainTool(name)) return '请使用 aura-tool-task 委派给独立子会话。'
+    const session = turnContext({sessionId, chat: {chatId: room}}).session
+    if (!mainTool(name, session)) return '请使用 aura-tool-task 委派给独立子会话。'
     const token = state?.turnToken
     if (token?.blocked || token?.superseded || token?.toolsBlocked) return '本轮请求已结束。'
     if (token?.review) {
@@ -422,7 +423,6 @@ export function createHub({
         ? undefined : '只能验收本轮获准的任务。'
     }
     if (!currentInput(state)) return '本轮没有可核验的请求者，只能回复。'
-    const session = turnContext({sessionId, chat: {chatId: room}}).session
     const tool = name.slice('aura-tool-'.length)
     const ranks = session.participantRanks
     if (state.directOwner) ranks.push(5)
@@ -434,6 +434,7 @@ export function createHub({
   }
   const bindings = createSessionBindings({
     checkChatTool,
+    sessionFor: (sessionId, chat) => turnContext({ sessionId, chat }).session,
     canDelegate(sid, chat) {
       const state = turnState.get(sid)
       if (!currentInput(state) || !turnSendersAllOwner(sid) || !state.turnToken ||
@@ -441,7 +442,6 @@ export function createHub({
       const ids = participants(state)
       return ids.length === 1 && access(getConfig(), chat.chatId, ids[0], 5) === 'host'
     },
-    authorityFor: (sessionId, chat) => turnContext({sessionId, chat}).session.authority,
     log,
     getConfig,
     random,
@@ -458,7 +458,7 @@ export function createHub({
       const context = turnContext(where)
       const build = () => buildTools?.(context, turn ? {
         turn, current, refresh: () => refreshChatTools(sid),
-        allowTool: where.chat.kind !== 'system' ? mainTool : undefined,
+        allowTool: where.chat.kind !== 'system' ? name => mainTool(name, context.session) : undefined,
       } : undefined) || []
       if (where.chat.kind !== 'system') {
         const resolveActor = (forTask = false) => {
@@ -675,7 +675,10 @@ export function createHub({
     },
   })
 
-  const typing = createTyping({ isDisposed, getConfig, bot: botOf })
+  const typing = createTyping({
+    isDisposed, getConfig, bot: botOf,
+    service: () => services?.('chat-typing'),
+  })
   const { startTyping, stopTyping } = typing
 
   const {

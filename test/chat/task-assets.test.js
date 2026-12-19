@@ -144,7 +144,7 @@ test('#555 无发言人的后台消息不沿用上轮权限',()=>{
   for (const uid of [owner.user,friend.user]) {
     const st={senders:new Set([uid]),directOwner:true,toolRound:Symbol(),messageId:'before',authoritySenders:[uid]}
     let refreshed=false
-    const {onSessionEvent}=createTurnEvents({isDisposed:()=>false,sessionToChat:new Map([['g',group]]),
+    const {onSessionEvent}=createTurnEvents({isDisposed:()=>false,getConfig:()=>normalize({}),sessionToChat:new Map([['g',group]]),
       store:{sessionPersona:new Map(),pnow:()=>''},turnState:new Map([['g',st]]),turnGuard:{},
       refreshQueuedTools:()=>{refreshed=true}})
     onSessionEvent({id:'g'},{type:'user/message',data:{source:{kind:'timer'},content:[]}})

@@ -33,6 +33,7 @@ export function apply(ctx) {
     return ref && ctx.configForBot ? ctx.configForBot(ref) : configForBot(ctx.root.config, 'song', ref)
   }
   const studio = createSongStudio({
+    timers: ctx,
     getConfig: () => ({ song: settings() }),
     log: ctx.logger,
     workDir: ctx.dataDir('songs'),

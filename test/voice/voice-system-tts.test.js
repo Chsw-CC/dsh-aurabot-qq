@@ -210,7 +210,7 @@ for (const [platform, engine] of [
           ? args[1]
           : args
               .at(-1)
-              .match(/SetOutputToWaveFile\('((?:''|[^'])*)'\)/)[1]
+              .match(/SetOutputToWaveFile\('((?:''|[^'])*)',\s*\$fmt\)/)[1]
               .replaceAll("''", "'")
       writeFileSync(file, buildWav(new Int16Array(1024), 16000))
       return 1

@@ -381,7 +381,7 @@ test('群聊图片直接投递给该群的最终模型，长任务不扩权', as
       })
       await settle()
       t.mock.timers.tick(90_000)
-      await settle()
+      await t.waitFor(() => assert.ok(s.fake.turns.length, s.fake.logs.join('\n')))
       assert.equal(s.fake.turns.length, 1, s.fake.logs.join('\n'))
       assert.equal(s.fake.turns[0].images, 1)
       assert.equal(s.fake.turns[0].ctxText.split('读群聊时').length - 1, 1)
@@ -412,7 +412,7 @@ test('群图已读取但附件接纳失败时，本轮明确提示模型实际�
       })
       await settle()
       t.mock.timers.tick(90_000)
-      await settle()
+      await t.waitFor(() => assert.ok(s.fake.turns.length, s.fake.logs.join('\n')))
       const turn = s.fake.turns[0]
       assert.equal(turn.images, failed ? 0 : 1)
       assert.match(turn.userText, failed ? /图片附件未送达/ : /本轮实际附图 1 张/)

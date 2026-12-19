@@ -14,6 +14,8 @@ import {
   resolveVoxcpmReferencePath,
   voxcpmSynth,
 } from '../../packages/modules/voice/tts/voxcpm.ts'
+import { createImageProviders } from '../../src/core/service/image-providers.ts'
+import { schemaToField } from '../../src/core/config/shape/schema.ts'
 import { normalize } from '../../src/core/config/index.ts'
 import { appendToBottom, emptyOrder, ordered } from '../../client/core/nav-order.ts'
 import { loadPanel as load, find, text } from '../helpers/panel-render.js'
@@ -130,10 +132,13 @@ test('#99 & #100 翻唱停用不卡加载中、生图选择自定义接口直接
   })
   const seg = find(
     imgRaw,
-    (n) => Array.isArray(n.props?.options) && n.props.options.some((o) => o.value === 'custom'),
+    (n) => n.props?.field?.dynamic?.source === 'imagegen.providers',
   )
   assert.ok(seg, '生图页存在接口格式切换控件')
-  seg.props.onChange('custom')
+  const { options } = schemaToField(createImageProviders().options(), 'provider')
+  const custom = options.find((o) => o.value === 'custom')
+  assert.ok(custom, '生图服务动态选项包含自定义接口')
+  seg.props.onChange(custom.value)
   assert.deepEqual(navigated, ['local'], '点击自定义接口直接跳转到自定义服务')
 })
 
