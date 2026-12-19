@@ -1,3 +1,4 @@
+import { DEFAULT_VOLCANO_CLONE_MODEL, VOLCANO_CLONE_MODELS } from '../../../../src/core/config/shape/volcano.ts'
 import React, { useState, useEffect } from '../../../../client/core/ui/react.ts'
 import { get, post } from '../../../../client/core/api/api.ts'
 import { setPath } from '../../../../client/core/ui/format.ts'
@@ -170,6 +171,8 @@ export function VolcanoVoice({ draft, setDraft }) {
       apiKey: cv.apiKey || '',
       voiceType: cv.voiceType || '',
       resourceId: cv.resourceId || '',
+      customVoiceType: cv.customVoiceType || '',
+      customResourceId: cv.customResourceId || DEFAULT_VOLCANO_CLONE_MODEL,
       speedRatio: cv.speedRatio,
     })
     if (r && r.ok)
@@ -205,25 +208,47 @@ export function VolcanoVoice({ draft, setDraft }) {
     </Row>,
     <Row
       key="v"
-      label="音色"
-      hint={
-        cur ? cur.ver + ' 音色，自动配 ' + cur.resourceId : '清单里没有的 id，直接填在配置里也能用'
-      }
+      label="预置音色"
+      hint={cur ? cur.ver + ' 音色，自动配 ' + cur.resourceId : '不填复刻音色 ID 时使用预置音色'}
     >
       {list === null ? (
         <span className="ab-muted">正在读音色清单…</span>
       ) : voices.length ? (
-        [
-          <Select key="s" value={cv.voiceType || ''} options={opts} onChange={pick} />,
-          <Btn key="b" small disabled={pv.busy} onClick={preview}>
-            {pv.busy ? '念着呢…' : '试听这个'}
-          </Btn>,
-        ]
+        <Select value={cv.voiceType || ''} options={opts} onChange={pick} />
       ) : (
-        <span className="ab-muted">
-          没读到音色清单：把 DeepSeek Harness 关掉重开一次，再打开面板
-        </span>
+        <span className="ab-muted">没读到预置音色清单，不影响填写复刻音色</span>
       )}
+    </Row>,
+    <Row key="clone" label="复刻音色 ID" hint="填入已训练的音色 ID 后优先使用；清空恢复预置音色">
+      <input
+        className="ab-input wide"
+        aria-label="复刻音色 ID"
+        placeholder="例如 S_…（可留空）"
+        maxLength={120}
+        value={cv.customVoiceType || ''}
+        onChange={(e) => {
+          setDraft(setPath(draft, 'voice.volcano.customVoiceType', e.target.value))
+          if (!pv.busy) setPv({ src: '', busy: false, err: '' })
+        }}
+      />
+    </Row>,
+    String(cv.customVoiceType || '').trim() ? (
+      <Row key="clone-model" label="复刻模型" hint="选择控制台已开通的声音复刻版本">
+        <Select
+          ariaLabel="复刻模型"
+          value={cv.customResourceId || DEFAULT_VOLCANO_CLONE_MODEL}
+          options={VOLCANO_CLONE_MODELS}
+          onChange={(value) => {
+            setDraft(setPath(draft, 'voice.volcano.customResourceId', value))
+            if (!pv.busy) setPv({ src: '', busy: false, err: '' })
+          }}
+        />
+      </Row>
+    ) : null,
+    <Row key="preview" label="试听">
+      <Btn small disabled={pv.busy} onClick={preview}>
+        {pv.busy ? '念着呢…' : '试听这个'}
+      </Btn>
     </Row>,
     <Row key="s" label="语速" hint="1.0 是原速；拖动调整，范围 0.5～2.0">
       <Range
@@ -279,6 +304,7 @@ export function VolcanoVoice({ draft, setDraft }) {
       </a>
       （新账号要在「语音合成大模型」那一项点开通，开通后等几分钟生效）。音色也要账号里开通过才能念，报「speaker
       permission denied」就换一个。
+      <div>复刻音色需另开通对应版本的「声音复刻」，并确保 API Key 有权使用该音色。</div>
     </div>,
   ]
 }

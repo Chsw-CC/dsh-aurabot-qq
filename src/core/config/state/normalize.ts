@@ -1,3 +1,4 @@
+import { normalizeVolcanoCloneModel } from '../shape/volcano.ts'
 import { normalizeRanges } from '../../bot/adapter-range.ts'
 import { isPluginImageProvider } from '../shape/imagegen.ts'
 import { LEGACY_SATORI_PLATFORMS } from './satori-platform.ts'
@@ -305,6 +306,8 @@ export function normalize(raw: RawConfig | null | undefined): AurabotConfig {
   )
     ? String(c.voice.volcano.resourceId)
     : ''
+  c.voice.volcano.customVoiceType = String(c.voice.volcano.customVoiceType ?? '').trim().slice(0, 120)
+  c.voice.volcano.customResourceId = normalizeVolcanoCloneModel(c.voice.volcano.customResourceId)
   c.voice.volcano.speedRatio = num(c.voice.volcano.speedRatio, 1, 0.5, 2)
 
   if (!isObj(c.voice.breeze)) c.voice.breeze = structuredClone(DEFAULTS.voice.breeze)

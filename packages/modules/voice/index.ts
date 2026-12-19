@@ -242,12 +242,17 @@ export function apply(ctx, config) {
   ctx.server.post('/voice/volcano-preview', async (req) => {
     const b = await http.body(req)
     const saved = ctx.root.config.voice.volcano || {}
-    const c = {
-      apiKey: String(b.apiKey || '').trim() || String(saved.apiKey || ''),
-      voiceType: String(b.voiceType || saved.voiceType || '').trim(),
-      resourceId: String(b.resourceId || saved.resourceId || '').trim(),
-      speedRatio: Number(b.speedRatio) || Number(saved.speedRatio) || 1,
-    }
+    // An empty clone ID explicitly switches back to the preset for this preview.
+    const c = normalize({
+      voice: { volcano: {
+        apiKey: String(b.apiKey || '').trim() || saved.apiKey,
+        voiceType: b.voiceType ?? saved.voiceType,
+        resourceId: b.resourceId ?? saved.resourceId,
+        customVoiceType: b.customVoiceType ?? saved.customVoiceType,
+        customResourceId: b.customResourceId ?? saved.customResourceId,
+        speedRatio: b.speedRatio ?? saved.speedRatio,
+      } },
+    }).voice.volcano
     const pool = b.keyPool
       ? mergeFromPanel(ctx.root.config, { voice: { keyPools: { volcano: b.keyPool } } }).voice
           .keyPools.volcano

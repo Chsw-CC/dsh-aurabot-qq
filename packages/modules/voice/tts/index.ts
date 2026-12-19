@@ -1,3 +1,4 @@
+import { normalizeVolcanoCloneModel } from '../../../../src/core/config/shape/volcano.ts'
 import { claimForSpeech } from '../asr/breeze.ts'
 import { providerFetch } from '../../../../src/core/llm/usage/proxy.ts'
 import { createKeyRouter, rateMeta } from '../../../../src/core/config/state/key-pool.ts'
@@ -609,12 +610,18 @@ export function volcanoResourceFor(voiceType) {
   return /uranus/i.test(String(voiceType || '')) ? 'seed-tts-2.0' : 'seed-tts-1.0'
 }
 
-function volcanoHint(code, message) {
+function volcanoHint(code, message, clone) {
   const m = String(message || '')
   const n = Number(code) || 0
 
   if (n === 45000010 || /Invalid X-Api-Key/i.test(m))
     return 'API Key 没被认出来：先确认是「语音技术 → 设置 → API Key」页复制的（方舟/大模型的 Key 不通用）、没被禁用；刚开通服务或刚建 Key 的话，等几分钟再试一次'
+
+  if (clone && (n === 45000030 || /resource not granted/i.test(m)))
+    return '未开通或无权使用所选的声音复刻版本：请检查声音复刻服务和 API Key 权限'
+  if (clone && (/mismatched with speaker|speaker.*(?:permission denied|not found)/i.test(m)
+    || (n === 55000000 && !/concurrency|quota/i.test(m))))
+    return '无法使用该复刻音色：请检查音色 ID、训练状态、复刻版本，以及 API Key 权限'
 
   if (n === 45000030 || /resource not granted/i.test(m))
     return '这个音色要的模型没开通（45000030）：id 带 uranus 的是 2.0，带 moon / mars 的是 1.0，两种要在「开通管理」里分别开通。账号只开了一个的话，换回另一种音色，或者去控制台把另一个也开了（开通后等几分钟生效）'
@@ -629,9 +636,11 @@ function volcanoHint(code, message) {
 export async function volcanoSynth(text, c) {
   const apiKey = String(c.apiKey || '').trim()
   if (!apiKey) throw new Error('豆包语音：还没填 API Key')
-  const speaker = String(c.voiceType || 'zh_female_vv_uranus_bigtts')
-
-  const resourceId = String(c.resourceId || '').trim() || volcanoResourceFor(speaker)
+  const clone = String(c.customVoiceType ?? '').trim()
+  const speaker = clone || String(c.voiceType || 'zh_female_vv_uranus_bigtts')
+  const resourceId = clone
+    ? normalizeVolcanoCloneModel(c.customResourceId)
+    : String(c.resourceId || '').trim() || volcanoResourceFor(speaker)
   const speed = Number(c.speedRatio) || 1
 
   const audioParams: Record<string, any> = { format: 'mp3', sample_rate: 24000 }
@@ -663,7 +672,7 @@ export async function volcanoSynth(text, c) {
     const code = (j && j.header && j.header.code) || (j && j.code)
     const msg = (j && j.header && j.header.message) || (j && j.message) || raw
     throw Object.assign(
-      new Error(volcanoHint(code, msg) || `豆包语音 HTTP ${r.status}`),
+      new Error(volcanoHint(code, msg, Boolean(clone)) || `豆包语音 HTTP ${r.status}`),
       rateMeta(r, r.status >= 500 ? r.status : Number(code) === 45000010 ? 401 : r.status),
     )
   }
@@ -690,7 +699,7 @@ export async function volcanoSynth(text, c) {
     const code = sp > 0 ? firstError.slice(0, sp) : '0'
     const msg = sp > 0 ? firstError.slice(sp + 1) : firstError
     throw Object.assign(
-      new Error(volcanoHint(code, msg) || '豆包语音没返回音频'),
+      new Error(volcanoHint(code, msg, Boolean(clone)) || '豆包语音没返回音频'),
       rateMeta(r, Number(code) === 45000010 ? 401 : r.status),
     )
   }

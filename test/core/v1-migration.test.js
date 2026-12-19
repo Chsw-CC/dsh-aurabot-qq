@@ -344,3 +344,17 @@ test('仅有聊天流水的旧人格仍可被发现，不读取其他分区和�
   assert.deepEqual(preview.scripts, [])
   assert.deepEqual(preview.services, [])
 })
+
+test('V1 火山声音复刻配置可迁入空白 V2 配置，不覆盖已有音色', async () => {
+  const { applyServices, serviceSettings } = await import('../../src/core/store/migrations/v1-services.ts')
+  const { normalize } = await import('../../src/core/config/index.ts')
+  const services = serviceSettings({ voice: { engine: 'volcano', volcano: {
+    apiKey: 'fixture', customVoiceType: 'S_Migrated', customResourceId: 'seed-icl-1.0-concurr',
+  } } })
+  const { cfg, added } = applyServices(normalize({}), services)
+  assert.equal(added, 1)
+  assert.equal(cfg.voice.volcano.customVoiceType, 'S_Migrated')
+  assert.equal(cfg.voice.volcano.customResourceId, 'seed-icl-1.0-concurr')
+  const existing = normalize({ voice: { volcano: { customVoiceType: 'S_Existing' } } })
+  assert.equal(applyServices(existing, services).cfg.voice.volcano.customVoiceType, 'S_Existing')
+})
