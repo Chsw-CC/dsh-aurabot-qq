@@ -1,9 +1,10 @@
+import { bindProfile } from '../../../../src/core/service/profile-scope.ts'
 import { isSessionBackoff } from '../../../../src/chat/session-backoff.ts'
 import { inRange } from '../../../../src/core/bot/adapter-range.ts'
 import { createHash } from 'node:crypto'
 import { boundPersona } from '../../../../src/persona/bindings.ts'
 import { roomOf } from '../../../../src/core/bot/room.ts'
-import { isOwnerRoom, ownersForRoom } from '../../../../src/core/config/owners.ts'
+import { isOwnerRoom, ownersForRoom, isSandboxRoom } from '../../../../src/core/config/owners.ts'
 import { type RunTurnInChatOptions, type ReceiveOwnerMessageOptions } from './options.ts'
 import { checkAllowed } from '../../../../src/chat/policy/rules/access.ts'
 import { mimeOf } from '../../../../src/core/message/media/inspect.ts'
@@ -91,6 +92,7 @@ export function createDirectTurns({
     const id = String(chatId || '')
     const tgt = targetOf(id)
 
+    if (!review && isSandboxRoom(id)) return { ok: false, reason: 'disabled' }
     if (!tgt || (!review && (revisit ? !noTools || kind !== 'revisit' : tgt.kind !== 'private')))
       return { ok: false, reason: 'unsupported-chat' }
     const allowed = () =>
@@ -330,9 +332,10 @@ export function createDirectTurns({
 
   return {
     proactiveCooldown,
-    runTurnInChat: (id, prompt, opts?: RunTurnInChatOptions) => runTurn(id, prompt, opts),
-    runTaskReview: (id, prompt, review: Review) => runTurn(id, prompt, {}, review),
-    receiveOwnerMessage,
+    runTurnInChat: (id, prompt, opts?: RunTurnInChatOptions) => bindProfile(getConfig(), id)(() => runTurn(id, prompt, opts)),
+    runTaskReview: (id, prompt, review: Review) => bindProfile(getConfig(), id)(() => runTurn(id, prompt, {}, review)),
+    receiveOwnerMessage: (...args: Parameters<typeof receiveOwnerMessage>) =>
+      bindProfile(getConfig(), args[0])(() => receiveOwnerMessage(...args)),
     dispose: () => {
       for (const cancel of activeTurns) cancel()
     },

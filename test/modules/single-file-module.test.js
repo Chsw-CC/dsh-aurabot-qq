@@ -3,7 +3,8 @@ import { tempV2Dir } from '../helpers/v2-data.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync, readFileSync, rmSync, unlinkSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { cleanupDir } from '../helpers/cleanup.js'
@@ -93,6 +94,35 @@ test('新旧插件导入同一份宿主接口，避免 Schema 和 Bot 出现两�
     assert.equal(legacy.mod.api, host)
   } finally {
     importer.dispose()
+    cleanupDir(root)
+  }
+})
+
+test('升级切换到源码目录后，旧宿主仍用已加载的 SDK，重载后新宿主使用自己的 SDK', async () => {
+  const { root, dir } = makeModulesDir({ 'bv-parse.js': "export * as api from 'aurabot'" })
+  const importer = readFileSync(new URL('../../src/core/module/importer.ts', import.meta.url), 'utf8')
+  const kernels = []
+  try {
+    for (const ext of ['js', 'ts']) {
+      const sdk = join(root, 'public-api.' + ext)
+      const entry = join(root, 'importer.' + ext)
+      writeFileSync(join(root, 'package.json'), '{"type":"module"}')
+      writeFileSync(sdk, 'export const version = "' + ext + '"')
+      const code = importer.replace("'./public-api.ts'", "'./public-api." + ext + "'")
+        .replace("import { stampOfTarget } from './loader.ts'", "const stampOfTarget = () => 'stamp'")
+      const { stripTypeScriptTypes } = await import('node:module')
+      writeFileSync(entry, ext === 'js' ? stripTypeScriptTypes(code) : code)
+      const { createImporter } = await import(pathToFileURL(entry).href + '?reload=1')
+      const api = await import(pathToFileURL(sdk).href)
+      kernels.push({ loader: createImporter(dir), api })
+      unlinkSync(sdk)
+    }
+    for (const { loader, api } of kernels) {
+      const { mod } = await loader.load({ file: join(dir, 'bv-parse.js'), dir, single: true })
+      assert.equal(mod.api, api)
+    }
+  } finally {
+    for (const { loader } of kernels) loader.dispose()
     cleanupDir(root)
   }
 })

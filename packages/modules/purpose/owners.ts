@@ -1,3 +1,4 @@
+import { isSandboxBot } from '../../../src/core/config/owners.ts'
 import { inRange } from '../../../src/core/bot/adapter-range.ts'
 import { pendingSocialText } from './impl/module/follow-up.ts'
 import { accountSettings } from '../../../src/chat/proactive-settings.ts'
@@ -61,7 +62,7 @@ export interface OwnerChannel {
 }
 
 export function ownerTargets(ctx: PluginContext): Target[] {
-  return onlineOwnerTargets(ctx.root.config.owners ?? [], ctx.bots.list())
+  return onlineOwnerTargets(ctx.root.config.owners ?? [], ctx.bots.list().filter((bot) => !isSandboxBot(bot)))
 }
 
 export function scheduledTargets(ctx: PluginContext): Target[] {

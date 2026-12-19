@@ -59,8 +59,7 @@ export function createContributions(
   }
 
   // 本轮已登记的提醒交给当轮消息带走：写进用户消息只出现一次，不再进运行时上下文快照，
-  // 免得每轮内容一变，dsh 就把整份上下文快照重发一遍。轮内（工具执行期间）新登记的提醒
-  // 仍按原样走 contextFor。
+  // 免得每轮内容一变，dsh 就把整份上下文快照重发一遍。提交后新登记的提醒留给下轮消息。
   function takeTurnReminders(chatId: string): string[] {
     const room = String(chatId || '').trim()
     const list = room ? turnReminders.get(room) : undefined
@@ -336,34 +335,30 @@ export function createContributions(
           },
     )
   }
-  function contextFor(args) {
-    const parts = []
-    // 按模块 key 排序，插件重载后顺序也不变，运行时上下文才能保持一致。
-    const recs = [...live.values()].sort((a, b) =>
-      a.key < b.key ? -1 : a.key > b.key ? 1 : 0,
-    )
-    for (const rec of recs) {
-      for (const fn of rec.contexts) {
-        try {
-          const raw = typeof fn === 'function' ? fn(args) : fn
-          for (const item of [].concat(raw || [])) {
-            const text = String(item || '').trim()
-            if (text) parts.push(text)
+  const ordered = () => [...live.values()].sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
+  function promptBlocks(kind: import('../../../types/plugin/ctx.ts').PromptKind) {
+    return ordered().flatMap((rec) => rec.contexts
+      .filter((block) => block.kind === kind)
+      .sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
+      .map((block) => ({
+        name: block.name,
+        read(args) {
+          if (live.get(rec.key) !== rec || !rec.contexts.includes(block)) return ''
+          try {
+            return block.read(args)
+          } catch (error) {
+            note(rec.key, '提示词 ' + block.name, error)
+            return ''
           }
-        } catch (error) {}
-      }
-    }
-    const room = String(args?.chat?.chatId || '').trim()
-    if (room && turnReminders.has(room)) {
-      for (const entry of turnReminders.get(room) || []) {
-        if (live.has(entry.owner) && entry.text) parts.push(entry.text)
-      }
-    }
-    return parts.join('\n\n')
+        },
+      })))
+  }
+  function contextFor(args) {
+    return promptBlocks('context').map((block) => block.read(args)).filter(Boolean).join('\n\n')
   }
   function rules(kind) {
     const out = []
-    for (const rec of live.values()) {
+    for (const rec of ordered()) {
       for (const fn of rec.rules) {
         try {
           const t = typeof fn === 'function' ? fn(kind, getConfig()) : fn
@@ -390,6 +385,7 @@ export function createContributions(
     registeredToolNames,
     validateTools,
     buildTools,
+    promptBlocks,
     contextFor,
     addTurnReminder,
     clearTurnReminders,

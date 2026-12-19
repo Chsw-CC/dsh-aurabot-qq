@@ -68,12 +68,14 @@ function setup(t, beforeCall) {
         toolNames,
         allowed: hub.turnSendersAllOwner(sid),
       })
-      await callTool('test_action', {})
+      await callTool('aura-tool-test_action', {})
       return '[沉默]'
     },
   })
   hub = createHub({
     dsh: fake.ctx,
+    services: name => name === 'session-authority'
+      ? { read: (_, {userId}) => userId === OWNER ? 5 : 1 } : null,
     getConfig: () => config,
     log: { info() {}, debug() {}, warn() {}, error() {} },
     onebot: {
@@ -91,7 +93,7 @@ function setup(t, beforeCall) {
     },
     buildTools: ({ sessionId }) => [
       {
-        name: 'test_action',
+        name: 'aura-tool-test_action',
         description: '测试工具',
         parameters: { type: 'object' },
         execute: async () => ({ ok: hub.turnSendersAllOwner(sessionId) }),
@@ -223,8 +225,9 @@ test('排队的 owner 来源不能授权正在执行的 guest；每条来源由�
   while (!entered) await new Promise((resolve) => setTimeout(resolve, 5))
   const second = s.send(OWNER)
   const sid = [...s.fake.agents.keys()][0]
-  while (!s.hub.turnSenders(sid).includes(OWNER))
-    await new Promise((resolve) => setTimeout(resolve, 5))
+  await t.waitFor(() => assert.equal(s.fake.agents.get(sid).submitted, 2))
+  assert.deepEqual(s.hub.turnSenders(sid), [GUEST])
+  assert.equal(s.hub.turnHasOwner(sid), false)
   release()
   await Promise.all([first, second])
   assert.deepEqual(

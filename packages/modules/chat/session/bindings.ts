@@ -1,5 +1,8 @@
+import { bindProfile } from '../../../../src/core/service/profile-scope.ts'
+import { createPromptSnapshot } from '../../../../src/core/module/kernel/prompts.ts'
 import { readFileSync } from 'node:fs'
 import { defineTool } from '../../../../src/tools/index.ts'
+import { withToolRequest } from '../subagent/plugin-turn.ts'
 import { runTaskBound } from '../subagent/round.ts'
 import { mainTool } from '../subagent/policy.ts'
 import { creationNotice, fullHost, permits } from '../../../../src/core/config/permissions.ts'
@@ -25,7 +28,9 @@ const groupReadingGuide = readFileSync(
 ).trim()
 
 export function createSessionBindings({
-  authorityFor = (_key, _chat) => 1,
+  checkChatTool = undefined,
+  canDelegate = undefined,
+  sessionFor = (_key, _chat) => undefined,
   log,
   getConfig = (): any => ({}),
   random,
@@ -41,10 +46,12 @@ export function createSessionBindings({
   turnGuard,
   isDisposed,
   contextProviders,
+  promptBlocks = (_kind: string): any[] => [],
   sourcesFor,
   outputSources,
   outputScope,
 }) {
+  const snapshots = new WeakMap<object, ReturnType<typeof createPromptSnapshot>>()
   const { running, groupChatAllowed } = turnGuard
   const { sendText, sendSticker } = outbound
 
@@ -174,6 +181,9 @@ export function createSessionBindings({
   function mount(agent, chat, level) {
     assertActive()
     const sid = sessionKey(agent.session?.id ?? agent.id)
+    // A session can outlive its route. Use this turn's capture for callbacks from the host.
+    const scope = <T>(run: () => T): T =>
+      (turnState.get(sid)?.runProfile ?? bindProfile(getConfig(), chat.roomTarget ?? chat.chatId))(run)
     const tools =
       level !== 'chat' && typeof buildTools === 'function'
         ? buildTools({ chat, level, sessionId: sid })
@@ -192,9 +202,10 @@ export function createSessionBindings({
     const seenToolNames = new Set<string>()
     const deferred = deferredChatTools(tools).map(tool => ({ ...tool, deferLoading: true }))
     const delegate = chat.kind !== 'system'
+    const session = sessionFor(sid, chat)
     for (const tool of [...tools, ...legacy, ...deferred]) {
       if (turnState.get(sid)?.turnToken?.review && tool.name !== 'aura-tool-task') continue
-      if (delegate && !mainTool(tool.name || '')) continue
+      if (delegate && !mainTool(tool.name || '', session)) continue
       if (!tool?.name || seenToolNames.has(tool.name)) continue
       seenToolNames.add(tool.name)
       mergedTools.push(tool)
@@ -213,7 +224,7 @@ export function createSessionBindings({
       try {
         const names = hooks?.deniedTools?.() || []
         if (chat.kind === 'system') return names
-        const rank = authorityFor(sid, chat)
+        const rank = session?.authority ?? 1
         if (level === 'chat' || !permits(getConfig(), rank, 'web')) {
           const known = knownGlobalNames(agent)
           if (!known || known.includes('web_search')) return [...names, 'web_search']
@@ -247,6 +258,7 @@ export function createSessionBindings({
       return
     if (prev) unmount(prev)
     const offs = []
+    const available = new Set<string>()
 
     if (chat.noTools) {
       // A tool-free background turn must also exclude preset tools.
@@ -254,7 +266,7 @@ export function createSessionBindings({
     }
     if (delegate) {
       try {
-        const allowed = (knownGlobalNames(agent) || []).filter(mainTool)
+        const allowed = (knownGlobalNames(agent) || []).filter(name => mainTool(name))
         offs.push(agent.ctx.tools.restrict({ allow: allowed }))
       } catch (error) {
         log.warn('主会话工具列表收起失败，执行时仍会拦截：', error.message)
@@ -335,15 +347,22 @@ export function createSessionBindings({
                 await pending
                 assertActive()
               }
-              if (chat.kind !== 'system' && !mainTool(reg.name))
+              if (chat.kind !== 'system' && !mainTool(reg.name, session))
                 return { ok: false, message: '操作需要委派。' }
-              if (!delegate) return reg.execute(args, exec)
+              if (!delegate) return scope(() => reg.execute(args, exec))
               const state = turnState.get(sid)
               if (toolRound !== state?.toolRound || mounted.get(sid)?.agent !== agent)
                 return { ok: false, message: '工具所属轮次已变化，请停止本次调用。' }
-              return runTaskBound(state, agent, reg.name, args, () => reg.execute(args, exec), log)
+              return scope(() => runTaskBound(state, agent, reg.name, args, () => {
+                const reason = checkChatTool?.(sid, reg.name)
+                if (reason) return { ok: false, message: reason }
+                return withToolRequest(sid, () =>
+                  turnState.get(sid)?.toolRound === toolRound && canDelegate?.(sid, chat),
+                  () => reg.execute(args, exec))
+              }, log))
             },
           })
+          available.add(reg.name)
           toolDisposers.set(dkey, off)
           offs.push(() => {
             toolDisposers.delete(dkey)
@@ -356,50 +375,77 @@ export function createSessionBindings({
         }
       }
     }
+    const where = { chat, level, sessionId: sid }
+    let snapshot = snapshots.get(agent)
+    if (!snapshot) snapshots.set(agent, (snapshot = createPromptSnapshot()))
+    const sections = promptBlocks('section')
+    const contexts = promptBlocks('context')
+    snapshot.keep(['aurabot:chat', 'aurabot-context', ...[...sections, ...contexts].map((block) => block.name)])
+    const capture = (name: string, value: string) => {
+      const text = cleanText(value)
+      snapshot.update(name, text)
+      const active = currentPromptSources()
+      const sources = active?.chatId === chat.chatId ? active : sourcesFor(chat.chatId)
+      sources.context = snapshot.text()
+      outputSources.set(chat.chatId, sources)
+      // DSH 负责对已提交步骤做增量比较。返回空字符串会撤回指令。
+      return text
+    }
+    const register = (name: string, order: number, read: () => string) => {
+      offs.push(agent.ctx.systemPrompt.section({
+        name, order, interpolate: false,
+        text: () => scope(() => capture(name, read())),
+        retirement: '此前该段指令已失效。',
+      }))
+    }
     try {
-      offs.push(
-        agent.ctx.systemPrompt.context({
-          name: 'aurabot-context',
-          order: 905,
-          text: () => {
-            const parts = []
-            if (chat.kind === 'group') parts.push(groupReadingGuide)
-            if (chat.kind === 'private' || chat.kind === 'group') {
-              parts.push(
-                '【回复格式】请使用 Satori <message>...</message> XML 块包裹要发送的回复；块外文字不会发送。沉默时不输出或只写 /，不加 XML。',
-              )
-            }
-            // 这里只放每轮都不变的内容。dsh 每一步都会比较整份运行时上下文，任何一处变了
-            // 都会把全部上下文重新塞进历史一次（还会让模型多想一轮）。时间、本轮来源、
-            // 权限提示和轮次提醒都随当轮消息走，见 turnPreamble。
-            try {
-              if (timeContextOn()) parts.push(TIME_CONTEXT_GUIDE)
-            } catch (error) {}
-            try {
-              if (markerApplies(getConfig(), chat && chat.chatId)) parts.push(markerInstruction())
+      register('aurabot:chat', 900, () => {
+        const parts = []
+        if (chat.kind === 'group') parts.push(groupReadingGuide)
+        if (available.has('aura-tool-chat_history') && !denied.includes('aura-tool-chat_history'))
+          parts.push('想翻这个聊天更早的记录，用 aura-tool-chat_history。')
+        if (chat.kind === 'private' || chat.kind === 'group') {
+          parts.push(
+            '【回复格式】请使用 Satori <message>...</message> XML 块包裹要发送的回复；块外文字不会发送。沉默时不输出或只写 /，不加 XML。',
+          )
+        }
+        try {
+          if (timeContextOn()) parts.push(TIME_CONTEXT_GUIDE)
+        } catch (error) {}
+        try {
+          if (markerApplies(getConfig(), chat && chat.chatId)) parts.push(markerInstruction())
 
-              if (getConfig().chat?.thinkingGuard?.enabled !== false)
-                parts.push(codeFenceInstruction())
-              const hint = replyDifferencesFor(chat.chatId)
-              if (hint) parts.push(hint)
-            } catch (error) {}
-            for (const p of contextProviders || []) {
-              try {
-                const t = p({ chat, level, sessionId: sid })
-                if (t) parts.push(t)
-              } catch (error) {}
+          if (getConfig().chat?.thinkingGuard?.enabled !== false)
+            parts.push(codeFenceInstruction())
+          const hint = replyDifferencesFor(chat.chatId)
+          if (hint) parts.push(hint)
+        } catch (error) {}
+        return parts.join('\n\n')
+      })
+      for (const block of sections) register(block.name, 901, () => block.read(where))
+      for (const block of contexts) {
+        offs.push(agent.ctx.systemPrompt.context({
+          name: block.name, order: 904,
+          text: () => scope(() => capture(block.name, block.read(where))),
+        }))
+      }
+      if (contextProviders?.length) offs.push(agent.ctx.systemPrompt.context({
+        name: 'aurabot-context',
+        order: 905,
+        text: () => {
+          const parts: string[] = []
+          for (const provider of contextProviders || []) {
+            try {
+              parts.push(provider(where))
+            } catch (error) {
+              log.debug('读取会话状态失败：', error.message)
             }
-            const text = cleanText(parts.join('\n\n'))
-            const active = currentPromptSources()
-            const sources = active?.chatId === chat.chatId ? active : sourcesFor(chat.chatId)
-            sources.context = text
-            outputSources.set(chat.chatId, sources)
-            return text
-          },
-        }),
-      )
+          }
+          return capture('aurabot-context', parts.filter(Boolean).join('\n\n'))
+        },
+      }))
     } catch (error) {
-      log.debug('挂上下文失败：', error.message)
+      log.warn('挂载会话提示词失败：', error.message)
     }
     if (chat.kind === 'group' && level === 'group-full') {
       groupGates.set(sid, { agent, off: null })
@@ -445,7 +491,7 @@ export function createSessionBindings({
     if (ranked) {
       try {
         const key = sessionKey(sessionId)
-        const rank = authorityFor(key, chat)
+        const rank = sessionFor(key, chat)?.authority ?? 1
         const taskMode = mounted.get(key)?.taskMode?.()
         if (taskMode) {
           parts.push((taskMode === 'host' ? '脚本、本机文件编辑、浏览器操作和耗时任务' : '仅限处理提供的材料和生成文本，不能操作本机。需要委派时') +
@@ -475,7 +521,9 @@ export function createSessionBindings({
           parts.push('工作区的 uploads 是附件，imports 是导入副本。新文件请存入 outputs 的独立任务子目录，未明确要求覆盖时保留原件。')
       } catch (error) {}
     }
-    for (const note of [...turnNotes, ...reminders]) {
+    const level = mounted.get(sessionKey(sessionId))?.level
+    const notes = promptBlocks('turn').map((block) => block.read({ sessionId, chat, level }))
+    for (const note of [...turnNotes, ...notes, ...reminders]) {
       const text = String(note || '').trim()
       if (text && !parts.includes(text)) parts.push(text)
     }

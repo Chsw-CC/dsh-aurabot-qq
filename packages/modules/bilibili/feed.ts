@@ -1,7 +1,7 @@
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
 import type { BilibiliFeedUpdate } from '../../sdk/types/bilibili.js'
 
-type Host = Pick<PluginContext, 'signal' | 'setTimeout' | 'parallel' | 'logger' | 'root'>
+type Host = Pick<PluginContext, 'signal' | 'setTimeout' | 'parallel' | 'logger' | 'root' | 'profileId'>
 type FeedRow = {
   id_str?: string
   type?: string
@@ -143,13 +143,15 @@ async function poll(
 export function createFeedMonitor(ctx: Host, read: Read) {
   const entries = new Map<
     string,
-    { count: number; state: ReturnType<typeof cursor>; cancel?: () => void; failures: number }
+    { uid: string; count: number; state: ReturnType<typeof cursor>; cancel?: () => void; failures: number }
   >()
   function watch(uid: string) {
     if (!/^\d{1,32}$/.test(uid)) throw Error('无效的哔哩哔哩 UID')
     ctx.signal.throwIfAborted()
-    const entry = entries.get(uid) ?? { count: 0, state: cursor(), failures: 0, cancel: undefined }
-    const live = () => !ctx.signal.aborted && entries.get(uid) === entry
+    const profile = ctx.profileId || ''
+    const key = JSON.stringify([uid, profile])
+    const entry = entries.get(key) ?? { uid, count: 0, state: cursor(), failures: 0, cancel: undefined }
+    const live = () => !ctx.signal.aborted && entries.get(key) === entry
     async function tick() {
       if (!live()) return
       const state = entry.state
@@ -170,7 +172,7 @@ export function createFeedMonitor(ctx: Host, read: Read) {
                 ctx.root.config.enabled &&
                 !ctx.root.config.debug
               )
-                await ctx.parallel('bilibili/feed-update', item)
+                await ctx.parallel('bilibili/feed-update', profile ? { ...item, sourceProfile: profile } : item)
             },
           )
           entry.failures = 0
@@ -194,7 +196,7 @@ export function createFeedMonitor(ctx: Host, read: Read) {
       if (live()) entry.cancel = ctx.setTimeout(tick, delay)
     }
     if (!entry.count++) {
-      entries.set(uid, entry)
+      entries.set(key, entry)
       void tick()
     }
     let closed = false
@@ -202,7 +204,7 @@ export function createFeedMonitor(ctx: Host, read: Read) {
       if (closed) return
       closed = true
       if (--entry.count === 0) {
-        entries.delete(uid)
+        entries.delete(key)
         entry.cancel?.()
       }
     }
@@ -210,8 +212,7 @@ export function createFeedMonitor(ctx: Host, read: Read) {
   return {
     watch,
     reset(uid: string) {
-      const entry = entries.get(uid)
-      if (entry) entry.state = cursor()
+      for (const entry of entries.values()) if (entry.uid === uid) entry.state = cursor()
     },
   }
 }

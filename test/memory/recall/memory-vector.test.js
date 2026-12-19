@@ -572,8 +572,10 @@ test('自动回忆和 recall_memory 工具都使用向量，失败时保留关�
   const s = setup(t)
   const fetchImpl = (...args) => (broken ? Promise.reject(new Error('秘密密钥')) : s.fake(...args))
   let prompt, builder, tick
+  const notes = []
   t.mock.method(globalThis, 'fetch', fetchImpl)
   const mem = await installMemory(t, {
+    append: (room, text) => notes.push({ room, text }),
     cfg: s.cfg,
     hub: s.hub,
     log,
@@ -601,7 +603,10 @@ test('自动回忆和 recall_memory 工具都使用向量，失败时保留关�
   const chat = { kind: 'private', chatId: `private:${FRIEND}#qq/adapter-onebot`, userId: FRIEND }
   const content = [{ type: 'text', text: '他有宠物吗' }]
   const injected = await prompt(content, { chat, queryText: '他有宠物吗' })
-  assert.match(injected[0].text, /橘猫/)
+  assert.equal(injected[0].text, '他有宠物吗')
+  assert.equal(notes.length, 1)
+  assert.equal(notes[0].room, chat.chatId)
+  assert.match(notes[0].text, /橘猫/)
   const tool = builder({ chat, sessionId: 's' }).find((x) => x.name === 'aura-tool-recall_memory')
   assert.match((await tool.execute({ query: '谁在医院上班' })).message, /护士/)
   broken = true
@@ -667,8 +672,10 @@ test('HTTP 失败写 warn 和面板统计，按关键词回退，成功清除失
         })
       : s.fake(...args)
   let prompt
+  const notes = []
   t.mock.method(globalThis, 'fetch', fetchImpl)
   const mem = await installMemory(t, {
+    append: (room, text) => notes.push({ room, text }),
     cfg: s.cfg,
     hub: s.hub,
     log: { debug() {}, info() {}, warn: (...args) => messages.push(args.join(' ')) },
@@ -685,7 +692,10 @@ test('HTTP 失败写 warn 和面板统计，按关键词回退，成功清除失
   fail = true
   const chat = { kind: 'private', chatId: `private:${FRIEND}#qq/adapter-onebot`, userId: FRIEND }
   const injected = await prompt([{ type: 'text', text: '杭州' }], { chat, queryText: '杭州' })
-  assert.match(injected[0].text, /护士/)
+  assert.equal(injected[0].text, '杭州')
+  assert.equal(notes.length, 1)
+  assert.equal(notes[0].room, chat.chatId)
+  assert.match(notes[0].text, /护士/)
   assert.equal(messages.length, 1)
   assert.match(messages[0], /HTTP 401 Unauthorized/)
   assert.equal(mem.stats().vectorLastError, 'HTTP 401 Unauthorized')

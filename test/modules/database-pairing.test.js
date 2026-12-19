@@ -39,12 +39,14 @@ test('绑定码限本机签发的账号、单次使用；管理员不能越级�
     cfg.inboundAccess.privateUsers.map((row) => row.id),
     ['boss'],
   )
+  let changes = 0
   const identities = createIdentityDirectory(
     () => ':memory:',
     () => cfg,
     (owners) => {
       cfg = normalize({ ...cfg, owners })
     },
+    () => changes++,
   )
   const runtime = await openDatabase({ path: ':memory:' }, ':memory:', identities)
   t.after(async () => {
@@ -59,7 +61,9 @@ test('绑定码限本机签发的账号、单次使用；管理员不能越级�
     ['boss'],
   )
   await assert.rejects(async () => identities.authorize(scope, actor, 'member', 0), /5 级/)
+  const before = changes
   await identities.authorize(scope, actor, 'member', 3)
+  assert.equal(changes, before + 1, '权限落库后触发任务复核')
   assert.equal(identities.level({ ...scope, kind: 'user', id: 'member' }), 3)
   for (const level of [-1, 1.5, 4, 5, 6])
     await assert.rejects(async () => identities.authorize(scope, actor, 'member', level))

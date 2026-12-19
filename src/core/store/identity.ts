@@ -103,6 +103,7 @@ export function createIdentityDirectory(
   location: () => string,
   config: () => OwnerConfig,
   updateOwners?: (owners: Owner[]) => void,
+  authorityChanged?: () => void,
 ) {
   let db: Database | undefined
   const rows = new Map<string, IdentityRow>()
@@ -210,7 +211,10 @@ export function createIdentityDirectory(
             else await tx.remove('identity_subject', key)
           }
         })
-      if (service === db) publish(changes)
+      if (service === db) {
+        publish(changes)
+        if (changes.some(({ patch }) => !patch || Object.hasOwn(patch, 'level'))) authorityChanged?.()
+      }
       after?.(result)
       return result
     })

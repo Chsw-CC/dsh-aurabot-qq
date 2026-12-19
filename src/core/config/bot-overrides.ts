@@ -1,3 +1,5 @@
+import { activeProfile } from '../service/profile-scope.ts'
+import { profileKey } from './runtime-profiles.ts'
 import { botKey } from '../bot/instance/registry.ts'
 import { roomOf } from '../bot/room.ts'
 import { sectionsByPlugin } from './plugin-sections.ts'
@@ -225,9 +227,11 @@ export function configForBot<T extends RawConfig = RawConfig>(
   const ref = resolveBotRef(bot)
   if (!ref) return structuredClone(base) as T
   const entry = findBotOverrideEntry(cfg, pluginId, ref)
-  if (!entry || !isObj(entry.config)) return structuredClone(base) as T
   const fields = options?.fields ?? []
-  return structuredClone(mergePluginSettings(base, entry.config, fields)) as T
+  const inherited = entry ? mergePluginSettings(base, entry.config, fields) : base
+  const profile = activeProfile(ref)
+  const patch = profile && cfg.botOverrides?.[pluginId]?.[profileKey(profile.id)]?.config
+  return structuredClone(patch ? mergePluginSettings(inherited, patch, fields) : inherited) as T
 }
 
 function secretPathsForPlugin(pluginId: string): string[][] {

@@ -11,7 +11,7 @@ export function stickerPanel(ctx, libraries: ReturnType<typeof stickerLibraries>
     if (!bot) throw Error('请选择表情库所属的机器人，账号变化后请重新选择。')
     return bot
   }
-  const select = (req) => libraries.of(account(req))
+  const select = (req) => libraries.of(account(req), http.query(req).profileId)
   ctx.server.get('/stickers', async (req) => {
     const q = http.query(req)
     const limit = Math.min(200, Math.max(1, Math.trunc(Number(q.limit) || 40)))

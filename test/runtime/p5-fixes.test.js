@@ -1,17 +1,22 @@
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs'
+import { writeFileSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
+import { tempV2Dir } from '../helpers/v2-data.js'
+import { startMockOneBot } from '../helpers/mock-onebot.js'
 
+const selfId = '20000002'
+let mock
 const renamed = []
 let fake
 let api
 let dataDir
 
 before(async () => {
-  dataDir = mkdtempSync(join(tmpdir(), 'aurabot-p5-'))
+  mock = await startMockOneBot({ selfId })
+  dataDir = tempV2Dir(join(tmpdir(), 'aurabot-p5-'))
   process.env.AURABOT_DATA_DIR = dataDir
   process.env.AURABOT_WORKSPACE = join(dataDir, 'ws')
   mkdirSync(join(dataDir, 'ws'), { recursive: true })
@@ -22,7 +27,17 @@ before(async () => {
       setupDone: true,
       owners: [{ platform: 'qq', userId: '10000001' }],
       allow: { private: ['10000001'], groups: [] },
-      onebot: {},
+      ext: {
+        'adapter-onebot': {
+          httpEnabled: true,
+          selfId,
+          httpUrl: mock.httpUrl,
+          wsUrl: mock.wsUrl,
+          httpToken: mock.token,
+          wsToken: mock.token,
+        },
+      },
+      modules: { 'adapter-onebot': { enabled: true, instanceBotIds: ['adapter-onebot'] } },
       voice: { autoChance: 0 },
       stickers: { autoChance: 0 },
     }),
@@ -37,12 +52,16 @@ before(async () => {
   const host = await import('../../packages/app/index.ts')
   api = host.apply(fake.ctx)
   await api.ready
-  for (let i = 0; i < 100 && !api.bots.list().some((bot) => bot.status === 'online'); i++)
-    await new Promise((resolve) => setTimeout(resolve, 20))
+  await fake.call('/bots/reconnect', { instance: 'adapter-onebot' })
+  const online = () => api.bots.list().some((bot) => bot.selfId === selfId && bot.status === 'online')
+  for (let i = 0; i < 100 && !online(); i++)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  assert.ok(online(), '后台会话需要在线的非沙盒机器人')
 })
 
-after(() => {
-  fake?.dispose()
+after(async () => {
+  await fake?.dispose()
+  await mock?.close()
 })
 
 test('系统会话标题：模块自带「QQ · 」前缀时不再拼第二次', async () => {

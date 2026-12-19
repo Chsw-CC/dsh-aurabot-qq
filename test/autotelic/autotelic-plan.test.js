@@ -199,7 +199,7 @@ test('端到端：候选→把关→立项落账，decisions.jsonl 每阶段一�
       { i: 2, verdict: 'reject', why: '没有更轻做法已够' },
     ]),
   })
-  const planner = createPlanner({ decisionFile: file, intentTurn, gateTurn, settings: () => ({}) })
+  const planner = createPlanner({ decisionFile: file, intentTurn, gateTurn, rng: () => 0, settings: () => ({}) })
   const r = await planner.decideRound({
     round: 7,
     persona: {
@@ -215,9 +215,10 @@ test('端到端：候选→把关→立项落账，decisions.jsonl 每阶段一�
   assert.equal(r.tickets.length, 1)
 
   const tk = r.tickets[0]
-  assert.equal(tk.intent, GOOD_CANDIDATE.title)
-  assert.equal(tk.tag, '牵挂')
-  assert.equal(tk.ownerSide, false, '「牵挂」不是 touch-owner 类')
+  assert.equal(tk.intent, '整理一次记忆索引', '通过的是打乱顺序后的第一项')
+  assert.equal(tk.tag, '整理')
+  assert.deepEqual(tk.evidence, ['obs:2', 'obs:3'])
+  assert.equal(tk.ownerSide, false)
   assert.equal(typeof tk.budget.maxSteps, 'number')
   assert.equal(typeof tk.budget.timeoutMs, 'number')
   assert.ok(Array.isArray(tk.steps) && tk.steps[0].desc.length > 4)

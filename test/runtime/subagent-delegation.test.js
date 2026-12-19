@@ -8,6 +8,8 @@ import { normalize } from '../../src/core/config/index.ts'
 import { createHub } from '../helpers/hub.js'
 import { cleanupDir } from '../helpers/cleanup.js'
 
+import { withToolRequest } from '../../packages/modules/chat/subagent/plugin-turn.ts'
+
 const OWNER = '10001'
 const settle = async () => {
   for (let i = 0; i < 5; i++) await new Promise(setImmediate)
@@ -69,6 +71,25 @@ function setup(t, { subagents, capabilities, config } = {}) {
     hub.subagentFor('phone')('手机逛逛', '手机逛逛', prompt, opts)
   return { fake, hub, calls, disposed, cfg, run }
 }
+
+test('插件按当前请求授权，无人值守开关不放行群友，撤权打断运行中的委派', async t => {
+  const started = Promise.withResolvers()
+  const s = setup(t, {subagents:{
+    async startActivation({signal}) {
+      started.resolve(signal)
+      return {result:new Promise(()=>{}), dispose(){}}
+    },
+  }})
+  await assert.rejects(withToolRequest('guest', () => false, s.run), {code:'OWNER_REQUIRED'})
+  s.cfg.subagentBackground = false
+  let authorized = true
+  const pending = withToolRequest('owner', () => authorized, s.run)
+  const signal = await started.promise
+  authorized = false
+  s.hub.recheckTasks()
+  assert.ok(signal.aborted)
+  await assert.rejects(pending, /授权/)
+})
 
 test('宿主没有 subagents 服务：明确报 SUBAGENT_UNAVAILABLE，不吞成空结果', async (t) => {
   const s = setup(t, { subagents: null })

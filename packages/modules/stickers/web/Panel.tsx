@@ -224,6 +224,14 @@ function AccountLibrary({ st, toast }) {
     }).toString(),
     label: row.platform + ' · ' + accountName(row, accounts),
   }))
+  for (const profile of st.config?.runtimeProfiles || []) {
+    if (!profile.isolate.includes('stickers')) continue
+    accounts.forEach((row, i) => {
+      if (!profile.bindings.some(b => b.platform === row.platform && b.botId === row.id)) return
+      options.push({ value: options[i].value + '&profileId=' + encodeURIComponent(profile.id),
+        label: options[i].label + ' · ' + profile.name })
+    })
+  }
   const scope = options.some((o) => o.value === selected)
     ? selected
     : (options[accounts.findIndex((row) => row.platform !== 'sandbox')] || options[0])?.value || ''

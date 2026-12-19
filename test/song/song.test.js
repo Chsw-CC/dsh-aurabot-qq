@@ -313,6 +313,49 @@ test('翻唱从服务分别读取宿主、虚拟环境、人声分离包和 FFmp
   assert.equal(s.status().parts.venv, false)
 })
 
+test('安装翻唱环境时卸载，立即停止下载进度并可重新安装', { timeout: 5000 }, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'aurabot-song-progress-'))
+  t.after(() => cleanupDir(root))
+  const config = normalize({ song: { root, pypiMirror: 'off' } })
+  const active = new Map()
+  for (const abort of [true, false]) {
+    const preparing = Promise.withResolvers()
+    const finish = Promise.withResolvers()
+    const failed = Promise.withResolvers()
+    const service = studio.createSongStudio({
+      getConfig: () => config,
+      log: { info() {}, warn: () => failed.resolve() },
+      timers: {
+        setInterval(fn, ms) {
+          active.set(fn, ms)
+          return () => active.delete(fn)
+        },
+      },
+      python: () => ({
+        ensureUv: async () => 'uv',
+        detect: () => null,
+        async prepare() {
+          preparing.resolve()
+          await finish.promise
+          throw Error('模拟下载中断')
+        },
+      }),
+      ffmpeg: () => ({ path: () => 'ffmpeg' }),
+    })
+    t.after(() => service.dispose())
+    assert.equal(service.install().ok, true)
+    await preparing.promise
+    assert.deepEqual([...active.values()], [4000])
+    if (abort) {
+      service.dispose()
+      assert.equal(active.size, 0, '无需等下载返回')
+    }
+    finish.resolve()
+    await failed.promise
+    assert.equal(active.size, 0)
+  }
+})
+
 test(
   'Linux 一键安装委托 Python 服务并复用共享 FFmpeg，保留旧环境文件',
   { timeout: 5000 },

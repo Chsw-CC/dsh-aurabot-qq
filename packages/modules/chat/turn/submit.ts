@@ -1,3 +1,6 @@
+import { bindProfile, activeProfile } from '../../../../src/core/service/profile-scope.ts'
+import { personaScope } from '../../../../src/persona/personas.ts'
+import { stageInput } from './principals.ts'
 import { combineBatch, inputRejected } from '../session/rejection.ts'
 import { sessionKey, SOURCE_KIND } from '../context/context.ts'
 import { requestIdentity } from '../context/identity.ts'
@@ -101,7 +104,7 @@ export function createTurnSubmission({
       if (chat.kind === 'private' && memoryResetAt(chat.userId) !== cutoff)
         throw new Error('私聊记忆已清理，取消旧轮次')
     }
-    const { agent, sessionId, previousPersona, persona } = await agentFor(
+    const { agent, sessionId, previousPersona, persona, switched } = await agentFor(
       chat,
       turnToken,
       assertMemoryCurrent,
@@ -134,7 +137,8 @@ export function createTurnSubmission({
     sources.userText += '\n' + userText
 
     const archiveNamespace = store.archiveNamespace?.(botOf?.()?.selfId) || 'account:' + (botOf?.()?.selfId || '')
-    const isolated = store.rejection?.(chat.chatId)?.failures >= 3
+    if (switched) historySeeded.add(key)
+    const isolated = switched || store.rejection?.(chat.chatId)?.failures >= 3
     const archivePersona = persona || { id: store.pnow?.() || getConfig().persona?.current || '' }
     const archiveContextAt = Date.now()
     let recentMessages = [],
@@ -357,27 +361,23 @@ export function createTurnSubmission({
       st.archiveContextAt = archiveContextAt
     }
     const incomingId = senderId ? String(opts.messageId || message.id) : ''
+    if (!steer && !queuedNextTurn) st.stagedInputs?.clear()
+    stageInput(st, message.id, senderId, opts, incomingId)
     if (queuedNextTurn) {
       st.pendingMessageId = incomingId
       st.pendingTaskSourceId = opts.taskSourceId
-    } else {
+    } else if (!steer) {
+      st.accepted = undefined
       st.messageId = incomingId
       st.taskSourceId = opts.taskSourceId
-      if (!steer) st.taskRound = undefined
+      st.taskRound = undefined
     }
     const addSender = (u) => {
-      st.senders.add(String(u))
-      if (queuedNextTurn) {
-        if (!st.pendingSenders) st.pendingSenders = new Set()
-        st.pendingSenders.add(String(u))
-      }
+      if (queuedNextTurn) (st.pendingSenders ??= new Set()).add(String(u))
+      else if (!steer) st.senders.add(String(u))
     }
     if (senderId) addSender(senderId)
     for (const s of opts.extraSenders || []) addSender(s)
-    if (opts.steerVersion != null && steer) {
-      st.authoritySenders = [...new Set([...(st.authoritySenders || []), ...(opts.authoritySenders || [])])]
-      st.directRequester = opts.directRequester || null
-    }
     if (!steer) {
       if (queuedNextTurn) st.pendingAuthoritySenders = opts.authoritySenders
       else st.authoritySenders = opts.authoritySenders
@@ -430,6 +430,7 @@ export function createTurnSubmission({
       st.turnToken = turnToken
       st.toolRound = Symbol()
     }
+    st.runProfile = bindProfile(getConfig(), chat.roomTarget ?? chat.chatId)
     turnState.set(key, st)
     refreshTools?.(key)
     // 时间、本轮来源、权限提示和轮次提醒都随这条消息下发，运行时上下文保持不变。
@@ -454,6 +455,7 @@ export function createTurnSubmission({
       try {
         await withPromptCapture(sources, () => agent.steer(message))
       } catch (error) {
+        st.stagedInputs.delete(message.id)
         if (turnToken?.steerId === message.id) turnToken.steerId = undefined
         if (recoverInput && inputRejected(error) && st[batchKey]) {
           recoverInput(chat.chatId, key, st[batchKey])
@@ -468,6 +470,7 @@ export function createTurnSubmission({
       try {
         await withPromptCapture(sources, () => agent.followup(message))
       } catch (error) {
+        st.stagedInputs.delete(message.id)
         if (recoverInput && inputRejected(error) && st[batchKey]) {
           recoverInput(chat.chatId, key, st[batchKey])
           throw new Error('模型拒绝本轮输入，已隔离')
@@ -483,5 +486,12 @@ export function createTurnSubmission({
     } catch (error) {}
   }
 
-  return { pushToSession, clearSeed: (key: string) => historySeeded.delete(key) }
+  return {
+    pushToSession: (...args: Parameters<typeof pushToSession>) =>
+      bindProfile(getConfig(), args[0].roomTarget ?? args[0].chatId)(() => {
+        const persona = activeProfile()?.persona
+        return persona ? personaScope.run(persona, () => pushToSession(...args)) : pushToSession(...args)
+      }),
+    clearSeed: (key: string) => historySeeded.delete(key),
+  }
 }

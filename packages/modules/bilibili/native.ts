@@ -7,6 +7,7 @@ import { parseResponse } from './comments.ts'
 
 const origin = 'https://api.bilibili.com'
 export function biliNative({
+  requestHttp = (url: string | URL, init?: RequestInit) => fetch(url, init),
   uid,
   csrf,
   cookie,
@@ -40,7 +41,7 @@ export function biliNative({
       if (headers.get('content-type')?.includes('application/json')) body = JSON.stringify(body)
       else body = new URLSearchParams(body)
     }
-    const res = await fetch(url, { method, headers, body, redirect: 'error', signal: deadline() })
+    const res = await requestHttp(url, { method, headers, body, redirect: 'error', signal: deadline() })
     if (!res.ok) throw Error('平台 HTTP ' + res.status)
     return parseResponse(await res.text())
   }

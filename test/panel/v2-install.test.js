@@ -339,6 +339,12 @@ test('同版本安装不能只看宿主 applied，旧后台提示重启，重连
   const { panelTest } = loadPanel(['reconnectedInstall'])
   const check = panelTest.reconnectedInstall
   assert.equal(check(task, active).phase, 'done')
+  assert.equal(check(task, { ...active, runtimeVersion: '2.0.0-beta.48' }).phase, 'failed')
+  assert.equal(check(task, { ...active, booting: true }).phase, 'reload')
+  const broken = check(task, { ...active, sdkError: 'BV 号解析' })
+  assert.equal(broken.phase, 'failed')
+  assert.equal(broken.restart, true)
+  assert.match(broken.message, /BV 号解析.*公共接口.*重启/)
   for (const patch of [{ id: 'old' }, { version: '2.0.0' }, { commit: '' }])
     assert.equal(check(task, { ...active, ...patch }).phase, 'failed')
   assert.equal(check(task, null).phase, 'failed')

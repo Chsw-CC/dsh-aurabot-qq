@@ -36,8 +36,16 @@ export function reconnectedInstall(task, active) {
   if (
     active?.id === task.id &&
     active.version === task.version &&
+    (!active.runtimeVersion || active.runtimeVersion === task.version) &&
     (!commit || active.commit === commit)
   ) {
+    if (active.booting) return { phase: 'reload', busy: true, message: '正在等待社区插件启动。' }
+    if (active.sdkError) return {
+      phase: 'failed',
+      restart: true,
+      message: '已安装 v' + active.version + '，但「' + active.sdkError +
+        '」无法加载框架公共接口。请完全退出 DSH（包括系统托盘）后重启，再检查插件和日志。',
+    }
     const revision = active.commit ? ' · ' + active.commit.slice(0, 8) : ''
     return {
       phase: 'done',
@@ -92,6 +100,7 @@ export function useFrameworkInstall(enabled = true) {
     let live = true
     let lost = 0
     let appliedAt = 0
+    let checkingAt = 0
     let latest = task
     async function poll() {
       const data = await panelGet(path, {})
@@ -110,6 +119,17 @@ export function useFrameworkInstall(enabled = true) {
       } else if (data.task?.id !== id) {
         setNotice('')
         const result = reconnectedInstall(latest, data.active)
+        if (result.phase === 'reload') {
+          if (!checkingAt) checkingAt = Date.now()
+          if (Date.now() - checkingAt >= 45000) {
+            setTask({ phase: 'failed', manualUrl: latest.manualUrl,
+              message: '新后台已连接，尚未确认插件启动完成。请查看 DSH 日志，再核对插件状态。' })
+            return
+          }
+          setTask({ ...latest, ...result })
+          timer = setTimeout(poll, 1000)
+          return
+        }
         setTask({ ...result, manualUrl: latest.manualUrl })
         if (result.phase === 'done') location.reload()
         return

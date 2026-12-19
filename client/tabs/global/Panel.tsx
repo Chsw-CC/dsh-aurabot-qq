@@ -651,7 +651,7 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
         </Row>
         <Row
           label="允许插件无人值守委派"
-          hint="仅影响插件主动发起的任务。默认需要主人最近 5 分钟内说过话。开启后，获授权的插件也可以在无人操作时委派本机任务。"
+          hint="默认只有主人在本轮获准的工具调用中可以让插件委派任务。开启后，获授权的插件也可以在无人操作时委派本机任务。群友不会因此获得主人权限。"
         >
           <Choices
             value={draft.subagentBackground ? 'on' : 'off'}

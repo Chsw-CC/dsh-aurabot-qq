@@ -85,6 +85,7 @@ function fakePng(w, h, salt = 0) {
   return b
 }
 
+let reference
 async function answer({ preset, text, images, callTool, toolNames }) {
   text = text
     .split('\n')
@@ -92,6 +93,11 @@ async function answer({ preset, text, images, callTool, toolNames }) {
     .join('\n')
 
   // 审批提示与平台事件都可能跟在历史气泡后面，先读取本轮提示再筛消息。
+  if (reference && text.includes('【后台任务结束通知】')) {
+    reference.reviewTools = toolNames
+    await callTool('aura-tool-task', {action:'accept', id:reference.task.id})
+    return '已验收'
+  }
   const approval = text.match(/^（这是一条提示信息，通知你的主人：[^]*?有个会话卡在 ([^\n]+?) 上，等他点批准/m)
   if (approval) return `老大，${approval[1]} 那个会话卡住了，等你点批准`
   if (text.includes('【平台事件】{"type":"poke"') && text.includes('[戳了戳你]'))
@@ -130,13 +136,14 @@ async function answer({ preset, text, images, callTool, toolNames }) {
     const r = await callTool('aura-tool-set_chat_activity', { mode: 'silent' })
     return r?.message || '没有静音工具'
   }
-  if (text.includes('导入并发送参考图验收')) {
-    const copy = await callTool('aura-tool-import_workspace_file', {
-      file: join(dataDir, 'downloads', 'reference.png'),
-    })
-    if (!copy?.ok) return '导入失败'
-    const sent = await callTool('aura-tool-send_file', { file: copy.path, name: 'reference.png' })
+  if (reference && text.includes('发送验收后的副本')) {
+    const sent = await callTool('aura-tool-send_file', { file: reference.path, name: 'reference.png' })
     return sent?.ok ? '已发图' : '未能发图'
+  }
+  if (reference && text.includes('导入并发送参考图验收')) {
+    reference.mainTools = toolNames
+    reference.task = await callTool('aura-tool-task', {action:'start', goal:'导入本机参考图到工作区'})
+    return '已委派'
   }
   if (text.includes('热重载探针')) {
     const r = await callTool('aura-tool-probe73', {})
@@ -1857,9 +1864,7 @@ test('生图工具按需加载：旧订阅接口停用后提示选择支持的�
   const prevProvider = (await fake.call('/state')).json().config.imageGen.provider || 'openai'
   try {
     await fake.call('/save', { imageGen: { enabled: true, provider: 'codex' } })
-    assert.ok(agent.tools.has('aura-tool-draw_image') ||
-      agent.tools.get('aura-tool-load_tools')?.description.includes('imagegen：'),
-      '已开启的生图工具应可发现并说明配置问题')
+    assert.equal(api.hub.turnSendersAllOwner(turn.sessionId), false, '空闲时没有主人权限')
     const before = fake.turns.length
     mock.push(priv(OWNER, text('画一只鲸鱼，测试保存表情。')))
     await until(
@@ -1885,13 +1890,22 @@ test('面板保存设置后，已挂载会话的工具清单立即刷新（不�
     .reverse()
     .find((t) => (t.toolCalls || []).some((c) => c.name === 'aura-tool-draw_image'))
   const agent = fake.agents.get(turn.sessionId)
+  // Hold an authorized DSH turn open while changing settings.
+  fake.emit('session/event', agent.session, {
+    type: 'user/message', data: { source: { kind: 'user' }, content: [{type:'text', text:'测试工具刷新'}] },
+  })
   try {
+    assert.ok(agent.tools.has('aura-tool-draw_image'))
     await fake.call('/save', { imageGen: { enabled: false } })
     assert.ok(!agent.tools.has('aura-tool-draw_image'), '关掉生图后，已挂会话里的工具应该立刻消失')
     assert.ok(!agent.tools.get('aura-tool-load_tools')?.description.includes('imagegen：'))
     await fake.call('/save', { imageGen: { enabled: true } })
+    assert.ok(agent.tools.has('aura-tool-draw_image'))
     assert.match(agent.tools.get('aura-tool-load_tools').description, /imagegen：/)
   } finally {
+    fake.emit('session/event', agent.session, {
+      type:'turn/end', data:{turn:999990, reason:{kind:'completed'}},
+    })
     await fake.call('/save', { imageGen: { enabled: true } })
   }
 })
@@ -2141,8 +2155,8 @@ test('#58 在 DSH 会话窗口里直接打字：这一轮按主人说的算（�
   )
   assert.equal(
     api.hub.turnSendersAllOwner(sid),
-    true,
-    '主人私聊里还有 #90 的安全兜底：这里只可能是主人说话',
+    false,
+    '没有接纳平台请求的回合不能沿用私聊主人身份',
   )
 })
 
@@ -2349,7 +2363,7 @@ test('DSH 要授权时合并成一条通知到主人 QQ（整个 DSH，不只 Au
   assert.match(JSON.stringify(sent[0].params.message), /pwsh/, '消息里要能看到是哪个工具')
 })
 
-test('主人私聊里这一轮的说话人记录丢了，也按主人算（#90 兜底）', async () => {
+test('主人私聊和群聊没有本轮请求者时均不继承权限', async () => {
   const n = fake.turns.length
   mock.push(priv(OWNER, text('私聊兜底测试。')))
   const turn = await until(() =>
@@ -2362,8 +2376,8 @@ test('主人私聊里这一轮的说话人记录丢了，也按主人算（#90 �
     { id: sid },
     { type: 'turn/end', data: { turn: 999, reason: { kind: 'completed' } } },
   )
-  assert.equal(api.hub.turnSendersAllOwner(sid), true, '主人私聊里仅主人操作不该被误拒')
-  assert.equal(api.hub.turnHasOwner(sid), true)
+  assert.equal(api.hub.turnSendersAllOwner(sid), false)
+  assert.equal(api.hub.turnHasOwner(sid), false)
   const start = fake.turns.length
   mock.push(grp('557', '999', mention('群聊兜底测试。')))
   const group = await until(() =>
@@ -2592,7 +2606,7 @@ test('大 JSON 接口按 Accept-Encoding 压缩', async () => {
   assert.equal('history' in j.mood, false, '心情历史已移出 /state')
 })
 
-test('管理员可以导入外部下载的参考图，然后把工作区副本发到私聊', async (t) => {
+test('主人委派子会话导入外部参考图，独立验收后将工作区副本发到私聊', async (t) => {
   const downloads = join(dataDir, 'downloads')
   mkdirSync(downloads, { recursive: true })
   const source = join(downloads, 'reference.png')
@@ -2601,20 +2615,44 @@ test('管理员可以导入外部下载的参考图，然后把工作区副本�
     'base64',
   )
   writeFileSync(source, bytes)
-  const previous = api.getConfig().files
-  await fake.call('/save', { files: { ...previous, dirs: [downloads] } })
-  t.after(() => fake.call('/save', { files: previous }))
+  const previous = api.getConfig()
+  const { importWorkspaceFile } = await import('../../packages/modules/chat-tools/import-file.ts')
+  const { childGuard } = await import('../../packages/modules/chat/subagent/policy.ts')
+  reference = {}
+  const host = fake.ctx.services.subagents
+  fake.ctx.services.subagents = {
+    getProvider: () => ({ continuable: true }),
+    async startActivation({ childId }) {
+      const guard = childGuard(childId)
+      if (!guard?.allow('read', {file_path:source}) || !guard.allow('write'))
+        throw Error('子任务没有读写权限')
+      reference.path = await importWorkspaceFile(api.getConfig(), source)
+      return {childId, result:Promise.resolve({
+        stopReason:'completed', output:[{type:'text', text:'已导入参考图'}],
+      }), dispose(){}}
+    },
+  }
+  t.after(async () => {
+    reference = undefined
+    fake.ctx.services.subagents = host
+    await fake.call('/save', { files: previous.files, ownerLevel: previous.ownerLevel })
+  })
+  await fake.call('/save', { ownerLevel:'full', files: { ...previous.files, dirs: [downloads] } })
   const before = sentTo('private', OWNER).length
+  const first = fake.turns.length
   mock.push(priv(OWNER, text('导入并发送参考图验收。')))
-  const turn = await until(
-    () =>
-      fake.turns.find((t) => t.toolCalls.some((c) => c.name === 'aura-tool-import_workspace_file')),
-    20000,
-  )
-  const copied = turn.toolCalls.find((c) => c.name === 'aura-tool-import_workspace_file').result
-  assert.ok(copied.ok, copied.message)
-  assert.ok(copied.path.startsWith(process.env.AURABOT_WORKSPACE + sep))
-  assert.deepEqual(readFileSync(source), readFileSync(copied.path))
+  await until(() => reference.task)
+  assert.ok(reference.task.ok, reference.task.message)
+  assert.ok(!reference.mainTools.includes('aura-tool-import_workspace_file'))
+  const accepted = await until(() => fake.turns.slice(first).flatMap(t => t.toolCalls)
+    .find(c => c.name === 'aura-tool-task' && c.args.action === 'accept'))
+  assert.ok(accepted.result.ok, accepted.result.message)
+  assert.deepEqual(reference.reviewTools, ['aura-tool-task'])
+  assert.ok(reference.path.startsWith(process.env.AURABOT_WORKSPACE + sep))
+  assert.deepEqual(readFileSync(source), readFileSync(reference.path))
+  mock.push(priv(OWNER, text('发送验收后的副本')))
+  const turn = await until(() => fake.turns.slice(first)
+    .find(t => t.toolCalls.some(c => c.name === 'aura-tool-send_file')))
   assert.equal(turn.toolCalls.find((c) => c.name === 'aura-tool-send_file')?.result.ok, true)
   assert.ok(
     sentTo('private', OWNER)

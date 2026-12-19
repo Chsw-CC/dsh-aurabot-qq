@@ -104,7 +104,7 @@ test('心情衰减回基线、平常状态、关闭模块时都不注入理由�
   assert.equal(mood.contextLine(), '')
 })
 
-test('普通聊天和主动搭话共用有时效的心情提示，统一通过 ctx.reminder.add 注入系统提醒', (t) => {
+test('普通聊天和主动搭话共用有时效的心情提示，统一通过 ctx.prompt.context 注入系统提醒', (t) => {
   const { cfg } = setup(t)
   const handlers = new Map()
   const reminders = []
@@ -117,7 +117,7 @@ test('普通聊天和主动搭话共用有时效的心情提示，统一通过 c
     services: { has: () => false },
     server: { get() {} },
     on: (event, handler) => handlers.set(event, handler),
-    reminder: { add: (fn) => reminders.push(fn) },
+    prompt: { context: (_, fn) => reminders.push(fn) },
     route: () => {},
     context: () => assert.fail('动态心情不得进入常驻上下文'),
   })

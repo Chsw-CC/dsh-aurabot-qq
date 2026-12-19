@@ -7,29 +7,20 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { tempV2Dir } from '../helpers/v2-data.js'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
 
-test('群沙盒：主人在前台安排回看，后台单独判断并送回原群', async (t) => {
+test('群沙盒：正常接收和回复测试消息，不能安排自主回看', async (t) => {
   const root = tempV2Dir(join(tmpdir(), 'aurabot-revisit-group-'))
   const prev = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = root
   const channelId = 'sandbox-1'
-  let result, prompt
+  const requests = []
+  let result
   const fake = createFakeDsh({
     brain: async ({ text, callTool, toolNames }) => {
-      if (text.includes('当时的关注点')) {
-        prompt = text
-        return '还没回来吗？'
-      }
-      if (text.includes('十五分钟') && !result) {
-        // Only backdate the booking. Moving the adapter's clock breaks Satori heartbeats.
-        const now = Date.now
-        const clock = t.mock.method(Date, 'now', () => now() - 900_000)
-        try {
-          result = (await callTool('aura-tool-autotelic_revisit', {
-            minutes: 15,
-            reason: '等朋友回来',
-          })) || { ok: false, tools: toolNames.filter((n) => n.includes('revisit')) }
-        } finally {
-          clock.mock.restore()
+      requests.push(text)
+      if (text.includes('十五分钟')) {
+        result = {
+          tools: toolNames.filter((name) => /autotelic_revisit|organize_memory|purpose_plan/.test(name)),
+          response: await callTool('aura-tool-autotelic_revisit', { minutes: 15, reason: '等朋友回来' }),
         }
       }
       return '<message>好呀</message>'
@@ -59,7 +50,7 @@ test('群沙盒：主人在前台安排回看，后台单独判断并送回原�
       if (value) return value
       await delay(100)
     }
-    assert.fail(JSON.stringify({ result, prompt, logs: fake.logs.slice(-10) }).slice(-1500))
+    assert.fail(JSON.stringify({ result, requests, logs: fake.logs.slice(-10) }).slice(-1500))
   }
   const url = await until(async () => {
     const status = (await fake.call('/sandbox/status')).json()
@@ -82,8 +73,8 @@ test('群沙盒：主人在前台安排回看，后台单独判断并送回原�
   })
   assert.ok(res.ok)
   await until(() => result)
-  assert.ok(result.ok, JSON.stringify(result))
+  assert.deepEqual(result.tools, [])
+  assert.ok(!result.response?.ok)
   await until(() => sent('好呀'))
-  await until(() => sent('还没回来吗'))
-  assert.match(prompt, /十五分钟/)
+  assert.equal(requests.length, 1)
 })

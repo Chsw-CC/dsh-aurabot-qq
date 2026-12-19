@@ -389,7 +389,7 @@ test('内置核心模块锁定不可关闭/卸载，适配器拒绝 botOverrides
   await f.modules.boot()
 
   const statuses = f.modules.status()
-  for (const id of ['voice', 'mood', 'memory', 'chat-tools', 'image-recovery']) {
+  for (const id of ['mood', 'memory', 'chat-tools', 'image-recovery']) {
     const row = statuses.find((item) => item.id === id)
     assert.equal(row?.locked, true, `${id} 应标记为锁定核心模块`)
     assert.equal(f.modules.isCoreModule(id), true)
@@ -397,7 +397,7 @@ test('内置核心模块锁定不可关闭/卸载，适配器拒绝 botOverrides
     assert.equal(uninstallRes.ok, false, `${id} 不应允许卸载`)
   }
   assert.equal(
-    f.modules.builtinInventory().some((item) => ['voice', 'mood', 'memory'].includes(item.id)),
+    f.modules.builtinInventory().some((item) => ['mood', 'memory'].includes(item.id)),
     false,
   )
 
@@ -416,7 +416,11 @@ test('内置核心模块锁定不可关闭/卸载，适配器拒绝 botOverrides
     connections: () => [],
   })
 
-  for (const id of ['voice', 'mood', 'memory', 'chat-tools', 'image-recovery']) {
+  assert.equal(f.modules.isCoreModule('voice'), false)
+  const toggleVoice = (enabled) => http.call('/save', { body: { modules: { voice: { enabled } } } })
+  assert.equal((await toggleVoice(false)).ok, true)
+  assert.equal((await toggleVoice(true)).ok, true)
+  for (const id of ['mood', 'memory', 'chat-tools', 'image-recovery']) {
     const res = await http.call('/save', { body: { modules: { [id]: { enabled: false } } } })
     assert.equal(res.ok, false)
     assert.equal(res.code, 'core_module_locked', `${id} 关闭请求应被拒绝`)
@@ -692,7 +696,7 @@ test('共享同一人格的两个 bot：Voice 队列/配置、Mood 状态文件�
       tool() {},
       on() {},
       setInterval() {},
-      prompt() {},
+      prompt: { section() {}, context() {}, append() {} },
       provide() {},
       private: () => ({
         command: () => ({

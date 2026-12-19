@@ -1,3 +1,4 @@
+import { activeProfile } from '../../../src/core/service/profile-scope.ts'
 import { createHttpClient } from '../../../src/core/module/context/http-client.ts'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
@@ -45,6 +46,7 @@ export function apply(ctx: PluginContext) {
     const kept = new Set(
       (ctx.config.rules || []).filter((row) => row.enabled !== false).map((row) => row.proxy),
     )
+    for (const row of ctx.root?.config?.runtimeProfiles || []) if (row.proxy) kept.add(row.proxy)
     for (const [url, agent] of agents)
       if (!kept.has(url)) {
         agents.delete(url)
@@ -59,6 +61,15 @@ export function apply(ctx: PluginContext) {
     init: RequestInit,
     signal: AbortSignal,
   ) => {
+    const profile = activeProfile()
+    if (profile?.proxy) {
+      let dispatcher = agents.get(profile.proxy)
+      if (!dispatcher) {
+        dispatcher = proxyDispatcher(profile.proxy)
+        agents.set(profile.proxy, dispatcher)
+      }
+      return { ...init, signal, dispatcher }
+    }
     const rules: ProxyRule[] = ctx.config.rules || []
     const observed = discoverRule(rules, caller, instance, displayName)
     if (observed !== rules) ctx.updateConfig?.({ rules: observed })

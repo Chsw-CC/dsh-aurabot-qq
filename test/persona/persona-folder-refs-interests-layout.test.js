@@ -69,6 +69,8 @@ test('#90 & #92: 独立文件夹人格存储、内置默认完整人设与自动
     assert.match(sys, /引用和提及由你逐条独立决定/)
     assert.match(sys, /<message> 内开头写 <quote id="本轮消息ID"\/>/)
     assert.match(sys, /<at id="用户ID"\/>/)
+    assert.ok(sys.includes('<message><at id="用户ID"/> 🎉</message>'))
+    assert.match(sys, /禁止用纯文本 @数字、@昵称/)
     assert.match(sys, /<file src=/)
     assert.match(sys, /半角斜杠 \//)
     assert.doesNotMatch(sys, /\[沉默\]/)
@@ -219,6 +221,7 @@ test('#93: 人格兴趣进入回复提示，群聊长期规则通过普通人格
     let registeredFactory = null
     let registeredNames = null
     applyPersonaModule({
+      prompt: { section() {} },
       root: { config: { persona: { current: 'tester', bindings: [] } } },
       provide() {},
       tool(factory, names) {

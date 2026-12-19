@@ -83,9 +83,9 @@ test('noTools 永远压过 presetId：纯文本回合不许借机拿到工具', 
   const s = setup(t, { presetIdOverride: true })
   const work = s.run({ presetId: 'aurabot-autotelic', noTools: true })
   await settle()
-  assert.deepEqual(s.creates, ['aurabot-social'], 'noTools 时 presetId 不生效')
-  s.end(s.lastAgent())
   await work
+  assert.deepEqual(s.creates, [], '任何预设都不应启动')
+  assert.equal(s.fake.turns[0].request.tools, undefined)
 })
 
 test('开关开了：system:autotelic 会话拿到 aurabot-autotelic preset；连续两轮不重建会话', async (t) => {
@@ -111,4 +111,22 @@ test('不带 presetId 的普通后台调用照旧拿 aurabot-social（回归：�
   assert.deepEqual(s.creates, ['aurabot-social'])
   s.end(s.lastAgent())
   await work
+})
+
+test('#792 动态工具不会进入纯推理请求，拒绝工具响应并冷却，不回退到 Agent', async t => {
+  const s = setup(t)
+  const requests = []
+  s.fake.ctx.llm.stream = async function* (request) {
+    requests.push(request)
+    yield { type: 'text-delta', text: '不应返回混合响应' }
+    yield { type: 'block-end', block: { type: 'tool-call', name: 'cua_run_code' } }
+  }
+  const options = { level: 'full', noTools: true, key: 'workbench', maxOutputTokens: 731 }
+  await assert.rejects(s.run(options), /拒绝模型的工具调用/)
+  await assert.rejects(s.run(options), /冷却/)
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0].maxTokens, 731)
+  assert.deepEqual(requests[0].tools ?? [], [])
+  assert.doesNotMatch(requests[0].system, /aura-tool-|cua_run_code/)
+  assert.equal(s.creates.length, 0)
 })

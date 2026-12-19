@@ -1082,3 +1082,47 @@ test('24 个前端入口并发注册，公布各自服务的端口，替换、�
   assert.equal(f.modules.pages().length, 0)
   assert.ok(servers.every((server) => !server.listening))
 })
+
+test('旧版网上冲浪可注册动态提示和 bilibili，动态订阅等依赖就绪后恢复', async t => {
+  const f = fixture(t)
+  f.write('bili-dynamic', "export const inject = ['bilibili']; export function apply(ctx) { return { active: ctx.require('bilibili').ok } }")
+  f.write('bili-surf', `
+    import { Schema } from 'aurabot'
+    import { Schema as same } from '@aurabot/plugin-api'
+    export function apply(ctx) {
+      if (Schema !== same) throw Error('SDK mismatch')
+      ctx.prompt(({ target }) => '旧版-' + target.id)
+      ctx.reminder.add('早期插件')
+      ctx.prompt.context('current', '新版插件')
+      ctx.provide('bilibili', { ok: true })
+      return { schema: Schema }
+    }
+  `)
+  await f.modules.boot()
+  await f.modules.sync()
+  assert.equal(f.modules.use('bili-surf')?.schema, Schema, f.warnings.join('\n'))
+  assert.equal(f.modules.use('bili-dynamic')?.active, true, f.warnings.join('\n'))
+  const where = { chat: { chatId: 'group:111#qq/one', kind: 'group' }, target: { id: '111', type: 'group', platform: 'qq', botId: 'one' } }
+  const prompt = f.modules.contextFor(where)
+  for (const text of ['旧版-111', '早期插件', '新版插件']) assert.ok(prompt.includes(text), prompt)
+  f.modules.stop('bili-surf')
+  assert.equal(f.modules.contextFor(where), '')
+  assert.equal(f.modules.has('bili-dynamic'), false)
+})
+
+test('同名服务按实际开启顺序，后开者报错并回收已注册服务', async t => {
+  const f = fixture(t)
+  f.write('aa-second', "export function apply(ctx) { ctx.provide('partial', {}); ctx.provide('tts', { id: 'second' }) }")
+  f.write('zz-first', "export function apply(ctx) { ctx.provide('tts', { id: 'first' }) }")
+  f.config().modules['aa-second'].enabled = false
+  await f.modules.boot()
+  f.config().modules['aa-second'].enabled = true
+  await f.modules.sync()
+  assert.equal(f.modules.services.get('tts').id, 'first')
+  assert.equal(f.modules.services.has('partial'), false)
+  const err = f.modules.status().find(m => m.id === 'aa-second').error
+  assert.match(err, /tts.*zz-first.*aa-second.*重复注册/)
+  f.config().modules['zz-first'].enabled = false
+  await f.modules.sync()
+  assert.equal(f.modules.services.get('tts')?.id, 'second')
+})

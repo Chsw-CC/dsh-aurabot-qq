@@ -376,6 +376,8 @@ function setup(
   const calls = []
   const hub = createHub({
     dsh: fake.ctx,
+    services: name => name === 'session-authority'
+      ? { read: (_, {userId}) => userId === OWNER ? 5 : 1 } : null,
     getConfig: () => cfg,
     outbox,
     log: Object.fromEntries(
@@ -533,7 +535,7 @@ test(
         agent.ctx.tools.restrict({ deny: ['external-restriction'] })
       }
       assert.equal(agent, originalAgent, '两次重载都应复用同一群会话')
-      assert.ok(agent.contexts.has('aurabot-context'))
+      assert.ok(agent.sections.has('aurabot:chat'))
       assert.ok(agent.denied.has('aura-tool-aurabot_qq_send'))
       const currentTool = agent.tools.get('aura-tool-chat_whitelist')
       assert.ok(currentTool)

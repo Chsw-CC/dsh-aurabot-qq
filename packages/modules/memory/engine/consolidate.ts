@@ -1,3 +1,4 @@
+import { isSandboxRoom } from '../../../../src/core/config/owners.ts'
 import { isPrivateRoom, isSharedRoom } from '../../../../src/core/bot/room.ts'
 import { createHash } from 'node:crypto'
 import { selfName } from '../../../../src/persona/personas.ts'
@@ -721,7 +722,7 @@ export function createConsolidation(deps: Record<string, any>, shared: Consolida
         }
         if (line.t < since || !(line.t <= now) || line.who === 'bot' || isSelf(line.uid) ||
             index < (progress?.attempted?.[id] || 0) || isIdleDone(progress, index) ||
-            (!isPrivateRoom(id) && !isSharedRoom(id)) || !eligibleLine(id, line, state)) continue
+            (!isPrivateRoom(id) && !isSharedRoom(id)) || isSandboxRoom(id) || !eligibleLine(id, line, state)) continue
         const batch = groups.get(id) ?? []
         if (!batch.length) groups.set(id, batch)
         if (batch.length < EXTRACT_LINES) batch.push({ day, index, line: { ...line } })
@@ -738,7 +739,7 @@ export function createConsolidation(deps: Record<string, any>, shared: Consolida
   }
 
   async function review(chatId: string, fallback: boolean) {
-    if (!enabledForReview() || (!fallback && !(isPrivateRoom(chatId) || isSharedRoom(chatId))))
+    if (isSandboxRoom(chatId) || !enabledForReview() || (!fallback && !(isPrivateRoom(chatId) || isSharedRoom(chatId))))
       return { ok: false, message: '当前会话未开启自主整理' }
     if (busy) return { ok: false, message: '已有整理任务，本轮无需重试' }
     busy = true

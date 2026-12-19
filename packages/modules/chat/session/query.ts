@@ -1,3 +1,4 @@
+import { actors, participants } from '../turn/principals.ts'
 import { mappedIds, sameLogin } from './ownership.ts'
 import { isPrivateRoom, scopeOfRoom, userOf } from '../../../../src/core/bot/room.ts'
 
@@ -79,12 +80,12 @@ export function createSessionQuery(deps: SessionQueryDeps) {
     if (st && st.directOwner) return true
     if (
       st &&
-      [...st.senders].some((u: string) =>
+      actors(st).some((u: string) =>
         isOwner(getConfig(), u, { chatId: chatOfSession(sessionId) }),
       )
     )
       return true
-    return ownerPrivateChat(sessionId)
+    return false
   }
 
   function turnSenders(sessionId: string): string[] {
@@ -93,8 +94,9 @@ export function createSessionQuery(deps: SessionQueryDeps) {
 
   function turnSendersAllOwner(sessionId: string, state?: any): boolean {
     const st = state || turnState.get(sessionKey(sessionId))
-    if (!st?.senders.size) return Boolean(st?.directOwner) || ownerPrivateChat(sessionId)
-    return [...st.senders, ...(st.authoritySenders || [])].every((u: string) =>
+    const ids = participants(st)
+    if (!ids.length) return Boolean(st?.directOwner)
+    return ids.every((u: string) =>
       isOwner(getConfig(), u, { chatId: chatOfSession(sessionId) }),
     )
   }
@@ -104,7 +106,7 @@ export function createSessionQuery(deps: SessionQueryDeps) {
     const uid = String(st?.directRequester?.uid || '')
     return Boolean(
       uid &&
-      st?.senders.has(uid) &&
+      actors(st).includes(uid) &&
       isOwner(getConfig(), uid, { chatId: chatOfSession(sessionId) }),
     )
   }

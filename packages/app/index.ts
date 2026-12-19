@@ -69,7 +69,7 @@ import { createLocal } from '../../src/local/index.ts'
 
 import { createSendEvents } from '../../src/core/bot/send-events.ts'
 import { roomOf } from '../../src/core/bot/room.ts'
-import { childGuard, mainTool } from '../modules/chat/subagent/policy.ts'
+import { childGuard, toolDenial } from '../modules/chat/subagent/policy.ts'
 import { listHostModels } from '../../src/core/llm/catalog.ts'
 import { credentialFailure, resetModelAvailability } from '../../src/core/llm/availability.ts'
 import { defaultModel, type AskModelOptions } from '../../src/core/llm/index.ts'
@@ -124,6 +124,7 @@ export const inject = [
   'workspaceRegistry',
   'attachments',
   'systemPrompt',
+  'tools',
   'llm',
 ]
 
@@ -253,6 +254,7 @@ function startAuraBot(ctx) {
     const before = cfg
 
     cfg = commitConfig(migrateBilibiliSessions(next), before)
+    hub?.recheckTasks?.()
     debugSwitch.on = Boolean(cfg.debug)
     secrets()
     if (!cfg.enabled || !before.enabled) {
@@ -385,6 +387,7 @@ function startAuraBot(ctx) {
     },
     getConfig,
     (owners) => setConfig({ ...getConfig(), owners }),
+    () => hub?.recheckTasks?.(),
   )
   const botProfiles = createBotProfiles()
   const pairing = createOwnerPairing(getConfig, setConfig)
@@ -782,7 +785,14 @@ function startAuraBot(ctx) {
   onRunning(() => {
     let off = null
     try {
-      off = ctx.on('approval/request', (request, next) => approvalRelay.onRequest(request, next))
+      off = ctx.on('approval/request', async (request, next) => {
+        const exec = { ...request, name: request.toolName, arguments: request.arguments ?? request.toolArguments }
+        const child = childGuard(request.agent?.session?.id)
+        const outcome = await approvalRelay.onRequest(request, next)
+        if (!String(outcome).startsWith('allowed')) return outcome
+        if (child && child !== childGuard(request.agent?.session?.id)) return 'rejected'
+        return toolDenial(hub, exec) ? 'rejected' : outcome
+      })
     } catch (error) {
       log.debug('挂审批应答失败：', error.message)
     }
@@ -803,21 +813,12 @@ function startAuraBot(ctx) {
     let off = null
     try {
       off = ctx.on('tools/pre-execute', (exec, next) => {
-        const sid = exec.agent?.session?.id ?? exec.agent?.id
-        const child = childGuard(sid)
-        if (child) {
-          if (!child.allow(exec.name, exec.arguments)) return { kind: 'deny', reason: '子任务已结束或没有此操作的授权。' }
-          return dangerGuard.preExecute(exec, async () =>
-            childGuard(sid) === child && child.allow(exec.name, exec.arguments)
-              ? next()
-              : { kind: 'deny', reason: '任务或权限已变更。' })
-        }
-        const room = sid && roomOf(hub.chatOfSession?.(sid))
-        if (room && hub.taskRoundState?.(sid))
-          return { kind: 'deny', reason: '本轮任务操作已结束，请直接回复，不再调用工具。' }
-        if (room && !mainTool(exec.name))
-          return { kind: 'deny', reason: '请使用 aura-tool-task 委派给独立子会话。' }
-        return dangerGuard.preExecute(exec, next)
+        const denied = toolDenial(hub, exec)
+        if (denied) return { kind: 'deny', reason: denied }
+        return dangerGuard.preExecute(exec, () => {
+          const reason = toolDenial(hub, exec)
+          return reason ? { kind: 'deny', reason } : next()
+        })
       })
     } catch (error) {
       log.debug('挂危险命令确认失败：', error.message)
@@ -828,6 +829,10 @@ function startAuraBot(ctx) {
       } catch (error) {}
     }
   }, 'aurabot: 危险命令确认')
+
+  // Older hosts still have the pre-execute and approval hooks above.
+  if (typeof ctx.tools?.guard === 'function')
+    onRunning(() => ctx.tools.guard(exec => toolDenial(hub, exec)), 'aurabot: 工具执行前复核')
 
   const autotelicAudit = createAuditor({
     dir: dataDir('modules-data', 'autotelic', 'audit'),
@@ -1093,6 +1098,7 @@ function startAuraBot(ctx) {
       workspaceDir: workspaceDirOf(cfg),
       workspaceReal: realWorkspace(workspaceDirOf(cfg)),
       personas: listPersonas(),
+      profileServices: mods.services.catalogue(),
       persona: {
         current: cfg.persona.current,
       },
@@ -1315,6 +1321,13 @@ function startAuraBot(ctx) {
     })
   }
   versionBusy = registerV1Migration({
+    pluginCheck: () => {
+      if (!modsReady) return { booting: true }
+      if (!cfg.enabled || cfg.safeMode) return {}
+      const broken = mods.summarizeModules().modules.find(m =>
+        m.enabled && /Cannot find module .*public-api\.[jt]s/i.test(m.error || ''))
+      return broken ? { sdkError: broken.name || broken.id } : {}
+    },
     openFolder,
     currentVersion: VERSION,
     checkUpdate,

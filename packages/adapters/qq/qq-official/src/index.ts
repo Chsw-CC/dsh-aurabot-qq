@@ -72,6 +72,7 @@ export function createQQOfficialBotSpec(defaults: QQOfficialBotSpecOptions = {})
       if (!gatewayUrl || new URL(gatewayUrl).protocol !== 'wss:')
         throw new Error('QQ 开放平台未返回有效的 WSS 网关')
       const gateway = new QQGateway({
+        timers: runtime.timers,
         url: gatewayUrl,
         intents: config.intents ?? QQ_OFFICIAL_DEFAULT_INTENTS,
         token: () => token.get(),

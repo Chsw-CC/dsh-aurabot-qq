@@ -1,3 +1,4 @@
+import { profileError } from '../../../../src/core/config/runtime-profiles.ts'
 import {
   imageGenStartupFields,
   isPluginImageProvider,
@@ -371,6 +372,10 @@ export function registerConfigRoutes({
     const submittedPaths = pointerPaths(body).filter((p) => !p.startsWith('/chatRooms/'))
     if (Object.hasOwn(body, 'chatRooms') && !submittedPaths.includes('/chatRooms'))
       submittedPaths.push('/chatRooms')
+    if (Object.hasOwn(body, 'runtimeProfiles')) {
+      const message = profileError(body.runtimeProfiles)
+      if (message) return saveEnvelope({ ok: false, message })
+    }
     const next = mergeFromPanel(base, body, mods?.fields)
     if (Object.hasOwn(body, 'owners'))
       next.inboundAccess = allowNewOwnerChats(next.inboundAccess, next.owners, base.owners)

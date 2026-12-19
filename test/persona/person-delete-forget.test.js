@@ -564,7 +564,7 @@ test('面板路由复用人物删除与不再记住接口；前端保留筛选�
       dataDir: (name) => join(f.dir, name),
       private: () => ({ command: () => command, middleware() {} }),
       provide() {},
-      prompt() {},
+      prompt: { section() {}, context() {}, append() {} },
       on() {},
       setInterval() {},
       effect: (dispose) => effects.push(dispose),

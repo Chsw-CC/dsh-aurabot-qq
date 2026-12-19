@@ -103,7 +103,7 @@ function setup({
     services: { get: () => ({ level: ({ id }) => (id === '7' ? rank : 1) }) },
     turnFromOwner: () => sendersOwner,
     on() {},
-    prompt() {},
+    prompt: { section() {}, context() {}, append() {} },
     rule: (f) => rules.push(f),
     tool: (f) => {
       tool = f

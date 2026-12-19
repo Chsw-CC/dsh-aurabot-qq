@@ -15,6 +15,7 @@ export async function openAccount(
   cookie: string,
   signal: AbortSignal,
   timeout: number,
+  requestHttp: (url: string | URL, init?: RequestInit) => Promise<Response> = (url, init) => fetch(url, init),
 ) {
   const deadline = () => AbortSignal.any([signal, AbortSignal.timeout(timeout)])
   async function accountJson(
@@ -24,7 +25,7 @@ export async function openAccount(
   ) {
     if (![api, im, 'https://member.bilibili.com'].includes(new URL(url).origin))
       throw Error('无效的哔哩哔哩请求地址')
-    const res = await fetch(url, {
+    const res = await requestHttp(url, {
       method: body ? 'POST' : 'GET',
       body,
       signal: deadline(),
@@ -147,6 +148,7 @@ export async function openAccount(
       )
     },
     ...publishing({
+      requestHttp,
       csrf,
       signal,
       json: async (url, body, origin) => (await accountJson(url, body, origin)).result,
@@ -189,7 +191,7 @@ export async function openAccount(
         ),
     },
     native(options: Pick<Parameters<typeof biliNative>[0], 'runtime' | 'dataDir' | 'comments'>) {
-      return biliNative({ ...options, uid, csrf, cookie, signal, deadline, sign })
+      return biliNative({ ...options, requestHttp, uid, csrf, cookie, signal, deadline, sign })
     },
   }
 }

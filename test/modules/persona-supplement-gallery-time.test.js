@@ -180,7 +180,7 @@ test('Persona teaching binds the rule and permission to the initiating message a
     }
     const ctx = {
       root: { config: { persona: { current: 'tester' }, owners: [{ platform: 'onebot', botId: 'b1', userId: 'owner' }] } },
-      reminder: { add(entry) { reminders.push(entry) } },
+      prompt: { section(_, entry) { reminders.push(entry) } },
       tool(factory) { registered.push(factory) },
       provide(_name, value) { service = value },
       ask({ text }) {
@@ -289,7 +289,7 @@ test('Gallery module is built-in, isolated per persona, supports multi-source sa
       },
       config: { maxFileSizeMb: 10, maxItemsPerPersona: 100 },
       root: { config: { persona: { current: 'bob' } } },
-      reminder: { add() {} },
+      prompt: { section() {} },
       bots: {
         get: () => ({
           id: 'b1',

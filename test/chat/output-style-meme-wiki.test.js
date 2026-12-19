@@ -96,9 +96,7 @@ test('独立梗知识库提供分页面板路由与按需低 token 工具 aura-t
       raw: (req) => req,
       body: async (req) => req,
     },
-    prompt: (fn) => {
-      promptFn = fn
-    },
+    prompt: { section(_, fn) { promptFn = fn } },
     tool: (fn) => {
       builder = fn
     },
@@ -186,7 +184,7 @@ test('手动云端同步逐页落盘且 /meme-wiki/status 在同步过程中返�
       raw: (req) => req,
       body: async (req) => req,
     },
-    prompt() {},
+    prompt: { section() {}, context() {}, append() {} },
     tool() {},
     on() {},
     get() {},

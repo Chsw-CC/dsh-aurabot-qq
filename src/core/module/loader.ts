@@ -50,7 +50,7 @@ export interface ModuleRecord {
   tools: any[]
   toolSummary?: string | ((where: any) => string)
 
-  contexts: any[]
+  contexts: import('./kernel/prompts.ts').PromptBlock[]
 
   rules: any[]
   dshTools: any[]

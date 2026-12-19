@@ -1,3 +1,4 @@
+import { isSandboxBot, isSandboxRoom } from '../../../src/core/config/owners.ts'
 import { inRange } from '../../../src/core/bot/adapter-range.ts'
 import { roomKey, targetOfRoom } from '../../../src/core/bot/room.ts'
 import { readJson, writeJson } from '../../../src/core/store/index.ts'
@@ -28,7 +29,7 @@ export function registerRevisits(ctx, now = () => Date.now()) {
   const quiet = (time: number) => inQuietHours(time, quietOf(scheduleConfig(ctx.config)))
   if (Array.isArray(saved))
     for (const plan of saved)
-      if (plan?.due + grace >= now() && targetOfRoom(plan.room) && Array.isArray(plan.senders))
+      if (plan?.due + grace >= now() && targetOfRoom(plan.room) && !isSandboxRoom(plan.room) && Array.isArray(plan.senders))
         pending.set(plan.room, plan)
 
   function update(room: string, plan?: Revisit) {
@@ -42,7 +43,7 @@ export function registerRevisits(ctx, now = () => Date.now()) {
   function current(plan: Revisit, login?: string) {
     const cfg = ctx.root.config
     const target = targetOfRoom(plan.room)
-    if (!ctx.scope.isActive || !cfg.enabled || cfg.debug || !target || ctx.chat.muted(plan.room))
+    if (!ctx.scope.isActive || !cfg.enabled || cfg.debug || !target || isSandboxBot(target) || ctx.chat.muted(plan.room))
       return false
     const bot = ctx.bots.get(target.botId, target.platform)
     const chat = { chatId: plan.room, kind: target.type, groupId: target.id }
@@ -98,7 +99,7 @@ export function registerRevisits(ctx, now = () => Date.now()) {
   ctx.tool(
     (where) => {
       const target = where.target
-      if (!target || !['group', 'private', 'channel'].includes(target.type)) return []
+      if (!target || isSandboxBot(target) || !['group', 'private', 'channel'].includes(target.type)) return []
       const room = roomKey(target)
       return [
         ctx.defineTool({

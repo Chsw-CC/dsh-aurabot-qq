@@ -1,3 +1,4 @@
+import { isSandboxBot } from '../../src/core/config/owners.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -104,8 +105,10 @@ test('宿主按实际注册区分沙盒与同号 Satori，隔离 Admin、名单�
   const localBot = app.bots.get(sharedId, 'sandbox')
   const externalBot = await until(() => app.bots.get('foreign-satori', 'sandbox'))
   const generic = await until(() => app.bots.get(sharedId, 'satori'))
+  assert.equal(isSandboxBot(localBot), true)
   assert.ok(localBot.replyElements['sandbox:markdown'])
   for (const bot of [externalBot, generic]) {
+    assert.equal(isSandboxBot(bot), false)
     assert.equal(bot.selfId, sharedId)
     assert.equal(bot.replyElements, undefined)
   }

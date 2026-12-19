@@ -211,7 +211,6 @@ export function createModules({
   const coreModules = new Set([
     'chat-tools',
     'image-recovery',
-    'voice',
     'mood',
     'memory',
     'persona',
@@ -246,6 +245,18 @@ export function createModules({
     !modCfg(id).removed
   const isUserOn = () => !getConfig().safeMode
   const installed = new Map<string, UserModule>()
+  function missingService(name: string) {
+    const providers = [...installed.values()]
+      .filter(u => u.manifest?.provides?.includes(name))
+      .map(u => {
+        const label = u.manifest?.name || u.id
+        if (modCfg(u.id).enabled === false) return label + '未启用'
+        const err = errors.get(u.id)
+        return err ? label + '启动失败（' + err.message.slice(0, 160) + '）' : label
+      })
+    const hint = providers.length ? '，请检查' + providers.join('、') : ''
+    return new ServiceError(name, true, '缺少服务「' + name + '」' + hint + '。可在插件市场搜索 service:' + name)
+  }
   const changes = moduleChanges(installed, importer, (id, files, began, error) => {
     const paths = files.map((file) => relative(installed.get(id)!.dir, file))
     report(id, `面板 ${id} ${error ? '编译失败' : '热重载完成'}`, paths, began, !!error)
@@ -375,6 +386,7 @@ export function createModules({
     buildTools,
     chatTools,
     toolCounts,
+    promptBlocks,
     contextFor,
     addTurnReminder,
     clearTurnReminders,
@@ -505,6 +517,7 @@ export function createModules({
     const message = String(error && error.message ? error.message : error).slice(0, 500)
     const rec = live.get(key)
     if (rec) {
+      if (rec.errors[0]?.label !== label || rec.errors[0]?.message !== message) bumpNavigation()
       rec.errors.unshift({ at: Date.now(), label, message })
       rec.errors.length = Math.min(rec.errors.length, 8)
     }
@@ -623,7 +636,7 @@ export function createModules({
       const rawConfig = api.settings()
       for (const [name, meta] of dependencyEntries(def.inject)) {
         if (meta.required && !availableServices.has(name))
-          throw new ServiceError(name, true, '缺少服务「' + name + '」')
+          throw missingService(name)
       }
 
       const ctx = createPluginContext(api, {
@@ -670,6 +683,7 @@ export function createModules({
               signal,
               rec.key,
               def.kind === 'adapter' && modCfg(id).instanceBotIds?.includes(rec.key),
+              { setInterval: ctx.setInterval },
             )),
         services,
         registerPage: (page, onRemove) => registerPage(rec, page, onRemove),
@@ -974,7 +988,7 @@ export function createModules({
       if (!wantedNow() || records.some((rec) => live.get(rec.key) !== rec)) return
       const def = prepareDef(imported.def)
       for (const [name, meta] of dependencyEntries(def.inject))
-        if (meta.required && !availableServices.has(name)) throw Error('缺少服务「' + name + '」')
+        if (meta.required && !availableServices.has(name)) throw missingService(name)
       for (const rec of records) {
         const input = instanceSettings(getConfig().ext?.[id], def.settings || [], rec.instance)
         if (!canRunWithSettings(def, input)) throw Error('新版本的配置校验失败')
@@ -1799,6 +1813,7 @@ export function createModules({
       require: (name: string) => services.require(name),
       provide: (name: string, service: unknown) => services.provide(name, service, '@core'),
       names: () => services.names(),
+      catalogue: () => services.catalogue(),
     },
     pages: () =>
       [...pages.values()].sort((a, b) => a.order - b.order || a.path.localeCompare(b.path)),
@@ -1822,6 +1837,7 @@ export function createModules({
     bail: (event: string, ...args: unknown[]) => events.dispatch('bail', undefined, event, args),
 
     listen: (event, fn) => events.subscribe('@core', event, fn),
+    promptBlocks,
     contextFor,
     clearTurnReminders,
     takeTurnReminders,

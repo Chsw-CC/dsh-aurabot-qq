@@ -111,6 +111,11 @@ export const fullHost = (cfg: any) =>
     permits(cfg, 5, key),
   )
 
+export function permitsTool(cfg: any, rank: number, name: string) {
+  return permits(cfg, rank, toolFeature(name)) ||
+    (name === 'persona_supplement' && permits(cfg, rank, 'teaching'))
+}
+
 const toolFeatures: Record<string, Feature> = {
   workspace_attachment: 'attachments',
   read_file: 'attachments',
