@@ -117,7 +117,6 @@ test('沙盒适配器产物可独立加载页面、收发消息并回放附件',
           executablePath,
           headless: true,
           args: [
-            '--no-sandbox',
             '--use-fake-device-for-media-stream',
             '--use-fake-ui-for-media-stream',
           ],

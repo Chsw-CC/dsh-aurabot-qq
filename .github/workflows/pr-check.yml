@@ -34,7 +34,14 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run check
       - run: pnpm run build
-      # 需要真实 Chrome 的两个文件由独立的 Windows 作业执行。
+      # 自动探测可能优先选中没有配套沙盒的 Chromium，驱动截图测试使用系统 Chrome。
+      - name: Require sandboxed Chrome on Linux
+        shell: bash
+        run: |
+          chrome="$(command -v google-chrome-stable)"
+          "$chrome" --version
+          echo "AURABOT_BROWSER=$chrome" >> "$GITHUB_ENV"
+      # 浏览器服务和工具的交互测试在独立的 Windows 作业执行。
       - name: Run Linux tests
         shell: bash
         run: |

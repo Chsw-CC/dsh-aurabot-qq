@@ -7,13 +7,17 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { tempV2Dir } from '../helpers/v2-data.js'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
 
-async function until(read) {
-  for (let i = 0; i < 200; i++) {
+// 私聊短句可能从最后一条消息起等待 15 秒，另留出调度和平台收发时间。
+const privateTurnTimeout = 15_000 + 10_000
+
+async function until(stage, read, timeout = 15_000) {
+  const deadline = performance.now() + timeout
+  do {
     const value = await read()
     if (value) return value
     await delay(75)
-  }
-  assert.fail('等待沙盒回执超时')
+  } while (performance.now() < deadline)
+  assert.fail(`沙盒等待超时（${timeout} ms）：${stage}`)
 }
 
 test('从沙盒私聊发到平台，再追问时主模型看到上轮实际气泡', async (t) => {
@@ -26,8 +30,8 @@ test('从沙盒私聊发到平台，再追问时主模型看到上轮实际气�
     brain: async ({ text }) =>
       '<message>' + (text.includes('三秒什么') ? second : '沙盒风格测试草稿') + '</message>',
   })
-  t.after(() => {
-    fake.dispose()
+  t.after(async () => {
+    await fake.dispose()
     if (previous === undefined) delete process.env.AURABOT_DATA_DIR
     else process.env.AURABOT_DATA_DIR = previous
   })
@@ -58,14 +62,13 @@ test('从沙盒私聊发到平台，再追问时主模型看到上轮实际气�
     JSON.stringify({
       enabled: true,
       modules: { 'bubble-probe': { enabled: true } },
-      chat: { maxInputWaitSec: 1 },
       voice: { enabled: false },
       owners: [{ platform: 'sandbox', userId: 'admin' }],
     }),
   )
   const app = (await import('../../packages/app/index.ts')).apply(fake.ctx)
   await app.ready
-  const endpoint = await until(async () => {
+  const endpoint = await until('私聊沙盒连接', async () => {
     const state = await (await fake.call('/sandbox/status')).json()
     return state.connected && state.url
   })
@@ -82,15 +85,19 @@ test('从沙盒私聊发到平台，再追问时主模型看到上轮实际气�
       (m) => m.direction === 'out' && m.content.includes(text),
     )
   await send('大肥鱼，笨笨。')
-  await until(() => received(first))
+  await until('首轮气泡送达', () => received(first), privateTurnTimeout)
   await send('三秒什么？')
-  await until(() => received(second))
+  await until('追问气泡送达', () => received(second), privateTurnTimeout)
   const next = fake.turns.findLast((turn) => turn.userText.includes('三秒什么'))
   assert.ok(next.userText.includes('实际送达内容与模型原稿不同'))
   assert.ok(next.userText.includes(first))
   assert.ok(!next.userText.includes('沙盒风格测试草稿'))
   await send('听懂啦')
-  await until(() => fake.turns.some((turn) => turn.userText.includes('听懂啦')))
+  await until(
+    '第三轮私聊提交',
+    () => fake.turns.some((turn) => turn.userText.includes('听懂啦')),
+    privateTurnTimeout,
+  )
   const after = fake.turns.findLast((turn) => turn.userText.includes('听懂啦'))
   assert.doesNotMatch(after.userText, /实际送达内容与模型原稿不同/)
   const delivered = (await (await fetch(endpoint + '/_sandbox/state')).json()).messages.find(
@@ -106,8 +113,8 @@ test('沙盒同名群友交错发言，提交给模型的 XML 每人只携带一
   const previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = root
   const fake = createFakeDsh({ brain: async () => '<message>三点见。</message>' })
-  t.after(() => {
-    fake.dispose()
+  t.after(async () => {
+    await fake.dispose()
     if (previous === undefined) delete process.env.AURABOT_DATA_DIR
     else process.env.AURABOT_DATA_DIR = previous
   })
@@ -119,13 +126,12 @@ test('沙盒同名群友交错发言，提交给模型的 XML 每人只携带一
       owners: [{ platform: 'sandbox', userId: '10001' }],
       inboundAccess: { groups: [{ platform: 'sandbox', id: channelId }] },
       group: { proactiveEnabled: false, engagedEnabled: false, interjectChance: 0 },
-      chat: { maxInputWaitSec: 1 },
       voice: { enabled: false },
     }),
   )
   const app = (await import('../../packages/app/index.ts')).apply(fake.ctx)
   await app.ready
-  const endpoint = await until(async () => {
+  const endpoint = await until('同名群友沙盒连接', async () => {
     const state = await (await fake.call('/sandbox/status')).json()
     return state.connected && state.url
   })
@@ -158,7 +164,9 @@ test('沙盒同名群友交错发言，提交给模型的 XML 每人只携带一
     })
     assert.ok(response.ok)
   }
-  const turn = await until(() => fake.turns.find((v) => v.userText.includes('三点见怎么样')))
+  const turn = await until('同名群友消息提交', () =>
+    fake.turns.find((v) => v.userText.includes('三点见怎么样')),
+  )
   const lines = turn.userText.split('\n').filter((line) => line.startsWith('<message '))
   t.diagnostic(lines.join('\n'))
   assert.equal(lines.length, 4)
@@ -189,9 +197,9 @@ test('沙盒真实收发链路合并连发，撤回重发只答新版，多人�
       return '<message>沙盒答复第' + n + '批</message>'
     },
   })
-  t.after(() => {
+  t.after(async () => {
     for (const gate of gates.values()) gate.resolve()
-    fake.dispose()
+    await fake.dispose()
     if (previous === undefined) delete process.env.AURABOT_DATA_DIR
     else process.env.AURABOT_DATA_DIR = previous
   })
@@ -202,13 +210,12 @@ test('沙盒真实收发链路合并连发，撤回重发只答新版，多人�
       owners: [{ platform: 'sandbox', userId: 'admin' }],
       inboundAccess: { groups: [{ platform: 'sandbox', id: channelId }] },
       group: { proactiveEnabled: false, interjectChance: 0 },
-      chat: { maxInputWaitSec: 1 },
       voice: { enabled: false },
     }),
   )
   const app = (await import('../../packages/app/index.ts')).apply(fake.ctx)
   await app.ready
-  const endpoint = await until(async () => {
+  const endpoint = await until('撤回测试沙盒连接', async () => {
     const state = await (await fake.call('/sandbox/status')).json()
     return state.connected && state.url
   })
@@ -234,7 +241,9 @@ test('沙盒真实收发链路合并连发，撤回重发只答新版，多人�
   const replies = async () =>
     (await state()).messages.filter((m) => m.direction === 'out').map((m) => m.content)
   const awaitReply = (n) =>
-    until(async () => (await replies()).some((text) => text.includes('沙盒答复第' + n + '批')))
+    until(`第 ${n} 批答复送达`, async () =>
+      (await replies()).some((text) => text.includes('沙盒答复第' + n + '批')),
+    )
   let cancels = 0
   for (const kind of ['private', 'group']) {
     const n = inputs.length + 1
@@ -242,7 +251,11 @@ test('沙盒真实收发链路合并连发，撤回重发只答新版，多人�
     gates.set(n, gate)
     await send(kind, '帮我看看')
     const id = await send(kind, '错的那句')
-    await until(() => inputs.length >= n)
+    await until(
+      `${kind} 第 ${n} 批连发提交给模型`,
+      () => inputs.length >= n,
+      kind === 'private' ? privateTurnTimeout : undefined,
+    )
     assert.match(inputs[n - 1], /帮我看看[\s\S]*错的那句/)
     const agent = [...fake.agents.values()].at(-1)
     agent.inbox = { nextStep: [] }
@@ -253,7 +266,7 @@ test('沙盒真实收发链路合并连发，撤回重发只答新版，多人�
     await delay(150)
     assert.equal(cancels, n === 1 ? 0 : 1)
     await send(kind, '正确的那句')
-    await until(() => cancels === (n === 1 ? 1 : 2))
+    await until(`${kind} 更正后取消旧回复`, () => cancels === (n === 1 ? 1 : 2))
     gate.resolve()
     await awaitReply(n + 1)
     assert.equal(inputs[n].match(/message-deleted/g)?.length, 1)
@@ -262,7 +275,7 @@ test('沙盒真实收发链路合并连发，撤回重发只答新版，多人�
   const last = Promise.withResolvers()
   gates.set(5, last)
   await send('group', '先回答我')
-  await until(() => inputs.length === 5)
+  await until('多人呼叫前的首轮提交', () => inputs.length === 5)
   await Promise.all(
     ['同学甲', '同学乙', '同学丙'].map((name, i) =>
       send('group', name + '的问题', String(20001 + i)),
@@ -272,7 +285,7 @@ test('沙盒真实收发链路合并连发，撤回重发只答新版，多人�
   assert.equal(inputs.length, 5)
   last.resolve()
   await awaitReply(5)
-  await until(() =>
+  await until('三位群友的问题全部提交', () =>
     ['同学甲', '同学乙', '同学丙'].every((name) =>
       inputs
         .slice(5)

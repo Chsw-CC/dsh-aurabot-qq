@@ -246,7 +246,7 @@ test('沙盒网页实时及历史 Markdown、语音录制与附件回放', async
   browser = await launch({
     executablePath,
     headless: true,
-    args: ['--no-sandbox', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+    args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
   })
   const page = await browser.newPage()
   await page.goto(server.url)

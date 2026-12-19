@@ -18,7 +18,12 @@ test('宿主将 debug 包装为默认导出时，浏览器服务能独立启动�
   assert.equal(first, browserDriver())
   assert.equal(typeof (await first).launch, 'function')
   assert.equal(entry.exports, wrapped)
-  if (!browserStatus().found) return
+  const status = browserStatus()
+  if (process.env.GITHUB_ACTIONS) {
+    assert.ok(status.found, status.message)
+    assert.equal(status.path, process.env.AURABOT_BROWSER)
+  }
+  if (!status.found) return
   let dispose
   const api = apply({
     root: { config: { browser: {} } },

@@ -162,11 +162,16 @@ test('截图里的拆词持续超过旧上限，结束时八段只提交一次',
 test('整句高分但最新短片段不完整时等，单独的完整短答案按基础停顿回', async (t) => {
   const { say, tick, sent } = setup(t, async (text) => (text === '好像' ? 0.26 : 0.97))
   say('刚才我看了那个视频')
+  await tick(300)
   say('好像')
   say('收到', 'sandbox:b')
   await tick(5000)
   assert.deepEqual(sent, [['sandbox:b', '收到']])
-  await tick(10000)
+  await tick(9999)
+  assert.equal(sent.length, 1)
+  await tick(1)
+  assert.deepEqual(sent[1], ['sandbox:a', '刚才我看了那个视频\n好像'])
+  await tick(30000)
   assert.equal(sent.length, 2)
 })
 
