@@ -65,6 +65,68 @@ test('引导只读 V1 的 SQLite 快照，包含 WAL，优先使用标记过的 
   assert.equal((await scanV1()).memories[0].data.people['111'].text, '回退档案')
 })
 
+test('V1 记忆的 pin/cls/pinOrder 在迁移后原样保留', async (t) => {
+  const { dir } = fixture(t)
+  const db = new DatabaseSync(join(dir, 'memory.sqlite'))
+  try {
+    db.exec(`PRAGMA user_version=1;
+      CREATE TABLE kv (key TEXT PRIMARY KEY,json TEXT);
+      CREATE TABLE items (id TEXT PRIMARY KEY,json TEXT);
+      CREATE TABLE gists (id TEXT PRIMARY KEY,json TEXT);
+      INSERT INTO items VALUES
+        ('p1','{"id":"p1","source":"tool","text":"置顶机密","cls":"secret","pin":true,"pinOrder":3,"importance":1,"tags":["家"]}'),
+        ('n1','{"id":"n1","source":"auto","text":"普通记忆","cls":"internal","importance":0.5,"pin":false,"pinOrder":0}');`)
+    const { memories } = await scanV1()
+    const items = memories[0].data.items
+    const pinned = items.find((m) => m.id === 'p1')
+    const normal = items.find((m) => m.id === 'n1')
+    assert.ok(pinned, '置顶条目应被迁移')
+    assert.equal(pinned.pin, true)
+    assert.equal(pinned.pinOrder, 3)
+    assert.equal(pinned.cls, 'secret')
+    assert.equal(pinned.importance, 1)
+    assert.ok(normal, '普通条目应被迁移')
+    assert.equal(normal.cls, 'internal')
+    assert.equal(normal.pin, false)
+    assert.equal(normal.pinOrder, 0)
+  } finally {
+    db.close()
+  }
+})
+
+test('重复迁移只补同一来源的缺失字段，秘密记忆不进入人物卡或模型检索', async (t) => {
+  fixture(t)
+  prepareStorage()
+  const cfg = normalize({ memory: { profileOnlyAcquainted: false } })
+  const memory = await installMemory(t, { cfg, log: { info() {}, warn() {}, debug() {} } })
+  const botId = 'adapter-onebot'
+  const store = memory.forBot({ platform: 'qq', botId })
+  const item = { id: 'a', source: 'auto', chatId: 'private:111', about: '111' }
+  const run = items => store.importImpressions({ people: {}, groups: {}, items }, botId)
+  await run([{ ...item, text: '本地修改的秘密', pin: false }])
+  const extra = { ...item, text: '旧内容', cls: 'secret', pin: true, pinOrder: 0 }
+  assert.equal((await run([{ ...extra, chatId: 'private:222' }])).entries, 0)
+  assert.equal((await run([extra])).entries, 1)
+  assert.equal((await run([extra])).entries, 0)
+  const saved = store.inheritState().items[0]
+  assert.equal(saved.text, '本地修改的秘密')
+  assert.equal(saved.pin, false)
+  assert.equal(saved.pinOrder, 0)
+  assert.equal(saved.cls, 'secret')
+  const { collectImpressions } = await import('../../src/core/store/migrations/v1-impressions.ts')
+  const data = collectImpressions({
+    items: [{ ...extra, source: 'abstract', cls: ' SECRET ' }],
+    gists: [{ ...extra, kind: 'gist', level: 2 }],
+  }, new Set())
+  assert.equal(data.items[0].cls, 'SECRET')
+  assert.deepEqual(data.people, {})
+  const { memoryVisible } = await import('../../packages/modules/memory/engine/query/query.ts')
+  assert.equal(memoryVisible(saved, { ownerScope: true }), false)
+  assert.equal(memoryVisible({ ...saved, cls: 'internal' }, { ownerScope: true }), true)
+  await store.setProfile('111', '普通印象')
+  assert.doesNotMatch(readFileSync(join(store.cardsDir, '111.md'), 'utf8'), /本地修改的秘密/)
+})
+
 test('V1 选定人格写入指定 QQ 机器人，保留自定义卡和 V2 冲突项，重复提交不重复写入', async (t) => {
   const { dir, put } = fixture(t)
   put('config.json', { persona: { current: 'alice', dataOwner: 'dafeiyu' }, token: 'secret' })

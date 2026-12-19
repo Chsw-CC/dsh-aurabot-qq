@@ -1,3 +1,4 @@
+import { isSecretMemory } from '../memory-visibility.ts'
 import type { MemoryItem, MemoryState } from '../../../types/memory.ts'
 
 type Person = {
@@ -86,6 +87,7 @@ export function collectImpressions(state: MemoryState, blocked: Set<string>): Im
   const now = Date.now()
   function impression(m) {
     if (
+      isSecretMemory(m) ||
       m.invalidAt ||
       m.archivedAt ||
       m.supersededBy ||
@@ -104,7 +106,8 @@ export function collectImpressions(state: MemoryState, blocked: Set<string>): Im
   const items: MemoryItem[] = []
   for (const m of state.items) {
     if (m.forgottenAt || blocked.has(String(m.about)) || blocked.has(String(m.speaker))) continue
-    if (m.source === 'abstract' || (m.source === 'gist' && m.tier === 0)) {
+    const summary = m.source === 'abstract' || (m.source === 'gist' && m.tier === 0)
+    if (summary && !isSecretMemory(m)) {
       impression(m)
       continue
     }
@@ -113,7 +116,7 @@ export function collectImpressions(state: MemoryState, blocked: Set<string>): Im
       m.source === 'owner-binding' ||
       m.source === 'seed' ||
       m.source === 'diary' ||
-      m.source === 'gist' ||
+      (m.source === 'gist' && !summary) ||
       m.invalidAt ||
       m.archivedAt ||
       m.supersededBy ||
@@ -137,6 +140,11 @@ export function collectImpressions(state: MemoryState, blocked: Set<string>): Im
       if (Number.isFinite(m[k])) item[k] = m[k]
     if (typeof m.tier === 'string' || Number.isFinite(m.tier)) item.tier = m.tier
     if (Array.isArray(m.tags)) item.tags = m.tags.map(clean).filter(Boolean)
+    // 保留扩展属性，显式取消置顶与未设置是两种状态。
+    const cls = clean(m.cls)
+    if (cls) item.cls = cls
+    if (typeof m.pin === 'boolean') item.pin = m.pin
+    if (Number.isFinite(m.pinOrder)) item.pinOrder = m.pinOrder
     items.push(item)
   }
   for (const g of state.gists || []) {

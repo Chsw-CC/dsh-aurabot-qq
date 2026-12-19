@@ -1,3 +1,4 @@
+import { isSecretMemory } from '../../../../src/core/store/memory-visibility.ts'
 import { authorizedGroup, receivesGroupMemory } from '../../../../src/chat/memory-sharing.ts'
 import { isOwnerRoom, ownersForRoom } from '../../../../src/core/config/owners.ts'
 import { isPrivateRoom, isSharedRoom, roomOf } from '../../../../src/core/bot/room.ts'
@@ -385,7 +386,7 @@ export function createRecall(deps: Record<string, any>) {
     const perNode = Math.max(1, Math.min(8, Number(cfg.assoc?.limit) || ASSOC_LIMIT))
     const s = load()
     const live = s.items.filter(
-      (m) => isCurrent(m) && m.kind !== 'seen' && String(m.text || '').trim(),
+      (m) => !isSecretMemory(m) && isCurrent(m) && m.kind !== 'seen' && String(m.text || '').trim(),
     )
     let vectors
     try {

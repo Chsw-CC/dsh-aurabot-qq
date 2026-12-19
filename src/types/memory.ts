@@ -24,6 +24,9 @@ export interface MemoryItem {
   about_qq?: string
   tags?: string[]
   importance?: number
+  pin?: boolean
+  pinOrder?: number
+  cls?: string
   source?: string
   chatId?: string
 

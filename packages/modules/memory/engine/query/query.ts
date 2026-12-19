@@ -1,3 +1,4 @@
+import { isSecretMemory } from '../../../../../src/core/store/memory-visibility.ts'
 import { isOwnerRoom } from '../../../../../src/core/config/owners.ts'
 import {
   roomId,
@@ -383,6 +384,7 @@ export function buildIndex(items) {
 }
 
 export function memoryVisible(item, o: MemoryVisibleOptions = {}) {
+  if (isSecretMemory(item)) return false
   if (o.accountRoom && item.chatId && !sameRoomAccount(o.accountRoom, item.chatId)) return false
   const has = (values, id) =>
     (Array.isArray(values) ? values : values ? [values] : []).map(String).includes(String(id))
