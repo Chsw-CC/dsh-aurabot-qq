@@ -46,12 +46,14 @@ type DecideRoundOptions = Partial<
     | 'skillIndex'
     | 'backgroundHistory'
     | 'ticketBudget'
+    | 'current'
+    | 'roomTarget'
     | 'systemPrefix',
     any
   >
 >
 type ReviewRoundOptions = Partial<
-  Record<'decisionFile' | 'reviewTurn' | 'hub' | 'settings' | 'now' | 'log', any>
+  Record<'decisionFile' | 'reviewTurn' | 'hub' | 'settings' | 'now' | 'log' | 'roomTarget', any>
 >
 
 const TAG_META = Object.freeze({
@@ -200,7 +202,7 @@ export function buildIntentPrompt({
     '',
     '硬规则（违反任何一条的候选会被直接作废，不需要说明理由）：',
     '- 必须第一人称「我……」，是我想做的事，不是「检测到素材可以立项」；',
-    '- 每个候选 evidence 必须引用 ≥2 条**不同时间**的观察条目 id（第二次惦记才升级为想做）；',
+    '- 每个候选 evidence 必须引用 2 至 8 条**不同时间**的观察条目 id（第二次惦记才升级为想做）；',
     '- tag 只能从词表里选：' + TAG_VOCAB.map((x) => x.tag).join('/') + '；',
     '- reason 必填：说清「因为哪天哪次经历」，说不出出处就别给这条。',
     '- 普通告别可以自然结束。有值得跟进的事，先对照原话时间和后续观察；已经有答案或对方不想谈就放下。',
@@ -263,6 +265,10 @@ export function parseIntents(
     }
     if (!reason) {
       dead('reason 必填，缺出处')
+      continue
+    }
+    if (evidence.length > 8) {
+      dead('每个候选最多引用 8 条观察')
       continue
     }
     if (evidence.length < 2) {
@@ -422,7 +428,7 @@ export function buildTicket({
     visionNote: candidate.visionNote || '',
     steps: [
       {
-        desc: `围绕「${candidate.title}」办一轮：${want}。用既有能力办，别引入新外部能力。`,
+        desc: `围绕「${candidate.title}」办一轮：${want}。只依据随单资料分析，资料不足就等待。`,
         level,
         status: 'pending',
       },
@@ -594,6 +600,8 @@ export function createPlanner({
       skillIndex = '',
       backgroundHistory = '',
       ticketBudget = {},
+      roomTarget,
+      current = () => true,
       systemPrefix = '',
     }: DecideRoundOptions = {}) {
       const out: Record<string, any> = {
@@ -626,10 +634,10 @@ export function createPlanner({
         const raw = await doIntent(assembled.text + '\n' + buildIntentPrompt(), {
           timeoutMs: 120000,
           noTools: true,
-          key: 'intent',
+          key: 'intent', roomTarget,
           maxOutputTokens: budgetOf('intentMaxOutputTokens', DEFAULT_BUDGETS.intentMaxOutputTokens),
         })
-        const parsed = parseIntents(raw, { observations })
+        const parsed = parseIntents(raw, { observations: assembled.keptObservations })
         out.candidates = parsed.candidates
         out.deadReasons = parsed.deadReasons
         await logLine.append('intent', round, {
@@ -650,8 +658,11 @@ export function createPlanner({
           return out
         }
 
+        if (!current()) return out
+        const ordered = shuffle(parsed.candidates, rng)
+        out.candidates = ordered
         const gateRaw0 = buildGatePrompt({
-          candidates: shuffle(parsed.candidates, rng),
+          candidates: ordered,
           constraintRulesText,
           observations,
         })
@@ -662,9 +673,10 @@ export function createPlanner({
         const gateRaw = await doGate(gateTrim.text, {
           timeoutMs: 60000,
           noTools: true,
-          key: 'gate',
+          key: 'gate', roomTarget,
           maxOutputTokens: budgetOf('gateMaxOutputTokens', DEFAULT_BUDGETS.gateMaxOutputTokens),
         })
+        if (!current()) return out
         const gate = parseGateVerdicts(gateRaw, parsed.candidates.length)
         out.verdicts = gate.verdicts
         out.whys = gate.whys
@@ -672,7 +684,7 @@ export function createPlanner({
 
         const passed = []
         const parked = []
-        parsed.candidates.forEach((c, i) => {
+        ordered.forEach((c, i) => {
           const v = gate.verdicts[i]
           if (v === 'pass') passed.push({ ...c, gateWhy: gate.whys[i] || '' })
           else if (v === 'rework')
@@ -693,7 +705,7 @@ export function createPlanner({
         })
         out.outcome = out.tickets.length ? 'tickets' : 'all-dead'
         await logLine.append('gate', round, {
-          verdicts: gate.verdicts.map((v, i) => ({ i: i + 1, verdict: v, why: gate.whys[i] })),
+          verdicts: gate.verdicts.map((v, i) => ({ i: i + 1, title: ordered[i].title, verdict: v, why: gate.whys[i] })),
           gateOutcome: gate.outcome,
           gateInputDropped: gateTrim.dropped,
           tickets: out.tickets.map((t) => ({
@@ -728,6 +740,7 @@ export async function reviewRound(
   {
     decisionFile = '',
     reviewTurn = null,
+    roomTarget,
     hub = {},
     settings = () => ({}),
     now = () => Date.now(),
@@ -744,7 +757,7 @@ export async function reviewRound(
         'autotelic-review',
         '自驱 · 复盘（我做了什么、下次还做吗）',
         prompt,
-        { timeoutMs: 60000, noTools: true, key: 'review', ...opts },
+        { timeoutMs: 60000, noTools: true, key: 'review', roomTarget, ...opts },
       )
     })
   const budgetKey = 'reviewMaxInputTokens'

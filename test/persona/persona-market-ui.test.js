@@ -9,7 +9,7 @@ const flush = async () => {
   for (let i = 0; i < 12; i++) await Promise.resolve()
 }
 
-function mountMarket(respond, overrides = {}, confirm = () => true) {
+function mountMarket(respond, overrides = {}, confirm = () => true, component = 'Market') {
   let loader
   const instances = new Map()
   let active = null
@@ -58,7 +58,7 @@ function mountMarket(respond, overrides = {}, confirm = () => true) {
     useCallback: (fn) => fn,
     memo: (fn) => fn,
   }
-  const source = injectExports(clientBundleText(), '{ Market }')
+  const source = injectExports(clientBundleText(), '{ Market, PluginAlerts }')
   new Script(source).runInNewContext({
     document: dialogDocument(confirm),
     TextDecoder,
@@ -84,12 +84,12 @@ function mountMarket(respond, overrides = {}, confirm = () => true) {
     URL,
     URLSearchParams,
     AbortController,
-    setTimeout,
+    setTimeout: component === 'PluginAlerts' ? () => 1 : setTimeout,
     clearTimeout,
     setInterval: () => 1,
     clearInterval() {},
   })
-  const { Market } = loader.factory(() => React)
+  const Market = loader.factory(() => React)[component]
   function expand(node, path = 'root') {
     if (!node || typeof node !== 'object') return node
     if (Array.isArray(node)) return node.map((item, idx) => expand(item, `${path}[${idx}]`))
@@ -129,8 +129,8 @@ function mountMarket(respond, overrides = {}, confirm = () => true) {
     go() {},
     ...overrides,
   }
-  const render = () => {
-    const tree = expand({ type: Market, props, children: [] })
+  const render = (patch = {}) => {
+    const tree = expand({ type: Market, props: { ...props, ...patch }, children: [] })
     const jobs = effects
     effects = []
     jobs.forEach((fn) => fn())
@@ -536,4 +536,47 @@ test('Spec 65 & 64：顶部大标题切换无重复标题，详情页结构化�
   )
   assert.match(css, /\.ab-market-tabs[\s\S]*flex-wrap:\s*wrap/)
   assert.match(css, /\.ps-detail-bar[\s\S]*position:\s*sticky/)
+})
+
+test('插件市场 service: 搜索按声明精确匹配，兼容大小写和作者条件', async () => {
+  const list = [
+    { id: 'a/read', owner: 'a', name: '朗读插件', provides: ['tts'] },
+    { id: 'a/other', owner: 'a', name: '另一个插件', provides: ['tts-plus'] },
+    { id: 'b/other', owner: 'b', name: '语音合成', provides: ['TTS'] },
+    { id: 'b/client', owner: 'b', name: '依赖语音', description: 'service:tts', requires: ['tts'] },
+  ]
+  const ui = mountMarket(() => ({ ok: true, list }))
+  ui.render()
+  await flush()
+  const input = () => findAll(ui.render(), n => n.props?.['aria-label'] === '搜索插件')[0]
+  input().props.onChange({ target: { value: 'service:TTS' } })
+  input().props.onKeyDown({ key: 'Enter', nativeEvent: {}, preventDefault() {} })
+  assert.match(text(ui.render()), /朗读插件/)
+  assert.match(text(ui.render()), /语音合成/)
+  assert.doesNotMatch(text(ui.render()), /另一个插件|依赖语音/)
+  input().props.onChange({ target: { value: 'author:a service:tts' } })
+  assert.match(text(ui.render()), /朗读插件/)
+  assert.doesNotMatch(text(ui.render()), /语音合成/)
+})
+
+test('插件告警展示具体原因、支持日志跳转，关闭后相同错误只在恢复后重新提示', async () => {
+  const routes = []
+  const mod = { id: 'surf', name: '网上冲浪', error: 'ctx.prompt is not a function' }
+  const modules = [mod]
+  const ui = mountMarket(() => ({}), { modules, go: route => routes.push(route) }, undefined, 'PluginAlerts')
+  ui.render()
+  assert.match(text(ui.render()), /网上冲浪.*ctx.prompt is not a function/)
+  findAll(ui.render(), n => n.type === 'button')[0].props.onClick()
+  assert.deepEqual(routes, ['logs'])
+  assert.equal(ui.render(), null)
+  ui.render({ modules: [{ ...mod }] })
+  assert.equal(ui.render(), null)
+  ui.render({ modules: [{ ...mod, error: '' }] })
+  ui.render({ modules })
+  assert.match(text(ui.render()), /网上冲浪/)
+  findAll(ui.render(), n => n.props?.['aria-label'] === '关闭插件错误提示')[0].props.onClick()
+  assert.equal(ui.render(), null)
+  const { moduleFailures } = await import('../../client/shell/module-failures.ts')
+  assert.equal(moduleFailures([{...mod, enabled: false}]).size, 0)
+  assert.match(moduleFailures([{ id: 'tts', instances: [{ id: 'second', error: '重复注册' }] }]).get('tts@second'), /second.*重复注册/)
 })

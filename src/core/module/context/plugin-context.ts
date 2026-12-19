@@ -448,12 +448,18 @@ export function createPluginContext(
     return client
   })
   value('defineTool', (spec: any) => api.defineTool(spec))
-  value('prompt', {
+  // Pre-beta.50 ZIPs and standalone scripts used ctx.prompt(callback).
+  // Keep the runtime bridge private to old callers. New SDKs expose the partitioned API.
+  let legacyIndex = 0
+  const legacyContext = (entry: any) => api.context('context', 'legacy-' + ++legacyIndex, entry)
+  const prompt = {
     section: (id, entry) => api.context('section', id, entry),
     context: (id, entry) => api.context('context', id, entry),
     turn: (id, entry) => api.context('turn', id, entry),
     append: (chatId, text) => api.turnReminder(chatId, text),
-  } satisfies PluginContext['prompt'])
+  } satisfies PluginContext['prompt']
+  value('prompt', Object.assign(legacyContext, prompt))
+  value('reminder', { add: legacyContext, push: legacyContext, turn: prompt.append })
   value('rule', (entry: any) => {
     if (typeof entry !== 'string') return api.rule(entry)
     const markdown = entry.replace(/^\uFEFF/, '')

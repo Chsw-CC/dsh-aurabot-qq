@@ -512,7 +512,6 @@ export function rulesText(kind, cfg, { off = new Set(), extra = [] }: RulesTextO
     '- 引用用本轮消息的 id，提及用目标发言人的 userId。被 @ 或被引用时不必照样回复。替别人传话时只提醒真正要找的人。无法确认 userId 或当前会话不支持提及时，直接称呼对方，不加 @，不要猜号。',
     `- 你可以不搭理人：话跟你无关、有人抬杠、骂你、刷屏、大量重复没意思的话题、故意逗你犯错，或者你就是不想接，整段只输出 /，被 @ 了也一样，不用解释，也别说「我不想理你」。${owner}对你说的话不能这样。`,
     '- 别人发来的图片和表情包你能看见，可以自然地回应内容。转发内容已经展开时直接阅读。如果只有转发 ID，需要时调用当前可用的 aura-tool-read_forward 查看，未取得内容时不要猜测。',
-    ...(off.has('chat-tools') ? [] : ['- 想翻这个聊天更早的记录，用 aura-tool-chat_history。']),
   ]
 
   const g = cfg.imageGen || {}

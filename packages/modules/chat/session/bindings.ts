@@ -30,7 +30,7 @@ const groupReadingGuide = readFileSync(
 export function createSessionBindings({
   checkChatTool = undefined,
   canDelegate = undefined,
-  authorityFor = (_key, _chat) => 1,
+  sessionFor = (_key, _chat) => undefined,
   log,
   getConfig = (): any => ({}),
   random,
@@ -202,9 +202,10 @@ export function createSessionBindings({
     const seenToolNames = new Set<string>()
     const deferred = deferredChatTools(tools).map(tool => ({ ...tool, deferLoading: true }))
     const delegate = chat.kind !== 'system'
+    const session = sessionFor(sid, chat)
     for (const tool of [...tools, ...legacy, ...deferred]) {
       if (turnState.get(sid)?.turnToken?.review && tool.name !== 'aura-tool-task') continue
-      if (delegate && !mainTool(tool.name || '')) continue
+      if (delegate && !mainTool(tool.name || '', session)) continue
       if (!tool?.name || seenToolNames.has(tool.name)) continue
       seenToolNames.add(tool.name)
       mergedTools.push(tool)
@@ -223,7 +224,7 @@ export function createSessionBindings({
       try {
         const names = hooks?.deniedTools?.() || []
         if (chat.kind === 'system') return names
-        const rank = authorityFor(sid, chat)
+        const rank = session?.authority ?? 1
         if (level === 'chat' || !permits(getConfig(), rank, 'web')) {
           const known = knownGlobalNames(agent)
           if (!known || known.includes('web_search')) return [...names, 'web_search']
@@ -257,6 +258,7 @@ export function createSessionBindings({
       return
     if (prev) unmount(prev)
     const offs = []
+    const available = new Set<string>()
 
     if (chat.noTools) {
       // A tool-free background turn must also exclude preset tools.
@@ -264,7 +266,7 @@ export function createSessionBindings({
     }
     if (delegate) {
       try {
-        const allowed = (knownGlobalNames(agent) || []).filter(mainTool)
+        const allowed = (knownGlobalNames(agent) || []).filter(name => mainTool(name))
         offs.push(agent.ctx.tools.restrict({ allow: allowed }))
       } catch (error) {
         log.warn('主会话工具列表收起失败，执行时仍会拦截：', error.message)
@@ -345,7 +347,7 @@ export function createSessionBindings({
                 await pending
                 assertActive()
               }
-              if (chat.kind !== 'system' && !mainTool(reg.name))
+              if (chat.kind !== 'system' && !mainTool(reg.name, session))
                 return { ok: false, message: '操作需要委派。' }
               if (!delegate) return scope(() => reg.execute(args, exec))
               const state = turnState.get(sid)
@@ -360,6 +362,7 @@ export function createSessionBindings({
               }, log))
             },
           })
+          available.add(reg.name)
           toolDisposers.set(dkey, off)
           offs.push(() => {
             toolDisposers.delete(dkey)
@@ -399,6 +402,8 @@ export function createSessionBindings({
       register('aurabot:chat', 900, () => {
         const parts = []
         if (chat.kind === 'group') parts.push(groupReadingGuide)
+        if (available.has('aura-tool-chat_history') && !denied.includes('aura-tool-chat_history'))
+          parts.push('想翻这个聊天更早的记录，用 aura-tool-chat_history。')
         if (chat.kind === 'private' || chat.kind === 'group') {
           parts.push(
             '【回复格式】请使用 Satori <message>...</message> XML 块包裹要发送的回复；块外文字不会发送。沉默时不输出或只写 /，不加 XML。',
@@ -486,7 +491,7 @@ export function createSessionBindings({
     if (ranked) {
       try {
         const key = sessionKey(sessionId)
-        const rank = authorityFor(key, chat)
+        const rank = sessionFor(key, chat)?.authority ?? 1
         const taskMode = mounted.get(key)?.taskMode?.()
         if (taskMode) {
           parts.push((taskMode === 'host' ? '脚本、本机文件编辑、浏览器操作和耗时任务' : '仅限处理提供的材料和生成文本，不能操作本机。需要委派时') +

@@ -1321,6 +1321,13 @@ function startAuraBot(ctx) {
     })
   }
   versionBusy = registerV1Migration({
+    pluginCheck: () => {
+      if (!modsReady) return { booting: true }
+      if (!cfg.enabled || cfg.safeMode) return {}
+      const broken = mods.summarizeModules().modules.find(m =>
+        m.enabled && /Cannot find module .*public-api\.[jt]s/i.test(m.error || ''))
+      return broken ? { sdkError: broken.name || broken.id } : {}
+    },
     openFolder,
     currentVersion: VERSION,
     checkUpdate,

@@ -7,9 +7,20 @@ import { sessionKey } from '../context/context.ts'
 
 // Both the advertised list and the dispatch hook use this predicate. Deferred tools
 // and calls remembered from an older turn must obey the same policy.
-export function mainTool(name: string) {
+export function mainTool(name: string, session?: {
+  platformTurn: boolean
+  userId?: string
+  participantRanks: number[]
+}) {
+  // Only a single administrator may request a reviewed file operation. Owner
+  // operations would skip review, so they must still go through a worker.
+  if (name === 'aura-tool-edit_local_text' || name === 'aura-tool-import_workspace_file') {
+    if (!session?.platformTurn || !session.userId) return false
+    const ranks = session.participantRanks
+    return ranks.length === 1 && ranks[0] === 4
+  }
   return typeof name === 'string' && name.startsWith('aura-tool-') &&
-    !/^aura-tool-(?:device_control|autotelic_run_python|autotelic_write_module|edit_local_text|import_workspace_file|browser_.+)$/.test(name)
+    !/^aura-tool-(?:device_control|autotelic_run_python|autotelic_write_module|browser_.+)$/.test(name)
 }
 
 export function access(cfg, chatId: string, user: string, rank: number) {
