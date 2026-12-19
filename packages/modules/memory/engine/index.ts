@@ -1,3 +1,4 @@
+import { isSecretMemory } from '../../../../src/core/store/memory-visibility.ts'
 import { isChatId } from '../../../../src/core/bot/id.ts'
 import type { Impressions } from '../../../../src/core/store/migrations/v1-impressions.ts'
 import { ownerId, isOwnerRoom } from '../../../../src/core/config/owners.ts'
@@ -177,6 +178,9 @@ export function createMemoryStore({
     return !noMemory && !blocked?.(String(qq))
   }
   function rememberedItem(item, state = null) {
+    return !isSecretMemory(item) && allowedPerson(item, state)
+  }
+  function allowedPerson(item, state = null) {
     return (
       remembers(item.about, state) &&
       (!isPrivateRoom(String(item.chatId || '')) || remembers(roomId(item.chatId), state))
@@ -443,6 +447,7 @@ export function createMemoryStore({
       .items.filter(
         (m) =>
           String(m.about) === String(qq) &&
+          !isSecretMemory(m) &&
           followUpPerson(m, cfg) &&
           isCurrent(m, now) &&
           Number.isFinite(m.followUp?.at) &&
@@ -706,7 +711,7 @@ export function createMemoryStore({
     const s = load()
     const m = s.items.find((x) => x.id === id)
     if (!m) return { ok: false, message: '没有这条' }
-    if (!rememberedItem({ ...m, ...patch })) return { ok: false, message: '已设置不再记住这个人' }
+    if (!allowedPerson({ ...m, ...patch })) return { ok: false, message: '已设置不再记住这个人' }
     if (m.scope === 'group' && (patch.about || patch.aboutName))
       return { ok: false, message: '群公共记忆不能指定个人' }
     if (m.kind === 'seen' && (patch.about || patch.aboutName))
@@ -875,7 +880,7 @@ export function createMemoryStore({
         .filter((r) => relationHas(r, id, names))
         .map((r) => ({ text: relationText(r), at: r.at }))
       const notes = (s.items || [])
-        .filter((m) => isCurrent(m) && String(m.about || '') === id)
+        .filter((m) => !isSecretMemory(m) && isCurrent(m) && String(m.about || '') === id)
         .sort((a, b) => (Number(saidTime(b)) || 0) - (Number(saidTime(a)) || 0))
         .slice(0, 30)
         .map((m) => ({ text: m.text, displayText: eventText(m), saidAt: saidTime(m), at: m.at }))
@@ -1020,6 +1025,7 @@ export function createMemoryStore({
     const mine = state.items
       .filter(
         (m) =>
+          !isSecretMemory(m) &&
           isCurrent(m) &&
           m.kind !== 'seen' &&
           m.scope !== 'group' &&
@@ -1296,6 +1302,7 @@ export function createMemoryStore({
     const items = state.items
       .filter(
         (item) =>
+          !isSecretMemory(item) &&
           item.chatId === chatId &&
           item.scope !== 'group' &&
           !item.forgottenAt &&
@@ -1445,23 +1452,48 @@ export function createMemoryStore({
         state.chats[key] = { updatedAt: Date.now(), ...group }
         chats++
       }
-      const known = new Set(state.items.map((item) => item.id))
+      const known = new Map(state.items.map(item => [item.id, item]))
+      const refresh = new Set<string>()
       let entries = 0
       for (const source of items) {
-        if (known.has(source.id)) continue
         const item = { ...source }
         if (source.chatId) {
           const [kind, id] = source.chatId.split(':')
           item.chatId = roomKey({ type: kind === 'group' ? 'group' : 'private', id, platform: 'qq', botId })
         }
-        if (!rememberedItem(item, state) || !remembers(item.speaker, state)) continue
+        if (!allowedPerson(item, state) || !remembers(item.speaker, state)) continue
+        const existing = known.get(item.id)
+        if (existing) {
+          // 同一来源的旧条目只补缺失属性，保留 V2 编辑过的正文和显式设置。
+          if (
+            existing.forgottenAt ||
+            existing.chatId !== item.chatId ||
+            existing.about !== item.about ||
+            existing.speaker !== item.speaker ||
+            existing.scope !== item.scope ||
+            existing.source !== item.source
+          ) continue
+          let changed = false
+          for (const field of ['pin', 'pinOrder', 'cls'] as const) {
+            if (existing[field] !== undefined || item[field] === undefined) continue
+            Object.assign(existing, { [field]: item[field] })
+            changed = true
+          }
+          if (changed) {
+            entries++
+            if (existing.about && isSecretMemory(existing)) refresh.add(existing.about)
+          }
+          continue
+        }
         state.items.push(item)
-        known.add(item.id)
+        known.set(item.id, item)
         entries++
       }
       if (imported.length || chats || entries) {
         state.rev = (state.rev || 0) + 1
         save(state)
+        hintCache.tail = hintCache.cross = null
+        for (const id of refresh) syncCard(id, state)
       }
       return { imported, chats, entries }
     },
