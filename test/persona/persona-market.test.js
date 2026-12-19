@@ -142,5 +142,5 @@ test('从市场预览、下载新卡，立即列出并切换，同时保留本�
   assert.equal((await call('/persona/market/install', plain)).ok, true)
   assert.equal(readPersona(plain.id).name, '海岸')
   assert.equal(readPersona(plain.id).body, plainText)
-  assert.match(currentPersonaText(plain.id), /现在是 星期[一二三四五六日]。/)
+  assert.match(currentPersonaText(plain.id), /现在是 （见本轮【当前本机时间】中的星期）。/)
 })

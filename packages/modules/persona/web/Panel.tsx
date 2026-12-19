@@ -1113,7 +1113,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
       ) : edit ? (
         <Card
           title="编辑人格"
-          desc="正文支持 ${date}、${time}、${timezone} 和 ${weekday}，每轮对话按宿主本地时间展开。编辑后请保存，离开页面会保留草稿。"
+          desc="当前日期、时间、时区和星期由每轮消息提供。正文里的时间变量只引用本轮信息，保持人格提示词稳定。编辑后请保存，离开页面会保留草稿。"
           right={
             <div className="ab-flex">
               {!edit.isNew && edit.id !== current ? (

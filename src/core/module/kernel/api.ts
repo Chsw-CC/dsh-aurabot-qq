@@ -1,3 +1,4 @@
+import { promptBlock } from './prompts.ts'
 import { cacheDirectory } from '../../store/temp.ts'
 import { compareVersions } from '../../runtime/update.ts'
 import { createHash } from 'node:crypto'
@@ -387,16 +388,17 @@ export function createApi(deps: ApiDeps) {
         return () => remove(rec.tools, registration)
       },
       defineTool,
-      context: (entry) => {
-        const wrapped =
-          typeof entry === 'function'
-            ? (args: any) => withActiveBot(args, () => entry(args))
-            : () => String(entry ?? '')
-        rec.contexts.push(wrapped)
-        return track(() => remove(rec.contexts, wrapped))
+      context: (kind, id, entry) => {
+        const block = promptBlock(rec.key, kind, id, typeof entry === 'function'
+          ? (args) => withActiveBot(args, () => entry(args))
+          : entry)
+        if (rec.contexts.some((item) => item.name === block.name))
+          throw Error('提示词分区重复：' + block.name)
+        rec.contexts.push(block)
+        return track(() => remove(rec.contexts, block))
       },
       turnReminder: (chatId: string, text: string) =>
-        deps.addTurnReminder ? track(deps.addTurnReminder(rec.key, chatId, text)) : () => {},
+        deps.addTurnReminder?.(rec.key, chatId, text) ?? (() => {}),
       rule: (fn) => {
         const wrapped =
           typeof fn === 'function'

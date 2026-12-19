@@ -232,14 +232,14 @@ export type HttpHelpers = import('./runtime-api.ts').PluginHttp & {
   send(res: any, status: number, body: unknown, type?: string): void
 }
 
-export type ReminderEntry = string | ((args: any) => string | string[] | null | undefined)
+export type PromptKind = 'section' | 'context' | 'turn'
+export type PromptEntry = string | ((args: any) => string | string[] | null | undefined)
 
-export interface ReminderFacade {
-  add(entry: ReminderEntry): () => void
-
-  push(entry: ReminderEntry): () => void
-
-  turn(chatId: string, text: string): () => void
+export interface PromptFacade {
+  section(id: string, entry: PromptEntry): () => void
+  context(id: string, entry: PromptEntry): () => void
+  turn(id: string, entry: PromptEntry): () => void
+  append(chatId: string, text: string): () => void
 }
 
 export interface TextHelpers {
@@ -304,7 +304,7 @@ export interface PluginContextExtras {
 
   services?: {
     onChange?(fn: (name: string, present: boolean) => void): () => void
-    provide(name: string, impl: any, provider: string): () => void
+    provide(name: string, impl: any, provider: string, profileOnly?: boolean): () => void
     get<T = any>(name: string): T | null
     has(name: string): boolean
     require<T = any>(name: string): T
@@ -502,7 +502,11 @@ export interface PluginContext extends ScopeFactory {
 
   get: <T = unknown>(id: string) => T | null
 
-  provide: (name: string, impl: any) => () => void
+  readonly profileId?: string
+  profileScope(target?: Target): { id: string; partition: string; storageKey: string }
+  storageScopes(): string[]
+  withProfile<T>(target: Target, run: () => T): T
+  provide: (name: string, impl: any, options?: { profile?: boolean }) => () => void
 
   require: <T = unknown>(name: string) => T
 
@@ -521,9 +525,7 @@ export interface PluginContext extends ScopeFactory {
     session: Pick<SessionLike, 'authority' | 'bot' | 'type' | 'channelId' | 'userId'>,
   ): 'owner' | 'blacklisted' | 'whitelisted' | 'ordinary'
 
-  reminder: ReminderFacade
-
-  prompt: (fn: ReminderEntry) => () => void
+  prompt: PromptFacade
 
   rule: (fn: any) => () => void
 

@@ -57,6 +57,7 @@ for (const driver of ['sqlite', 'records'])
   })
 test('心情按同一实例后缀共享，保留其他 adapter 的边界', () => {
   const mood = installMood({
+    prompt: { context() {} },
     root: { config: {} },
     on() {},
     server: { get() {} },

@@ -1,3 +1,4 @@
+import { promptBlock } from '../../src/core/module/kernel/prompts.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
@@ -53,7 +54,7 @@ function snapshotLog() {
   }
 }
 
-function setup(t, now) {
+function setup(t, now, blocks = []) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now })
   const previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = mkdtempSync(join(root, 'data-'))
@@ -91,7 +92,7 @@ function setup(t, now) {
   })
   const log = snapshotLog()
   const contextNow = () =>
-    [...[...fake.agents.values()].at(-1).contexts.values()]
+    [...[...fake.agents.values()].at(-1).sections.values(), ...[...fake.agents.values()].at(-1).contexts.values()]
       .map((c) => c.text())
       .filter(Boolean)
       .join('\n')
@@ -111,6 +112,7 @@ function setup(t, now) {
     getConfig: () => cfg,
     hooks,
     contextProviders,
+    promptBlocks: (kind) => blocks.filter((block) => block.kind === kind),
     services: (name) =>
       name === 'session-authority'
         ? { read: (_, e) => (String(e.userId) === OWNER ? 5 : 1) }
@@ -185,15 +187,15 @@ test('群聊换人说话：本轮来源随消息变，上下文仍保持同一�
   assert.doesNotMatch(s.log.sent[0], /本轮来源|画图需要二级权限/)
 })
 
-test('轮次提醒：提交时整批带走，之后轮内新登记的仍进上下文；模块上下文按 key 排序', () => {
+test('轮次提醒：提交时整批带走，之后轮内新登记的留在单轮队列；模块上下文按 key 排序', () => {
   const rec = (key) => ({ key, moduleId: key, instance: key, contexts: [], rules: [], dshTools: [], tools: [] })
   const live = new Map([
     ['mod-b', rec('mod-b')],
     ['mod-a', rec('mod-a')],
   ])
   const reg = createContributions(live, () => ({}), () => {}, () => {})
-  live.get('mod-b').contexts.push('B 的常驻提示')
-  live.get('mod-a').contexts.push('A 的常驻提示')
+  live.get('mod-b').contexts.push(promptBlock('mod-b', 'context', 'hint', 'B 的常驻提示'))
+  live.get('mod-a').contexts.push(promptBlock('mod-a', 'context', 'hint', 'A 的常驻提示'))
   const chat = { kind: 'private', chatId: 'private:1#qq/bot' }
   reg.addTurnReminder('mod-a', chat.chatId, '本轮召回')
   reg.addTurnReminder('mod-a', 'private:2#qq/bot', '别的房间')
@@ -201,7 +203,25 @@ test('轮次提醒：提交时整批带走，之后轮内新登记的仍进上�
   assert.deepEqual(reg.takeTurnReminders(chat.chatId), [])
   assert.equal(reg.contextFor({ chat }), 'A 的常驻提示\n\nB 的常驻提示')
   reg.addTurnReminder('mod-b', chat.chatId, '工具执行中登记')
-  assert.match(reg.contextFor({ chat }), /工具执行中登记/)
+  assert.doesNotMatch(reg.contextFor({ chat }), /工具执行中登记/)
   live.delete('mod-b')
   assert.deepEqual(reg.takeTurnReminders(chat.chatId), [], '已卸载模块的提醒不带走')
+})
+
+test('插件指令、会话状态、轮次附注独立挂载，重读和重试不撤回未变的指令', async (t) => {
+  let state = '晴天'
+  const rule = promptBlock('voice', 'section', 'style', '语气自然')
+  const weather = promptBlock('weather', 'context', 'sky', () => state)
+  const turn = promptBlock('clock', 'turn', 'time', () => '当轮时间提示')
+  const s = setup(t, Date.now(), [rule, weather, turn])
+  const first = await s.send('private', OWNER, '今天呢')
+  const agent = s.fake.agents.get(first.sessionId)
+  assert.match(first.userText, /当轮时间提示/)
+  assert.equal(agent.sections.get(rule.name).text(), '语气自然')
+  assert.equal(agent.contexts.get(weather.name).text(), '晴天')
+  state = '阴天'
+  assert.equal(agent.contexts.get(weather.name).text(), '阴天')
+  assert.equal(agent.contexts.get(weather.name).text(), '阴天')
+  assert.equal(agent.sections.get(rule.name).text(), '语气自然')
+  assert.ok(!agent.contexts.has(turn.name) && !agent.sections.has(turn.name))
 })

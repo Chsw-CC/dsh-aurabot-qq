@@ -87,6 +87,20 @@ let sandboxAccount: (platform: string, botId: string) => boolean = () => false
 
 export const isSandboxAccount = (platform: string, botId: string) => sandboxAccount(platform, botId)
 
+// 调度时以实际注册的适配器为准。尚未接入的历史流水和计划按沙盒平台保守跳过。
+// 此回退仅用于后台隔离，不能用于判定沙盒管理员权限。
+export function isSandboxBot(account: OwnerBot | { platform: string; botId: string } | null | undefined): boolean {
+  if (!account) return false
+  const { platform } = account
+  const id = 'botId' in account ? account.botId : account.id
+  if (isSandboxAccount(platform, id)) return true
+  return platform === 'sandbox' && !ownerBots().some((bot) => bot.platform === platform && bot.id === id)
+}
+
+export function isSandboxRoom(room: unknown): boolean {
+  return isSandboxBot(roomOf(room))
+}
+
 export function setOwnerBots(
   list: () => OwnerBot[],
   sandbox = (_platform: string, _id: string) => false,

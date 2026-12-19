@@ -311,7 +311,7 @@ export function apply(ctx: Context) {
 
 浏览或分享插件可以在 `ctx.dataDir()` 下持久化来源。每次发送成功后，把会话 `target`（`platform`、`botId`、`type`、`id`）、当前登录的 `selfId`、发送回执的消息 ID 和实际送达时间一起保存。浏览时间单独记录。来源快照可包含平台内容 ID、原始链接、标题、简介和带时间点的画面说明。评论、字幕等第三方内容标明出处，作为资料提供给模型。
 
-- `ctx.prompt(({ target, selfId }) => …)` 在生成对话上下文时同步读取该账号、该会话最近的分享。插件根据自己的配置决定是否返回摘要。系统会话或没有匹配记录时返回空字符串。
+- `ctx.prompt.context('shares', ({ target, selfId }) => …)` 在生成对话上下文时同步读取该账号、该会话最近的分享。插件根据自己的配置决定是否返回摘要。系统会话或没有匹配记录时返回空字符串。
 - `ctx.tool(({ target, selfId }) => …)` 可以注册“查本会话最近分享”的工具。执行时从持久记录重新查询，并核对当前登录账号。查询范围由宿主传入，工具参数只接受查询词或数量。
 - `ctx.on('chat/quote-source', …)` 用相同的会话、账号加平台消息 ID 查找被引用的那一次投递，返回其来源和原始发送时间。多段消息应保存每个成功回执。
 
@@ -323,10 +323,12 @@ export function apply(ctx: Context) {
 | --- | --- | --- |
 | 让回复长期遵循同一套表达习惯 | `ctx.rule(markdown)` | 聊天预设中人格之后的系统规则，适用于所有使用这些规则的会话 |
 | 只在某类会话使用一条规则 | `ctx.rule((kind, config) => …)` | 生成系统规则时按类型选择，例如 `private`、`social`、`group-owner` |
-| 根据当前会话提供背景资料 | `ctx.reminder.add(entry)` | 组装运行时上下文时读取，接受文本或同步回调，返回空字符串可跳过 |
-| 只为某个会话补充一次信息 | `ctx.reminder.turn(chatId, text)` | 指定会话提交回合时取出，随本轮附注发送，取出后从队列移除 |
+| 提供稳定的插件指令 | `ctx.prompt.section(id, entry)` | 具名系统指令，内容变更或撤销时由宿主更新 |
+| 提供会话背景资料 | `ctx.prompt.context(id, entry)` | 运行时上下文，适合群印象、近期分享等状态 |
+| 按轮生成附注 | `ctx.prompt.turn(id, entry)` | 提交消息时计算，适合时间、临时权限等频繁变化的内容 |
+| 只为某个会话补充一次信息 | `ctx.prompt.append(chatId, text)` | 指定会话提交回合时取出，随本轮附注发送，取出后从队列移除 |
 
-`ctx.reminder.push` 和 `ctx.prompt` 都是 `ctx.reminder.add` 的别名。`push` 注册的内容会持续生效。需要每轮变化的资料时，优先用 `turn`，避免频繁改变整份运行时上下文。以上方法都返回撤销函数，插件停用时框架也会清理注册内容。
+前三种注册使用稳定的插件内 ID（1 至 80 个英文字母、数字、点、连字符或下划线），同一分区内不能重复。entry 接受文本或同步回调，回调返回文本、文本数组或空值。请始终返回当前完整内容，空值会撤回已有内容。框架按插件和 ID 排序，按会话独立比较各块哈希。宿主决定实际发送的上下文快照。四个方法均返回撤销函数，插件停用时会清理注册。
 
 ### 从 Markdown 加载表达规则
 
@@ -359,8 +361,8 @@ export function apply(ctx: Ctx) {
 | `ctx.tools.define(defineTool({ name, description, args, outputSchema?, run }))` | 声明固定工具，管理页展示其说明、输入和输出 JSON Schema，停用插件时自动撤销 |
 | `ctx.tool(spec \| (where) => spec[])` | 给模型调用的工具 |
 | `ctx.rule(markdown)` / `ctx.rule(fn)` | 注册 Markdown 正文或按会话类型生成系统规则，见[系统规则与会话提醒](#系统规则与会话提醒) |
-| `ctx.reminder.add(entry)` / `ctx.reminder.push(entry)` / `ctx.prompt(entry)` | 持续提供运行时上下文，三者等价 |
-| `ctx.reminder.turn(chatId, text)` | 给指定会话添加一次性附注 |
+| `ctx.prompt.section(id, entry)` / `ctx.prompt.context(id, entry)` / `ctx.prompt.turn(id, entry)` | 注册稳定指令、会话状态或逐轮附注 |
+| `ctx.prompt.append(chatId, text)` | 给指定会话添加一次性附注 |
 | `ctx.think(bot, session.target, prompt, options?)` / `await ctx.thinkCooldown(bot, session.target, key?)` | 以人格跑一轮后台会话，返回正文；退避期给出 `retryAt` |
 | `ctx.ask(options)` | 直接问一次模型（无人格、无会话） |
 | `ctx.llm.generate / polish / rewrite / summarize` | 由 `llm` 服务提供的文本能力；失败抛错 |
@@ -578,11 +580,34 @@ h.select(h.parse('<at id="u1"/> 你好'), 'at')
 
 ## 服务
 
-`ctx.provide(name, impl)` 提供服务；同名服务只能有一个持有者，面板会显示冲突双方。消费方三种取法：
+每个服务名允许一个默认实现，使用 `ctx.provide(name, impl)` 注册。运行方案还可以选择其他实现。消费方可按需选用以下方式。
 
 - `export const inject = ['llm']`：服务就绪才启动，提供者下线时本插件随之释放，恢复后重启。
 - `ctx.require(name)`：必须可用，没有就抛错。
 - `ctx.services.get(name)` / `ctx.lazy(id)`：可选能力，没有时自己降级。
+
+#### 运行方案与社区服务
+
+在适配器的「运行方案」里新建方案，选择人格和服务，再绑定群号。精确群绑定优先于适配器默认方案，没有匹配时继续使用原适配器设置。方案只覆盖已填写的字段。一个方案可以绑定多个群，修改时会影响所有绑定。更换登录账号时保留同一适配器实例即可。
+
+```ts
+export function apply(ctx) {
+  // 使用插件实例 ID 区分同名实现。仅供运行方案选择，不占用默认实现。
+  ctx.provide('translate', {
+    async run(text: string) {
+      return ctx.http.post(ctx.config.endpoint, { text })
+    },
+  }, { profile: true })
+}
+```
+
+在消息处理函数内用 `ctx.get('translate')` 或 `ctx.require('translate')` 选择当前服务。需要在插件启动时保留引用时，用 `const translator = ctx.lazy('translate')`，调用时再读取 `translator.run`。请勿在启动时缓存已解析的实现、方法或配置。显式选择的服务下线时调用会失败，防止请求流向其他服务。
+
+- `ctx.profileId` 是当前方案 ID。独立后台任务可用 `ctx.withProfile(target, () => ...)` 在目标会话的配置和服务下执行。它不授予任何操作权限。
+- `ctx.profileScope(target?)` 返回运行方案 `id`、独立数据分区 `partition` 和数据库作用域 `storageKey`。未选择本插件独立数据时分区为空，作用域沿用 `ctx.instanceId`。数据库主键仍须包含所需的机器人和会话标识。文件和临时状态优先使用 `ctx.botScope(target)`。
+- 后台轮询可用 `ctx.storageScopes()` 枚举本实例的存储作用域。逐条核对目标当前的 `storageKey`，跳过已切走的记录，按机器人和方案 ID 分批，在 `ctx.withProfile` 内读取配置、调用服务和发送。
+- 在插件配置页选择「方案」可以覆盖参数。勾选「独立插件数据」后，`ctx.botScope(bot)` 和 `ctx.forBot(bot, ...)` 的状态、队列和目录按机器人与方案隔离。自行管理的数据库、全局变量和文件需要插件自行分区。
+- 语音提供方注册 `voice.speak`，返回带 `file` 的对象。未单选 `tts` 时使用同一语音提供方。内置 HTTP 代理只对经框架 HTTP 服务发起的请求生效，原生 `fetch` 不受影响。社区 HTTP 服务在自身配置中设置代理。
 
 宿主与内置模块提供的服务：
 

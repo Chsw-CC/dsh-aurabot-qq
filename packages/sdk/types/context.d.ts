@@ -322,13 +322,12 @@ interface AuraContext {
     names?: readonly string[] | (() => readonly string[]),
   ): () => void
 
-  reminder: {
-    add(entry: string | ((where: ToolContext) => string | string[] | null | undefined)): () => void
-    push(entry: string | ((where: ToolContext) => string | string[] | null | undefined)): () => void
-    turn(chatId: string, text: string): () => void
+  prompt: {
+    section(id: string, entry: string | ((where: ToolContext) => string | string[] | null | undefined)): () => void
+    context(id: string, entry: string | ((where: ToolContext) => string | string[] | null | undefined)): () => void
+    turn(id: string, entry: string | ((where: ToolContext) => string | string[] | null | undefined)): () => void
+    append(chatId: string, text: string): () => void
   }
-
-  prompt(fn: string | ((where: ToolContext) => string | string[] | null | undefined)): () => void
 
   /** 注册一段静态系统规则。传入 Markdown 文本，开头的 YAML 元信息会在注册时移除。 */
   rule(markdown: string): () => void
@@ -447,7 +446,11 @@ interface AuraContext {
 
   lazy<T = unknown>(id: string): T
   has(id: string): boolean
-  provide(name: string, impl: any): () => void
+  readonly profileId?: string
+  profileScope(target?: Target): { id: string; partition: string; storageKey: string }
+  storageScopes(): string[]
+  withProfile<T>(target: Target, run: () => T): T
+  provide(name: string, impl: any, options?: { profile?: boolean }): () => void
   require<T = unknown>(name: string): T
   readonly services: Services
   readonly voice: any

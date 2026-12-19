@@ -11,7 +11,10 @@ test('runRound 真实回路：观察窗口足够时走到决策环，不因 plan
   const root = mkdtempSync(join(tmpdir(), 'aurabot-autotelic-round-'))
   t.after(() => cleanupDir(root))
   let modelCalls = 0
+  const bots = [{ platform: 'sandbox', id: 'test' }]
+  let heartbeat
   const api = {
+    bots: { list: () => bots },
     config: schemaDefaults(config),
     root: { config: {} },
     dataDir: (...parts) => join(root, 'modules-data', 'autotelic', ...parts),
@@ -24,7 +27,9 @@ test('runRound 真实回路：观察窗口足够时走到决策环，不因 plan
     get() {},
     provide() {},
     server: { get() {}, post() {} },
-    setInterval() {},
+    setInterval(fn, ms) {
+      if (ms === 60_000) heartbeat = fn
+    },
     tool() {},
     logger: { debug() {}, info() {}, warn() {} },
   }
@@ -50,6 +55,10 @@ test('runRound 真实回路：观察窗口足够时走到决策环，不因 plan
     'utf8',
   )
 
+  await heartbeat()
+  assert.equal((await exported.runRound('定时回味', { scheduled: true })).outcome, 'skipped-no-bot')
+  assert.equal(modelCalls, 0)
+  bots.push({ platform: 'qq', id: 'one' })
   const r = await exported.runRound('测试一轮')
 
   assert.equal(

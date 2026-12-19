@@ -77,7 +77,7 @@ export function registerVideoTool(
     }
   }
 
-  ;(ctx.reminder?.add ?? ctx.prompt)(({ target }) => {
+  ctx.prompt.context('recent-video', ({ target }) => {
     if (!target) return ''
     const bot = ctx.bots.get(target.botId, target.platform)
     const last = bot && descriptions.get(room(target, bot.selfId))

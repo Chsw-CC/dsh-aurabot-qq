@@ -1,3 +1,4 @@
+import { profileKey, profilePlatform } from '../../../src/core/config/runtime-profiles.ts'
 import { settingsEqual } from '../../core/ui/settings-equal.ts'
 import { sectionsByPlugin } from '../../../src/core/config/plugin-sections.ts'
 
@@ -8,6 +9,7 @@ export interface BotScopeOption {
   adapterInstance?: string
   label: string
   shortLabel: string
+  parent?: BotScopeOption
   online: boolean
   hasOverride: boolean
   added: boolean
@@ -149,6 +151,17 @@ export function collectBotScopeOptions(
     })
   }
 
+  for (const profile of draft?.runtimeProfiles || []) {
+    const key = profileKey(profile.id)
+    const label = '方案 · ' + profile.name
+    const first = profile.bindings[0]
+    const parent = first && profile.bindings.every(b => b.platform === first.platform && b.botId === first.botId)
+      ? [...seen.values()].find(o => o.platform === first.platform && o.botId === first.botId)
+      : undefined
+    add({ key, label, shortLabel: label, platform: profilePlatform, botId: profile.id, parent,
+      online: false, hasOverride: Boolean(Object.keys(existing[key]?.config || {}).length), added: true })
+  }
+
   for (const [key, entry] of existingEntries) {
     if (!entry || matchedExisting.has(key) || seen.has(key)) continue
     const parsed = parseOverrideKey(key)
@@ -228,6 +241,7 @@ export function buildScopedDraft(
   activeBot: BotScopeOption | null,
 ): any {
   if (!draft || !activeBot) return draft
+  if (activeBot.parent) draft = buildScopedDraft(draft, pluginId, activeBot.parent)
   const sections = sectionsByPlugin[pluginId]
   const overrideCfg = draft?.botOverrides?.[pluginId]?.[activeBot.key]?.config || {}
   if (sections?.length === 1) {
@@ -255,23 +269,24 @@ export function applyScopedDraftUpdate(
   activeBot: BotScopeOption,
 ): any {
   const sections = sectionsByPlugin[pluginId]
+  const inherited = activeBot.parent ? buildScopedDraft(current, pluginId, activeBot.parent) : current
   const prevOverride = current?.botOverrides?.[pluginId]?.[activeBot.key]?.config || {}
   let nextOverride: Record<string, any> = {}
   let rest: any
   if (sections?.length === 1) {
     const sec = sections[0]
-    nextOverride = diffPlain(current[sec] || {}, nextScoped[sec] || {}, prevOverride)
+    nextOverride = diffPlain(inherited[sec] || {}, nextScoped[sec] || {}, prevOverride)
     rest = { ...nextScoped, [sec]: current[sec] }
   } else if (sections && sections.length > 1) {
     rest = { ...nextScoped }
     for (const sec of sections) {
-      const changed = diffPlain(current[sec] || {}, nextScoped[sec] || {}, prevOverride[sec])
+      const changed = diffPlain(inherited[sec] || {}, nextScoped[sec] || {}, prevOverride[sec])
       if (Object.keys(changed).length) nextOverride[sec] = changed
       rest[sec] = current[sec]
     }
   } else {
     nextOverride = diffPlain(
-      current.ext?.[pluginId] || {},
+      inherited.ext?.[pluginId] || {},
       nextScoped.ext?.[pluginId] || {},
       prevOverride,
     )
@@ -308,6 +323,7 @@ export function buildScopedFieldDefaults(
   activeBot: BotScopeOption | null,
 ): any {
   if (!activeBot || !draft) return baseDefaults
+  if (activeBot.parent) draft = buildScopedDraft(draft, pluginId, activeBot.parent)
   const sections = sectionsByPlugin[pluginId]
   if (sections?.length) {
     const next = { ...baseDefaults }

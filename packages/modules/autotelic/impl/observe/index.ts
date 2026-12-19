@@ -1,3 +1,4 @@
+import { isSandboxRoom } from '../../../../../src/core/config/owners.ts'
 import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { isSharedRoom, sameRoomKind } from '../../../../../src/core/bot/room.ts'
@@ -264,7 +265,7 @@ export function createChatCollector({
         continue
       }
       for (const e of entries) {
-        if (!e?.chatId || e.forgottenAt) continue
+        if (!e?.chatId || e.forgottenAt || isSandboxRoom(e.chatId)) continue
         if (e.who === 'bot') continue
         const text = String(e.text || '').trim()
         if (!text) continue

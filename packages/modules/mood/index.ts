@@ -174,8 +174,7 @@ export function apply(ctx, config) {
     })
   }
 
-  const registerReminder = ctx.reminder?.add ?? ctx.prompt
-  registerReminder?.(({ chat }) => {
+  ctx.prompt.context('mood', ({ chat }) => {
     if (!chat || chat.kind === 'system') return ''
     return moodFor(chat).contextLine(chat)
   })

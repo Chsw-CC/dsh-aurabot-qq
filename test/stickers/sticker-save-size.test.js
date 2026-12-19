@@ -101,7 +101,7 @@ function fixture({ authority = 5, recent = [], uploadBytes = 0, bots, source, pr
   const reminders = []
   let prompt
   api.on = (name, handler) => { if (name === 'prompt') prompt = handler }
-  api.reminder = { turn: (room, text) => reminders.push(text) }
+  api.prompt = { append: (room, text) => reminders.push(text) }
   const store = stickersModule.apply(api)
   const available = (bot = api.bots.list()[0]) =>
     builders.flatMap((b) => {

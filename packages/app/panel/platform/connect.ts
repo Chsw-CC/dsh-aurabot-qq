@@ -424,6 +424,9 @@ export function registerConnectionRoutes({
       ...cfg,
       modules,
       adapterRanges,
+      runtimeProfiles: (cfg.runtimeProfiles || []).map(profile => ({
+        ...profile, bindings: profile.bindings.filter(binding => !removedScope(binding)),
+      })),
       botOverrides,
       chatModels: { ...cfg.chatModels, bots, pendingBots },
       ext: { ...cfg.ext, [id]: settings },

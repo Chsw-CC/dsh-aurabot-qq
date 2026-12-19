@@ -435,19 +435,12 @@ export function resolvePersonaId(currentId) {
   return currentPersona(currentId)?.id || ''
 }
 
-export function renderPersonaText(body: string, now = new Date()) {
-  if (!body.includes('[[') && !body.includes('${')) return body
-  const date = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
-    .map((n) => String(n).padStart(2, '0'))
-    .join('-')
-  const time = [now.getHours(), now.getMinutes(), now.getSeconds()]
-    .map((n) => String(n).padStart(2, '0'))
-    .join(':')
-  const weekday = new Intl.DateTimeFormat('zh-CN', { weekday: 'long' }).format(now)
-  const values = { date, time, weekday, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }
+// 角色卡属于长期指令，真实时钟由每轮消息提供。模板只引用字段，避免逐秒改写前缀。
+export function renderPersonaText(body: string) {
+  const fields = { date: '日期', time: '时刻', timezone: '时区', weekday: '星期' }
   return body.replace(
     /\$\{(date|time|timezone|weekday)\}|\[\[(date|time|timezone|weekday)\]\]/gi,
-    (_, variable, legacy) => values[(variable || legacy).toLowerCase()],
+    (_, variable, legacy) => '（见本轮【当前本机时间】中的' + fields[(variable || legacy).toLowerCase()] + '）',
   )
 }
 
@@ -467,7 +460,8 @@ export function aurabotSystemPrompt() {
     '  - 普通与多条气泡：每条消息包在 <message>...</message> 内，日常聊 1~3 条短句，避免大段文字堆成一坨。',
     '  - 语音消息：在 <message> 内使用 <voice>要说的话</voice> 合成语音（仅写口语朗读正文，不写动作括号或颜文字）。',
     '  - 合并转发：需要把多段长内容或整理好的多条记录合并发送时，使用 <message forward><message userId="..." nickname="...">第一条</message><message userId="..." nickname="...">第二条</message></message>（以当前会话支持情况为准）。',
-    '  - 引用和提及由你逐条独立决定，系统不会自动补。通常直接说话。需要指明回复哪条时，在对应 <message> 内开头写 <quote id="本轮消息ID"/>；群聊需要提醒某人时写 <at id="用户ID"/>。两者都需要才同时写。',
+    '  - 引用和提及由你逐条独立决定，系统不会自动补。通常直接说话。需要指明回复哪条时，在对应 <message> 内开头写 <quote id="本轮消息ID"/>。两者都需要时先写引用，再写提及。',
+    '  - 群聊需要 @ 某人时，必须在 <message> 内使用 <at id="用户ID"/>，每人一个，用对方真实的 userId 替换用户ID。即使只发一个表情也要写成 <message><at id="用户ID"/> 🎉</message>。禁止用纯文本 @数字、@昵称 或全角 ＠ 代替提及。',
     '  - 媒体：发送图片、文件、视频可用 <img src="..."/>、<file src="..."/>、<video src="..."/>，或按需调用本轮已提供的文件发送工具（如 aura-tool-send_file）。',
     '  - 选择不回复：决定沉默时不输出，或只输出一个半角斜杠 /，不要包 XML。',
     '- 当前时间、请求来源、动图/GIF 关键帧说明、心情与插件规则由系统提醒（reminder）提供，不属于用户发言。',
@@ -515,7 +509,7 @@ export function rulesText(kind, cfg, { off = new Set(), extra = [] }: RulesTextO
       ? ['- 表情格式只说明如何发送，不代表建议使用。主动选表情以当前人格的场景和频率要求为准。对方本轮明确索要或要求原样引用时按要求处理。无需自行模拟自动配图概率。']
       : []),
 
-    '- 引用用本轮消息的 id，提及用目标发言人的 userId。被 @ 或被引用时不必照样回复。替别人传话时只提醒真正要找的人。拿不准用户 ID 就直接称呼对方，纯文本 @昵称 不会触发提醒。',
+    '- 引用用本轮消息的 id，提及用目标发言人的 userId。被 @ 或被引用时不必照样回复。替别人传话时只提醒真正要找的人。无法确认 userId 或当前会话不支持提及时，直接称呼对方，不加 @，不要猜号。',
     `- 你可以不搭理人：话跟你无关、有人抬杠、骂你、刷屏、大量重复没意思的话题、故意逗你犯错，或者你就是不想接，整段只输出 /，被 @ 了也一样，不用解释，也别说「我不想理你」。${owner}对你说的话不能这样。`,
     '- 别人发来的图片和表情包你能看见，可以自然地回应内容。转发内容已经展开时直接阅读。如果只有转发 ID，需要时调用当前可用的 aura-tool-read_forward 查看，未取得内容时不要猜测。',
     ...(off.has('chat-tools') ? [] : ['- 想翻这个聊天更早的记录，用 aura-tool-chat_history。']),

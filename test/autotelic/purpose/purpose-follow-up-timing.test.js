@@ -102,7 +102,7 @@ test('有具体担忧的去向仍可跟进，重新扫描和读盘都保留原�
 test('到点复看时读入后文；已结束可以沉默，新消息能拦住在途草稿，明确预约照常送达', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'purpose-follow-up-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const target = { platform: 'sandbox', botId: 'school-bot', type: 'private', id: 'parent' }
+  const target = { platform: 'test', botId: 'school-bot', type: 'private', id: 'parent' }
   const cfg = normalize({
     enabled: true,
     owners: [{ ...target, userId: target.id }],
@@ -259,7 +259,7 @@ test('单次自然追问已经达成关心意图，预约提醒独立存在', as
 })
 
 test('两个并发来源读到同一会话时只投递仍有效的草稿', async () => {
-  const target = { platform: 'sandbox', botId: 'one', type: 'private', id: 'host' }
+  const target = { platform: 'test', botId: 'one', type: 'private', id: 'host' }
   const cfg = normalize({ enabled: true, owners: [{ ...target, userId: target.id }] })
   const rows = [],
     sent = []

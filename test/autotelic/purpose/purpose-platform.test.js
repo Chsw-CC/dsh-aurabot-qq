@@ -82,13 +82,9 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
     on(event, fn) {
       if (event === 'dispose') disposers.push(fn)
     },
-    prompt: (fn) => {
-      reminderFns.push(fn)
-    },
-    reminder: {
-      add: (fn) => {
-        reminderFns.push(fn)
-      },
+    prompt: {
+      turn: (_, fn) => reminderFns.push(fn),
+      context: (_, fn) => reminderFns.push(fn),
     },
     scheduler: {
       every() {},

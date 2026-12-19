@@ -1,3 +1,4 @@
+import { bindProfile } from '../../../../src/core/service/profile-scope.ts'
 import { acceptInput } from './principals.ts'
 import { taskStep } from '../subagent/round.ts'
 import { inputRejected } from '../session/rejection.ts'
@@ -107,9 +108,10 @@ export function createTurnEvents({
     const chatId = sessionToChat.get(key) || found?.chatId
     if (!chatId || !event) return
     recordSessionUsage(key, chatId, event)
-    return personaScope.run(sessionPersona.get(key) || pnow(), () =>
+    const run = turnState.get(key)?.runProfile ?? bindProfile(getConfig(), chatId)
+    return run(() => personaScope.run(sessionPersona.get(key) || pnow(), () =>
       withChatSettings(chatId, () => onPersonaSessionEvent(key, chatId, event)),
-    )
+    ))
   }
 
   function onPersonaSessionEvent(key, chatId, event) {

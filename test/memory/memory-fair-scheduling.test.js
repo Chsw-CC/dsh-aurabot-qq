@@ -145,3 +145,21 @@ test('#31 总预算仍由 extractDailyBatches 控制，旧配置默认值不变'
   assert.equal(extractCalls(s).length, 3, '日预算用完后下一分钟不再调模型')
   assert.equal(normalize({}).memory.extractDailyBatches, 24)
 })
+
+test('旧流水混有沙盒时，自主整理和后台补漏都只提取真实账号的发言', async (t) => {
+  const s = setup(t)
+  s.cfg.memory.reviewFallback = true
+  const start = Date.now() - 3 * 3600_000
+  const room = 'group:999#sandbox/one'
+  const log = lines(room, '888', '沙盒里的测试语句', 60, start)
+  s.logs.set(dayKey(), log)
+  const mem = s.make()
+  assert.equal((await mem.organizeMemory(room)).ok, false)
+  await mem.catchUp()
+  assert.equal(s.calls.length, 0)
+  log.push(...lines('group:999#qq/one', '888', '真实账号发言', 60, start + 500))
+  await mem.catchUp()
+  assert.equal(s.calls.length, 1)
+  assert.match(s.calls[0].text, /真实账号发言/)
+  assert.doesNotMatch(s.calls[0].text, /沙盒里的测试语句/)
+})

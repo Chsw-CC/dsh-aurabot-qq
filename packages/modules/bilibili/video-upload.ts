@@ -17,6 +17,7 @@ export async function uploadVideo(
   name: string,
   signal: AbortSignal,
   preupload: (url: string) => Promise<Preupload>,
+  requestHttp: (url: string | URL, init?: RequestInit) => Promise<Response> = (url, init) => fetch(url, init),
 ) {
   const query = new URLSearchParams({ name, size: String(file.size), r: 'upos', profile })
   const meta = await preupload(creator + '/preupload?' + query)
@@ -54,7 +55,7 @@ export async function uploadVideo(
     signal.throwIfAborted()
     const url = new URL(destination)
     url.search = new URLSearchParams(params).toString()
-    const response = await fetch(url, {
+    const response = await requestHttp(url, {
       method,
       body,
       redirect: 'error',

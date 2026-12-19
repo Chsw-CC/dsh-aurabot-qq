@@ -76,6 +76,7 @@ export function createHub({
   asr,
   buildTools,
   contextProviders,
+  promptBlocks = (_kind: string): any[] => [],
   onActivity,
   memoryScore,
   chatPace,
@@ -505,6 +506,10 @@ export function createHub({
     turnState,
     turnGuard,
     isDisposed,
+    promptBlocks: (kind) => promptBlocks(kind).map(({ name, read }) => ({
+      name,
+      read: (where) => read(turnContext(where)),
+    })),
     contextProviders: (contextProviders || []).map(
       (provider) => (where) => provider(turnContext(where)),
     ),
@@ -881,6 +886,7 @@ export function createHub({
     }) || id
   }
   const background = createBackgroundTurns({
+    scope,
     contactName,
     dsh,
     log,

@@ -1,3 +1,4 @@
+import { RuntimeProfiles } from '../tabs/system/RuntimeProfiles.tsx'
 import { AdapterRangeCard } from '../tabs/system/AdapterRangeCard.tsx'
 import { sandboxAdapterId } from '../../src/core/bot/sandbox.ts'
 import React from '../core/ui/react.ts'
@@ -1790,6 +1791,7 @@ function AurabotPage() {
       }
       return (
         !settingsEqual(normDraft.ext?.[k], normBase.ext?.[k]) ||
+        (mods.some(mod => mod.id === k && mod.kind === 'adapter') && !settingsEqual(normDraft.runtimeProfiles, normBase.runtimeProfiles)) ||
         !settingsEqual(normDraft.adapterRanges?.[id.slice(4)], normBase.adapterRanges?.[id.slice(4)]) ||
         !settingsEqual(normDraft.pluginFilters?.[k] || null, normBase.pluginFilters?.[k] || null) ||
         botOverridesDirty(k)
@@ -2204,6 +2206,13 @@ function AurabotPage() {
               onSelect={onSelectBotScope}
               onAdd={onAddBotScope}
               onRemove={onRemoveBotScope}
+            />
+          )}
+          {!curTab.page && pageMod?.kind === 'adapter' && (
+            <RuntimeProfiles
+              key={'profile-' + curTab.id}
+              instance={curTab.instance ? pageMod.id + '@' + curTab.instance : pageMod.id}
+              st={st} draft={draft} setDraft={setDraft}
             />
           )}
           {!curTab.page && pageMod?.kind === 'adapter' && (

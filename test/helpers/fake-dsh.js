@@ -19,6 +19,7 @@ export function createFakeDsh({ brain }) {
   function makeAgent(sessionId, preset) {
     const tools = new Map()
     const contexts = new Map()
+    const sections = new Map()
     const restrictions = new Map()
     const events = []
     let turn = 0
@@ -33,6 +34,7 @@ export function createFakeDsh({ brain }) {
       session,
       tools,
       contexts,
+      sections,
       events,
       denied: new Set(),
       guestLocked: 0,
@@ -80,6 +82,11 @@ export function createFakeDsh({ brain }) {
           },
         },
         systemPrompt: {
+          section: (c) => {
+            if (sections.has(c.name)) throw new Error('duplicate prompt section ' + c.name)
+            sections.set(c.name, c)
+            return () => { if (sections.get(c.name) === c) sections.delete(c.name) }
+          },
           context: (c) => {
             if (contexts.has(c.name))
               throw new Error(`prompt context "${c.name}" is already registered in this scope`)
@@ -115,7 +122,7 @@ export function createFakeDsh({ brain }) {
               .join('\n')
             const inputText = msg.content.filter((c) => c.type === 'text').at(-1)?.text || ''
             const images = msg.content.filter((c) => c.type === 'image')
-            const ctxText = [...contexts.values()]
+            const ctxText = [...sections.values(), ...contexts.values()]
               .map((c) => c.text())
               .filter(Boolean)
               .join('\n')

@@ -1,3 +1,4 @@
+import { promptBlock, createPromptSnapshot } from '../../src/core/module/kernel/prompts.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createContributions } from '../../src/core/module/kernel/contributions.ts'
@@ -12,7 +13,7 @@ import { createSessionBindings } from '../../packages/modules/chat/session/bindi
 import { h } from '../../src/core/message/element/element.ts'
 import { clockLabel } from '../../src/chat/reply/format/sanitize.ts'
 
-test('#87 ctx.reminder 支持静态文本、动态回调、按房间轮次提醒与插件清理', () => {
+test('#87 ctx.prompt 支持静态文本、动态回调、按房间轮次提醒与插件清理', () => {
   const recA = {
     key: 'mod-a',
     moduleId: 'mod-a',
@@ -42,21 +43,23 @@ test('#87 ctx.reminder 支持静态文本、动态回调、按房间轮次提醒
     () => {},
   )
 
-  recA.contexts.push('【梗知识库】按需查梗')
-  recA.contexts.push(({ chat }) => (chat?.kind === 'private' ? ['【动态规则】仅私聊', ''] : ''))
+  recA.contexts.push(promptBlock('mod-a', 'section', 'lookup', '【梗知识库】按需查梗'))
+  recA.contexts.push(promptBlock('mod-a', 'context', 'dynamic', ({ chat }) => (chat?.kind === 'private' ? ['【动态规则】仅私聊', ''] : '')))
   const offTurn1 = reg.addTurnReminder('mod-b', 'private:1#qq/bot', '[GIF 关键帧说明] 3x3 网格图')
   reg.addTurnReminder('mod-b', 'private:2#qq/bot', '其他房间的轮次提醒')
 
   const room1 = reg.contextFor({ chat: { kind: 'private', chatId: 'private:1#qq/bot' } })
-  assert.match(room1, /【梗知识库】按需查梗/)
+  assert.match(reg.promptBlocks('section')[0].read({}), /【梗知识库】按需查梗/)
+  assert.doesNotMatch(room1, /梗知识库/)
   assert.match(room1, /【动态规则】仅私聊/)
-  assert.match(room1, /\[GIF 关键帧说明\] 3x3 网格图/)
+  assert.doesNotMatch(room1, /GIF 关键帧说明/)
+  assert.deepEqual(reg.takeTurnReminders('private:1#qq/bot'), ['[GIF 关键帧说明] 3x3 网格图'])
   assert.doesNotMatch(room1, /其他房间的轮次提醒/)
 
   reg.clearTurnReminders('private:1#qq/bot')
   const afterClear = reg.contextFor({ chat: { kind: 'private', chatId: 'private:1#qq/bot' } })
   assert.doesNotMatch(afterClear, /GIF 关键帧说明/)
-  assert.match(afterClear, /【梗知识库】按需查梗/)
+  assert.match(afterClear, /动态规则/)
 
   offTurn1()
   reg.clearTurnReminders(undefined, 'mod-b')
@@ -216,4 +219,24 @@ test('#89 会话绑定对重复工具名与冲突 legacy 别名严格去重', ()
   })
   bindings.mount(agent, { kind: 'private', chatId: 'private:1#qq/bot', userId: '1' }, 'full')
   assert.deepEqual(registered, ['aura-tool-alpha', 'aura-tool-beta', 'aura-tool-old'])
+})
+
+test('按块、按会话记录变化，清理卸载块，稳定排序与加载顺序无关', () => {
+  const a = createPromptSnapshot(), b = createPromptSnapshot()
+  const live = new Map(['b', 'a'].map(key => [key, { key, contexts: [
+    promptBlock(key, 'section', 'z', key + '2'), promptBlock(key, 'section', 'a', key + '1'),
+  ] }]))
+  const reg = createContributions(live, () => ({}), () => {}, () => {})
+  const blocks = reg.promptBlocks('section')
+  assert.deepEqual(blocks.map(block => block.read({})), ['a1', 'a2', 'b1', 'b2'])
+  for (const block of blocks) assert.equal(a.update(block.name, block.read({})), true)
+  assert.equal(a.update(blocks[0].name, 'a1'), false)
+  assert.equal(a.update(blocks[1].name, 'a3'), true)
+  assert.equal(b.update(blocks[0].name, 'a1'), true)
+  live.delete('b')
+  assert.equal(blocks[2].read({}), '')
+  a.keep(reg.promptBlocks('section').map(block => block.name))
+  assert.equal(a.text(), 'a1\n\na3')
+  assert.equal(b.text(), 'a1')
+  assert.throws(() => promptBlock('bad', 'turn', '', 'x'), /ID/)
 })

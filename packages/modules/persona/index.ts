@@ -5,6 +5,7 @@ import {
   personaNow,
   personaScope,
   readPersonaSupplement,
+  renderPersonaText,
 } from '../../../src/persona/personas.ts'
 import { createPersonaTeaching } from './teaching.ts'
 import { lookMime, lookReferences } from '../../../src/persona/persona-look.ts'
@@ -96,16 +97,16 @@ export const name = '人格'
 export const usage = '选择或编辑人格卡，设置机器人在对话中使用的名字和人格内容。'
 export const botScoped = false
 export function apply(ctx: PluginContext) {
-  ctx.reminder?.add(
+  ctx.prompt.section('appearance',
     '【人设参考图】严禁调用文件读取、搜索或终端工具去查看你自己的人格设定文件或本地人设图；仅当你确实需要核对自己的外貌设定（例如对方发图询问画里是不是你或询问外貌细节）时，才按需调用 aura-tool-persona_view_reference_images（未提供时先加载 persona） 读取当前人格参考图，普通闲聊和表情包不要调用。',
   )
   const teach = createPersonaTeaching(ctx)
-  ctx.reminder?.add((where) => {
+  ctx.prompt.section('supplement', (where) => {
     if (!['group', 'private'].includes(where.target?.type)) return ''
     const id = personaScope.getStore() || boundPersona(ctx.root.config, where.target)
     const group = where.target.type === 'group' ? readPersonaSupplement(String(id), where.target) : ''
     return [
-      group && '【本群人格补全】\n' + group,
+      group && '【本群人格补全】\n' + renderPersonaText(group),
       '【现场教学】主人或权限 ≥ 4 的发言者明确教你今后怎么接话、待人或使用自己的口吻时，调用 aura-tool-persona_supplement 的 teach，提供那条原话的 message id。只在教学时调用。普通聊天直接按人格和已学约定作答。',
     ].filter(Boolean).join('\n')
   })
@@ -115,7 +116,7 @@ export function apply(ctx: PluginContext) {
       const config = ctx.root.config
       const card = currentPersona(target ? boundPersona(config, target) : personaNow(config))
       return card
-        ? { id: card.id, name: card.name, body: composePersonaBody(card, target) }
+        ? { id: card.id, name: card.name, body: renderPersonaText(composePersonaBody(card, target)) }
         : { id: '', name: 'AuraBot', body: '' }
     },
   }
