@@ -159,7 +159,7 @@ test('suppressDelivery 的那一轮不能被当成「她在私聊里说过话」
   assert.deepEqual(s.hub.saidElsewhereOf(CHAT), [], '还没真发出去的话不能算说过')
 })
 
-test('runTurnInChat：suppressDelivery 状态用完即清，不残留给下一轮', async (t) => {
+test('runTurnInChat：suppressDelivery 状态用完即清，不残留给下一轮', { timeout: 10000 }, async (t) => {
   const s = setup(t, {
     brain: async ({ text }) =>
       String(text).includes('主动找主人')
@@ -181,10 +181,13 @@ test('runTurnInChat：suppressDelivery 状态用完即清，不残留给下一�
   assert.equal(initial.length, 0)
 
   const chat = { kind: 'private', chatId: CHAT, userId: OWNER, groupId: '', nickname: '主人' }
+  const ended = Promise.withResolvers()
   await s.hub.pushToSession(chat, [{ type: 'text', text: '你在干嘛' }], OWNER, {
     queryText: '你在干嘛',
+    onTurnEnd: ended.resolve,
   })
-  for (let i = 0; i < 25; i++) await new Promise(setImmediate)
+  const receipt = await ended.promise
+  assert.equal(receipt.ok, true, receipt.error)
   assert.ok(
     s.sent.length >= 1,
     '主人的正常消息必须照旧投递（suppressDelivery 不能泄漏到别人的轮次）',
