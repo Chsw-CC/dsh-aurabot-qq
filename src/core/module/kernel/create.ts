@@ -211,7 +211,6 @@ export function createModules({
   const coreModules = new Set([
     'chat-tools',
     'image-recovery',
-    'voice',
     'mood',
     'memory',
     'persona',
@@ -375,6 +374,7 @@ export function createModules({
     buildTools,
     chatTools,
     toolCounts,
+    promptBlocks,
     contextFor,
     addTurnReminder,
     clearTurnReminders,
@@ -1799,6 +1799,7 @@ export function createModules({
       require: (name: string) => services.require(name),
       provide: (name: string, service: unknown) => services.provide(name, service, '@core'),
       names: () => services.names(),
+      catalogue: () => services.catalogue(),
     },
     pages: () =>
       [...pages.values()].sort((a, b) => a.order - b.order || a.path.localeCompare(b.path)),
@@ -1822,6 +1823,7 @@ export function createModules({
     bail: (event: string, ...args: unknown[]) => events.dispatch('bail', undefined, event, args),
 
     listen: (event, fn) => events.subscribe('@core', event, fn),
+    promptBlocks,
     contextFor,
     clearTurnReminders,
     takeTurnReminders,

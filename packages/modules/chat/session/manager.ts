@@ -1,3 +1,4 @@
+import { activeProfile } from '../../../../src/core/service/profile-scope.ts'
 import { scopeOfRoom } from '../../../../src/core/bot/room.ts'
 import { requireModel } from '../../../../src/core/llm/availability.ts'
 import { openHarnessSession } from './reset-guard.ts'
@@ -345,7 +346,10 @@ export function createSessionManager({
       entry.level === level,
     )
     const prevMode = (entry && entry.mode) || 'live'
-    const remembered = sameLevel
+    const profilePersona = activeProfile()?.persona || ''
+    const priorPersona = entry?.personas?.[mode]?.id || entry?.personaId
+    const switched = (profilePersona || entry?.profilePersona) && priorPersona !== pnow()
+    const remembered = sameLevel && !switched
       ? (entry.sessions && entry.sessions[mode]) || (prevMode === mode ? entry.sessionId : '')
       : ''
     const previousPersona = remembered
@@ -399,6 +403,7 @@ export function createSessionManager({
         ...rec,
         account,
         updatedAt: Date.now(),
+        profilePersona,
         personaId: persona.id,
         personas: { ...rec.personas, [mode]: persona },
         sessionId: sid,
@@ -431,7 +436,7 @@ export function createSessionManager({
     sessionPersona.set(sessionKey(sid), pnow())
     mount(agent, chat, level)
     sessionFailures.delete(chat.chatId)
-    return { agent, sessionId: sid, level, previousPersona, persona }
+    return { agent, sessionId: sid, level, previousPersona, persona, switched: Boolean(switched) }
   }
 
   const { targetModel, resolveTarget, keyOf, applyModel } = createSessionModels({

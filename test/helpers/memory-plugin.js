@@ -13,6 +13,7 @@ export async function installMemory(
     route = () => {},
     tool = () => {},
     on = () => {},
+    append = () => {},
     setInterval = () => {},
   },
 ) {
@@ -39,7 +40,7 @@ export async function installMemory(
       tool,
       on,
       setInterval,
-      prompt() {},
+      prompt: { section() {}, context() {}, append },
       provide() {},
       private: () => ({ command: () => chain, middleware() {} }),
       server: {

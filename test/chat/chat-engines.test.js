@@ -127,3 +127,43 @@ test('每个机器人一个对话引擎，按房间键和会话路由', () => {
     true,
   )
 })
+
+test('沙盒先接入也不接管后台任务，指定沙盒的请求不会改投真实账号', async () => {
+  const sandbox = { platform: 'sandbox', id: 'test', status: 'online' }
+  const bots = [sandbox]
+  const target = { platform: 'sandbox', botId: 'test', type: 'private', id: 'admin' }
+  const room = roomKey(target)
+  const calls = []
+  const { router } = createChatEngines({
+    registry: {
+      list: () => bots,
+      get: (id, platform) => bots.find((b) => b.id === id && b.platform === platform),
+    },
+    log: { info() {} },
+    create: (_, scope) => ({
+      scope,
+      onMessage: () => calls.push('message:' + scope.platform),
+      runSystemTurn: async () => calls.push('system:' + scope.platform),
+      runSubagentTurn: async () => calls.push('subagent:' + scope.platform),
+      subagentFor: () => async () => calls.push('plugin:' + scope.platform),
+      systemSessionCooldown: () => scope.platform,
+      runTurnInChat: () => calls.push('proactive:' + scope.platform),
+    }),
+  })
+  router.onMessage({ bot: sandbox })
+  await assert.rejects(router.runSystemTurn('autotelic', '复盘', 'test'), /非沙盒/)
+  assert.equal(router.systemSessionCooldown('autotelic'), null)
+  assert.throws(() => router.subagentFor('plugin')(), /聊天引擎/)
+  bots.push({ platform: 'qq', id: 'live', status: 'online' })
+  await assert.rejects(router.runRoomSystemTurn(room, 'test', 'title', 'prompt'), /沙盒/)
+  await assert.rejects(router.runSystemTurn('test', 'title', 'prompt', { roomTarget: target }), /沙盒/)
+  assert.equal((await router.runTurnInChat(room, 'test')).ok, false)
+  assert.equal(router.roomSystemCooldown(room, 'test'), null)
+  assert.equal(router.systemSessionCooldown('autotelic'), 'qq')
+  await router.runSystemTurn('autotelic', '自驱', 'test')
+  await router.runSubagentTurn('test', 'title', 'prompt')
+  await router.subagentFor('plugin')()
+  bots.pop()
+  await assert.rejects(router.runSystemTurn('autotelic', '复盘', 'test'), /非沙盒/)
+  assert.deepEqual(calls, ['message:sandbox', 'system:qq', 'subagent:qq', 'plugin:qq'])
+})

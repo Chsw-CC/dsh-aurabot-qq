@@ -1,3 +1,5 @@
+import { bindProfile } from '../../../../src/core/service/profile-scope.ts'
+import { isSandboxBot } from '../../../../src/core/config/owners.ts'
 import { toolSourceFields } from '../../../../src/core/llm/tool-source.ts'
 import { creationNotice, permits } from '../../../../src/core/config/permissions.ts'
 import { consumeTurnRequest } from '../../../../src/core/pipeline/turn-request.ts'
@@ -58,8 +60,9 @@ export function createIncomingMessages({
     const receivedAt = Date.now()
     const run = () =>
       personaScope.run(personaId, () => onPersonaMessage(session, quoteDeleted, receivedAt))
-    const dispatch = () =>
-      session.target ? chatSettingsScope.run(chatSettingsKey(session.target), run) : run()
+    const scoped = bindProfile(getConfig(), session.target)
+    const dispatch = () => scoped(() =>
+      session.target ? chatSettingsScope.run(chatSettingsKey(session.target), run) : run())
 
     const key = JSON.stringify([session.bot.platform, session.bot.id, session.type, session.channelId])
     const previous = ingress.get(key)
@@ -154,7 +157,7 @@ export function createIncomingMessages({
       groupBuf.set(msg.chatId, buf)
     }
 
-    if (allowed.allowed && msg.stickers.length && canCollectSticker(cfg, { ...msg, authority: senderAuthority })) {
+    if (allowed.allowed && !isSandboxBot(session.bot) && msg.stickers.length && canCollectSticker(cfg, { ...msg, authority: senderAuthority })) {
       const stillEligible = () =>
         currentMedia() === account && !wasCleared() &&
         canCollectSticker(getConfig(), { ...msg, authority: policy.currentLevel?.(session.bot, msg.userId) ?? senderAuthority })

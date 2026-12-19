@@ -1,3 +1,4 @@
+import { bindProfile } from '../../../../src/core/service/profile-scope.ts'
 import { voiceUrl } from '../../../../src/core/message/element/voice-element.ts'
 import { isOwnerRoom } from '../../../../src/core/config/owners.ts'
 export const externalMedia = (s: unknown) =>
@@ -391,7 +392,11 @@ export function createOutbound(deps: OutboundDeps) {
     )
   }
 
-  async function sendVoice(chatId, body, replyId, opts: SendVoiceOptions = {}) {
+  function sendVoice(chatId, body, replyId, opts: SendVoiceOptions = {}) {
+    return bindProfile(getConfig(), chatId)(() => synthesize(chatId, body, replyId, opts))
+  }
+
+  async function synthesize(chatId, body, replyId, opts: SendVoiceOptions) {
     body = cleanOutboundText(body, cleaningFor(chatId))
     if (!body.trim()) return false
     const fallback = () =>

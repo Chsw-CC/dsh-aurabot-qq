@@ -81,11 +81,11 @@ test('runTurnInChat：独立后台生成，投递到原私聊', async (t) => {
   assert.match(JSON.stringify(s.sent), /在呢在呢/)
 })
 
-test('runTurnInChat：noTools 不修改前台工具', async (t) => {
+test('runTurnInChat：noTools 草稿会话独立禁用预设工具', async (t) => {
   const s = setup(t, { brain: async () => '在呢' })
   await s.hub.runTurnInChat(CHAT, '【系统提醒】追一句', { noTools: true })
   const agent = [...s.fake.agents.values()].pop()
-  assert.equal(agent.guestLocked, 0, '轮次结束后全局工具必须还回来（不能把主人下一轮也锁住）')
+  assert.equal(agent.guestLocked, 1, '独立草稿必须持续禁用预设工具')
 })
 
 test('runTurnInChat：主人正在说话（busy）时让位，并且绝不收工具', async (t) => {
@@ -193,8 +193,9 @@ test('runTurnInChat：suppressDelivery 状态用完即清，不残留给下一�
   assert.equal(s.fake.agents.size, 2, '主动草稿与普通私聊必须分属两个会话')
   await s.hub.runTurnInChat(CHAT, '主动找主人', { noTools: true, suppressDelivery: true })
   assert.equal(s.fake.agents.size, 2, '重复主动生成复用独立会话')
-  assert.deepEqual([...s.fake.agents.values()].map(agent => agent.guestLocked).sort(), [0, 1],
-    '仅普通主会话保留委派限制，独立草稿不残留临时锁')
+  assert.equal(s.fake.agents.get(initial[0]).guestLocked, 1, '草稿会话保留禁用工具限制且不重复叠加')
+  const foreground = [...s.fake.agents.keys()].find((id) => id !== initial[0])
+  assert.equal(s.fake.agents.get(foreground).guestLocked, 1, '主会话仅保留自身的委派限制')
 })
 
 test('独立生成时不锁前台工具，迟到的模型回复不能投递', { timeout: 3000 }, async (t) => {
@@ -210,7 +211,7 @@ test('独立生成时不锁前台工具，迟到的模型回复不能投递', { 
   const turn = hub.runTurnInChat(CHAT, '等一下', { noTools: true })
   await started.promise
   const agent = [...fake.agents.values()].at(-1)
-  assert.equal(agent.guestLocked, 0)
+  assert.equal(agent.guestLocked, 1, '正在生成的独立草稿不能使用预设工具')
   hub.dispose()
   assert.deepEqual(await turn, { ok: false, reason: 'disposed' })
   assert.equal(agent.guestLocked, 0)

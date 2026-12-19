@@ -34,6 +34,20 @@ test('identity 有效时，主人私聊流水进观察层', (t) => {
   const ownerQQ = '1240819805'
   const rows = [
     {
+      t: now - 6000,
+      chatId: 'group:100#sandbox/one',
+      who: '测试',
+      uid: '10001',
+      text: '给我记住这次沙盒测试，观察层不该记录它',
+    },
+    {
+      t: now - 5500,
+      chatId: 'private:' + ownerQQ + '#sandbox/one',
+      who: '主人',
+      uid: ownerQQ,
+      text: '沙盒里和主人的对话也不能被观察',
+    },
+    {
       t: now - 5000,
       chatId: 'private:999999#qq/adapter-onebot',
       who: '陌生人',

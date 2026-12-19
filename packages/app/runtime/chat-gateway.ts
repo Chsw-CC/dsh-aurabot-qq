@@ -1,3 +1,4 @@
+import { isSandboxBot } from '../../../src/core/config/owners.ts'
 import { sharedRoomId, isSharedRoom, isPrivateRoom, roomKey } from '../../../src/core/bot/room.ts'
 import { Session } from '../../../src/core/pipeline/session.ts'
 import { groupResponseMode } from '../../../src/chat/policy/rules/access.ts'
@@ -38,7 +39,7 @@ export function createChatGateway({
   }
   async function flushHub(hub) {
     const bot: BotLike | undefined = hub.bot()
-    if (bot?.status !== 'online') return
+    if (bot?.status !== 'online' || isSandboxBot(bot)) return
     try {
       const r = await hub.flushOutbox(
         (item) =>

@@ -1,3 +1,4 @@
+import { activeProfile } from '../../../src/core/service/profile-scope.ts'
 import { existsSync, renameSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import type { BotLike } from '../../../src/types/adapter/bot.ts'
@@ -35,16 +36,20 @@ export function stickerLibraries(ctx: PluginContext) {
     entries.delete(key)
   }
 
-  function of(bot: BotLike): StickerStore {
+  function of(bot: BotLike, requested?: string): StickerStore {
     if (!ctx.scope.isActive) throw Error('表情库已卸载')
     const self = String(bot.selfId || '')
-    const key = JSON.stringify([bot.platform, bot.id])
+    const profile = activeProfile({ platform: bot.platform, botId: bot.id })
+    const partition = requested ?? (profile?.isolate.includes('stickers') ? profile.id : '')
+    if (requested && !ctx.root.config.runtimeProfiles?.some(p => p.id === requested && p.isolate.includes('stickers')
+      && p.bindings.some(b => b.platform === bot.platform && b.botId === bot.id))) throw Error('该表情库未绑定此账号')
+    const key = JSON.stringify(partition ? [bot.platform, bot.id, partition] : [bot.platform, bot.id])
     const known = entries.get(key)
     if (known && known.bot === bot && known.self === self) return known.store
     drop(key)
-    const directory = ctx.dataDir('accounts', libraryDir(bot.platform, bot.id))
+    const directory = ctx.dataDir('accounts', libraryDir(bot.platform, bot.id), ...(partition ? ['profiles', partition] : []))
     // 仅接管本实例首次连接时匹配的旧表情库。不要搜索其他账号或旧托管实例。
-    if (self && !existsSync(directory)) {
+    if (!partition && self && !existsSync(directory)) {
       const old = ctx.dataDir('accounts', libraryDir(bot.platform, bot.id, self))
       if (existsSync(old)) renameSync(old, directory)
     }
@@ -77,9 +82,9 @@ export function stickerLibraries(ctx: PluginContext) {
   }
 
   ctx.on('bot/offline', (bot: BotLike) => {
-    const key = JSON.stringify([bot.platform, bot.id])
-    const entry = entries.get(key)
-    if (entry && !live(entry.bot, entry.self)) drop(key)
+    for (const [key, entry] of entries) {
+      if (entry.bot.platform === bot.platform && entry.bot.id === bot.id && !live(entry.bot, entry.self)) drop(key)
+    }
   })
   ctx.on('dispose', () => {
     for (const key of [...entries.keys()]) drop(key)

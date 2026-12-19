@@ -1,4 +1,5 @@
 import { normalizeVolcanoCloneModel } from '../shape/volcano.ts'
+import { profileError } from '../runtime-profiles.ts'
 import { normalizeRanges } from '../../bot/adapter-range.ts'
 import { isPluginImageProvider } from '../shape/imagegen.ts'
 import { LEGACY_SATORI_PLATFORMS } from './satori-platform.ts'
@@ -1002,6 +1003,9 @@ export function normalize(raw: RawConfig | null | undefined): AurabotConfig {
   for (const k of Object.keys(c.ext)) if (!isObj(c.ext[k])) delete c.ext[k]
   c.botOverrides = normalizeBotOverrides(c.botOverrides)
   c.commands = normalizeCommandOverrides(c.commands)
+  c.runtimeProfiles ??= []
+  const invalidProfile = profileError(c.runtimeProfiles)
+  if (invalidProfile) throw Error(invalidProfile)
   c.adapterRanges = normalizeRanges(c.adapterRanges)
   c.pluginFilters = normalizePluginFilters(c.pluginFilters)
   delete (c as RawConfig).toolLoading

@@ -86,7 +86,7 @@ test('休息日重启后不会重新抽签，第二天可重新选择', () => {
   )
 })
 
-test('沙盒连续七天核对主动私聊、静默和预约的实际收件时间', async (t) => {
+test('以沙盒为测试传输，模拟真实账号连续七天核对主动私聊、静默和预约的实际收件时间', async (t) => {
   const previous = process.env.AURABOT_DATA_DIR
   const dir = tempV2Dir(join(tmpdir(), 'aurabot-social-calendar-'))
   process.env.AURABOT_DATA_DIR = dir
@@ -125,10 +125,18 @@ test('沙盒连续七天核对主动私聊、静默和预约的实际收件时�
       },
     },
   )
-  const target = { type: 'private', platform: 'sandbox', botId: handle.bot.id, id: 'admin' }
+  // 只有传输层使用本地回环。调度器应跳过真正的沙盒账号。
+  const account = {
+    platform: 'qq', id: 'one', selfId: handle.bot.selfId, status: 'online',
+    sendPrivateMessage: handle.bot.sendPrivateMessage.bind(handle.bot),
+  }
+  const target = { type: 'private', platform: account.platform, botId: account.id, id: 'admin' }
   const cfg = normalize({
     enabled: true,
-    owners: [{ platform: 'sandbox', botId: target.botId, userId: target.id }],
+    owners: [
+      { platform: 'sandbox', botId: handle.bot.id, userId: target.id },
+      { platform: target.platform, botId: target.botId, userId: target.id },
+    ],
     ext: { purpose: { enabled: true, minMaterials: 0 } },
   })
   const timeline = {
@@ -158,9 +166,12 @@ test('沙盒连续七天核对主动私聊、静默和预约的实际收件时�
   const ctx = {
     scope: { isActive: true },
     root: { config: cfg },
-    bots,
+    bots: {
+      list: () => [handle.bot, account],
+      get: (id, platform) => id === account.id && platform === account.platform ? account : bots.get(id, platform),
+    },
     on() {},
-    chat: { muted: () => false, connections: () => [handle.bot] },
+    chat: { muted: () => false, connections: () => [handle.bot, account] },
     get: (k) => services.get(k),
     require: (k) => services.get(k),
     llm: {
@@ -211,6 +222,7 @@ test('沙盒连续七天核对主动私聊、静默和预约的实际收件时�
     onInput = undefined
   }
   let scheduler = start()
+  assert.ok(!scheduler.select({ ...target, platform: 'sandbox', botId: handle.bot.id }))
   const owner = () => scheduler.select(target)
   for (const [when, note] of [
     ['14 07:30', '带伞'],

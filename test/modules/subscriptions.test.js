@@ -123,6 +123,14 @@ test('订阅面板只读，只投递给来源实际绑定的同一账号会话�
   off()
   assert.deepEqual((await ctx.read()).sources, [])
 })
+test('沙盒即使曾经加入订阅白名单，也不会参与后台投递', async (t) => {
+  const { ctx, origin, send, bots, gate, delivered } = fixture(t)
+  bots[0].platform = origin.platform = gate.groups[0].platform = 'sandbox'
+  assert.ok(!(await ctx.read()).targets.some((target) => target.platform === 'sandbox'))
+  assert.equal((await send('sandbox', { source: origin })).ok, false)
+  assert.deepEqual(delivered, [])
+})
+
 test('通配白名单中未进入通讯录的群也能显示实际绑定的群号', async (t) => {
   const { ctx, gate, origin } = fixture(t)
   gate.groups[0].id = 'room*'

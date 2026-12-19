@@ -1,3 +1,4 @@
+import { bindProfile } from '../../../src/core/service/profile-scope.ts'
 import { inRange } from '../../../src/core/bot/adapter-range.ts'
 import { renderComponents } from '../../../src/core/module/context/application.ts'
 import { currentSendSession } from '../../../src/core/bot/send-events.ts'
@@ -291,7 +292,7 @@ export function createTransport({
       if (!session.content.trim() && !session.elements.length) return
       slots.set(session, slot)
       session.reparsed = reparsed
-      const result = await personaScope.run(
+      const result = await bindProfile(getConfig(), session.target)(() => personaScope.run(
         boundPersona(getConfig(), session.target, session.userId),
         async () => {
           if (hasListeners('message-created')) await emitAsync('message-created', session)
@@ -305,7 +306,7 @@ export function createTransport({
           if (pipeline.resolveSession(session, true)) slot?.finish()
           return pipeline.dispatch(session)
         },
-      )
+      ))
       if (result?.error) log.error('处理消息出错', result.by, result.error)
       return result
     } catch (error) {

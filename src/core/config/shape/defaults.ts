@@ -88,6 +88,7 @@ export const DEFAULTS = {
     DELEGATED_COMMANDS.map((name) => [name, [] as string[]]),
   ) as Record<string, string[]>,
   commands: {} as Record<string, CommandOverrideConfig>,
+  runtimeProfiles: [] as import('../runtime-profiles.ts').RuntimeProfile[],
   adapterRanges: {} as Record<string, import('../../bot/adapter-range.ts').AdapterRange>,
   pluginFilters: {} as Record<string, PluginFilterConfig>,
   delegateAdminHost: false,

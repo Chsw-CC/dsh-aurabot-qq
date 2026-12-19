@@ -1,6 +1,7 @@
 import { currentToolRequest } from '../../modules/chat/subagent/plugin-turn.ts'
 import { personaScope } from '../../../src/persona/personas.ts'
 import { createHub, withChatSettings } from '../../modules/chat/index.ts'
+import { isSandboxBot, isSandboxRoom } from '../../../src/core/config/owners.ts'
 import type { BotLike } from '../../../src/types/adapter/bot.ts'
 import { roomKey, roomOf, targetForAccount } from '../../../src/core/bot/room.ts'
 import { toText, type Element } from '../../../src/core/message/element/element.ts'
@@ -40,7 +41,7 @@ export function createChatHub({
     buildTools: (where, options) => modules().chatTools(where, false, options),
     capabilitiesOf: (id) =>
       typeof modules().capabilitiesOf === 'function' ? modules().capabilitiesOf(id) : [],
-    contextProviders: [(args) => modules().contextFor(args)],
+    promptBlocks: (kind) => modules()?.promptBlocks(kind) ?? [],
     onActivity: (a) => modules().emit('activity', a),
     memoryScore: (text) => use('memory')?.topicScore?.(text, scope) ?? 0,
     dislikes: (qq) => use('memory')?.dislikes?.(qq, scope) ?? false,
@@ -230,6 +231,24 @@ export function createChatEngines({ registry, create, log, ownerChat = () => '',
   }
   const ofChat = (chat) => ofRoom(typeof chat === 'string' ? chat : chat?.chatId)
   const any = () => all().find((hub) => hub) ?? hubFor(registry.list()[0])
+  // 后台不能复用最先打开的测试会话。指定账号离线或属于沙盒时也不能转给其他账号。
+  function backgroundHub(target?) {
+    if (target) {
+      if (isSandboxBot(target)) return
+      return hubFor(registry.get(target.botId, target.platform))
+    }
+    const bots = registry.list().filter((bot) => !isSandboxBot(bot))
+    const owner = roomOf(ownerChat())
+    return hubFor(
+      bots.find((bot) => bot.platform === owner?.platform && bot.id === owner.botId) ??
+        bots.find((bot) => bot.status === 'online') ?? bots[0],
+    )
+  }
+  const backgroundEngines = () => all().filter((hub) => !isSandboxBot(hub.scope))
+  const subagentHub = () => {
+    const request = currentToolRequest()
+    return request ? ofSession(request.sessionId) : backgroundHub()
+  }
   const routed =
     (pick, name) =>
     (key, ...rest) => {
@@ -291,8 +310,24 @@ export function createChatEngines({ registry, create, log, ownerChat = () => '',
       },
       get(_target, prop) {
         const name = String(prop)
+        if (name === 'runSystemTurn' || name === 'systemSessionCooldown')
+          return (...args) => {
+            const hub = backgroundHub(name === 'runSystemTurn' ? args[3]?.roomTarget : undefined)
+            if (name === 'systemSessionCooldown') return hub?.systemSessionCooldown(...args) ?? null
+            if (!hub) return Promise.reject(Error('没有可执行后台任务的非沙盒机器人'))
+            return hub.runSystemTurn(...args)
+          }
+        if (name === 'runTurnInChat')
+          return (room, ...args) =>
+            isSandboxRoom(room)
+              ? Promise.resolve({ ok: false, reason: 'disabled' })
+              : withChatSettings(room, () => ofRoom(room)?.runTurnInChat(room, ...args))
         if (name === 'runRoomSystemTurn' || name === 'roomSystemCooldown')
           return (room, ...args) => {
+            if (isSandboxRoom(room)) {
+              if (name === 'roomSystemCooldown') return null
+              return Promise.reject(Error('沙盒不执行后台任务'))
+            }
             const hub = ofRoom(room)
             if (!hub) throw Error('此机器人没有可用的聊天引擎')
             return withChatSettings(room, () =>
@@ -313,10 +348,15 @@ export function createChatEngines({ registry, create, log, ownerChat = () => '',
             withChatSettings(room, () => ofRoom(room)?.[name](room, ...args))
         if (name === 'chatOfSession')
           return (sessionId) => ofSession(sessionId)?.chatOfSession(sessionId) ?? ''
+        if (name === 'runSubagentTurn')
+          return (...args) => {
+            const hub = subagentHub()
+            if (!hub) return Promise.reject(Error('没有可用的聊天引擎'))
+            return hub.runSubagentTurn(...args)
+          }
         if (name === 'subagentFor')
           return (moduleId) => (...args) => {
-            const request = currentToolRequest()
-            const hub = request ? ofSession(request.sessionId) : ofRoom(ownerChat()) || any()
+            const hub = subagentHub()
             if (!hub) throw Error('没有可用的聊天引擎')
             return hub.subagentFor(moduleId)(...args)
           }
@@ -386,7 +426,7 @@ export function createChatEngines({ registry, create, log, ownerChat = () => '',
         if (name === 'flushOutbox')
           return async (...args) => {
             const total = { sent: 0, dropped: 0, left: 0 }
-            for (const hub of all()) {
+            for (const hub of backgroundEngines()) {
               const r = await hub.flushOutbox(...args)
               total.sent += r?.sent || 0
               total.dropped += r?.dropped || 0
@@ -400,16 +440,16 @@ export function createChatEngines({ registry, create, log, ownerChat = () => '',
             hubs.clear()
           }
         if (name === 'lastOwnerChatAt')
-          return Math.max(0, ...all().map((hub) => hub.lastOwnerChatAt || 0))
+          return Math.max(0, ...backgroundEngines().map((hub) => hub.lastOwnerChatAt || 0))
         if (name === 'lastBotToOwner')
           return (
-            all()
+            backgroundEngines()
               .map((hub) => hub.lastBotToOwner)
               .filter(Boolean)
               .sort((a, b) => b.at - a.at)[0] ?? { at: 0, text: '' }
           )
         if (name === 'lastPrivateAt')
-          return (userId) => Math.max(0, ...all().map((hub) => hub.lastPrivateAt(userId)))
+          return (userId) => Math.max(0, ...backgroundEngines().map((hub) => hub.lastPrivateAt(userId)))
         const hub = any()
         if (!hub) return undefined
         const value = hub[name]

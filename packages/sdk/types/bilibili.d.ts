@@ -18,6 +18,7 @@ export type BilibiliVideoSubmission = {
 } & ({ copyright: 1 } | { copyright: 2; source: string })
 
 export interface BilibiliFeedUpdate {
+  sourceProfile?: string
   accountUid: string
   dynamicId: string
   authorUid: string

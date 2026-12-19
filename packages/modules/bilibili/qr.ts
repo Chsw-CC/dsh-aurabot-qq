@@ -32,11 +32,11 @@ function loginCredentials(headers: Headers, redirectUrl?: string) {
   return { appId, appSecret: [...cookies].map(([key, value]) => key + '=' + value).join('; ') }
 }
 
-export const startBiliQr: typeof startQrConnect = (callbacks, options) => {
+export const biliQr = (requestHttp: (url: string, init?: RequestInit) => Promise<Response>): typeof startQrConnect => (callbacks, options) => {
   const stop = new AbortController()
   const signal = options?.signal ? AbortSignal.any([stop.signal, options.signal]) : stop.signal
   async function request(path: string) {
-    const response = await fetch(passport + path, { signal, redirect: 'error' })
+    const response = await requestHttp(passport + path, { signal, redirect: 'error' })
     if (!response.ok) throw new BiliQrError('哔哩哔哩扫码接口返回 HTTP ' + response.status)
     const result = (await response.json()) as {
       code: number
@@ -86,3 +86,5 @@ export const startBiliQr: typeof startQrConnect = (callbacks, options) => {
   })
   return () => stop.abort()
 }
+
+export const startBiliQr = biliQr((url, init) => fetch(url, init))

@@ -1,3 +1,4 @@
+import { activeProfile, runtimeScope } from '../../service/profile-scope.ts'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { mkdirSync } from 'node:fs'
 import { botKey } from '../../bot/instance/registry.ts'
@@ -9,7 +10,7 @@ import type { Context as RuntimeContext } from './runtime.ts'
 const activeBotStorage = new AsyncLocalStorage<BotRef | undefined>()
 
 export function currentBotRef(): BotRef | undefined {
-  return activeBotStorage.getStore()
+  return activeBotStorage.getStore() ?? runtimeScope()?.target
 }
 
 export function withActiveBot<T>(bot: BotRef | undefined, fn: () => T): T {
@@ -79,16 +80,20 @@ export function createBotScopeManager(options: {
   let pluginDisposed = false
 
   function resolveTarget(bot?: BotRef) {
-    const ref = resolveBotRef(bot)
+    const ref = resolveBotRef(bot ?? currentBotRef())
     if (ref) {
       const adapterInstance =
         ref.adapterInstance ?? options.adapterInstanceOf?.(ref.platform, ref.botId)
-      return { ...ref, ...(adapterInstance ? { adapterInstance } : {}) }
+      const profile = activeProfile(ref)
+      const partition = profile?.isolate.includes(options.pluginId) ? profile.id : ''
+      const key = partition ? JSON.stringify([ref.platform, ref.botId, partition]) : ref.key
+      return { ...ref, key, partition, ...(adapterInstance ? { adapterInstance } : {}) }
     }
     return {
       platform: '_default',
       botId: '_default',
       key: botKey('_default', '_default'),
+      partition: '',
     }
   }
 
@@ -134,8 +139,9 @@ export function createBotScopeManager(options: {
       },
     })
 
+    const extra = target.partition ? ['profiles', target.partition] : []
     function scopeDataDir(...parts: string[]): string {
-      const dir = options.dataDir(...botDataSegments(target.platform, target.botId), ...parts)
+      const dir = options.dataDir(...botDataSegments(target.platform, target.botId), ...extra, ...parts)
       mkdirSync(dir, { recursive: true })
       return dir
     }
@@ -145,6 +151,7 @@ export function createBotScopeManager(options: {
         'bots',
         safeSegment(target.platform),
         safeSegment(target.botId),
+        ...extra,
         ...parts,
       )
       mkdirSync(dir, { recursive: true })
@@ -274,7 +281,7 @@ export function createBotScopeManager(options: {
 
   return {
     configForBot<C extends RawConfig = RawConfig>(bot?: BotRef): C {
-      const ref = resolveBotRef(bot)
+      const ref = resolveBotRef(bot ?? currentBotRef())
       if (!ref) return options.readConfigForBot(undefined) as C
       const adapterInstance =
         ref.adapterInstance ?? options.adapterInstanceOf?.(ref.platform, ref.botId)

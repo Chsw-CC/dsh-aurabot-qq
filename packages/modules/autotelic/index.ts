@@ -24,7 +24,7 @@ import { probeTakeovers, findFlipped, repressTakeover, takeoverView } from './im
 import { createJournal } from './impl/observe/reflect.ts'
 import { inQuietHours } from '../../../src/core/support/time/clock.ts'
 import { dataDir, writeJson } from '../../../src/core/store/index.ts'
-import { isOwnerRoom, ownerRoom } from '../../../src/core/config/owners.ts'
+import { isOwnerRoom, ownerRoom, isSandboxBot, isSandboxRoom } from '../../../src/core/config/owners.ts'
 import { personaDataDir, personaNow, currentPersonaText } from '../../../src/persona/personas.ts'
 
 export const name = '自主计划'
@@ -57,6 +57,8 @@ export function apply(ctx, config) {
     return dir === dataDir() ? ctx.dataDir(...parts) : join(dir, 'autotelic', ...parts)
   }
   const hub = ctx.chat
+  const hasBackgroundBot = () =>
+    ctx.bots.list().some((bot) => !isSandboxBot(bot)) && !isSandboxRoom(ownerRoom(ctx.root.config))
   const settings = () => ({ ...ctx.config, enabled: true })
 
   const tagsOf = () => {
@@ -164,7 +166,7 @@ export function apply(ctx, config) {
           const cfg = ctx.root.config
           const room = ownerRoom(cfg)
           if (
-            !room ||
+            !room || isSandboxRoom(room) ||
             room !== originalOwner ||
             !active() ||
             !cfg.enabled ||
@@ -279,6 +281,7 @@ export function apply(ctx, config) {
   }
 
   async function runRound(reason, meta: { scheduled?: boolean } = {}) {
+    if (!hasBackgroundBot()) return { outcome: 'skipped-no-bot' }
     const c = ctxOf()
     const s = settings()
 
@@ -511,7 +514,7 @@ export function apply(ctx, config) {
     for (const w of windows) {
       const replies = entries.filter(
         (e) =>
-          isOwnerRoom(ctx.root.config, e?.chatId) && e.who !== 'bot' && (Number(e.t) || 0) >= w.at,
+          !isSandboxRoom(e?.chatId) && isOwnerRoom(ctx.root.config, e?.chatId) && e.who !== 'bot' && (Number(e.t) || 0) >= w.at,
       )
       if (!replies.length) continue
 
@@ -544,7 +547,7 @@ export function apply(ctx, config) {
       return
     }
     const ownerMsgs = entries.filter(
-      (e) => isOwnerRoom(ctx.root.config, e?.chatId) && e.who !== 'bot',
+      (e) => !isSandboxRoom(e?.chatId) && isOwnerRoom(ctx.root.config, e?.chatId) && e.who !== 'bot',
     )
     for (const tag of tags) {
       const sinceAt = park[tag]?.at || 0
@@ -565,7 +568,7 @@ export function apply(ctx, config) {
   ctx.setInterval(
     async () => {
       const s = settings()
-      if (!s.enabled) return
+      if (!s.enabled || !hasBackgroundBot()) return
 
       try {
         const flipped = findFlipped({ getConfig: () => ctx.root.config, backup: takeoverBackup() })
@@ -681,7 +684,7 @@ export function apply(ctx, config) {
     }
     return done
   }
-  repressIfNeeded()
+  if (hasBackgroundBot()) repressIfNeeded()
 
   ctx.tool(
     (where) => {

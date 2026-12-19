@@ -1,3 +1,4 @@
+import { isSandboxBot } from '../../../src/core/config/owners.ts'
 import { createPurposeScheduler } from './scheduler.ts'
 import { assertTarget } from '../../../src/core/pipeline/target.ts'
 import { defineTool, str } from '../../../src/tools/index.ts'
@@ -30,6 +31,7 @@ export function apply(ctx, config) {
   ctx.scheduler.every('主动私聊', '60s', () => purpose.tick())
   const ownerEngine = ({ chat, target }) => {
     if (
+      isSandboxBot(target) ||
       chat?.kind !== 'private' ||
       target?.type !== 'private' ||
       String(chat.userId) !== target.id ||
@@ -137,14 +139,7 @@ export function apply(ctx, config) {
       note: r.note.slice(0, 80),
     }))) + '\n窗口内自然聊到时可顺带提醒，精确预约除外。用 aura-tool-purpose_plan 更新。明确完成才 complete，仅提及、还没做不算。提醒已实际送达才算提醒过，监督须主人确认完成。主人要求改期用 reschedule，明确取消用 cancel；不确定要不要取消约定提醒时，问是否保留。'
   }
-  if (ctx.reminder?.turn) {
-    ctx.on('prompt', (content, info) => {
-      if (info?.chat?.kind !== 'private') return content
-      const note = planNote(info)
-      if (note) ctx.reminder.turn(info.chat.chatId, note)
-      return content
-    })
-  } else (ctx.reminder?.add ?? ctx.prompt)(planNote)
+  ctx.prompt.turn('plans', planNote)
   for (const [path, close] of [
     ['/purpose/reminder/close', purpose.closeReminder],
     ['/purpose/intention/close', purpose.closeIntention],
@@ -195,7 +190,7 @@ export function apply(ctx, config) {
     const engine = panelEngine(req)
     return { ok: true, targets: purpose.targets(), preview: engine && (await engine.preview()) }
   })
-  ;(ctx.reminder?.add ?? ctx.prompt)((where) => {
+  ctx.prompt.context('drives', (where) => {
     if (where.chat.kind === 'system') return ''
     return (where.target && purpose.select(where.target))?.drivesRule() || ''
   })

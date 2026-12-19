@@ -1,3 +1,4 @@
+import { profileFor, type RuntimeProfile } from '../core/config/runtime-profiles.ts'
 import type { Target, TargetType } from '../types/core/target.ts'
 
 export interface PersonaTarget {
@@ -15,10 +16,12 @@ export function bindingKey(scope: PersonaTarget): string {
 }
 
 export function boundPersona(
-  cfg: { persona?: { current?: string; bindings?: PersonaBinding[] } },
+  cfg: { runtimeProfiles?: RuntimeProfile[]; persona?: { current?: string; bindings?: PersonaBinding[] } },
   target: Target,
   _senderId = target.type === 'private' ? target.id : '',
 ): string {
+  const override = profileFor(cfg, target)?.persona
+  if (override) return override
   const bindings = cfg.persona?.bindings || []
   const match = bindings.find((row) => !row.type && !row.id && row.platform === target.platform && row.botId && row.botId === target.botId)
   return match?.persona || cfg.persona?.current || ''

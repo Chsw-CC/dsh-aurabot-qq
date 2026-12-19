@@ -1,6 +1,6 @@
 import { acceptsInbound } from '../../../src/chat/inbound/filter/global-access.ts'
 import { removeSeededOwnerFacts } from './owner-facts.ts'
-import { ownerRoom, primaryOwner, isOwnerRoom } from '../../../src/core/config/owners.ts'
+import { ownerRoom, primaryOwner, isOwnerRoom, isSandboxBot, isSandboxRoom } from '../../../src/core/config/owners.ts'
 import { Schema } from '../../../src/core/config/shape/schema.ts'
 import { roomKey, roomOf, userOf } from '../../../src/core/bot/room.ts'
 import {
@@ -93,7 +93,7 @@ export const inject = ['database']
 export async function apply(ctx, config) {
   const defaultBotRef = (): BotRef => {
     const list = ctx.bots?.list?.() || []
-    const primary = list.find((b) => b.platform !== 'sandbox') || list[0]
+    const primary = list.find((b) => !isSandboxBot(b)) || list[0]
     if (primary) return { platform: primary.platform, botId: primary.id }
     const owner = (ctx.root.config.owners || []).find((o) => o?.platform && o?.botId)
     if (owner) return { platform: owner.platform, botId: owner.botId }
@@ -147,7 +147,7 @@ export async function apply(ctx, config) {
     const storage = repository.open(scopeKey)
     const scopedBot = parseBotOverrideKey(scopeKey)
     const baseRoot = typeof ctx.baseDir === 'string' && ctx.baseDir.trim() ? ctx.baseDir : directory
-    const cardsDir = scopedBot
+    const cardsDir = scopeKey && !scopedBot ? join(directory, 'person-cards') : scopedBot
       ? join(
           baseRoot,
           'person-cards',
@@ -223,7 +223,7 @@ export async function apply(ctx, config) {
         }
       },
     }) as MemoryStore
-    const entry = { store, dir: directory }
+    const entry = { store, dir: directory, scopeKey }
     activeStores.set(scopeKey, entry)
     return entry
   }
@@ -238,7 +238,7 @@ export async function apply(ctx, config) {
         {
           key: 'memory-store',
           dispose: (entry) => {
-            if (activeStores.get(target.key) === entry) activeStores.delete(target.key)
+            if (activeStores.get(entry.scopeKey) === entry) activeStores.delete(entry.scopeKey)
             entry.store.close()
           },
         },
@@ -357,9 +357,14 @@ export async function apply(ctx, config) {
     if (purge) await repository.remove(ref.key)
   }
   async function tickAll(bot?: BotRef) {
-    if (bot !== undefined) return storeFor(bot).tick()
-    if (!activeStores.size) return storeFor().tick()
-    for (const entry of [...activeStores.values()]) {
+    if (bot !== undefined || !activeStores.size) {
+      const ref = resolveBotRef(bot) ?? resolveBotRef(defaultBotRef())
+      if (!isSandboxBot(ref)) await storeFor(bot).tick()
+      return
+    }
+    for (const [key, entry] of [...activeStores]) {
+      const ref = parseBotOverrideKey(key)
+      if (isSandboxBot(ref) || (!ref && ctx.bots?.list?.().length)) continue
       await entry.store.tick()
     }
   }
@@ -466,10 +471,10 @@ export async function apply(ctx, config) {
     },
     { name: 'memory-natural-language' },
   )
-  ;(ctx.reminder?.add ?? ctx.prompt)(({ chat, sessionId }) =>
+  ctx.prompt.context('impressions', ({ chat, sessionId }) =>
     chat.kind === 'system' ? '' : storeFor(chat).contextFor(chat, sessionId),
   )
-  ;(ctx.reminder?.add ?? ctx.prompt)(({ chat }) => {
+  ctx.prompt.section('affinity', ({ chat }) => {
     if (!chat || chat.kind === 'system' || !memoryConfigFor(chat).enabled) return ''
     return '【好感度标记】仅当本轮互动让你对某人的好感度真的变化时，在全部 </message> 之后另附一行 <affinity userId="对方ID" delta="+3" reason="简短原因"/>（delta 取 -15~+15 整数，无明显变化就别写；该标签不会发给对方）。'
   })
@@ -511,11 +516,8 @@ export async function apply(ctx, config) {
         info.quoteIds || [],
       )
       if (!hint) return content
-      if (info.chat.chatId && typeof ctx.reminder?.turn === 'function') {
-        ctx.reminder.turn(info.chat.chatId, hint)
-        return content
-      }
-      return [{ type: 'text', text: hint }, ...content]
+      ctx.prompt.append(info.chat.chatId, hint)
+      return content
     } catch (error) {
       return content
     }
@@ -528,11 +530,8 @@ export async function apply(ctx, config) {
     const persona = (hub.available && hub.personaOf(info.sessionId)) || personaNow(ctx.root.config)
     const hint = await supervisor.recall(info.chat.chatId, account.selfId, persona, info.queryText)
     if (!hint) return content
-    if (info.chat.chatId && typeof ctx.reminder?.turn === 'function') {
-      ctx.reminder.turn(info.chat.chatId, hint)
-      return content
-    }
-    return [{ type: 'text', text: hint }, ...content]
+    ctx.prompt.append(info.chat.chatId, hint)
+    return content
   })
   ctx.setInterval(() => memory.tick(), 60_000, '维护记忆索引与流水')
   ctx.setInterval(
@@ -540,7 +539,7 @@ export async function apply(ctx, config) {
       for (const [key, entry] of [...activeStores]) {
         if (!ctx.scope.isActive) return
         const bot = parseBotOverrideKey(key)
-        if (activeStores.get(key) !== entry || (!bot && ctx.bots?.list?.().length)) continue
+        if (isSandboxBot(bot) || activeStores.get(key) !== entry || (!bot && ctx.bots?.list?.().length)) continue
         if (bot && ctx.bots?.get?.(bot.botId, bot.platform)?.status !== 'online') continue
         try {
           await entry.store.catchUp()
@@ -583,7 +582,7 @@ export async function apply(ctx, config) {
             }),
           ]
         : []),
-      ...(!ctx.root.config.debug && cfg.dailyConsolidate !== false && cfg.extractDailyBatches !== 0
+      ...(!isSandboxRoom(current) && !ctx.root.config.debug && cfg.dailyConsolidate !== false && cfg.extractDailyBatches !== 0
         ? [
             defineTool({
               name: 'organize_memory',

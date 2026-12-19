@@ -75,8 +75,8 @@ function createHarness(dir, { loadError = '' } = {}) {
       }
       return chain
     },
-    reminder: {
-      add(fn) {
+    prompt: {
+      turn(_, fn) {
         reminderFn = fn
       },
     },

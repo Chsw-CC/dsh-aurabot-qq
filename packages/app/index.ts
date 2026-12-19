@@ -124,6 +124,7 @@ export const inject = [
   'workspaceRegistry',
   'attachments',
   'systemPrompt',
+  'tools',
   'llm',
 ]
 
@@ -1097,6 +1098,7 @@ function startAuraBot(ctx) {
       workspaceDir: workspaceDirOf(cfg),
       workspaceReal: realWorkspace(workspaceDirOf(cfg)),
       personas: listPersonas(),
+      profileServices: mods.services.catalogue(),
       persona: {
         current: cfg.persona.current,
       },

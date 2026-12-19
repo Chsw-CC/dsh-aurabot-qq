@@ -96,7 +96,7 @@ test('模块事件从模型原始回复读取内联心情标签：主人私聊�
     services: { has: () => false },
     server: { get() {} },
     on: (event, handler) => handlers.set(event, handler),
-    reminder: { add: (fn) => reminders.push(fn) },
+    prompt: { context: (_, fn) => reminders.push(fn) },
     route: () => {},
   })
   const activity = handlers.get('activity')

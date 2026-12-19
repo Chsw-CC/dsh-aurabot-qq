@@ -1,6 +1,7 @@
+import { bindProfile } from '../../../../src/core/service/profile-scope.ts'
 import { rememberSessions } from '../session/ownership.ts'
 import { boundPersona } from '../../../../src/persona/bindings.ts'
-import { ownerRoom, primaryOwner, ownerId } from '../../../../src/core/config/owners.ts'
+import { ownerRoom, primaryOwner, ownerId, isSandboxBot } from '../../../../src/core/config/owners.ts'
 import { type ReplyWait, sessionKey, SOURCE_KIND } from '../context/context.ts'
 import { randomUUID } from 'node:crypto'
 import { type RunSystemTurnOptions } from './options.ts'
@@ -9,6 +10,7 @@ import { withPromptCapture } from '../../../../src/security/leak-guard.ts'
 import { cleanText } from '../../../../src/core/support/util/text.ts'
 
 export function createBackgroundTurns({
+  scope: account,
   dsh,
   log,
   getConfig,
@@ -204,6 +206,7 @@ export function createBackgroundTurns({
       model = null,
     }: RunSystemTurnOptions = {},
   ) {
+    if (isSandboxBot(account) || isSandboxBot(roomTarget)) throw Error('沙盒不执行后台任务')
     const chat = {
       chatId: systemChatId(name, scope),
       ...(roomTarget ? { roomTarget } : {}),
@@ -264,6 +267,7 @@ export function createBackgroundTurns({
         }, timeoutMs)
       })
       const system = st.system
+      st.runProfile = bindProfile(getConfig(), roomTarget ?? null)
       systemTurns.set(chat.chatId, { agent, sessionId, key, st })
 
       const wait = { timer, reject: rejectWait, result: null }
@@ -324,5 +328,13 @@ export function createBackgroundTurns({
     systemStarting.clear()
     systemFailures.clear()
   }
-  return { ensureDebugSession, debugSay, runSystemTurn, dispose }
+  return {
+    ensureDebugSession, debugSay, dispose,
+    runSystemTurn: (...args: Parameters<typeof runSystemTurn>) => {
+      const target = args[3]?.roomTarget
+      return bindProfile(getConfig(), target ?? null)(() => target && !personaScope.getStore()
+        ? personaScope.run(boundPersona(getConfig(), target), () => runSystemTurn(...args))
+        : runSystemTurn(...args))
+    },
+  }
 }
