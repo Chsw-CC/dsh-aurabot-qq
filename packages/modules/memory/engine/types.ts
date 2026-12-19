@@ -91,7 +91,14 @@ export interface SavePersonaPersonOptions {
   tags?: string[]
 }
 
-export type SaveChatOptions = SavePersonaPersonOptions
+export interface SaveChatOptions {
+  vibe?: string
+  topics?: string
+  impression?: string
+  clearAll?: boolean
+  /** null 恢复跟随全局设置，省略时保留原值。 */
+  autoUpdate?: boolean | null
+}
 
 export interface GistsOptions {
   chatId?: string

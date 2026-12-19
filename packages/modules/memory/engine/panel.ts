@@ -465,6 +465,7 @@ export function createPanelViews(deps: PanelViewDeps) {
 
   function chats() {
     const s = load()
+    const memory = getConfig().memory
     const ids = new Set([
       ...Object.keys(s.chats || {}),
       ...Object.keys(s.insights || {}),
@@ -479,6 +480,7 @@ export function createPanelViews(deps: PanelViewDeps) {
         return {
           ...c,
           chatId,
+          globalAutoUpdate: memory.enabled !== false && memory.chatImpression !== false,
           name:
             hub?.groupNames?.get?.(roomId(chatId)) ||
             c.name ||
@@ -495,17 +497,38 @@ export function createPanelViews(deps: PanelViewDeps) {
     const id = String(chatId || '')
     if (!isSharedRoom(id)) return { ok: false, message: '群号不对' }
     const fields = ['vibe', 'topics', 'impression']
-    if (!patch || !fields.some((key) => Object.hasOwn(patch, key)))
+    if (!patch || typeof patch !== 'object') return { ok: false, message: '群印象设置无效' }
+    const clearAll = patch.clearAll === true
+    const toggle = Object.hasOwn(patch, 'autoUpdate')
+    if (
+      (Object.hasOwn(patch, 'clearAll') && typeof patch.clearAll !== 'boolean') ||
+      (toggle && patch.autoUpdate !== null && typeof patch.autoUpdate !== 'boolean')
+    ) return { ok: false, message: '群印象设置无效' }
+    if (!clearAll && !toggle && !fields.some(key => Object.hasOwn(patch, key)))
       return { ok: false, message: '没有要保存的内容' }
     const s = load()
-    s.chats = s.chats || {}
-    const chat = { ...(s.chats[id] || {}) }
-    for (const key of fields)
-      if (Object.hasOwn(patch, key)) chat[key] = String(patch[key] ?? '').trim()
+    s.chats ||= {}
+    const chat = { ...s.chats[id] }
+    if (toggle) {
+      if (patch.autoUpdate === null) delete chat.autoUpdate
+      else chat.autoUpdate = patch.autoUpdate
+    }
+    if (clearAll) {
+      for (const key of fields) chat[key] = ''
+      delete s.insights?.[id]
+      delete s.styles?.[id]
+    } else {
+      for (const key of fields)
+        if (Object.hasOwn(patch, key)) chat[key] = String(patch[key] ?? '').trim()
+    }
+    // 使编辑前已发出的整理请求失效，即使随后又重新开启。
+    chat.editRevision = (chat.editRevision || 0) + 1
     s.chats[id] = { ...chat, updatedAt: Date.now() }
     s.rev = (s.rev || 0) + 1
     save(s)
-    return { ok: true, message: fields.some((key) => chat[key]) ? '群印象已保存' : '群印象已清空' }
+    if (clearAll) return { ok: true, message: '群印象已清空' }
+    if (toggle) return { ok: true, message: '自动整理设置已保存' }
+    return { ok: true, message: fields.some(key => chat[key]) ? '群印象已保存' : '群印象已清空' }
   }
 
   function gists({ chatId = '', level = '', about = '' }: GistsOptions = {}) {

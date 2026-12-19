@@ -1,5 +1,6 @@
+import { canUpdateChat } from './chat-impression.ts'
 import { isOwnerRoom } from '../../../../src/core/config/owners.ts'
-import { sameRoomAccount, sameRoomKind } from '../../../../src/core/bot/room.ts'
+import { isSharedRoom, sameRoomAccount, sameRoomKind } from '../../../../src/core/bot/room.ts'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { selfName } from '../../../../src/persona/personas.ts'
@@ -130,6 +131,14 @@ export function createCommands(deps: Record<string, any>) {
     const version = currentForgetVersion()
     const key = personKey(chat)
     if (!key || !profileKey(key)) return 0
+    const group = isSharedRoom(key)
+    const revision = group ? load().chats?.[key]?.editRevision : undefined
+    const allowed = () => {
+      if (!group) return true
+      const current = load().chats?.[key]
+      return current?.editRevision === revision && canUpdateChat(getConfig().memory, current, key)
+    }
+    if (!allowed()) return 0
     const old = insightsOf(key)
     const oldStyle = styleOf(key)
     const who = chat.kind === 'group' ? '这个群' : '对方'
@@ -150,7 +159,7 @@ export function createCommands(deps: Record<string, any>) {
       maxTokens: 1500,
       temperature: 0.3,
     })
-    if (version !== currentForgetVersion()) return 0
+    if (version !== currentForgetVersion() || !allowed()) return 0
     const { insights: rawIns, style: rawStyle } = parseReflection(out)
     const safeStyle = rawStyle
     if (safeStyle.length) setStyle(key, safeStyle)
