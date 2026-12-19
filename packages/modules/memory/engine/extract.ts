@@ -207,6 +207,7 @@ export function createExtraction(deps: Record<string, any>) {
     if (
       isSharedRoom(chatId) &&
       cfg.memory.chatImpression !== false &&
+      !state.chats?.[chatId]?.noRegen &&
       (recurring || (human.length >= 3 && speakers.size >= 2)) &&
       result.chat &&
       typeof result.chat === 'object'

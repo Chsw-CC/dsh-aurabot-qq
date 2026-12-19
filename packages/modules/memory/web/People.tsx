@@ -1323,8 +1323,15 @@ function PersonaChatCard({ chat, toast, onChanged }) {
             type="button"
             className="ab-pm-link danger"
             onClick={async () => {
-              if (await confirmAction('清空这个群的印象？'))
-                return save({ vibe: '', topics: '', impression: '' })
+              const r = await askDialog({
+                title: '清空群印象',
+                message: '清空这个群的气氛、常聊、印象、相处经验和说话习惯？',
+                check: '不再让这个群自动重新生成印象',
+                defaultChecked: false,
+                accept: '清空',
+              })
+              if (r.action === 'accept')
+                return save({ clearAll: true, noRegen: r.checked })
             }}
           >
             清空

@@ -91,7 +91,15 @@ export interface SavePersonaPersonOptions {
   tags?: string[]
 }
 
-export type SaveChatOptions = SavePersonaPersonOptions
+export interface SaveChatOptions extends SavePersonaPersonOptions {
+  vibe?: string
+  topics?: string
+  impression?: string
+  /** 清空整群印象：连相处经验、说话习惯、群名一起清（不只是气氛/常聊/印象三字段） */
+  clearAll?: boolean
+  /** 清空后不再让消化流程自动再生这个群的印象 */
+  noRegen?: boolean
+}
 
 export interface GistsOptions {
   chatId?: string
