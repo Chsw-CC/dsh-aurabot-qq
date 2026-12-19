@@ -247,6 +247,7 @@ export const DEFAULTS = {
       apiKey: '',
       resourceId: '',
       voiceType: 'zh_female_vv_uranus_bigtts',
+      voiceSource: '',
       customVoiceType: '',
       customResourceId: DEFAULT_VOLCANO_CLONE_MODEL,
       speedRatio: 1,

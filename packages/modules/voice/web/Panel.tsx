@@ -168,7 +168,7 @@ function Voice({ st, draft, setDraft, toast, reload, go, extensions = [] }) {
               setSeconds('')
               setSrc('')
               try {
-                const r = await post('/voice/test', { text: txt, voice: draft.voice })
+                const r = await post('/voice/test', { text: txt, voice: draft.voice, bot: st.activeBotScope?.key })
                 if (!r.ok) throw Error(r.message || '试听失败')
                 setSrc('data:' + r.mime + ';base64,' + r.data)
               } catch (error) {

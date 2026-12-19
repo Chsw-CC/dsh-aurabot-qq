@@ -308,6 +308,9 @@ export function normalize(raw: RawConfig | null | undefined): AurabotConfig {
     ? String(c.voice.volcano.resourceId)
     : ''
   c.voice.volcano.customVoiceType = String(c.voice.volcano.customVoiceType ?? '').trim().slice(0, 120)
+  // 旧配置按复刻 ID 判断音色来源，切回预置时仍保留已训练的 ID。
+  c.voice.volcano.voiceSource =
+    c.voice.volcano.voiceSource === 'preset' ? 'preset' : c.voice.volcano.customVoiceType ? 'clone' : ''
   c.voice.volcano.customResourceId = normalizeVolcanoCloneModel(c.voice.volcano.customResourceId)
   c.voice.volcano.speedRatio = num(c.voice.volcano.speedRatio, 1, 0.5, 2)
 

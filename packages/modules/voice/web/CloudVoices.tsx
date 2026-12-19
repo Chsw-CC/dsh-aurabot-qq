@@ -1,5 +1,5 @@
 import { DEFAULT_VOLCANO_CLONE_MODEL, VOLCANO_CLONE_MODELS } from '../../../../src/core/config/shape/volcano.ts'
-import React, { useState, useEffect } from '../../../../client/core/ui/react.ts'
+import React, { useState, useEffect, useRef } from '../../../../client/core/ui/react.ts'
 import { get, post } from '../../../../client/core/api/api.ts'
 import { setPath } from '../../../../client/core/ui/format.ts'
 import { Btn, Range, Row, Select, useField } from '../../../../client/core/ui/ui.ts'
@@ -117,7 +117,7 @@ export function BreezeQuota({ b, toast }: { b: any; toast: (m: string, kind?: st
   )
 }
 
-export function VolcanoVoice({ draft, setDraft }) {
+export function VolcanoVoice({ draft, setDraft, bot = undefined }) {
   const f = useField(draft, setDraft)
   const [list, setList] = useState(null)
   const [pv, setPv] = useState({ src: '', busy: false, err: '' })
@@ -127,6 +127,12 @@ export function VolcanoVoice({ draft, setDraft }) {
       .catch(() => setList([]))
   }, [])
   const cv = draft.voice.volcano || {}
+  const request = useRef(0)
+  const clone = cv.voiceSource === 'clone' || (!cv.voiceSource && !!cv.customVoiceType)
+  useEffect(() => {
+    request.current++
+    setPv({ src: '', busy: false, err: '' })
+  }, [cv.voiceSource, cv.customVoiceType, cv.customResourceId, cv.voiceType, cv.speedRatio])
   const voices = list || []
 
   const opts = voices.map((v) => ({
@@ -163,10 +169,13 @@ export function VolcanoVoice({ draft, setDraft }) {
   const [startedAt, setStartedAt] = useState(0)
   const [seconds, setSeconds] = useState('')
   const preview = async () => {
+    const id = ++request.current
     setStartedAt(performance.now())
     setSeconds('')
     setPv({ src: '', busy: true, err: '' })
     const r = await post('/voice/volcano-preview', {
+      bot,
+      voiceSource: cv.voiceSource,
       keyPool: draft.voice.keyPools?.volcano,
       apiKey: cv.apiKey || '',
       voiceType: cv.voiceType || '',
@@ -175,6 +184,7 @@ export function VolcanoVoice({ draft, setDraft }) {
       customResourceId: cv.customResourceId || DEFAULT_VOLCANO_CLONE_MODEL,
       speedRatio: cv.speedRatio,
     })
+    if (request.current !== id) return
     if (r && r.ok)
       setPv({
         src: 'data:' + r.mime + ';base64,' + r.data,
@@ -206,47 +216,58 @@ export function VolcanoVoice({ draft, setDraft }) {
         获取 API Key
       </a>
     </Row>,
-    <Row
-      key="v"
-      label="预置音色"
-      hint={cur ? cur.ver + ' 音色，自动配 ' + cur.resourceId : '不填复刻音色 ID 时使用预置音色'}
-    >
-      {list === null ? (
-        <span className="ab-muted">正在读音色清单…</span>
-      ) : voices.length ? (
-        <Select value={cv.voiceType || ''} options={opts} onChange={pick} />
-      ) : (
-        <span className="ab-muted">没读到预置音色清单，不影响填写复刻音色</span>
-      )}
-    </Row>,
-    <Row key="clone" label="复刻音色 ID" hint="填入已训练的音色 ID 后优先使用；清空恢复预置音色">
-      <input
-        className="ab-input wide"
-        aria-label="复刻音色 ID"
-        placeholder="例如 S_…（可留空）"
-        maxLength={120}
-        value={cv.customVoiceType || ''}
-        onChange={(e) => {
-          setDraft(setPath(draft, 'voice.volcano.customVoiceType', e.target.value))
-          if (!pv.busy) setPv({ src: '', busy: false, err: '' })
-        }}
+    <Row key="source" label="音色来源">
+      <Select
+        ariaLabel="音色来源"
+        value={clone ? 'clone' : 'preset'}
+        options={[
+          { value: 'preset', label: '预置音色' },
+          { value: 'clone', label: '复刻音色' },
+        ]}
+        onChange={(value) => setDraft(setPath(draft, 'voice.volcano.voiceSource', value))}
       />
     </Row>,
-    String(cv.customVoiceType || '').trim() ? (
+    !clone ? (
+      <Row
+        key="v"
+        label="预置音色"
+        hint={cur ? cur.ver + ' 音色，自动配 ' + cur.resourceId : '选择官方预置音色'}
+      >
+        {list === null ? (
+          <span className="ab-muted">正在读音色清单…</span>
+        ) : voices.length ? (
+          <Select value={cv.voiceType || ''} options={opts} onChange={pick} />
+        ) : (
+          <span className="ab-muted">暂时无法读取预置音色清单</span>
+        )}
+      </Row>
+    ) : null,
+    clone ? (
+      <Row key="clone" label="复刻音色 ID" hint="填入已训练的音色 ID，清空并保存后恢复预置音色">
+        <input
+          className="ab-input wide"
+          aria-label="复刻音色 ID"
+          placeholder="例如 S_…（可留空）"
+          maxLength={120}
+          value={cv.customVoiceType || ''}
+          onChange={(e) => {
+            setDraft(setPath(draft, 'voice.volcano.customVoiceType', e.target.value))
+          }}
+        />
+      </Row>
+    ) : null,
+    clone ? (
       <Row key="clone-model" label="复刻模型" hint="选择控制台已开通的声音复刻版本">
         <Select
           ariaLabel="复刻模型"
           value={cv.customResourceId || DEFAULT_VOLCANO_CLONE_MODEL}
           options={VOLCANO_CLONE_MODELS}
-          onChange={(value) => {
-            setDraft(setPath(draft, 'voice.volcano.customResourceId', value))
-            if (!pv.busy) setPv({ src: '', busy: false, err: '' })
-          }}
+          onChange={(value) => setDraft(setPath(draft, 'voice.volcano.customResourceId', value))}
         />
       </Row>
     ) : null,
     <Row key="preview" label="试听">
-      <Btn small disabled={pv.busy} onClick={preview}>
+      <Btn small disabled={pv.busy || (clone && !cv.customVoiceType?.trim())} onClick={preview}>
         {pv.busy ? '念着呢…' : '试听这个'}
       </Btn>
     </Row>,

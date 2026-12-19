@@ -7,13 +7,13 @@ import {
   edgeInstalled as checkEdge,
   installEdge,
   volcanoResourceFor,
-  volcanoSynth,
   systemVoiceEngine,
 } from './tts/index.ts'
 import { fishBalances, fishPrimary } from './tts/fish.ts'
-import { runCloud } from './tts/index.ts'
+import { activeProfile, withProfilePreview } from '../../../src/core/service/profile-scope.ts'
+import { profilePlatform } from '../../../src/core/config/runtime-profiles.ts'
 import { createKeyRouter } from '../../../src/core/config/state/key-pool.ts'
-import { configForBot, type BotRef } from '../../../src/core/config/bot-overrides.ts'
+import { configForBot, resolveBotRef, type BotRef } from '../../../src/core/config/bot-overrides.ts'
 import { VOLCANO_VOICES } from './tts/volcano-voices.ts'
 import {
   breezeBalance,
@@ -74,7 +74,7 @@ import { mergeFromPanel, normalize } from '../../../src/core/config/index.ts'
 import { findFfmpeg } from '../../../src/core/message/media/img.ts'
 
 type AsPcmWavOptions = Partial<Record<'platform' | 'findFfmpegFn' | 'runFn', any>>
-type SpeakOptions = { useLocal?: boolean; bot?: BotRef }
+type SpeakOptions = { useLocal?: boolean; bot?: BotRef; preview?: boolean }
 
 export const filter = true
 export const name = '语音'
@@ -126,7 +126,15 @@ export function apply(ctx, config) {
         const fishApiKey = await fishPrimary(voice, () => ctx.harness?.get?.('credentials'))
         return textToSpeech(text, { ...voice, fishApiKey }, ctx.logger, ctx.python, runtime)
       }
-      return textToSpeech(text, voice, ctx.logger, ctx.python, runtime)
+      const profile = activeProfile()
+      const http = voice.engine === 'volcano' ? ctx.http : undefined
+      if (voice.engine === 'volcano' && (profile?.proxy || profile?.services.http) && !http?.fetch)
+        throw Error('当前运行方案的 HTTP 服务不可用')
+      return textToSpeech(text, voice, ctx.logger, ctx.python, {
+        ...runtime,
+        preview: options.preview,
+        transport: http?.fetch ? (url, init) => http.fetch(String(url), init) : undefined,
+      })
     }
     if (typeof ctx.botScope === 'function') {
       const scope = ctx.botScope(botRef)
@@ -153,21 +161,29 @@ export function apply(ctx, config) {
     fishBalances(ctx.root.config.voice, () => ctx.harness?.get?.('credentials')),
   )
 
-  ctx.server.post('/voice/test', async (req) => {
-    const b = await http.body(req)
-    const voice = voiceFromBody(b)
-    const { file, engine } = await speak(String(b.text || '你好呀，我是大肥鱼'), voice, {
-      useLocal: false,
-      bot: b.bot,
-    })
-    const buf = readFileSync(file)
-    return {
-      ok: true,
-      engine,
-      mime: file.endsWith('.wav') ? 'audio/wav' : 'audio/mpeg',
-      data: buf.toString('base64'),
+  function previewVoice(body, volcano = false) {
+    const run = async (bot?: BotRef) => {
+      const voice = voiceFromBody({ ...body, bot })
+      const { file, engine } = await speak(String(body.text || '你好呀，我是大肥鱼'), voice, {
+        useLocal: false,
+        preview: volcano || voice.engine === 'volcano',
+        bot,
+      })
+      return {
+        ok: true,
+        engine,
+        mime: file.endsWith('.wav') ? 'audio/wav' : 'audio/mpeg',
+        data: readFileSync(file).toString('base64'),
+      }
     }
-  })
+    const ref = resolveBotRef(body.bot)
+    if (ref?.platform !== profilePlatform) return run(body.bot)
+    const profile = ctx.root.config.runtimeProfiles?.find(p => p.id === ref.botId)
+    if (!profile) throw Error('运行方案已失效，请刷新后重试')
+    return withProfilePreview(profile, run)
+  }
+
+  ctx.server.post('/voice/test', async (req) => previewVoice(await http.body(req)))
   ctx.server.post('/voice/install', async () => installEdge(ctx.logger, ctx.python))
   ctx.server.post(
     '/voice/transcribe-file',
@@ -241,33 +257,24 @@ export function apply(ctx, config) {
 
   ctx.server.post('/voice/volcano-preview', async (req) => {
     const b = await http.body(req)
-    const saved = ctx.root.config.voice.volcano || {}
-    // An empty clone ID explicitly switches back to the preset for this preview.
-    const c = normalize({
-      voice: { volcano: {
-        apiKey: String(b.apiKey || '').trim() || saved.apiKey,
-        voiceType: b.voiceType ?? saved.voiceType,
-        resourceId: b.resourceId ?? saved.resourceId,
-        customVoiceType: b.customVoiceType ?? saved.customVoiceType,
-        customResourceId: b.customResourceId ?? saved.customResourceId,
-        speedRatio: b.speedRatio ?? saved.speedRatio,
-      } },
-    }).voice.volcano
-    const pool = b.keyPool
-      ? mergeFromPanel(ctx.root.config, { voice: { keyPools: { volcano: b.keyPool } } }).voice
-          .keyPools.volcano
-      : ctx.root.config.voice.keyPools?.volcano
-    if (!c.apiKey && !pool?.accounts?.some((a) => a.apiKey))
-      return { ok: false, message: '先在上面把 API Key 填上，再试听' }
+    // 空字符串表示清空复刻 ID，未提交的字段才沿用已保存的值。
+    const volcano: Record<string, unknown> = {}
+    for (const key of [
+      'voiceSource', 'voiceType', 'resourceId', 'customVoiceType', 'customResourceId', 'speedRatio',
+    ]) {
+      if (b[key] != null) volcano[key] = b[key]
+    }
+    if (String(b.apiKey || '').trim()) volcano['apiKey'] = String(b.apiKey).trim()
     try {
-      const file = await runCloud('volcano', c.apiKey, pool, (key) =>
-        volcanoSynth(String(b.text || '你好呀，我是大肥鱼。这个声音你听着怎么样？'), {
-          ...c,
-          apiKey: key,
-        }),
-      )
-      const buf = readFileSync(file)
-      return { ok: true, engine: 'volcano', mime: 'audio/mpeg', data: buf.toString('base64') }
+      return await previewVoice({
+        bot: b.bot,
+        text: b.text || '你好呀，我是大肥鱼。这个声音你听着怎么样？',
+        voice: {
+          engine: 'volcano',
+          volcano,
+          ...(b.keyPool ? { keyPools: { volcano: b.keyPool } } : {}),
+        },
+      }, true)
     } catch (error) {
       return { ok: false, message: String((error && error.message) || error) }
     }

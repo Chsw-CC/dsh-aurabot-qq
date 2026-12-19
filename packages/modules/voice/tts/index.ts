@@ -8,6 +8,8 @@ export const runCloud = createKeyRouter()
 const ttsRuntimeContext = new AsyncLocalStorage<{
   outDir?: string
   runCloud?: ReturnType<typeof createKeyRouter>
+  transport?: typeof fetch
+  preview?: boolean
 }>()
 function activeRunCloud() {
   return ttsRuntimeContext.getStore()?.runCloud ?? runCloud
@@ -617,10 +619,14 @@ function volcanoHint(code, message, clone) {
   if (n === 45000010 || /Invalid X-Api-Key/i.test(m))
     return 'API Key 没被认出来：先确认是「语音技术 → 设置 → API Key」页复制的（方舟/大模型的 Key 不通用）、没被禁用；刚开通服务或刚建 Key 的话，等几分钟再试一次'
 
+  if (/concurrency|quota/i.test(m))
+    return '火山语音额度不足或并发已满，请检查剩余额度或稍后重试'
   if (clone && (n === 45000030 || /resource not granted/i.test(m)))
     return '未开通或无权使用所选的声音复刻版本：请检查声音复刻服务和 API Key 权限'
-  if (clone && (/mismatched with speaker|speaker.*(?:permission denied|not found)/i.test(m)
-    || (n === 55000000 && !/concurrency|quota/i.test(m))))
+  if (
+    clone &&
+    (n === 55000000 || /mismatched with speaker|speaker.*(?:permission denied|not found)/i.test(m))
+  )
     return '无法使用该复刻音色：请检查音色 ID、训练状态、复刻版本，以及 API Key 权限'
 
   if (n === 45000030 || /resource not granted/i.test(m))
@@ -629,14 +635,13 @@ function volcanoHint(code, message, clone) {
     return '音色和模型版本对不上：id 里带 uranus / vv 的要配 seed-tts-2.0，带 moon / mars 的配 seed-tts-1.0'
   if (n === 40402003 || /TTSExceededTextLimit/i.test(m))
     return '这段文字太长，火山一次念不完，拆成几段发'
-  if (/concurrency|quota/i.test(m)) return '火山的并发额度用完了，等几秒再试'
   return ''
 }
 
 export async function volcanoSynth(text, c) {
   const apiKey = String(c.apiKey || '').trim()
   if (!apiKey) throw new Error('豆包语音：还没填 API Key')
-  const clone = String(c.customVoiceType ?? '').trim()
+  const clone = c.voiceSource === 'preset' ? '' : String(c.customVoiceType ?? '').trim()
   const speaker = clone || String(c.voiceType || 'zh_female_vv_uranus_bigtts')
   const resourceId = clone
     ? normalizeVolcanoCloneModel(c.customResourceId)
@@ -647,7 +652,11 @@ export async function volcanoSynth(text, c) {
 
   if (Math.abs(speed - 1) > 0.001) audioParams.speech_rate = Math.round((speed - 1) * 100)
 
-  const r = await providerFetch({ module: '语音合成', provider: 'volcano' })(VOLCANO_URL, {
+  const request = providerFetch(
+    { module: '语音合成', provider: 'volcano' },
+    ttsRuntimeContext.getStore()?.transport,
+  )
+  const r = await request(VOLCANO_URL, {
     method: 'POST',
     redirect: 'error',
     headers: {
@@ -792,7 +801,7 @@ export async function textToSpeech(
   opt: TextToSpeechOptions = {},
   log?,
   python: PluginContext['python'] = null,
-  runtime?: { outDir?: string; runCloud?: ReturnType<typeof createKeyRouter> },
+  runtime?: ReturnType<typeof ttsRuntimeContext.getStore>,
 ) {
   if (runtime) {
     return ttsRuntimeContext.run(runtime, () => textToSpeech(text, opt, log, python))
@@ -845,6 +854,7 @@ export async function textToSpeech(
       } else file = await local(clean, c)
       engine = opt.engine
     } catch (error) {
+      if (ttsRuntimeContext.getStore()?.preview) throw error
       if (opt.engine === 'http' && opt.http?.fallback === 'edge') {
         log?.warn(`http 失败：${error.message} → 改用 Edge 语音`)
         if (!edgeInstalled(python))

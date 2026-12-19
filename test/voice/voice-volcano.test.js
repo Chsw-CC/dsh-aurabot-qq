@@ -225,3 +225,64 @@ test('复刻资源不合法时采用 2.0，复刻失败时不建议切换预置�
   respond = (res) => res.end(JSON.stringify({ code: 55000000, message: 'mismatched with speaker' }))
   await assert.rejects(() => volcanoSynth('你好呀', cfg.voice.volcano), /训练状态.*复刻版本/)
 })
+
+test('复刻音色遇到额度错误时优先提示额度，切换预置音色后保留复刻 ID', async () => {
+  const clone = conf({ customVoiceType: 'S_Test', customResourceId: 'seed-icl-1.0' })
+  respond = (res) => res.end(JSON.stringify({ code: 55000000, message: 'quota exceeded' }))
+  await assert.rejects(() => volcanoSynth('测试', clone), /额度/)
+  respond = (res) => res.end(stream())
+  const preset = normalize({ voice: { volcano: { ...clone, voiceSource: 'preset' } } }).voice.volcano
+  await volcanoSynth('测试', preset)
+  assert.equal(JSON.parse(hits.at(-1).body).req_params.speaker, preset.voiceType)
+  assert.equal(preset.customVoiceType, 'S_Test')
+  await volcanoSynth('测试', { ...preset, voiceSource: 'clone' })
+  assert.equal(JSON.parse(hits.at(-1).body).req_params.speaker, 'S_Test')
+})
+
+test('同一适配器下的方案试听和正式合成使用各自的密钥、音色和 HTTP 服务', async () => {
+  const { apply } = await import('../../packages/modules/voice/index.ts')
+  const { bindProfile, activeProfile } = await import('../../src/core/service/profile-scope.ts')
+  const { profileKey } = await import('../../src/core/config/runtime-profiles.ts')
+  const bot = { platform: 'qq', botId: 'adapter-onebot' }
+  const profiles = ['a', 'b'].map(id => ({
+    id, name: id, persona: '', isolate: ['voice'], services: {},
+    proxy: 'http://proxy-' + id + '.test',
+    bindings: [{ ...bot, groupId: id }],
+  }))
+  const voice = {}
+  for (const { id } of profiles) {
+    voice[profileKey(id)] = {
+      platform: '@profile', botId: id,
+      config: { volcano: { customVoiceType: 'S_' + id, apiKey: 'key-' + id } },
+    }
+  }
+  const cfg = normalize({
+    voice: { engine: 'volcano', volcano: conf({ apiKey: 'base' }) },
+    runtimeProfiles: profiles,
+    botOverrides: { voice },
+  })
+  const routes = new Map()
+  const calls = []
+  const service = apply({
+    root: { config: cfg },
+    get: () => undefined,
+    server: { get() {}, post(path, fn) { routes.set(path, fn) }, body: async req => req },
+    provide() {},
+    http: {
+      async fetch(url, init) {
+        const data = JSON.parse(init.body)
+        calls.push([activeProfile()?.proxy, data.req_params.speaker, init.headers['X-Api-Key']])
+        return new Response(stream())
+      },
+    },
+  }, {})
+  for (const { id, proxy } of profiles) {
+    const result = await routes.get('/voice/volcano-preview')({ bot: profileKey(id), apiKey: '' })
+    assert.equal(result.ok, true, result.message)
+    await bindProfile(cfg, { ...bot, id, type: 'group' })(() => service.speak('测试', { bot }))
+    const expected = [proxy, 'S_' + id, 'key-' + id]
+    assert.deepEqual(calls.splice(0), [expected, expected])
+  }
+  await service.speak('测试', { bot })
+  assert.deepEqual(calls, [[undefined, cfg.voice.volcano.voiceType, 'base']])
+})
