@@ -1,4 +1,3 @@
-import { activeProfile } from '../../../../src/core/service/profile-scope.ts'
 import { roomKey, roomOf } from '../../../../src/core/bot/room.ts'
 import { defaultModel, pickReasoningEffort } from '../../../../src/core/llm/index.ts'
 import { resolveChatModel } from '../../../../src/core/config/chat-model.ts'
@@ -47,11 +46,6 @@ export function createSessionModels({
           reasoningEffort: r.reasoningEffort || cfg.model.reasoningEffort || '',
         }
     } catch (error) {}
-    const selected = activeProfile()?.model
-    if (selected) {
-      const [provider, ...name] = selected.split('::')
-      sel = { provider, model: name.join('::'), reasoningEffort: '' }
-    }
     if (hooks?.model && chat) {
       try {
         const r = hooks.model(sel, chat)
