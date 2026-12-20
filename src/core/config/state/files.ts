@@ -1,4 +1,5 @@
-import { acquireConfigLock } from '../../store/sqlite-lock.ts'
+import { acquireStoreLock } from '../../store/sqlite-lock.ts'
+import { writeAtomicText } from '../../store/atomic.ts'
 import {
   existsSync,
   lstatSync,
@@ -8,7 +9,6 @@ import {
   readdirSync,
   renameSync,
   unlinkSync,
-  writeFileSync,
 } from 'node:fs'
 import { join, isAbsolute, relative, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -47,13 +47,7 @@ function migrateLocalPath(_key: string, value: unknown) {
   return join(storageRoot(), layoutPath(rel.join('/')))
 }
 function atomic(path: string, value: any) {
-  const temp = path + '.tmp-' + randomUUID()
-  writeFileSync(temp, JSON.stringify(value, null, 2) + '\n', {
-    mode: 0o600,
-    flag: 'wx',
-    flush: true,
-  })
-  renameSync(temp, path)
+  writeAtomicText(path, JSON.stringify(value, null, 2) + '\n', { mode: 0o600, flush: true })
 }
 function split(cfg: Parts): Parts {
   const { ext = {}, modules = {}, botOverrides = {}, ...global } = cfg
@@ -161,7 +155,7 @@ function transaction<T>(
     else if (existsSync(path)) unlinkSync(path)
   }
   regularFile(join(dir, '.lock.sqlite'))
-  const lock = acquireConfigLock(join(dir, '.lock.sqlite'))
+  const lock = acquireStoreLock(join(dir, '.lock.sqlite'))
   const journal = join(dir, '.pending.json')
   function replay(job: Parts, recovering = false) {
     if (job.format === 3) {

@@ -1,6 +1,7 @@
 import { combineBatch, type Batch, type RejectionRecord } from '../session/rejection.ts'
 import { sessionKey } from '../context/context.ts'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync, statSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import {
   isPrivateRoom,
   isSharedRoom,
@@ -8,7 +9,9 @@ import {
   scopeOfRoom,
   userOf,
 } from '../../../../src/core/bot/room.ts'
-import { dataDir, writeJson } from '../../../../src/core/store/index.ts'
+import { dataDir, ensureDir, writeJson } from '../../../../src/core/store/index.ts'
+import { retryFileBusy } from '../../../../src/core/store/atomic.ts'
+import { acquireStoreLock } from '../../../../src/core/store/sqlite-lock.ts'
 import { dataOwner, personaDataRoots, personaNow } from '../../../../src/persona/personas.ts'
 import { rememberSessions, type HarnessBinding } from '../session/ownership.ts'
 
@@ -27,9 +30,14 @@ interface SessionMap {
 }
 
 function readMap(file: string): SessionMap {
-  if (!existsSync(file)) return { chats: {} }
-
-  const state = JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))
+  let text: string
+  try {
+    text = retryFileBusy(() => readFileSync(file, 'utf8'))
+  } catch (error) {
+    if (error.code === 'ENOENT') return { chats: {} }
+    throw error
+  }
+  const state = JSON.parse(text.replace(/^\uFEFF/, ''))
   if (!state?.chats || typeof state.chats !== 'object' || Array.isArray(state.chats))
     throw Error('会话映射格式不正确：' + file)
   return state
@@ -62,8 +70,9 @@ function importSessions(cfg, file: string, state: SessionMap) {
     if (existsSync(legacy)) merge(readMap(legacy), id, statSync(legacy).mtimeMs)
   }
   state.accountRooms = true
-  if (existsSync(file) || Object.keys(state.chats).length || state.bindings || state.memoryCutoffs)
-    writeJson(file, state)
+  return Boolean(
+    existsSync(file) || Object.keys(state.chats).length || state.bindings || state.memoryCutoffs,
+  )
 }
 
 const cutoffCache = new Map<string, Record<string, number>>()
@@ -72,17 +81,37 @@ export function createSessionStore({ getConfig, scope }: CreateSessionStoreOptio
   const pnow = () => personaNow(getConfig())
   const mapFile = () => dataDir('sessions.json')
   let checked = ''
+  // 锁只覆盖同步的读、修改和替换。模型调用、宿主 API 和归档都在锁外等待。
+  const updateMap = (edit: (state: SessionMap) => boolean) => {
+    const file = mapFile()
+    const path = join(ensureDir(dirname(file)), '.sessions.lock.sqlite')
+    const existing = lstatSync(path, { throwIfNoEntry: false })
+    if (existing && (!existing.isFile() || existing.nlink !== 1))
+      throw Error('会话锁文件不是独立文件')
+    const lock = acquireStoreLock(path, 500)
+    try {
+      const state = readMap(file)
+      const migrated =
+        checked !== file && !state.accountRooms && importSessions(getConfig(), file, state)
+      const changed = edit(state)
+      if (typeof changed !== 'boolean') throw Error('会话映射更新必须同步返回是否有改动')
+      if (changed || migrated) {
+        state.accountRooms = true
+        writeJson(file, state)
+      }
+      checked = file
+      cutoffCache.set(file, state.memoryCutoffs || {})
+      return state
+    } finally {
+      lock.close()
+    }
+  }
   const map = () => {
     const file = mapFile()
     const state = readMap(file)
-    if (checked !== file && !state.accountRooms) importSessions(getConfig(), file, state)
+    if (checked !== file && !state.accountRooms) return updateMap(() => false)
     checked = file
     return state
-  }
-  const saveMap = (m: SessionMap) => {
-    const file = mapFile()
-    writeJson(file, { ...m, accountRooms: true })
-    cutoffCache.set(file, m.memoryCutoffs || {})
   }
   const chatDir = () => dataDir('chatlog')
   const sessionAccounts = new Map<string, string>()
@@ -120,11 +149,11 @@ export function createSessionStore({ getConfig, scope }: CreateSessionStoreOptio
     if (!scope?.botId || !selfId) return 'account:' + (selfId || '')
     const key = JSON.stringify([scope.platform, scope.botId])
     if (/@[0-9a-f-]{36}$/.test(scope.botId)) return namespace = 'instance:' + key
-    const state = map()
-    if (!state.archiveAccounts?.[key]) {
-      ;(state.archiveAccounts ??= {})[key] = selfId
-      saveMap(state)
-    }
+    const state = updateMap((current) => {
+      if (current.archiveAccounts?.[key]) return false
+      ;(current.archiveAccounts ??= {})[key] = selfId
+      return true
+    })
     return namespace = 'account:' + state.archiveAccounts[key]
   }
   let rejected: Map<string, RejectionRecord> | undefined
@@ -137,28 +166,31 @@ export function createSessionStore({ getConfig, scope }: CreateSessionStoreOptio
     return !!id && rejection(chatId).ids.includes(String(id))
   }
   function rejectInput(chatId: string, key: string, batch: Batch) {
-    const state = map()
-    const entry = state.chats[chatId]
-    if (!entry || sessionKey(entry.sessionId) !== key) return
-    const previous = rejection(chatId)
-    const next = { ...combineBatch(previous, batch), failures: previous.failures + 1 }
-    ;(state.rejected ??= {})[chatId] = next
-    // 使被拒绝的宿主会话失效。保留其他会话、排队中的消息和已计费用量。
-    delete state.chats[chatId]
-    if (state.bindings) delete state.bindings[key]
-    saveMap(state)
-    rejected!.set(chatId, next)
-    return { sessionId: entry.sessionId, failures: next.failures }
+    let result: { sessionId: string; failures: number } | undefined
+    const current = updateMap((state) => {
+      const entry = state.chats[chatId]
+      if (!entry || sessionKey(entry.sessionId) !== key) return false
+      const previous = state.rejected?.[chatId] ?? empty
+      const next = { ...combineBatch(previous, batch), failures: previous.failures + 1 }
+      ;(state.rejected ??= {})[chatId] = next
+      // 使被拒绝的宿主会话失效。保留其他会话、排队中的消息和已计费用量。
+      delete state.chats[chatId]
+      if (state.bindings) delete state.bindings[key]
+      result = { sessionId: entry.sessionId, failures: next.failures }
+      return true
+    })
+    rejected = new Map(Object.entries(current.rejected || {}))
+    return result
   }
   function accepted(chatId: string, key: string) {
-    const record = rejection(chatId)
-    if (!record.failures) return
-    const state = map()
-    if (sessionKey(state.chats[chatId]?.sessionId) !== key) return
-    const next = { ...record, failures: 0 }
-    ;(state.rejected ??= {})[chatId] = next
-    saveMap(state)
-    rejected!.set(chatId, next)
+    if (!rejection(chatId).failures) return
+    const current = updateMap((state) => {
+      const record = state.rejected?.[chatId]
+      if (!record?.failures || sessionKey(state.chats[chatId]?.sessionId) !== key) return false
+      record.failures = 0
+      return true
+    })
+    rejected = new Map(Object.entries(current.rejected || {}))
   }
   function filterHistory(chatId, messages) {
     return messages.filter(
@@ -170,7 +202,7 @@ export function createSessionStore({ getConfig, scope }: CreateSessionStoreOptio
     pnow, archiveNamespace, rejection, excluded, rejectInput, accepted,
     mapFile,
     map,
-    saveMap,
+    updateMap,
     chatDir,
     sessionAccounts,
     sessionPersona,

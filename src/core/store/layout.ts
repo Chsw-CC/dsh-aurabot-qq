@@ -12,7 +12,7 @@ import {
 import { pluginPackage, publisherScope } from './plugin-package.ts'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
-import { acquireConfigLock } from './sqlite-lock.ts'
+import { acquireStoreLock } from './sqlite-lock.ts'
 
 import { storageRoot } from './version-root.ts'
 import { importPreviousV2 } from './import-version.ts'
@@ -143,7 +143,7 @@ export function prepareStorage() {
   const existingLock = lstatSync(lockFile, { throwIfNoEntry: false })
   if (existingLock && (!existingLock.isFile() || existingLock.nlink !== 1))
     throw Error('配置锁文件不是独立文件')
-  const lock = acquireConfigLock(lockFile)
+  const lock = acquireStoreLock(lockFile)
   try {
     if (!existsSync(marker)) {
       const entries = readdirSync(root).filter(

@@ -89,9 +89,10 @@ test('拒绝批次在重启后仍被过滤，新会话成功只清计数，迟�
   const chat = 'group:22#qq/' + scope.botId
   const open = () => createSessionStore({ scope, getConfig: () => normalize({}) })
   const first = open()
-  const state = first.map()
-  state.chats[chat] = { sessionId: 'bad' }
-  first.saveMap(state)
+  first.updateMap((state) => {
+    state.chats[chat] = { sessionId: 'bad' }
+    return true
+  })
   const batch = { ids: ['10', '11'], evidence: ['e1', 'e2'] }
   first.rejectInput(chat, sessionKey('bad'), batch)
   const second = open()
@@ -100,8 +101,10 @@ test('拒绝批次在重启后仍被过滤，新会话成功只清计数，迟�
   assert.deepEqual(second.filterHistory(chat, [{ id: '9' }, { id: '10' }, { id: '11' }]), [{ id: '9' }])
   const restored = second.map()
   assert.equal(restored.chats[chat], undefined)
-  restored.chats[chat] = { sessionId: 'good' }
-  second.saveMap(restored)
+  second.updateMap((state) => {
+    state.chats[chat] = { sessionId: 'good' }
+    return true
+  })
   assert.equal(second.rejectInput(chat, sessionKey('bad'), batch), undefined)
   second.accepted(chat, sessionKey('good'))
   assert.deepEqual(open().rejection(chat), { ...batch, failures: 0 })

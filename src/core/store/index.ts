@@ -1,4 +1,5 @@
-import { readFileSync, writeFileSync, mkdirSync, renameSync, existsSync } from 'node:fs'
+import { readFileSync, mkdirSync, existsSync } from 'node:fs'
+import { sleepSync, writeAtomicText } from './atomic.ts'
 import { homedir } from 'node:os'
 import { pluginPackage } from './plugin-package.ts'
 import { importPreviousV2 } from './import-version.ts'
@@ -31,12 +32,6 @@ export function ensureDir(p) {
   return p
 }
 
-const sleepSync = (ms) => {
-  try {
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
-  } catch {}
-}
-
 export function readJson(file, fallback) {
   for (let i = 0; i < 3; i++) {
     try {
@@ -54,9 +49,7 @@ export function readJson(file, fallback) {
 
 export function writeJson(file, value) {
   ensureDir(dirname(file))
-  const tmp = `${file}.tmp-${process.pid}`
-  writeFileSync(tmp, JSON.stringify(value, null, 2), 'utf8')
-  renameSync(tmp, file)
+  writeAtomicText(file, JSON.stringify(value, null, 2))
 }
 
 export { existsSync }

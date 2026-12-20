@@ -1,9 +1,9 @@
 import { DatabaseSync } from 'node:sqlite'
 
-export function acquireConfigLock(path: string): DatabaseSync {
+export function acquireStoreLock(path: string, timeout = 5000): DatabaseSync {
   const lock = new DatabaseSync(path)
   try {
-    lock.exec('PRAGMA busy_timeout=5000; BEGIN IMMEDIATE')
+    lock.exec('PRAGMA busy_timeout=' + Math.trunc(timeout) + '; BEGIN IMMEDIATE')
     return lock
   } catch (error) {
     lock.close()

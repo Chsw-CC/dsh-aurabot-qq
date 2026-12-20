@@ -99,14 +99,13 @@ export async function migrateSessionTitles(dsh, getConfig, log) {
           title: base + (debug ? '（调试）' : ''),
         })
       }
-      const latest = store.map()
-      if (
-        latest.chats[chatId]?.sessionId === entry.sessionId &&
-        latest.chats[chatId]?.title === entry.title
-      ) {
-        latest.chats[chatId].title = title
-        store.saveMap(latest)
-      }
+      store.updateMap((latest) => {
+        const current = latest.chats[chatId]
+        if (!current || current.sessionId !== entry.sessionId || current.title !== entry.title)
+          return false
+        current.title = title
+        return true
+      })
     } catch (error) {
       log.warn('迁移 Harness 会话标题失败：' + error.message)
     }

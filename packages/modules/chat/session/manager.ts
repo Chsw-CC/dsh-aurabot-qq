@@ -37,7 +37,7 @@ export function createSessionManager({
   hooks,
   mount,
 }) {
-  const { pnow, map, saveMap, sessionPersona }: ReturnType<typeof createSessionStore> = store
+  const { pnow, map, updateMap, sessionPersona }: ReturnType<typeof createSessionStore> = store
   const sessionFailures = new Map()
   const sessionCreating = new Map()
   const SESSION_BACKOFF_MS = [1, 5, 15, 30, 60].map((minutes) => minutes * 60_000)
@@ -262,10 +262,11 @@ export function createSessionManager({
     const sid = String(r.sessionId)
     recordHarnessSession(sid)
     assertActive()
-    const created = map()
-    created.bindings ??= {}
-    created.bindings[sessionKey(sid)] = { ...account, sessionId: sid, chatId: chat.chatId }
-    saveMap(created)
+    updateMap((created) => {
+      created.bindings ??= {}
+      created.bindings[sessionKey(sid)] = { ...account, sessionId: sid, chatId: chat.chatId }
+      return true
+    })
     try {
       await controller().rename({ sessionId: sid, title })
     } catch (error) {
@@ -274,31 +275,32 @@ export function createSessionManager({
 
     checkTurn(chat.chatId, turnToken)
     assertActive()
-    const m = map()
-    if (!sameLogin(accountFor(chat), account)) throw new Error('机器人账号已切换，请重新发送')
-    rememberSessions(m, chat.chatId, m.chats[chat.chatId])
-    const previous = m.chats[chat.chatId]
-    const prev = previous?.account && !sameProfile(previous.account, account) ? {} : previous || {}
-    const mode = debug ? 'debug' : 'live'
-    const sessions =
-      prev.preset === preset && prev.level === level ? { ...(prev.sessions || {}) } : {}
-    if (prev.sessionId && prev.preset === preset && prev.level === level) {
-      const prevMode = prev.mode || 'live'
-      if (!sessions[prevMode]) sessions[prevMode] = prev.sessionId
-    }
-    sessions[mode] = sid
-    m.chats[chat.chatId] = {
-      ...prev,
-      account,
-      sessionId: sid,
-      mode,
-      sessions,
-      preset,
-      level,
-      createdAt: Date.now(),
-      title,
-    }
-    saveMap(m)
+    updateMap((m) => {
+      if (!sameLogin(accountFor(chat), account)) throw new Error('机器人账号已切换，请重新发送')
+      rememberSessions(m, chat.chatId, m.chats[chat.chatId])
+      const previous = m.chats[chat.chatId]
+      const prev = previous?.account && !sameProfile(previous.account, account) ? {} : previous || {}
+      const mode = debug ? 'debug' : 'live'
+      const sessions =
+        prev.preset === preset && prev.level === level ? { ...(prev.sessions || {}) } : {}
+      if (prev.sessionId && prev.preset === preset && prev.level === level) {
+        const prevMode = prev.mode || 'live'
+        if (!sessions[prevMode]) sessions[prevMode] = prev.sessionId
+      }
+      sessions[mode] = sid
+      m.chats[chat.chatId] = {
+        ...prev,
+        account,
+        sessionId: sid,
+        mode,
+        sessions,
+        preset,
+        level,
+        createdAt: Date.now(),
+        title,
+      }
+      return true
+    })
     log.info(
       `为 ${chat.chatId} 新建了 DSH 会话 ${sid.slice(-8)}（${preset}${debug ? '，调试' : ''}）`,
     )
@@ -397,24 +399,25 @@ export function createSessionManager({
 
     if (sid) {
       if (!sameLogin(accountFor(chat), account)) throw new Error('机器人账号已切换，请重新发送')
-      const mm = map()
-      const rec = mm.chats[chat.chatId] || {}
-      mm.chats[chat.chatId] = {
-        ...rec,
-        account,
-        updatedAt: Date.now(),
-        profilePersona,
-        personaId: persona.id,
-        personas: { ...rec.personas, [mode]: persona },
-        sessionId: sid,
-        mode,
-        sessions: { ...(rec.sessions || {}), [mode]: sid },
-        preset,
-        level,
-        title: rec.title || titleFor(chat),
-      }
-      rememberSessions(mm, chat.chatId, mm.chats[chat.chatId])
-      saveMap(mm)
+      updateMap((mm) => {
+        const rec = mm.chats[chat.chatId] || {}
+        mm.chats[chat.chatId] = {
+          ...rec,
+          account,
+          updatedAt: Date.now(),
+          profilePersona,
+          personaId: persona.id,
+          personas: { ...rec.personas, [mode]: persona },
+          sessionId: sid,
+          mode,
+          sessions: { ...(rec.sessions || {}), [mode]: sid },
+          preset,
+          level,
+          title: rec.title || titleFor(chat),
+        }
+        rememberSessions(mm, chat.chatId, mm.chats[chat.chatId])
+        return true
+      })
     }
     assertActive()
 
@@ -422,13 +425,18 @@ export function createSessionManager({
     assertActive()
     assertMemoryCurrent?.()
     const want = keyOf(target)
-    const m = map()
-    if (want && m.chats[chat.chatId]) {
+    const active = want && map().chats[chat.chatId]
+    if (active && active.sessionId === sid) {
       applyModel(agent, target)
-      if (m.chats[chat.chatId].model !== want) {
-        m.chats[chat.chatId].model = want
-        saveMap(m)
-        log.info(`${chat.chatId} 的模型切到 ${want}`)
+      if (active.model !== want) {
+        const latest = updateMap((state) => {
+          const current = state.chats[chat.chatId]
+          if (current?.sessionId !== sid || current.model === want) return false
+          current.model = want
+          return true
+        })
+        if (latest.chats[chat.chatId]?.sessionId === sid)
+          log.info(`${chat.chatId} 的模型切到 ${want}`)
       }
     }
     store.sessionAccounts.set(sessionKey(sid), account.selfId)

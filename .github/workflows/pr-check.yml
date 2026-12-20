@@ -71,6 +71,8 @@ jobs:
         with:
           version: '12.29.0'
       - run: pnpm install --frozen-lockfile
+      - name: Check Windows file replacement and session writes
+        run: pnpm test test/core/store-atomic.test.js
       - name: Require installed Chrome
         shell: pwsh
         run: |

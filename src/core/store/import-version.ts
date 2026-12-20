@@ -16,6 +16,7 @@ import { dirname, join, relative } from 'node:path'
 const owned = ['config', 'data', 'logs', 'mappings']
 const transient = new Set([
   'config/.lock.sqlite',
+  'mappings/.sessions.lock.sqlite',
   'data/framework/dev-build.pid',
   'data/framework/dev-build.lock',
 ])

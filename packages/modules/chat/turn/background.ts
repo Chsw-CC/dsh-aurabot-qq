@@ -28,7 +28,7 @@ export function createBackgroundTurns({
   isDisposed,
   sourcesFor,
 }) {
-  const { map, saveMap } = store
+  const { map, updateMap } = store
   const { mounted, unmount, clearSlowNotices, slowNoticeSent } = bindings
   const { agentFor, systemChatId, systemSessionCooldown, backoffError, applyModel } = sessions
 
@@ -86,13 +86,13 @@ export function createBackgroundTurns({
     turnState.delete(key)
     clearSlowNotices(key)
     slowNoticeSent.delete(key)
-    const m = map()
-    if (m.chats[chatId]?.sessionId === sessionId) {
+    updateMap((m) => {
+      if (m.chats[chatId]?.sessionId !== sessionId) return false
       rememberSessions(m, chatId, m.chats[chatId])
       delete m.chats[chatId]
       delete m.bindings?.[key]
-      saveMap(m)
-    }
+      return true
+    })
     systemTurns.delete(chatId)
     log.warn(`${chatId}：卡住的后台轮次已取消并归档，换新会话`)
   }

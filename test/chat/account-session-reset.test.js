@@ -27,6 +27,13 @@ function createTestStore(t) {
   return { store, getConfig }
 }
 
+function seedMap(store, value) {
+  store.updateMap((current) => {
+    Object.assign(current, value)
+    return true
+  })
+}
+
 function legacyMap(id, value) {
   const dir = id === 'first' ? dataDir() : dataDir('persona-data', id)
   mkdirSync(dir, { recursive: true })
@@ -92,7 +99,7 @@ test('归档失败保留映射，重试只处理失败的会话，也保留其�
   const chat = 'private:alice#sandbox/bot'
   const background = 'system:search#sandbox/bot'
   const otherLogin = { ...account, selfId: 'old-login', sessionId: 'old', chatId: chat }
-  store.saveMap({
+  seedMap(store, {
     chats: {
       [chat]: { account, sessionId: 'live', sessions: { live: 'live', debug: 'debug' } },
       [background]: { account, sessionId: 'background' },
@@ -107,9 +114,10 @@ test('归档失败保留映射，重试只处理失败的会话，也保留其�
       calls.push(sid)
       if (sid === 'session-debug' && fail) return { ok: false }
       if (sid === 'session-live') {
-        const current = store.map()
-        current.chats['private:alice#satori/other'] = { sessionId: 'another-bot' }
-        store.saveMap(current)
+        store.updateMap((current) => {
+          current.chats['private:alice#satori/other'] = { sessionId: 'another-bot' }
+          return true
+        })
       }
     },
   })
@@ -126,7 +134,7 @@ test('归档失败保留映射，重试只处理失败的会话，也保留其�
 
 test('旧标题按原房间的平台迁移，无法确认归属的后台任务单独命名', async (t) => {
   const { store, getConfig } = createTestStore(t)
-  store.saveMap({
+  seedMap(store, {
     chats: {
       'private:Alice#satori/bot-1': { sessionId: 'satori', title: 'QQ 私聊 · Alice' },
       'private:Alice#sandbox/bot-2': { sessionId: 'sandbox', title: 'QQ 私聊 · Alice' },
@@ -156,7 +164,7 @@ test('旧标题按原房间的平台迁移，无法确认归属的后台任务�
 test('全局重置前归档各人格登记的 Harness 会话，并核对宿主回执', async (t) => {
   const { store } = createTestStore(t)
   recordHarnessSession('detached')
-  store.saveMap({ chats: { 'system:ext-subagent-parent': { sessionId: 'background' } } })
+  seedMap(store, { chats: { 'system:ext-subagent-parent': { sessionId: 'background' } } })
   legacyMap('another', { chats: {}, bindings: { old: { sessionId: 'old' } } })
   const registry = {
     list: () => [{ sessionIds: ['session-background', 'session-old', 'unrelated'] }],

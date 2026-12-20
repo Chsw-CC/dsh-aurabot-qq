@@ -31,7 +31,7 @@ export function createSessionReset({
   forgetTasks = (_sid: string) => {},
   groupBuf,
 }) {
-  const { map, saveMap }: ReturnType<typeof createSessionStore> = store
+  const { map, updateMap }: ReturnType<typeof createSessionStore> = store
   const { mounted, unmount, clearSlowNotices } = bindings
   const { busy, busyTurns, busySessions, pending, running, isBusy } = turnGuard
 
@@ -49,13 +49,16 @@ export function createSessionReset({
       turn.delivery?.abort()
     }
     const reg = dsh.workspaceRegistry || dsh.get('workspaceRegistry')
-    const m = map()
-    const entry = m.chats[chatId]
+    let entry
+    updateMap((m) => {
+      entry = m.chats[chatId]
+      if (!entry && !cutoff) return false
+      if (cutoff) m.memoryCutoffs = { ...m.memoryCutoffs, [chatId]: cutoff }
+      rememberSessions(m, chatId, entry)
+      delete m.chats[chatId]
+      return true
+    })
     if (!entry && !cutoff) return false
-    if (cutoff) m.memoryCutoffs = { ...m.memoryCutoffs, [chatId]: cutoff }
-    rememberSessions(m, chatId, entry)
-    delete m.chats[chatId]
-    saveMap(m)
     if (cutoff) {
       chatLog.bumpRevision()
     }
@@ -77,11 +80,11 @@ export function createSessionReset({
         Promise.resolve(reg.archiveSession(sessionId))
           .then((result) => {
             if (result === false || result?.ok === false) throw new Error('宿主拒绝归档')
-            const latest = map()
-            if (latest.bindings?.[key]) {
+            updateMap((latest) => {
+              if (!latest.bindings?.[key]) return false
               delete latest.bindings[key]
-              saveMap(latest)
-            }
+              return true
+            })
           })
           .catch((error) => log.debug('归档会话失败：', error.message))
       } catch (error) {
@@ -159,34 +162,35 @@ export function createSessionReset({
       }
     }
 
-    const state = map()
-    let changed = false
-    for (const [chat, entry] of Object.entries(state.chats)) {
-      const ids = mappedIds(entry)
-      if (!ids.some((sid) => archived.has(sessionKey(sid)))) continue
-      rememberSessions(state, chat, entry)
-      const remaining = ids.filter((sid) => !archived.has(sessionKey(sid)))
-      if (remaining.length) {
-        entry.sessions = Object.fromEntries(
-          Object.entries(entry.sessions || {}).filter(([, sid]) => !archived.has(sessionKey(sid))),
-        )
-        if (archived.has(sessionKey(entry.sessionId))) {
-          delete entry.sessionId
+    updateMap((state) => {
+      let changed = false
+      for (const [chat, entry] of Object.entries(state.chats)) {
+        const ids = mappedIds(entry)
+        if (!ids.some((sid) => archived.has(sessionKey(sid)))) continue
+        rememberSessions(state, chat, entry)
+        const remaining = ids.filter((sid) => !archived.has(sessionKey(sid)))
+        if (remaining.length) {
+          entry.sessions = Object.fromEntries(
+            Object.entries(entry.sessions || {}).filter(([, sid]) => !archived.has(sessionKey(sid))),
+          )
+          if (archived.has(sessionKey(entry.sessionId))) {
+            delete entry.sessionId
+          }
+        } else {
+          outputSources.delete(chat)
+          scenes?.forgetRoom(chat)
+          groupBuf?.delete(chat)
+          delete state.chats[chat]
         }
-      } else {
-        outputSources.delete(chat)
-        scenes?.forgetRoom(chat)
-        groupBuf?.delete(chat)
-        delete state.chats[chat]
+        changed = true
       }
-      changed = true
-    }
-    for (const key of archived) {
-      if (!state.bindings?.[key]) continue
-      delete state.bindings[key]
-      changed = true
-    }
-    if (changed) saveMap(state)
+      for (const key of archived) {
+        if (!state.bindings?.[key]) continue
+        delete state.bindings[key]
+        changed = true
+      }
+      return changed
+    })
     for (const key of archived) {
       forgetTasks(key)
       const rec = mounted.get(key)
