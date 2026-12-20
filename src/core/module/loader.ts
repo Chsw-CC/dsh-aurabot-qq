@@ -71,6 +71,7 @@ export interface ModuleRecord {
 
 export interface ModuleError {
   invalidConfig?: boolean
+  startupFailed?: boolean
   conflictWith?: string
   service?: ServiceError
   adapter?: boolean

@@ -111,13 +111,25 @@ function normalized(
   return value
 }
 
-export function canRunWithSettings(def: ModuleDef, input: RawConfig): boolean {
-  if (!isSchema(def.config)) return true
+function configDetail(def: ModuleDef, message: string) {
+  const field = def.settings?.find((field) => message.startsWith(field.key + '：'))
+  if (field?.requiredUnless?.length && message === field.key + '：未填写该项或完整的备用配置')
+    return '请填写' + (field.label || field.key) + '。' + (field.hint || '')
+  return field?.label ? field.label + message.slice(field.key.length) : message
+}
+
+export function settingsProblem(def: ModuleDef, input: RawConfig): string {
+  if (!isSchema(def.config)) return ''
   const base = instanceSettings(input, def.settings ?? [])
-  return validateSchema(
+  const checked = validateSchema(
     def.config,
     mergePluginSettings(def.defaults ?? {}, base, def.settings ?? []),
-  ).ok
+  )
+  return checked.ok ? '' : configDetail(def, checked.error || '插件配置无效')
+}
+
+export function canRunWithSettings(def: ModuleDef, input: RawConfig): boolean {
+  return !settingsProblem(def, input)
 }
 
 function normalizedOverrides(own: RawConfig, effective: RawConfig): RawConfig {
@@ -203,11 +215,7 @@ export function pluginSettings(
       lastError = ''
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
-      if (!lastValid) {
-        const field = def.settings?.find((field) => message.startsWith(field.key + '：'))
-        const detail = field?.label ? field.label + message.slice(field.key.length) : message
-        throw new PluginConfigError('配置无效：' + detail)
-      }
+      if (!lastValid) throw new PluginConfigError('配置无效：' + configDetail(def, message))
       if (message !== lastError) warn(message)
       lastError = message
     }

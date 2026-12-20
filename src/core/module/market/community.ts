@@ -53,7 +53,16 @@ interface ScriptRecord {
   filename: string
   installedAt: string
 }
+function failure(error: unknown) {
+  return {
+    ok: false,
+    message: error instanceof Error ? error.message : String(error),
+  }
+}
+
 interface ModuleStatus {
+  startupFailed?: boolean
+  instances?: { id: string; error?: string; startupFailed?: boolean }[]
   id: string
   name: string
   enabled?: boolean
@@ -65,7 +74,7 @@ interface MarketModules {
   isBuiltinAdapter?(id: string): boolean
   status(): ModuleStatus[]
   sync(): Promise<unknown>
-  stop(id: string): unknown
+  stop(id: string, options?: { resetSource?: boolean }): unknown
 }
 export interface CommunityDeps {
   httpTransport?(): import('../../net/github-download.ts').DownloadTransport
@@ -331,9 +340,9 @@ export function createCommunity({
     try {
       return await action()
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      log.warn('模块市场操作失败：', message)
-      return { ok: false, message }
+      const result = failure(error)
+      log.warn('模块市场操作失败：', result.message)
+      return result
     } finally {
       busy = false
       progress = null
@@ -352,7 +361,7 @@ export function createCommunity({
   }
   const install = (
     id: string,
-    _options?: { confirmReplace?: boolean; version?: string; from?: string },
+    options?: { confirmReplace?: boolean; version?: string; from?: string },
   ) =>
     exclusive(async () => {
       const scoped = id.startsWith('@')
@@ -365,27 +374,24 @@ export function createCommunity({
         scoped ? (e.packageName || pluginPackage(e.id)) === id : e.id === id,
       )
       if (!entry) throw new Error('社区库里没有「' + id + '」')
-      if (_options?.from !== undefined && readSource(entry.id)?.version !== _options.from)
+      if (options?.from !== undefined && readSource(entry.id)?.version !== options.from)
         throw Error('本地版本已变化，请刷新后确认')
-      if (_options?.version && _options.version !== entry.version) {
+      let target = entry
+      if (options?.version && options.version !== entry.version) {
         if (!readSource(entry.id) || catalogUrl === LOCAL_REGISTRY)
           throw Error('仅支持已安装的在线市场插件切换版本')
-        const found = (await pluginVersions(entry, transport())).find((p) => p.version === _options.version)
+        const found = (await pluginVersions(entry, transport())).find((p) => p.version === options.version)
         if (!found) throw Error('目标发行包缺失或无法验证')
-        return installEntry(
-          index,
-          {
-            ...entry,
-            api: API_VERSION,
-            requires: [],
-            minPluginVersion: '0.0.0',
-            version: found.version,
-            artifact: found,
-          },
-          catalogUrl,
-        )
+        target = {
+          ...entry,
+          api: API_VERSION,
+          requires: [],
+          minPluginVersion: '0.0.0',
+          version: found.version,
+          artifact: found,
+        }
       }
-      return installEntry(index, entry, catalogUrl)
+      return installEntry(index, target, catalogUrl)
     })
 
   async function installEntry(
@@ -411,6 +417,7 @@ export function createCommunity({
     progress.stage = 'install'
     const stage = mkdtempSync(join(userDir(), '.install-'))
     const backup = join(userDir(), '.previous-' + randomUUID())
+    let startError = ''
     try {
       for (const [name, data] of files) {
         const path = join(stage, name)
@@ -456,10 +463,13 @@ export function createCommunity({
       if (upgrading !== !!baseline || (upgrading && (!current?.localSha256 ||
           current.sha256 !== baseline.sha256 || directoryDigest(target, SOURCE_FILE) !== current.localSha256)))
         throw Error('本地插件已变化，未覆盖')
-      if (upgrading) renameSync(target, backup)
       let placed = false
       try {
-        if (!upgrading) {
+        if (upgrading) {
+          // 市场更新按原开关冷启动新版，源码热重载仍由内核负责。
+          mods.stop(id, { resetSource: true })
+          renameSync(target, backup)
+        } else {
           const cfg = getConfig()
           setConfig({
             ...cfg,
@@ -471,9 +481,20 @@ export function createCommunity({
         progress.stage = 'start'
         await mods.sync()
         const status = mods.status().find((m) => m.id === id)
-        if (!status || status.error) throw new Error(status?.error || '宿主没有发现安装的插件')
+        if (!status) throw new Error('宿主没有发现安装的插件')
+        if (status.error && !status.startupFailed) throw new Error(status.error)
+        const issues = status.error ? [status.error] : []
+        for (const instance of status.instances || []) {
+          if (!instance.error) continue
+          if (!instance.startupFailed) throw new Error(instance.error)
+          issues.push('实例「' + instance.id + '」' + instance.error)
+        }
+        startError = issues.join('\n')
       } catch (error) {
-        if (placed) rmSync(target, { force: true, recursive: true })
+        if (placed) {
+          mods.stop(id, { resetSource: true })
+          rmSync(target, { force: true, recursive: true })
+        }
         if (existsSync(backup)) renameSync(backup, target)
         if (!upgrading) {
           const cfg = getConfig()
@@ -490,6 +511,7 @@ export function createCommunity({
       rmSync(stage, { force: true, recursive: true })
     }
     log.info('已安装 ' + id + '@' + entry.version)
+    if (startError) return { ok: true, startError, message: '更新成功，启动失败：' + startError }
     return { ok: true, message: '已安装 ' + id + '@' + entry.version }
   }
 
@@ -526,18 +548,20 @@ export function createCommunity({
             (to === from && (!sha256 || readSource(id)?.sha256 === sha256))
           )
             throw Error('版本已变化，请刷新市场后重新确认')
-          await installEntry(index, entry, catalogUrl)
-          results.push({ id, ok: true })
+          const installed = await installEntry(index, entry, catalogUrl)
+          results.push({ id, ok: true, ...(installed.startError && { startError: installed.startError }) })
         } catch (error) {
-          const message = error instanceof Error ? error.message : String(error)
-          log.warn('更新 ' + id + ' 失败：', message)
-          results.push({ id, ok: false, message })
+          const result = failure(error)
+          log.warn('更新 ' + id + ' 失败：', result.message)
+          results.push({ id, ...result })
         }
       }
       const count = results.filter((row) => row.ok).length
+      const failedStarts = results.filter((row) => row.startError).length
       return {
         ok: count === items.length,
-        message: '已更新 ' + count + ' / ' + items.length + ' 个插件',
+        message: '已更新 ' + count + ' / ' + items.length + ' 个插件' +
+          (failedStarts ? '，其中 ' + failedStarts + ' 个启动失败' : ''),
         results,
       }
     })

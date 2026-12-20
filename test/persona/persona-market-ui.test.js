@@ -584,3 +584,143 @@ test('插件告警展示具体原因、支持日志跳转，关闭后相同错�
   assert.equal(moduleFailures([{...mod, enabled: false}]).size, 0)
   assert.match(moduleFailures([{ id: 'tts', instances: [{ id: 'second', error: '重复注册' }] }]).get('tts@second'), /second.*重复注册/)
 })
+
+test('插件首次安装失败弹窗保留错误原因，点击查看日志才离开市场', async () => {
+  const item = { id: 'demo/test', name: '测试', version: '1.0' }
+  const routes = []
+  const ui = mountMarket(({ path }) => {
+    if (path === '/modules/community') return { ok: true, list: [item] }
+    if (path === '/modules/community/install') return { ok: false, message: '安装包校验失败' }
+    return { ok: true }
+  }, { go: route => routes.push(route) })
+  ui.render()
+  await flush()
+  await findAll(ui.render(), n => n.type === 'button' && text(n) === '安装')[0].props.onClick()
+  const dialog = findAll(ui.render(), n => n.type === 'dialog')[0]
+  assert.match(text(dialog), /安装失败/)
+  assert.match(text(findAll(dialog, n => n.props?.role === 'alert')), /安装包校验失败/)
+  assert.deepEqual(routes, [])
+  findAll(dialog, n => n.type === 'button' && text(n).includes('查看日志'))[0].props.onClick()
+  assert.deepEqual(routes, ['logs'])
+})
+
+test('单个插件更新成功但启动失败时显示原因，可直接进入新版配置', async () => {
+  const item = { id: 'demo/balance', name: '查余额', version: '1.0.5', installed: '1.0.4', update: true }
+  const routes = []
+  const ui = mountMarket(({ path }) => {
+    if (path === '/modules/community') return { ok: true, list: [item] }
+    if (path === '/modules/community/versions') return { ok: true, versions: ['1.0.5', '1.0.4'] }
+    if (path === '/modules/community/install') return { ok: true, startError: '请填写官方密钥或完整中转站配置' }
+    return { ok: true }
+  }, { go: route => routes.push(route) })
+  const click = name => findAll(ui.render(), n => n.type === 'button' && text(n) === name)[0].props.onClick()
+  ui.render()
+  await flush()
+  await click('更新')
+  ui.render()
+  await flush()
+  await click('安装所选版本')
+  const dialog = findAll(ui.render(), n => n.type === 'dialog')[0]
+  assert.match(text(dialog), /更新成功，启动失败/)
+  assert.match(text(dialog), /已更新 1 \/ 1 个插件，其中 1 个启动失败/)
+  assert.match(text(findAll(dialog, n => n.props?.role === 'alert')), /官方密钥或完整中转站配置/)
+  assert.doesNotMatch(text(dialog), /停用并更新|未更新|更新失败/)
+  await click('去配置')
+  assert.deepEqual(routes, ['ext:demo/balance'])
+  assert.equal(ui.calls.filter(c => c.path === '/modules/community/install').length, 1)
+})
+
+test('一键更新分别统计已更新、未更新和启动失败，显示每个问题的原因', async () => {
+  const list = ['balance', 'broken', 'other'].map(name => ({
+    name, id: 'demo/' + name, version: '1.0.5', installed: '1.0.4', update: true,
+  }))
+  const ui = mountMarket(({ path }) => {
+    if (path === '/modules/community') return { ok: true, list }
+    if (path === '/modules/community/update-many') return { ok: false, results: [
+      { id: list[0].id, ok: true, startError: '需要填写密钥' },
+      { id: list[1].id, ok: false, message: '安装包校验失败' },
+      { id: list[2].id, ok: true },
+    ] }
+    return { ok: true }
+  })
+  const click = name => findAll(ui.render(), n => n.type === 'button' && text(n).startsWith(name))[0].props.onClick()
+  ui.render()
+  await flush()
+  await click('一键更新')
+  await click('确认更新')
+  const dialog = findAll(ui.render(), n => n.type === 'dialog')[0]
+  assert.match(text(dialog), /部分插件更新失败/)
+  assert.match(text(dialog), /已更新，启动失败：需要填写密钥/)
+  assert.match(text(dialog), /安装包校验失败/)
+  assert.match(text(dialog), /已更新 2 \/ 3 个插件，其中 1 个启动失败/)
+  assert.match(text(dialog), /查看日志/)
+  assert.equal(findAll(dialog, n => n.type === 'button' && text(n) === '去配置').length, 1)
+})
+
+test('插件市场上下分页同步，每页 30 项，刷新时收回越界页码', async () => {
+  let list = Array.from({ length: 61 }, (_, i) => ({ id: 'demo/p' + i, name: '插件' + (i + 1) }))
+  const ui = mountMarket(() => ({ ok: true, list }))
+  ui.render()
+  await flush()
+  const buttons = label => findAll(ui.render(), n => n.props?.['aria-label'] === label)
+  const check = (page, first, count) => {
+    const tree = ui.render()
+    assert.deepEqual(findAll(tree, n => n.props?.['aria-current'] === 'page').map(text), [String(page), String(page)])
+    const names = findAll(tree, n => n.type === 'h3').map(text)
+    assert.equal(names.length, count)
+    assert.equal(names[0], '插件' + first)
+    assert.equal(names.at(-1), '插件' + (first + count - 1))
+  }
+  check(1, 1, 30)
+  assert.ok(buttons('上一页').every(b => b.props.disabled))
+  buttons('下一页')[1].props.onClick()
+  check(2, 31, 30)
+  buttons('上一页')[0].props.onClick()
+  check(1, 1, 30)
+  buttons('第 3 页')[0].props.onClick()
+  check(3, 61, 1)
+  assert.ok(buttons('下一页').every(b => b.props.disabled))
+  list = list.slice(0, 60)
+  await buttons('刷新市场')[0].props.onClick()
+  check(2, 31, 30)
+  list = list.slice(0, 30)
+  await buttons('刷新市场')[0].props.onClick()
+  check(1, 1, 30)
+  assert.equal(buttons('下一页').length, 2)
+  assert.ok(buttons('下一页').every(b => b.props.disabled))
+})
+
+test('插件市场先按完整列表筛选排序，再分页，保留首尾页和跨页更新', async () => {
+  const list = Array.from({ length: 271 }, (_, i) => ({
+    id: 'demo/p' + i, name: '插件' + (i + 1), downloads: i + 1,
+    installed: i < 60 ? '1' : '', update: i < 60, version: '2',
+  }))
+  const ui = mountMarket(() => ({ ok: true, list }))
+  ui.render()
+  await flush()
+  const byLabel = label => findAll(ui.render(), n => n.props?.['aria-label'] === label)[0]
+  const numbers = () => findAll(byLabel('插件列表上方分页'), n => n.type === 'button' || n.type === 'span').map(text).filter(Boolean)
+  const first = () => text(findAll(ui.render(), n => n.type === 'h3')[0])
+  assert.deepEqual(numbers(), ['1', '2', '3', '4', '…', '10'])
+  assert.equal(first(), '插件271')
+  byLabel('第 4 页').props.onClick()
+  assert.deepEqual(numbers(), ['1', '…', '3', '4', '5', '…', '10'])
+  byLabel('第 10 页').props.onClick()
+  assert.deepEqual(numbers(), ['1', '…', '7', '8', '9', '10'])
+  assert.equal(first(), '插件1')
+  byLabel('插件排序').props.onChange({ target: { value: 'default' } })
+  assert.equal(first(), '插件1')
+  assert.deepEqual(numbers(), ['1', '2', '3', '4', '…', '10'])
+  byLabel('第 3 页').props.onClick()
+  byLabel('安装状态').props.onChange({ target: { value: 'installed' } })
+  assert.deepEqual(numbers(), ['1', '2'])
+  assert.equal(first(), '插件1')
+  byLabel('下一页').props.onClick()
+  byLabel('搜索插件').props.onChange({ target: { value: '插件12' } })
+  assert.equal(first(), '插件12')
+  assert.deepEqual(numbers(), ['1'])
+  assert.match(text(ui.render()), /一键更新（60）/)
+  byLabel('搜索插件').props.onChange({ target: { value: '没有匹配项' } })
+  assert.equal(byLabel('插件列表上方分页'), undefined)
+  assert.equal(byLabel('插件列表下方分页'), undefined)
+})

@@ -149,15 +149,15 @@ test('索引按配置寻址，拒绝旧格式和不兼容的发行版', async ()
   await assert.rejects(market.list({ force: true }), /schema 2/)
 })
 
-test('发行包安装、启动回滚和卸载保留原文件', async () => {
+test('发行包安装、加载失败回滚和卸载保留原文件', async () => {
   const { market, id, entry, target, fail, calls, deps } = fixture('transaction')
   const install = await market.install(id)
   assert.equal(install.ok, true, install.message)
   assert.equal(deps.getConfig().modules[id].enabled, false)
   assert.equal(market.progress(), null)
   assert(calls.includes('start'))
-  fail('启动失败')
-  assert.match((await market.install(id)).message, /启动失败/)
+  fail('入口加载失败')
+  assert.match((await market.install(id)).message, /入口加载失败/)
   assert.equal(readFileSync(join(target, 'local.txt'), 'utf8'), '原文件')
   fail('')
   entry.artifact.sha256 = '0'.repeat(64)
@@ -191,7 +191,7 @@ test('批量更新仅执行已确认的升级，单项失败回滚后继续', as
       return Response.json({ schema: 2, entries: cards.map((card) => card.entry) })
     },
   })
-  broken.fail('启动失败')
+  broken.fail('入口加载失败')
   const items = [broken, stale, absent, good].map((card) => ({
     id: card.id,
     from,
@@ -206,7 +206,7 @@ test('批量更新仅执行已确认的升级，单项失败回滚后继续', as
     result.results.map((row) => row.ok),
     [false, false, false, true],
   )
-  assert.match(result.results[0].message, /启动失败/)
+  assert.match(result.results[0].message, /入口加载失败/)
   assert.equal(reads, 1)
   assert.equal(readFileSync(join(broken.target, 'local.txt'), 'utf8'), '原文件')
   assert.equal(market.source(broken.id).version, from)
@@ -419,4 +419,119 @@ test('依赖服务有多个提供者时列出可选插件，并允许使用已�
   assert.match((await market.list()).list[0].blocked, /author\/first 或 author\/other（service:tts）/)
   deps.mods.services = { get: name => name === 'tts' ? {} : null }
   assert.equal((await market.list()).list[0].blocked, '')
+})
+
+test('市场升级先停旧版，新版配置不全时保留新版并报启动失败，补齐配置后恢复', async (t) => {
+  const { createModules } = await import('../../src/core/module/index.ts')
+  const dir = tempV2Dir(join(tmpdir(), 'aurabot-required-update-'))
+  const before = process.env.AURABOT_DATA_DIR
+  process.env.AURABOT_DATA_DIR = dir
+  const id = 'shangxueink/balance'
+  const log = { info() {}, debug() {}, warn() {}, error() {} }
+  let config = { modules: {}, ext: {}, safeMode: false, debug: false }
+  const state = { getConfig: () => config, setConfig: (next) => { config = next }, version: '2.0.0-beta.54' }
+  const mods = createModules({ ...state, ctx: {}, core: {}, logger: { child: () => log }, builtins: [] })
+  t.after(() => {
+    mods.dispose()
+    if (before === undefined) delete process.env.AURABOT_DATA_DIR
+    else process.env.AURABOT_DATA_DIR = before
+  })
+  const url = 'https://fixture.invalid/balance.zip'
+  const packageName = '@aurabot-plugin/balance'
+  const archive = (version, entry) => zip({
+    'package.json': JSON.stringify({ name: packageName, version, type: 'module', main: 'lib/index.js', aurabot: { api: 3 } }),
+    'lib/index.js': entry ?? `
+      import { Schema } from 'aurabot'
+      export const name = '查余额'
+      export const config = Schema.object({
+        deepseekKey: Schema.string().role('secret').default('').title('官方密钥或完整中转站配置')
+          ${version === '1.0.5' ? ".requiredUnless('relayUrl', 'relayKey')" : ''},
+        relayUrl: Schema.string().default(''),
+        relayKey: Schema.string().role('secret').default(''),
+      })
+      export function apply() {}
+    `,
+  })
+  const from = '1.0.4'
+  const to = '1.0.5'
+  let version = from
+  let bytes = archive(version)
+  const digest = () => createHash('sha256').update(bytes).digest('hex')
+  const market = createCommunity({
+    ...state, mods, log, retryMs: 1, registryUrl: 'https://fixture.invalid/catalog.json',
+    fetcher: async (address) => address === url ? new Response(bytes) : Response.json({
+      schema: 2, entries: [{ id, owner: 'shangxueink', name: 'balance', packageName, version, api: 3,
+        minPluginVersion: '2.0.0-beta.26', artifact: { url, size: bytes.length, sha256: digest() } }],
+    }),
+  })
+  const status = () => mods.status().find((m) => m.id === id)
+  await mods.boot()
+  assert.equal((await market.install(id)).ok, true)
+  config.modules[id].enabled = true
+  config.ext[id] = { deepseekKey: '', relayUrl: '', relayKey: '' }
+  await mods.sync()
+  assert.equal(status().running, 'user', status().error)
+  version = to
+  bytes = archive(version)
+  const sync = mods.sync
+  let stoppedBeforeSync = false
+  mods.sync = async () => {
+    mods.sync = sync
+    stoppedBeforeSync = !mods.running(id)
+    throw Error('模拟同步失败')
+  }
+  const interrupted = await market.install(id, { from, version: to })
+  assert.equal(interrupted.ok, false)
+  assert.match(interrupted.message, /模拟同步失败/)
+  assert.equal(stoppedBeforeSync, true)
+  assert.equal(market.source(id).version, from)
+  assert.equal(status().running, 'user')
+  const batch = await market.updateMany([{ id, from, to, sha256: digest() }])
+  assert.equal(batch.ok, true, batch.message)
+  assert.equal(batch.results[0].ok, true)
+  assert.match(batch.results[0].startError, /官方.*中转站/)
+  assert.match(batch.message, /已更新 1 \/ 1 个插件，其中 1 个启动失败/)
+  assert.equal(market.source(id).version, to)
+  assert.equal(status().enabled, true)
+  assert.equal(status().running, null)
+  assert.equal(status().error, batch.results[0].startError)
+  assert.equal(config.ext[id].deepseekKey, '')
+  assert.ok(mods.missingRequired(id, config.ext[id]).length)
+  assert.equal((await market.list({ force: true })).list[0].update, false)
+  await mods.sync()
+  assert.equal(status().running, null)
+  assert.equal(status().error, batch.results[0].startError)
+  const previous = config.ext
+  config.ext = { [id]: { ...previous[id], relayUrl: 'https://fixture.invalid', relayKey: 'test-only' } }
+  await mods.reloadOnConfigChange(previous, config.ext)
+  assert.equal(status().running, 'user', status().error)
+  assert.equal(status().error, '')
+
+  version = '1.0.6'
+  bytes = archive(version, "throw Error('入口加载失败')")
+  const invalid = await market.install(id, { from: to, version })
+  assert.equal(invalid.ok, false)
+  assert.match(invalid.message, /入口加载失败/)
+  assert.equal(market.source(id).version, to)
+  assert.equal(status().running, 'user', status().error)
+
+  version = '1.0.7'
+  bytes = archive(version, "export function apply() { throw Error('初始化失败') }")
+  const installed = await market.install(id, { from: to, version })
+  assert.equal(installed.ok, true, installed.message)
+  assert.match(installed.startError, /初始化失败/)
+  assert.equal(market.source(id).version, version)
+  assert.equal(status().running, null)
+
+  config.modules[id].enabled = false
+  await mods.sync()
+  version = '1.0.8'
+  bytes = archive(version)
+  const disabled = await market.install(id, { from: '1.0.7', version })
+  assert.equal(disabled.ok, true, disabled.message)
+  assert.equal(disabled.startError, undefined)
+  assert.equal(status().enabled, false)
+  assert.equal(status().running, null)
+  assert.equal(status().error, '')
+  assert.equal(market.source(id).version, version)
 })

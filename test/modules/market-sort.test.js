@@ -102,7 +102,7 @@ test('时间解析：非法/缺失返回 0，发布日期和 GitHub Release 时�
   assert.ok(marketTimeOf({ releasedAt: '2026-10-01T00:00:00Z' }, 'latest') > 0)
 })
 
-test('模块市场首屏挂载完整的筛选结果，一次可以滚动浏览超过 12 个模块', async () => {
+test('插件市场不足一页时按原顺序展示全部 16 项，上下翻页箭头均禁用', async () => {
   const list = Array.from({ length: 16 }, (_, i) => ({
     id: `demo-${i}`,
     name: `模块 ${i}`,
@@ -110,13 +110,21 @@ test('模块市场首屏挂载完整的筛选结果，一次可以滚动浏览�
   }))
   const { Market } = await loadMarketTest({ list })
   const tree = Market({ st: { modules: [] } })
-  const grid = tree.children.find((child) => child?.props?.className === 'ab-grid ab-market-grid')
-  assert.ok(grid)
+  const component = tree.children.find((child) => child?.type?.name === 'PluginGrid')
+  const [top, grid, bottom] = component.type(component.props).children
+  assert.equal(grid.props.className, 'ab-grid ab-market-grid')
   assert.deepEqual(
     Array.from(grid.children[0], (item) => item.props.key),
     list.map((item) => item.id),
   )
-  assert.doesNotMatch(JSON.stringify(tree), /上一页|下一页/)
+  for (const pager of [top, bottom]) {
+    assert.equal(pager.type, 'nav')
+    const [previous, pages, next] = pager.children
+    assert.equal(previous.props.disabled, true)
+    assert.equal(next.props.disabled, true)
+    assert.equal(pages.length, 1)
+    assert.equal(pages[0].props['aria-current'], 'page')
+  }
 })
 
 test('市场面板源码契约：提供最新发布/最近更新两个排序入口和缺时间提示', async () => {

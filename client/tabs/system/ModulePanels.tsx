@@ -6,6 +6,7 @@ import type { BotScopeOption } from './BotScopeBar.tsx'
 import { PersonaMarket } from './PersonaMarket.tsx'
 import { ScriptMarket } from './ScriptMarket.tsx'
 import { MarketToolbar, MarketFilters } from './MarketToolbar.tsx'
+import { PluginGrid } from './PluginGrid.tsx'
 import { MarketUpdates } from './MarketUpdates.tsx'
 import { MarketDescription } from './MarketDescription.tsx'
 import { formatMarketUpdatedAt } from './market-time.ts'
@@ -506,14 +507,21 @@ function PluginMarket({ st, toast, reload, go }) {
       return
     setBusy(m.id)
     try {
-      await done(
-        await post('/modules/community/install', {
-          id: m.id,
-          confirmReplace: Boolean(m.replacesBuiltin),
-          ...(version && { version, from: m.installed }),
-        }),
-        m.installed ? null : m,
-      )
+      const result = await post('/modules/community/install', {
+        id: m.id,
+        confirmReplace: Boolean(m.replacesBuiltin),
+        ...(version && { version, from: m.installed }),
+      })
+      if (!result?.ok || result.startError) {
+        choose(null)
+        setUpdateList({
+          items: [{ ...m, version: version || m.version }],
+          single: { id: m.id, ok: result?.ok === true, message: result?.message, startError: result?.startError },
+        })
+        await Promise.all([load(), reload()])
+        return
+      }
+      await done(result, m.installed ? null : m)
     } finally {
       setBusy('')
     }
@@ -697,7 +705,10 @@ function PluginMarket({ st, toast, reload, go }) {
       {progBar}
       {updateList && (
         <MarketUpdates
-          items={updateList}
+          items={updateList.items}
+          single={updateList.single}
+          onLogs={() => go('logs')}
+          onSettings={openSettings}
           progress={prog}
           onClose={() => setUpdateList(null)}
           onUpdated={() => Promise.all([load(), reload()])}
@@ -761,7 +772,7 @@ function PluginMarket({ st, toast, reload, go }) {
           small
           kind="primary"
           disabled={Boolean(loading || busy || prog || !updates.length)}
-          onClick={() => setUpdateList(updates)}
+          onClick={() => setUpdateList({ items: updates })}
         >
           {updates.length ? '一键更新（' + updates.length + '）' : '一键更新'}
         </Btn>
@@ -802,7 +813,13 @@ function PluginMarket({ st, toast, reload, go }) {
       {data && data.ok !== false && !shown.length ? (
         <Empty icon="🐟" text={source.length ? '没有符合条件的模块' : '市场里还没有模块'} />
       ) : null}
-      {shown.length ? <div className="ab-grid ab-market-grid">{shown.map(card)}</div> : null}
+      {shown.length > 0 && (
+        <PluginGrid
+          key={JSON.stringify([query.keyword, activeAuthor, activeCategory, show, effectiveSort])}
+          items={shown}
+          card={card}
+        />
+      )}
       <div className="ab-market-info">
         {updatedAtLabel && <span>此数据最后更新于 {updatedAtLabel}</span>}
         <a href={DEVELOPMENT_GUIDE} target="_blank" rel="noreferrer">

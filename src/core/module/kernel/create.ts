@@ -42,7 +42,7 @@ interface StartOptions {
   instance?: string
   [key: string]: any
 }
-type StopOptions = Partial<Record<'quiet', any>>
+type StopOptions = { quiet?: boolean; resetSource?: boolean }
 type RemoveModuleOptions = Partial<Record<'purge', any>>
 
 export * from '../loader.ts'
@@ -67,6 +67,7 @@ import { createScheduler } from './scheduler.ts'
 import { createApi } from './api.ts'
 import {
   canRunWithSettings,
+  settingsProblem,
   missingRequiredFields,
   normalizeBotOverrideEdit,
   normalizePluginEdit,
@@ -742,6 +743,7 @@ export function createModules({
         message: String(error && error.message ? error.message : error).slice(0, 800),
         at: Date.now(),
         source,
+        startupFailed: true,
         invalidConfig: error instanceof PluginConfigError,
         adapter: def.kind === 'adapter',
         service: error instanceof ServiceError ? error : undefined,
@@ -761,6 +763,7 @@ export function createModules({
       source: rec.source,
       at: Date.now(),
       message: error.message,
+      startupFailed: true,
       conflictWith: error.owner,
     })
     if (replacing.has(rec.moduleId)) return
@@ -817,6 +820,11 @@ export function createModules({
   }
 
   function stopModule(id, options: StopOptions = {}) {
+    if (options.resetSource) {
+      userSeen.delete(id)
+      clearInstanceSeen(id)
+      inspected.delete(id)
+    }
     const keys = [
       id,
       ...[...live.keys()].filter((key) => key !== id && live.get(key)?.moduleId === id),
@@ -991,7 +999,11 @@ export function createModules({
         if (meta.required && !availableServices.has(name)) throw missingService(name)
       for (const rec of records) {
         const input = instanceSettings(getConfig().ext?.[id], def.settings || [], rec.instance)
-        if (!canRunWithSettings(def, input)) throw Error('新版本的配置校验失败')
+        const problem = settingsProblem(def, input)
+        if (problem) {
+          const scope = rec.instance ? '实例「' + rec.instance + '」' : ''
+          throw new PluginConfigError(scope + '新版配置不完整或无效。' + problem)
+        }
       }
       released = true
       await release()
