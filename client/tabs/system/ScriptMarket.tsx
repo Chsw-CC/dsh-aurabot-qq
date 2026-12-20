@@ -1,9 +1,9 @@
 import { updateFiles } from './update-files.ts'
 import React, { useEffect, useState } from '../../core/ui/react.ts'
-import { Select } from '../../core/ui/ui.ts'
 import { get, panelGet, post } from '../../core/api/api.ts'
 import { confirmRemoval } from '../../core/ui/dialog.ts'
 import { pluginSettingsTab } from '../../core/nav.ts'
+import { MarketToolbar, MarketFilters } from './MarketToolbar.tsx'
 import { MarketImport } from './MarketImport.tsx'
 import { formatMarketUpdatedAt } from './market-time.ts'
 
@@ -106,7 +106,6 @@ export function ScriptMarket({ st, toast, reload, go }) {
   const term = search.trim().toLowerCase()
   const scripts = market?.scripts || []
   const updatedAtLabel = formatMarketUpdatedAt(market?.generatedAt)
-  const tags = Array.from(new Set<string>(scripts.flatMap((item) => item.tags || [])))
   const visible = scripts.filter(
     (item) =>
       (!tag || item.tags?.includes(tag)) &&
@@ -119,43 +118,27 @@ export function ScriptMarket({ st, toast, reload, go }) {
   return (
     <section className="persona-square">
       <div hidden={Boolean(preview)}>
-        <div className="ps-toolbar">
-          {scripts.length > 0 && (
-            <div className="ps-tools">
-              <input
-                type="search"
-                className="ps-search"
-                aria-label="搜索脚本"
-                placeholder="搜索名称、ID、简介或标签…"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-              {tags.length > 0 && (
-                <Select
-                  ariaLabel="按标签筛选"
-                  value={tag}
-                  options={[
-                    { value: '', label: '全部标签' },
-                    ...tags.map((value) => ({ value, label: value })),
-                  ]}
-                  onChange={setTag}
-                />
-              )}
-            </div>
-          )}
-          <button
-            type="button"
-            className="ps-button"
-            disabled={Boolean(busy)}
-            onClick={() => load(true)}
-          >
-            {busy === 'load' ? '刷新中…' : '刷新市场'}
-          </button>
+        <MarketToolbar
+          title="社区脚本"
+          count={scripts.length}
+          loading={busy === 'load'}
+          disabled={Boolean(busy)}
+          refresh={() => load(true)}
+          search={
+            <input
+              type="search"
+              aria-label="搜索脚本"
+              placeholder="搜索名称、ID、简介或标签…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          }
+        >
           <button type="button" className="ps-button primary" disabled={Boolean(busy) || !updates.length} onClick={updateAll}>
             {busy.startsWith('正在更新') ? busy : `一键更新（${updates.length}）`}
           </button>
-        </div>
-        {updatedAtLabel && <p className="ps-updated">此数据最后更新于 {updatedAtLabel}</p>}
+        </MarketToolbar>
+        <MarketFilters groups={scripts.map((item) => item.tags || [])} value={tag} onChange={setTag} />
         {!market && <p>正在读取脚本市场…</p>}
         {market && !market.ok && <p role="alert">{market.message}</p>}
         {market?.ok && !scripts.length && <p>当前市场源还没有收录单文件脚本。</p>}
@@ -174,7 +157,7 @@ export function ScriptMarket({ st, toast, reload, go }) {
           />
           {visible.map((item) => (
             <article key={item.id} className="ps-card">
-              <div className="ps-ident">
+              <div className="ab-market-byline">
                 <h3>
                   <button
                     className="ps-title"
@@ -184,12 +167,12 @@ export function ScriptMarket({ st, toast, reload, go }) {
                     {item.name}
                   </button>
                 </h3>
-                <code>{item.id}.js</code>
+                {item.author && <span className="ab-market-author">@{String(item.author).replace(/^@/, '')}</span>}
               </div>
               {item.description && <p className="ps-desc">{item.description}</p>}
               <div className="ps-tags">
+                <code className="ps-tag">{item.id}.js</code>
                 {item.version && <span className="ps-tag">v{item.version}</span>}
-                {item.author && <span className="ps-tag">@{item.author}</span>}
                 {item.size > 0 && <span className="ps-tag">{formatBytes(item.size)}</span>}
                 {(item.tags || []).map((t) => (
                   <span className="ps-tag" key={t}>
@@ -266,6 +249,7 @@ export function ScriptMarket({ st, toast, reload, go }) {
             </article>
           ))}
         </div>
+        {updatedAtLabel && <p className="ab-market-info">此数据最后更新于 {updatedAtLabel}</p>}
       </div>
 
       {preview && (

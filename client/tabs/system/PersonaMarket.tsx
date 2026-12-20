@@ -6,6 +6,7 @@ import {
   normalizeReferenceImages,
   parsePersonaFrontMatter,
 } from '../../../src/persona/frontmatter.ts'
+import { MarketToolbar, MarketFilters } from './MarketToolbar.tsx'
 import { MarketImport } from './MarketImport.tsx'
 import { formatMarketUpdatedAt } from './market-time.ts'
 
@@ -14,12 +15,14 @@ export function PersonaMarket({ toast, reload, go }) {
   const [preview, setPreview] = useState(null)
   const [busy, setBusy] = useState(false)
   const [search, setSearch] = useState('')
+  const [tag, setTag] = useState('')
   const [copy, setCopy] = useState(null)
   async function load(force = false) {
     setBusy(true)
     try {
       const next = await get('/persona/market' + (force ? '?force=1' : ''))
       setMarket(next)
+      setTag((value) => next.cards?.some((card) => card.id !== 'dafeiyu' && card.tags?.includes(value)) ? value : '')
       setPreview(null)
     } finally {
       setBusy(false)
@@ -77,7 +80,8 @@ export function PersonaMarket({ toast, reload, go }) {
   const updatedAtLabel = formatMarketUpdatedAt(market?.generatedAt)
   const visible = cards.filter(
     (card) =>
-      [card.name, card.id, card.description, ...(card.tags || [])]
+      (!tag || card.tags?.includes(tag)) &&
+      [card.name, card.id, card.description, card.author, ...(card.tags || [])]
         .join(' ')
         .toLowerCase()
         .includes(term),
@@ -103,27 +107,27 @@ export function PersonaMarket({ toast, reload, go }) {
   return (
     <section className="persona-square">
       <div hidden={Boolean(preview)}>
-        <div className="ps-toolbar">
-          {cards.length > 0 && (
-            <div className="ps-tools">
-              <input
-                type="search"
-                className="ps-search"
-                aria-label="搜索人格"
-                placeholder="搜索名称、简介或标签…"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-            </div>
-          )}
-          <button type="button" className="ps-button" disabled={busy} onClick={() => load(true)}>
-            刷新市场
-          </button>
+        <MarketToolbar
+          title="社区人格"
+          count={cards.length}
+          loading={!market && busy}
+          disabled={Boolean(busy)}
+          refresh={() => load(true)}
+          search={
+            <input
+              type="search"
+              aria-label="搜索人格"
+              placeholder="搜索名称、简介或标签…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          }
+        >
           <button type="button" className="ps-button primary" disabled={Boolean(busy) || !updates.length} onClick={updateAll}>
             {progress || `一键更新（${updates.length}）`}
           </button>
-        </div>
-        {updatedAtLabel && <p className="ps-updated">此数据最后更新于 {updatedAtLabel}</p>}
+        </MarketToolbar>
+        <MarketFilters groups={cards.map((card) => card.tags || [])} value={tag} onChange={setTag} />
         {!market && <p>正在读取人格市场…</p>}
         {market && !market.ok && <p role="alert">{market.message}</p>}
         {market?.ok && !cards.length && <p>当前市场源还没有收录人格。</p>}
@@ -141,12 +145,13 @@ export function PersonaMarket({ toast, reload, go }) {
           />
           {visible.map((card) => (
             <article key={card.id} className="ps-card">
-              <div className="ps-ident">
+              <div className="ab-market-byline">
                 <h3>
                   <button className="ps-title" disabled={busy} onClick={() => show(card)}>
                     {card.name}
                   </button>
                 </h3>
+                {card.author && <span className="ab-market-author">@{String(card.author).replace(/^@/, '')}</span>}
               </div>
               {card.description && <p className="ps-desc">{card.description}</p>}
               <div className="ps-tags">
@@ -179,6 +184,7 @@ export function PersonaMarket({ toast, reload, go }) {
             </article>
           ))}
         </div>
+        {updatedAtLabel && <p className="ab-market-info">此数据最后更新于 {updatedAtLabel}</p>}
       </div>
       {preview && (
         <section className="ps-detail" aria-labelledby="persona-preview-title">

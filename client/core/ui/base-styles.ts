@@ -6,6 +6,7 @@ import controls from './console-controls.css'
 import pathPicker from '../../tabs/system/schema-path.css'
 import redesign from './redesign.css'
 import personas from '../../tabs/system/personas.css'
+import market from '../../tabs/system/market.css'
 import tide from './tide.css'
 import { appearanceCss } from '../../../src/core/config/appearance-css.ts'
 import { typographyCss } from '../../../src/core/config/typography.ts'
@@ -21,5 +22,6 @@ export const CSS = [
   pathPicker,
   personas,
   tide,
+  market,
   typographyCss('.ab-root'),
 ].join('\n')

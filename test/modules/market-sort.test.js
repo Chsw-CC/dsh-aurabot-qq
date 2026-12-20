@@ -110,7 +110,7 @@ test('模块市场首屏挂载完整的筛选结果，一次可以滚动浏览�
   }))
   const { Market } = await loadMarketTest({ list })
   const tree = Market({ st: { modules: [] } })
-  const grid = tree.children.find((child) => child?.props.className === 'ab-grid ab-market-grid')
+  const grid = tree.children.find((child) => child?.props?.className === 'ab-grid ab-market-grid')
   assert.ok(grid)
   assert.deepEqual(
     Array.from(grid.children[0], (item) => item.props.key),
@@ -121,8 +121,8 @@ test('模块市场首屏挂载完整的筛选结果，一次可以滚动浏览�
 
 test('市场面板源码契约：提供最新发布/最近更新两个排序入口和缺时间提示', async () => {
   const source = readClientSource()
-  assert.match(source, />\s*最新发布\s*<\/button>/)
-  assert.match(source, />\s*最近更新\s*<\/button>/)
+  assert.match(source, />\s*最新发布\s*<\/option>/)
+  assert.match(source, />\s*最近更新\s*<\/option>/)
   assert.ok(source.includes('const sortMarketModules = '), '排序逻辑没有抽成纯函数')
   assert.ok(
     source.includes('个模块没有发布时间/更新时间，按原顺序排在最后'),

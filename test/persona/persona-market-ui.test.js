@@ -186,13 +186,8 @@ test('插件市场卡片显示版本和分类，作者标签支持精确匹配�
   assert.doesNotMatch(text(tree), /接口 v3|MIT/)
   assert.ok(byLabel('筛选作者 demo-org'))
   const author = byLabel('筛选作者 Alice')
-  assert.equal(author.props.title, undefined)
-  const tip = findAll(author, (n) => n.props?.className === 'ab-market-author-tip')[0]
-  assert.equal(text(tip), 'Alice')
-  assert.equal(
-    findAll(author, (n) => n.type === 'img')[0].props.src,
-    'https://avatars.githubusercontent.com/Alice?s=64',
-  )
+  assert.equal(text(author), '@Alice')
+  assert.equal(findAll(author, (n) => n.type === 'img').length, 0)
   author.props.onClick()
   tree = ui.render()
   assert.match(text(tree), /author:Alice/)
@@ -323,21 +318,25 @@ test('插件市场从镜像生成分类、卡片和计数，不加载本机内�
   const button = (label) => findAll(ui.render(), (n) => n.type === 'button' && text(n) === label)[0]
   ui.render()
   await flush()
+  const status = () => findAll(ui.render(), (n) => n.props?.['aria-label'] === '安装状态')[0]
   assert.ok(button('全部2'))
-  assert.ok(button('已安装1'))
-  assert.ok(!button('内置插件') && !button('适配器'))
-  button('服务').props.onClick()
-  assert.ok(button('全部1'))
+  assert.match(text(status()), /全部状态 \(2\)已安装 \(1\)/)
+  status().props.onChange({ target: { value: 'installed' } })
+  assert.doesNotMatch(text(ui.render()), /新闻/)
+  status().props.onChange({ target: { value: 'all' } })
+  assert.doesNotMatch(text(ui.render()), /内置插件|适配器/)
+  button('服务1').props.onClick()
+  assert.match(text(status()), /全部状态 \(1\)/)
   assert.match(text(ui.render()), /社区数据库/)
   assert.doesNotMatch(text(ui.render()), /新闻/)
 
   list = [{ id: 'demo/adapter-test', name: '社区适配器', kind: 'adapter' }]
-  await button('刷新').props.onClick()
-  assert.ok(!button('服务'))
+  await findAll(ui.render(), (n) => n.props?.['aria-label'] === '刷新市场')[0].props.onClick()
+  assert.ok(!button('服务1'))
   assert.match(text(ui.render()), /社区适配器/)
-  button('适配器').props.onClick()
-  assert.ok(button('全部1'))
-  assert.ok(button('已安装0'))
+  button('适配器1').props.onClick()
+  assert.match(text(status()), /全部状态 \(1\)/)
+  assert.match(text(status()), /已安装 \(0\)/)
   assert.ok(!ui.calls.some(({ path }) => path.startsWith('/modules/builtins')))
 })
 
@@ -436,7 +435,11 @@ test('Spec 65 & 64：顶部大标题切换无重复标题，详情页结构化�
   const duplicateHeadings = findAll(tree, (n) => n.type === 'h2' && text(n).trim() === '人格市场')
   assert.equal(duplicateHeadings.length, 0, '移除人格市场内部重复大标题')
 
-  assert.equal(findAll(tree, (n) => n.props?.['aria-label'] === '按标签筛选').length, 0)
+  const tagFilter = findAll(tree, (n) => n.type === 'select' && n.props?.['aria-label'] === '筛选标签')[0]
+  tagFilter.props.onChange({ target: { value: '日常' } })
+  assert.match(text(ui.render()), /小猫/)
+  assert.doesNotMatch(text(ui.render()), /海风/)
+  tagFilter.props.onChange({ target: { value: '' } })
   const search = findAll(tree, (n) => n.props?.['aria-label'] === '搜索人格')[0]
   for (const [term, name] of [['deepseek', '海风'], ['日常', '小猫']]) {
     search.props.onChange({ target: { value: term } })
@@ -534,7 +537,8 @@ test('Spec 65 & 64：顶部大标题切换无重复标题，详情页结构化�
     new URL('../../client/tabs/system/personas.css', import.meta.url),
     'utf8',
   )
-  assert.match(css, /\.ab-market-tabs[\s\S]*flex-wrap:\s*wrap/)
+  const marketCss = readFileSync(new URL('../../client/tabs/system/market.css', import.meta.url), 'utf8')
+  assert.match(marketCss, /\.ab-market-tabs[\s\S]*flex-wrap:\s*wrap/)
   assert.match(css, /\.ps-detail-bar[\s\S]*position:\s*sticky/)
 })
 

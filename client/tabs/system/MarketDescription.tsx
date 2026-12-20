@@ -67,7 +67,7 @@ function description(source: string) {
     return nodes
   }
   return (
-    <p className="ab-desc ab-market-summary" style={{ margin: '8px 0' }}>
+    <p className="ab-desc ab-market-summary">
       {inline()}
     </p>
   )

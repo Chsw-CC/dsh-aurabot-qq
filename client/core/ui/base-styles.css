@@ -51,7 +51,6 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-deep:#9cc4f5;--ab-sea:#6
 .ab-pool>summary{cursor:pointer;font-weight:600}.ab-pool[open]>summary{margin-bottom:10px}
 @media (max-width:640px){.ab-voice-services .ab-row .ab-ctl{width:100%}}
 .ab-voice-options>summary{padding:8px 0;cursor:pointer;font-weight:560}
-.ab-market-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr))}
 .ab-market-grid>.ab-card{content-visibility:auto;contain-intrinsic-block-size:auto 180px}
 .ab-permission-grid{display:grid;grid-template-columns:minmax(220px,1fr) minmax(0,2fr);gap:12px;align-items:start}
 .ab-permission-grid>.ab-card{padding:14px 16px}

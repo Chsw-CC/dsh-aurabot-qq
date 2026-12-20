@@ -5,6 +5,7 @@ import { SchemaRows } from './SchemaRows.tsx'
 import type { BotScopeOption } from './BotScopeBar.tsx'
 import { PersonaMarket } from './PersonaMarket.tsx'
 import { ScriptMarket } from './ScriptMarket.tsx'
+import { MarketToolbar, MarketFilters } from './MarketToolbar.tsx'
 import { MarketUpdates } from './MarketUpdates.tsx'
 import { MarketDescription } from './MarketDescription.tsx'
 import { formatMarketUpdatedAt } from './market-time.ts'
@@ -326,7 +327,7 @@ function Market(props) {
     { value: 'personas', label: '人格市场' },
   ]
   return (
-    <div className="ab-grid">
+    <div className="ab-grid ab-market">
       <div className="ab-market-tabs" role="tablist" aria-label="市场切换">
         {tabs.map((tab) => {
           const active = section === tab.value
@@ -532,8 +533,8 @@ function PluginMarket({ st, toast, reload, go }) {
     [data?.list],
   )
   const updates = source.filter((m) => m.installed && m.update && !m.blocked && !m.foreign)
-  const cats = [...new Set<string>(source.flatMap(marketCategories))]
-  const activeCategory = cats.includes(cat) ? cat : ''
+  const groups = useMemo(() => source.map(marketCategories), [source])
+  const activeCategory = groups.some((group) => group.includes(cat)) ? cat : ''
   const terms = query.keyword.toLowerCase().split(/\s+/)
   const services = terms.filter(term => term.startsWith('service:')).map(term => term.slice(8))
   const word = terms.filter(term => !term.startsWith('service:')).join(' ')
@@ -580,17 +581,6 @@ function PluginMarket({ st, toast, reload, go }) {
     Number(n) >= 10000
       ? (Number(n) / 10000).toFixed(1).replace(/\.0$/, '') + ' 万'
       : String(Number(n) || 0)
-  const chip = (id, label) => (
-    <button
-      key={id}
-      type="button"
-      className={cx('ab-chip', show === id && 'on')}
-      onClick={() => setShow(id)}
-    >
-      <span>{label}</span>
-      <span className="n">{counts[id]}</span>
-    </button>
-  )
   const card = (m) => {
     const settings = m.installed ? () => openSettings(m) : null
     const note = [m.foreign ? '有同名的自己写的文件夹，不会覆盖' : '', m.blocked]
@@ -614,28 +604,20 @@ function PluginMarket({ st, toast, reload, go }) {
       displayName
     )
     return (
-      <div key={m.id} className="ab-card" style={{ display: 'flex', flexDirection: 'column' }}>
-        <h3>
-          {title}
+      <div key={m.id} className="ab-card">
+        <div className="ab-market-byline">
+          <h3>{title}</h3>
           {m.update && (
-            <span className="ab-badge" title={'已安装 v' + m.installed}>
-              可更新
-            </span>
+            <span className="ab-badge" title={'已安装 v' + m.installed}>可更新</span>
           )}
-        </h3>
-        <div className="ab-small ab-muted">
-          {[m.version && 'v' + m.version, category].filter(Boolean).join(' · ')}
+          {login && (
+            <button type="button" className="ab-market-author" title={'@' + login}
+              aria-label={'筛选作者 ' + login} onClick={() => selectAuthor(login)}>
+              @{login}
+            </button>
+          )}
         </div>
-        {canHot ? (
-          <div className="ab-small ab-muted" style={{ marginTop: 2 }}>
-            {'下载 ' + num(m.downloads) + ' 次' + ' · 含更新'}
-          </div>
-        ) : null}
-        {timeMode && dateTextOf(m) ? (
-          <div className="ab-small ab-muted" style={{ marginTop: 2 }}>
-            {(timeMode === 'updated' ? '最近更新 ' : '发布于 ') + dateTextOf(m)}
-          </div>
-        ) : null}
+        {m.description ? <MarketDescription source={m.description} /> : null}
         {!!m.provides?.length && (
           <div className="ab-flex" style={{ flexWrap: 'wrap', gap: 4 }}>
             {m.provides.map(name => (
@@ -650,14 +632,13 @@ function PluginMarket({ st, toast, reload, go }) {
             ))}
           </div>
         )}
-        {m.description ? <MarketDescription source={m.description} /> : null}
         {capText(m).length ? (
-          <div className="ab-small ab-muted" style={{ marginBottom: 10 }}>
+          <div className="ab-small ab-muted">
             {'会用到：' + capText(m).join('、')}
           </div>
         ) : null}
         {note ? (
-          <div className="ab-note warn" style={{ marginBottom: 10 }}>
+          <div className="ab-note warn">
             {note}
           </div>
         ) : null}
@@ -687,31 +668,16 @@ function PluginMarket({ st, toast, reload, go }) {
               配置
             </Btn>
           ) : null}
-          {login ? (
-            <button
-              type="button"
-              className="ab-market-author"
-              aria-label={'筛选作者 ' + login}
-              onClick={() => selectAuthor(login)}
-            >
-              <span className="ab-market-author-tip" aria-hidden>
-                {login}
-              </span>
-              <span className="ab-market-avatar" aria-hidden>
-                {login[0].toUpperCase()}
-                <img
-                  key={login}
-                  src={'https://avatars.githubusercontent.com/' + login + '?s=64'}
-                  alt=""
-                  loading="lazy"
-                  referrerPolicy="no-referrer"
-                  onError={(event) => {
-                    event.currentTarget.hidden = true
-                  }}
-                />
-              </span>
-            </button>
+          <span className="ab-market-meta">
+            {[m.version && 'v' + m.version, category].filter(Boolean).join(' · ')}
+          </span>
+          {canHot && <span className="ab-market-meta" title="含更新">{'下载 ' + num(m.downloads) + ' 次'}</span>}
+          {timeMode && dateTextOf(m) ? (
+            <span className="ab-market-meta">
+              {(timeMode === 'updated' ? '最近更新 ' : '发布于 ') + dateTextOf(m)}
+            </span>
           ) : null}
+          {url && <a href={url} target="_blank" rel="noreferrer" className="ab-market-source">查看清单</a>}
         </div>
       </div>
     )
@@ -737,27 +703,13 @@ function PluginMarket({ st, toast, reload, go }) {
           onUpdated={() => Promise.all([load(), reload()])}
         />
       )}
-      <Card
-        title="搜索与筛选"
-        desc={updatedAtLabel ? `此数据最后更新于 ${updatedAtLabel}` : undefined}
-        right={
-          <div className="ab-flex">
-            <Btn small kind="ghost" disabled={loading} onClick={() => load(true)}>
-              {loading ? '刷新中…' : '刷新'}
-            </Btn>
-            <Btn
-              small
-              kind="primary"
-              disabled={Boolean(loading || busy || prog || !updates.length)}
-              onClick={() => setUpdateList(updates)}
-            >
-              {updates.length ? '一键更新（' + updates.length + '）' : '一键更新'}
-            </Btn>
-          </div>
-        }
-      >
-        <div className="ab-flex">
-          <div className="ab-market-search">
+      <MarketToolbar
+        title="社区插件"
+        count={source.length}
+        loading={loading}
+        refresh={() => load(true)}
+        search={
+          <>
             {author && (
               <button
                 type="button"
@@ -773,7 +725,8 @@ function PluginMarket({ st, toast, reload, go }) {
               ref={search}
               type="search"
               aria-label="搜索插件"
-              placeholder={author ? '继续搜索插件' : '搜索插件、author:用户名、service:服务名'}
+              title="可输入 author:用户名 或 service:服务名"
+              placeholder={author ? '继续搜索插件' : '搜索插件'}
               value={q}
               onChange={(e) => {
                 const value = e.target.value
@@ -793,68 +746,50 @@ function PluginMarket({ st, toast, reload, go }) {
                 }
               }}
             />
-          </div>
-          {chip('all', '全部')}
-          {chip('installed', '已安装')}
-          {chip('update', '可更新')}
-          {canHot ? (
-            <button
-              type="button"
-              className={cx('ab-chip', effectiveSort === 'hot' && 'on')}
-              onClick={() => setSort((v) => (v === 'hot' ? 'default' : 'hot'))}
-              title="按模块安装包在 GitHub 上的下载次数排序"
-            >
-              按热度
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className={cx('ab-chip', effectiveSort === 'latest' && 'on')}
-            onClick={() => setSort((v) => (v === 'latest' ? 'default' : 'latest'))}
-            title="按模块当前版本的发布时间排序（索引 publishedAt，缺失时用 GitHub Release 时间）"
-          >
-            最新发布
-          </button>
-          <button
-            type="button"
-            className={cx('ab-chip', effectiveSort === 'updated' && 'on')}
-            onClick={() => setSort((v) => (v === 'updated' ? 'default' : 'updated'))}
-            title="按模块最近更新时间排序（索引 updatedAt，缺失时用发布时间）"
-          >
-            最近更新
-          </button>
+          </>
+        }
+        sort={
+          <select aria-label="插件排序" value={effectiveSort} onChange={(e) => setSort(e.target.value)}>
+            <option value="default">默认排序</option>
+            {canHot && <option value="hot">按热度</option>}
+            <option value="latest">最新发布</option>
+            <option value="updated">最近更新</option>
+          </select>
+        }
+      >
+        <Btn
+          small
+          kind="primary"
+          disabled={Boolean(loading || busy || prog || !updates.length)}
+          onClick={() => setUpdateList(updates)}
+        >
+          {updates.length ? '一键更新（' + updates.length + '）' : '一键更新'}
+        </Btn>
+      </MarketToolbar>
+      <div className="ab-market-options">
+        <MarketFilters groups={groups} labels={CATEGORY_LABEL} value={activeCategory} onChange={setCat} />
+        <select aria-label="安装状态" value={show} onChange={(e) => setShow(e.target.value)}>
+          <option value="all">全部状态 ({counts.all})</option>
+          <option value="installed">已安装 ({counts.installed})</option>
+          <option value="update">可更新 ({counts.update})</option>
+        </select>
+      </div>
+      {stats.failed && source.length ? (
+        <div className="ab-small ab-muted" style={{ marginTop: 8 }}>
+          这次没读到下载次数（GitHub 接口连不上或额度用完了），按热度排不了，可以改用「最新发布 /
+          最近更新」。
         </div>
-        {cats.length ? (
-          <div className="ab-flex" style={{ marginTop: 10 }}>
-            {['', ...cats].map((c) => (
-              <button
-                key={c || 'any'}
-                type="button"
-                className={cx('ab-chip', activeCategory === c && 'on')}
-                onClick={() => setCat(c)}
-              >
-                {c ? CATEGORY_LABEL[c] || c : '全部分类'}
-              </button>
-            ))}
-          </div>
-        ) : null}
-        {stats.failed && source.length ? (
-          <div className="ab-small ab-muted" style={{ marginTop: 8 }}>
-            这次没读到下载次数（GitHub 接口连不上或额度用完了），按热度排不了，可以改用「最新发布 /
-            最近更新」。
-          </div>
-        ) : null}
-        {missingTimes ? (
-          <div className="ab-small ab-muted" style={{ marginTop: 8 }}>
-            {'有 ' + missingTimes + ' 个模块没有发布时间/更新时间，按原顺序排在最后。'}
-          </div>
-        ) : null}
-        {((data && data.revoked) || []).map((r) => (
-          <div key={r.id} className="ab-note err" style={{ marginTop: 10 }}>
-            {'「' + r.id + '」' + r.version + ' 已撤回：' + r.reason + '。建议关闭或卸载。'}
-          </div>
-        ))}
-      </Card>
+      ) : null}
+      {missingTimes ? (
+        <div className="ab-small ab-muted" style={{ marginTop: 8 }}>
+          {'有 ' + missingTimes + ' 个模块没有发布时间/更新时间，按原顺序排在最后。'}
+        </div>
+      ) : null}
+      {((data && data.revoked) || []).map((r) => (
+        <div key={r.id} className="ab-note err" style={{ marginTop: 10 }}>
+          {'「' + r.id + '」' + r.version + ' 已撤回：' + r.reason + '。建议关闭或卸载。'}
+        </div>
+      ))}
       {!data ? <Empty icon="⏳" text="加载中…" /> : null}
       {data?.ok === false ? (
         <div className="ab-note warn">
@@ -868,9 +803,12 @@ function PluginMarket({ st, toast, reload, go }) {
         <Empty icon="🐟" text={source.length ? '没有符合条件的模块' : '市场里还没有模块'} />
       ) : null}
       {shown.length ? <div className="ab-grid ab-market-grid">{shown.map(card)}</div> : null}
-      <a href={DEVELOPMENT_GUIDE} target="_blank" rel="noreferrer">
-        插件开发指南（llms.txt）
-      </a>
+      <div className="ab-market-info">
+        {updatedAtLabel && <span>此数据最后更新于 {updatedAtLabel}</span>}
+        <a href={DEVELOPMENT_GUIDE} target="_blank" rel="noreferrer">
+          插件开发指南（llms.txt）
+        </a>
+      </div>
     </div>
   )
 }
