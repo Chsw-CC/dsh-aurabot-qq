@@ -35,8 +35,19 @@ export function buildIndexes(snapshot, rows, sha) {
     ?.find((item) => item.name === 'aurabot.tgz' && item.state === 'uploaded')
   if (!current || current.digest !== alias?.digest || current.size !== alias?.size)
     throw Error('Missing verified release or mismatched fixed installer')
+  const build = snapshot.package
+  if (!validSize(build?.size) || !/^[a-f0-9]{64}$/.test(build.sha256))
+    throw Error('Invalid package metadata')
+  const matches = (asset) => asset.size === build.size && asset.digest === 'sha256:' + build.sha256
+  const file = 'aurabot-' + build.sha256 + '.tgz'
+  const asset = matches(current) ? current :
+    rows.find((row) => row.tag_name === 'v2-development' && row.draft === false)?.assets
+      ?.find((item) => item.name === file && item.state === 'uploaded' && matches(item) &&
+        item.browser_download_url === repo + '/releases/download/v2-development/' + file)
+  if (!asset) throw Error('Missing verified development package')
+  const installer = { url: asset.browser_download_url, size: build.size, sha256: build.sha256 }
   return {
-    development: { name, version, commit, size, sha256, history, releases },
+    development: { name, version, commit, size, sha256, history, releases, installer },
     catalog: { name, version, releases },
     current,
   }

@@ -22,6 +22,8 @@ export function installError(result) {
     .filter((s) => typeof s === 'string')
     .join('\n')
     .replace(/\x1b\[[0-9;]*m/g, '')
+  if (/ERR_OSSL_ENTROPY_SOURCE_STRENGTH_TOO_WEAK|entropy source strength too weak|1C8000BA/i.test(code + ' ' + diagnostic))
+    return 'Node.js 无法获取安全随机数，请检查 Node.js 环境并使用 Release 的预编译安装包。'
   const lines = diagnostic
     .split(/[\r\n]+/)
     .map((s) => s.trim())

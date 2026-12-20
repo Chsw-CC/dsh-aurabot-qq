@@ -19,28 +19,48 @@ if release=$(gh release view "$tag" --json assets,name); then
     fi
   fi
 else
-  release=''
+  gh release create "$tag" --target "$GITHUB_SHA" --prerelease --latest=false --title "$title" --notes "$notes"
+  release=$(gh release view "$tag" --json assets,name)
+fi
+
+# 同版提交单独保留预编译包，已发布的版本链接始终指向原来的文件。
+archive="aurabot-$current.tgz"
+digest=$(sha256sum "$archive" | cut -d' ' -f1)
+size=$(stat -c%s "$archive")
+jq --arg digest "$digest" --argjson size "$size" '.package = {sha256:$digest,size:$size}' development.json > build.json
+mv build.json development.json
+if ! gh api "$repo/releases/tags/v$current" | jq -e --arg file "$archive" --arg digest "sha256:$digest" --argjson size "$size" \
+  'any(.assets[]; .name == $file and .state == "uploaded" and .digest == $digest and .size == $size)' >/dev/null; then
+  file="aurabot-$digest.tgz"
+  if ! jq -e --arg file "$file" 'any(.assets[]; .name == $file)' <<<"$release" >/dev/null; then
+    mv "$archive" "$file"
+    gh release upload "$tag" "$file"
+  fi
 fi
 gh api "$repo/releases?per_page=100" --paginate --slurp > release-pages.json
 site=$(mktemp -d "$RUNNER_TEMP/aurabot-site.XXXXXXXX")
 node .github/scripts/update-pages.mjs "$site"
 manifest="$site/v2/development.json"
-if [[ -z "$release" ]]; then
-  gh release create "$tag" "$manifest" --target "$GITHUB_SHA" --prerelease --latest=false --title "$title" --notes "$notes"
-else
-  if ! cmp -s "$manifest" previous.json; then
-    if ! gh release upload "$tag" "$manifest" --clobber; then
-      if [[ -s previous.json ]]; then
-        cp previous.json development.json
-        gh release upload "$tag" development.json
-      fi
-      exit 1
+if ! cmp -s "$manifest" previous.json; then
+  if ! gh release upload "$tag" "$manifest" --clobber; then
+    if [[ -s previous.json ]]; then
+      cp previous.json development.json
+      gh release upload "$tag" development.json
     fi
+    exit 1
   fi
-  if [[ "$(jq -r .name <<<"$release")" != "$title" ]]; then
-    gh release edit "$tag" --prerelease --title "$title" --notes "$notes"
-  fi
+fi
+if [[ "$(jq -r .name <<<"$release")" != "$title" ]]; then
+  gh release edit "$tag" --prerelease --title "$title" --notes "$notes"
 fi
 gh release download "$tag" --pattern development.json --output verified.json
 cmp "$manifest" verified.json
 echo "site=$site" >> "$GITHUB_OUTPUT"
+
+# 给仍在读取上一版清单的客户端保留下载窗口。
+gh api "$repo/releases/tags/$tag" | jq -r --arg keep "aurabot-$digest.tgz" '
+  [.assets[] | select(.name | test("^aurabot-[a-f0-9]{64}[.]tgz$"))]
+  | sort_by(.created_at) | reverse | .[3:][] | select(.name != $keep) | .name' |
+while read -r old; do
+  gh release delete-asset "$tag" "$old" --yes || echo "::warning::Could not remove $old"
+done

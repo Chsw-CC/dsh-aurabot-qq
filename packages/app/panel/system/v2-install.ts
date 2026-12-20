@@ -26,7 +26,6 @@ type Progress = {
     | 'download'
     | 'install'
     | 'verify'
-    | 'build'
     | 'reload'
     | 'done'
     | 'failed'
@@ -150,14 +149,7 @@ export function registerV2Install({
       cancellable: true,
       startedAt: Date.now(),
     }
-    task.manualUrl = v1
-      ? releaseLink(mirrors, '1.3.4')
-      : task.commit
-        ? manualDownload(
-            mirrors,
-            'https://github.com/aureth-labs/dsh-aurabot/archive/' + task.commit + '.tar.gz',
-          )
-        : releaseLink(mirrors, task.version)
+    task.manualUrl = releaseLink(mirrors, v1 ? '1.3.4' : task.version)
     const controller = new AbortController()
     const job: Job = { task, controller }
     current = job
@@ -179,10 +171,12 @@ export function registerV2Install({
           result.channel !== 'development' ||
           !result.ok ||
           !(result.newer || result.switchable) ||
+          !result.download ||
           result.commit !== body.commit ||
           result.latest !== body.version
         )
           throw Error('开发版目标已变化或暂时不可用，请重新检查更新')
+        task.manualUrl = manualDownload(mirrors, result.download)
         target = { ...result, version: result.latest, url: result.download }
       } else {
         target = (await frameworkVersions(signal, mirrors)).find((r) => r.version === body.version)
@@ -244,7 +238,6 @@ export function registerV2Install({
             download: '下载更新包',
             install: '安装插件',
             verify: '核实版本',
-            build: '编译前端',
             reload: '重载插件',
           }[task.phase] || '更新'
         task.phase = cancelled ? 'cancelled' : 'failed'

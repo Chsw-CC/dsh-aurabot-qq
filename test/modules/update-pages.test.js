@@ -14,6 +14,7 @@ const commit = 'a'.repeat(40)
 const previous = 'b'.repeat(40)
 const pkg = { name: 'dsh-aurabot-qq', version: '2.1.0-beta.47' }
 const source = {
+  package: { size: 456, sha256: '1'.repeat(64) },
   ...pkg, commit, size: 123, sha256: 'f'.repeat(64),
   history: [{ sha: commit, subject: '更新' }, { sha: previous }],
 }
@@ -41,7 +42,9 @@ test('Pages 只发布清单和下载页，保留旧客户端的提交历史、�
   const read = (file) => readFileSync(join(folder, 'v2', file), 'utf8')
   const legacy = JSON.parse(read('development.json'))
   const catalog = JSON.parse(read('releases.json'))
-  assert.deepEqual(legacy, { ...source, releases: catalog.releases })
+  const { package: file, ...archive } = source
+  assert.deepEqual(legacy, { ...archive, releases: catalog.releases,
+    installer: { ...file, url: beta.assets[0].browser_download_url } })
   assert.equal(legacy.sha256, source.sha256)
   assert.equal(legacy.releases[0].assets[0].digest, beta.assets[0].digest)
   assert.deepEqual(catalog.releases.map((r) => r.tag_name), [beta.tag_name, stable.tag_name])
@@ -92,4 +95,19 @@ test('Pages 异常、接口限流时可经镜像读取兼容清单，取消后�
   const before = calls.length
   await assert.rejects(check()({ signal: AbortSignal.abort() }), { name: 'AbortError' })
   assert.equal(calls.length, before)
+})
+
+test('同版本新提交只更新开发版安装地址，源码和固定发行包的摘要各自保留', () => {
+  const sha256 = '2'.repeat(64)
+  const latest = { ...source, package: { size: 789, sha256 } }
+  const name = 'aurabot-' + sha256 + '.tgz'
+  const url = download + 'v2-development/' + name
+  const dev = { tag_name: 'v2-development', draft: false, assets: [{
+    state: 'uploaded', name, digest: 'sha256:' + sha256, size: 789, browser_download_url: url,
+  }] }
+  assert.throws(() => buildIndexes(latest, rows, commit), /development package/)
+  const { development, current } = buildIndexes(latest, [dev, ...rows], commit)
+  assert.deepEqual(development.installer, { url, size: 789, sha256 })
+  assert.equal(development.sha256, source.sha256)
+  assert.equal(current.digest, beta.assets[0].digest)
 })

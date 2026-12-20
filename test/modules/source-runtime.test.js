@@ -1,3 +1,4 @@
+import { tmpdir } from 'node:os'
 import assert from 'node:assert/strict'
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -40,4 +41,26 @@ test('源码版按实际前端依赖复用缓存，失败时保留可用产物',
   assert.equal(await buildClient(), true)
   assert.match(output(), /recovered/)
   assert.equal(await buildClient(), false)
+  mkdirSync(join(dir, 'lib/packages/app'), { recursive: true })
+  write('lib/packages/app/index.js', 'export {}')
+  write('client/index.ts', 'export const =')
+  assert.equal(await buildClient({ force: true }), false)
+  assert.match(output(), /recovered/)
+  write('dist/client.js', '')
+  await assert.rejects(buildClient({ force: true }), /缺少控制台/)
+})
+
+test('安装目录使用唯一入口，源码异常可定位，发行包不调用源码编译器', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'aurabot-entry-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const root = join(dir, 'node_modules', 'dsh-aurabot-qq')
+  for (const path of ['scripts', 'lib/packages/app', 'dist']) mkdirSync(join(root, path), { recursive: true })
+  copyFileSync(join(ROOT, 'index.mjs'), join(root, 'index.mjs'))
+  const entry = pathToFileURL(join(root, 'index.mjs')).href
+  writeFileSync(join(root, 'scripts/source-runtime.mjs'), 'throw Error("ERR_OSSL_ENTROPY_SOURCE_STRENGTH_TOO_WEAK")')
+  await assert.rejects(import(entry), /安全随机数.*v2-latest/)
+  writeFileSync(join(root, 'lib/packages/app/index.js'), 'export const name = "compiled"')
+  await assert.rejects(import(entry + '?missing'), /控制台文件缺失/)
+  writeFileSync(join(root, 'dist/client.js'), 'ready')
+  assert.equal((await import(entry + '?compiled')).name, 'compiled')
 })

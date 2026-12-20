@@ -6,7 +6,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  realpathSync,
+  readFileSync,
   rmdirSync,
   unlinkSync,
   writeFileSync,
@@ -91,15 +91,14 @@ async function hostArgs(bin) {
   const patches = [
     { id: 'hmr', disabled: false, config: { base, root: ['src', 'packages', 'dev.mjs'] } },
   ]
-  if (!installed) {
-    args.push('--patch', join(root, 'cordis.patch.yml'))
-  } else if (realpathSync(installed.packageDir) !== realpathSync(root)) {
-    patches.push(
-      { id: 'aurabot-dev', disabled: true },
-      { id: 'aurabot', disabled: true },
-      { insert: [{ id: 'aurabot-checkout', name: new URL('dev.mjs', base).href }] },
-    )
-  }
+  if (!installed) args.push('--patch', join(root, 'cordis.patch.yml'))
+  else if (readFileSync(join(installed.packageDir, 'cordis.patch.yml'), 'utf8').includes('id: aurabot-dev'))
+    patches.push({ id: 'aurabot-dev', disabled: true })
+  // HMR 需要静态导入源码，安装到 node_modules 的插件不能直接加载 TS。
+  patches.push(
+    { id: 'aurabot', disabled: true },
+    { insert: [{ id: 'aurabot-checkout', name: new URL('dev.mjs', base).href }] },
+  )
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-hmr-'))
   const patch = join(dir, 'hmr.yml')
   writeFileSync(patch, JSON.stringify(patches))

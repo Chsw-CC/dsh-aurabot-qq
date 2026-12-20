@@ -2,7 +2,6 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import {
-  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -41,8 +40,10 @@ function setup(t) {
   const write = (file, text) => writeFileSync(join(root, file), text)
   write('package.json', JSON.stringify({ name: 'dsh-aurabot-qq', version }))
   write('dist/client.js', 'stale')
-  write('index.mjs', '')
-  write('cordis.patch.yml', '')
+  mkdirSync(join(root, 'lib/packages/app'), { recursive: true })
+  write('lib/packages/app/index.js', 'export {}')
+  write('index.mjs', 'export {}')
+  write('cordis.patch.yml', '[]')
   const profile = join(dir, 'profiles/desktop')
   const manifest = join(profile, 'package.json')
   writeFileSync(manifest, '{}')
@@ -238,29 +239,27 @@ test('宿主正在应用或无取消能力时禁止打断，失败能定位安�
     /npm 源/,
   )
   assert.match(installError({ packageResult: { timedOut: true } }), /超时/)
+  assert.match(installError({ error: { diagnostic: 'ERR_OSSL_ENTROPY_SOURCE_STRENGTH_TOO_WEAK' } }), /预编译/)
 })
 
-test('同版重装按目标源码重编译并刷新宿主，失败保留可用前端，不通知宿主', async (t) => {
+test('同版重装直接使用发行包前端，缺少有效文件时不通知宿主', async (t) => {
   const { root, write, clients, manager, call, version, apply } = setup(t)
-  for (const dir of ['client', 'scripts']) mkdirSync(join(root, dir))
-  for (const file of ['client-options.mjs', 'source-runtime.mjs', 'builtin-imports.mjs'])
-    copyFileSync(join(ROOT, 'scripts', file), join(root, 'scripts', file))
+  mkdirSync(join(root, 'scripts'))
+  write('scripts/source-runtime.mjs', 'throw Error("不应重新编译")')
   const install = () => call('install', { version, confirm: true })
   const read = () => readFileSync(join(root, 'dist/client.js'), 'utf8')
   manager.installBundle = (file) => apply(file, 'applied')
-  write('client/index.ts', 'export default "fresh"')
+  write('dist/client.js', 'fresh')
   assert.equal((await install()).ok, true)
-  assert.match(read(), /fresh/)
+  assert.equal(read(), 'fresh')
   assert.deepEqual(clients.rebuilt.mock.calls[0].arguments, ['dsh-aurabot-qq'])
-  const valid = read()
-  write('client/index.ts', 'export const =')
+  write('dist/client.js', '')
   const failed = await install()
   assert.equal(failed.ok, false)
-  assert.match(failed.message, /前端重新编译失败/)
-  assert.equal(read(), valid)
+  assert.match(failed.message, /dist\/client.js/)
   assert.equal(clients.rebuilt.mock.callCount(), 1)
   manager.installBundle = (file) => apply(file)
-  write('client/index.ts', 'export default "upgraded"')
+  write('dist/client.js', 'upgraded')
   const restart = await install()
   assert.equal(restart.ok, true)
   assert.match(restart.message, /系统托盘/)
@@ -322,7 +321,7 @@ test('宿主报告安装完成但磁盘上版本不符时不执行前端编译',
 test('同版本安装不能只看宿主 applied，旧后台提示重启，重连核对安装标识和提交', async (t) => {
   const { manager, apply, start, finish, ctx, root, write, commit, version, call, busy } = setup(t)
   mkdirSync(join(root, 'lib/packages/app'), { recursive: true })
-  write('lib/packages/app/index.js', '')
+  write('lib/packages/app/index.js', 'export {}')
   write('lib/revision.txt', commit)
   manager.installBundle = (file) => apply(file, 'applied')
   await start()

@@ -67,6 +67,7 @@ async function install() {
     const root = join(dir, 'node_modules', expected.name)
     const kind = existsSync(join(root, 'lib/packages/app/index.js')) ? 'release' : 'source'
     if (expectedKind) assert.equal(kind, expectedKind, '安装内容与预期包类型不符')
+    assert.doesNotMatch(readFileSync(join(root, 'cordis.patch.yml'), 'utf8'), /dev\.mjs|id: aurabot-dev/)
     if (kind === 'source') {
       for (const file of ['packages/app/index.ts', 'scripts/source-runtime.mjs', 'client/index.ts'])
         assert.ok(existsSync(join(root, file)), '源码包缺少 ' + file)
@@ -78,26 +79,34 @@ async function install() {
       const before = realpathSync.native(root)
       const browser = join(root, 'lib/packages/modules/browser/driver.js')
       const pristine = readFileSync(browser)
+      const client = join(root, 'dist/client.js')
+      const bundle = readFileSync(client)
+      const legacy = await import(pathToFileURL(join(root, 'scripts/source-runtime.mjs')))
+      assert.equal(await legacy.buildClient({ force: true }), false, '旧更新器不应重编译发行包')
+      assert.deepEqual(readFileSync(client), bundle)
       const archive = join(home, 'aurabot.tgz')
       if (/^https:\/\//.test(spec)) {
         const response = await fetch(spec, { signal: AbortSignal.timeout(90000) })
         assert.ok(response.ok)
         writeFileSync(archive, Buffer.from(await response.arrayBuffer()))
       }
+      writeFileSync(client + '.stale', 'stale')
+      renameSync(client + '.stale', client)
       writeFileSync(browser + '.stale', 'stale')
       renameSync(browser + '.stale', browser)
       await rollbackV1(
         ctx,
         {},
-        ({ phase }) => phases.push(phase),
+        ({ phase }) => phase && phases.push(phase),
         async () => ({ file: existsSync(archive) ? archive : spec, version: expected.version }),
         expected.version,
       )
       const after = realpathSync.native(root)
       assert.deepEqual(readFileSync(browser), pristine, '同版重装未还原浏览器驱动')
-      assert.ok(phases.includes('build'))
+      assert.ok(!phases.includes('build'))
+      assert.deepEqual(readFileSync(client), bundle, '同版重装未还原预编译控制台')
       console.log('Browser driver restored', before !== after ? 'new root' : 'in place')
-      assert.ok(existsSync(join(root, 'dist/client.js.inputs.json')))
+      assert.ok(!existsSync(join(root, 'dist/client.js.inputs.json')))
       const driver = await import(pathToFileURL(join(after, 'lib/packages/modules/browser/puppeteer.mjs')))
       assert.equal(typeof driver.launch, 'function')
       console.log('Reinstalled', expected.version, phases.join(' → '))

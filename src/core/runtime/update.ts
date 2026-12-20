@@ -33,6 +33,8 @@ export function compareVersions(a: string, b: string) {
 const repo = 'aureth-labs/dsh-aurabot'
 const web = 'https://github.com/' + repo
 const api = 'https://api.github.com/repos/' + repo
+class InstallerUnavailable extends Error {}
+
 export const validCommit = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{40}$/.test(v)
 type Channel = 'development' | 'stable' | 'source'
 interface Options {
@@ -129,6 +131,7 @@ export function createUpdateChecker({
       const snapshot = async (url: string) => {
         const data = await read(url) as {
           name: string; version: string; commit: string; size: number; sha256: string
+          installer?: { url: string; size: number; sha256: string }
           history?: { sha: string; subject: string }[]
         }
         const { commit, version, size, sha256 } = data
@@ -137,13 +140,21 @@ export function createUpdateChecker({
             !Number.isSafeInteger(size) || size < 1 || size > 128 * 1024 * 1024 ||
             typeof sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sha256))
           throw Error('开发版清单格式错误')
-        return data
+        // 顶层摘要仍指向源码，供旧客户端使用。新版只安装对应提交的预编译包。
+        const file = data.installer
+        const prefix = web + '/releases/download/'
+        if (!file || !Number.isSafeInteger(file.size) || file.size < 1 || file.size > 128 * 1024 * 1024 ||
+            typeof file.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(file.sha256) ||
+            (file.url !== prefix + 'v' + version + '/aurabot-' + version + '.tgz' &&
+             file.url !== prefix + 'v2-development/aurabot-' + file.sha256 + '.tgz'))
+          throw new InstallerUnavailable('开发版预编译包尚未就绪或校验信息无效，请稍后重新检查')
+        return { ...data, installer: file }
       }
       const data = await withFallback(signal, () => snapshot(developmentManifest), () => snapshot(legacyManifest))
-      const { commit: target, version, size, sha256 } = data
+      const { commit: target, version, installer } = data
       const next = {
-        ...result, latest: version, commit: target, size, sha256,
-        download: web + '/archive/' + target + '.tar.gz',
+        ...result, latest: version, commit: target, size: installer.size, sha256: installer.sha256,
+        download: installer.url,
         releases: web + '/commit/' + target,
       }
       if (target === currentCommit) return { ...next, message: '已是最新开发版' }
@@ -163,6 +174,7 @@ export function createUpdateChecker({
       return await compare(target, next)
     } catch (error) {
       signal?.throwIfAborted()
+      if (error instanceof InstallerUnavailable) return { ...result, ok: false, message: error.message }
       log?.debug('GitHub 更新检查失败', String(error))
       return { ...result, ok: false, message: '暂时无法检查更新，请检查 GitHub 连接后重试' }
     }

@@ -25,7 +25,7 @@ export function rollbackProfile(t, version) {
     ]) {
       const path = join(dir, 'node_modules', name, part)
       mkdirSync(dirname(path), { recursive: true })
-      writeFileSync(path, part === 'package.json' ? JSON.stringify({ name, version }) : '')
+      writeFileSync(path, part === 'package.json' ? JSON.stringify({ name, version }) : 'fixture')
     }
   }
   return {

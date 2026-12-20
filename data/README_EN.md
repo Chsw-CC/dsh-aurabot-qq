@@ -8,15 +8,15 @@ AuraBot is a cross-platform chatbot framework for DeepSeek Harness. Give your bo
 
 ## Quick start
 
-In DeepSeek Harness, open **Plugins → Add plugin**, paste the address below, then install and enable the V2 development build. The desktop app needs no separate Git installation.
+In DeepSeek Harness, open **Plugins → Add plugin**, paste the address below, then install and enable the prebuilt V2 release. The desktop app requires no separate Git installation or frontend build.
 
 ```text
-https://github.com/aureth-labs/dsh-aurabot/archive/refs/heads/v2.tar.gz
+https://github.com/aureth-labs/dsh-aurabot/releases/download/v2-latest/aurabot.tgz
 ```
 
-**Overview** checks for verified commits even when the version number stays the same. Use **Global settings → V2 framework version** to reinstall an available release. V2 keeps all final and Candy releases. Once a new beta is verified, only the latest beta package across all 2.x versions is retained. Older source tags remain available. The [V2 installer](https://github.com/aureth-labs/dsh-aurabot/releases/download/v2-latest/aurabot.tgz) has a permanent download address.
+**Overview** checks for verified commits even when the version number stays the same. Use **Global settings → V2 framework version** to reinstall an available release. V2 keeps all final and Candy releases. Once a new beta is verified, only the latest beta package across all 2.x versions is retained. Older source tags remain available.
 
-The permanent `v2-latest/aurabot.tgz` address serves the same package as the current versioned release. Existing installation links still work. The `v2-development` entry provides update metadata for older clients.
+This link tracks V2 releases, including betas. The development channel downloads verified builds by commit. Reinstalling a numbered release restores its original build. The [source archive](https://github.com/aureth-labs/dsh-aurabot/archive/refs/heads/v2.tar.gz) remains available and builds the panel on first launch.
 
 [Installation guide](https://aureth-labs.github.io/dsh-aurabot-qq-docs/guide/install-aurabot) · [Try the chat sandbox](https://aureth-labs.github.io/dsh-aurabot-qq-docs/guide/platforms/sandbox) · [Connect a platform](https://aureth-labs.github.io/dsh-aurabot-qq-docs/guide/platforms/)
 

@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { registerHooks, stripTypeScriptTypes } from 'node:module'
 import { join } from 'node:path'
@@ -22,6 +22,12 @@ function fingerprint(inputs, bundle) {
 
 export async function buildClient({ force = false } = {}) {
   const output = join(ROOT, 'dist', 'client.js')
+  // 旧版更新器即使安装的是发行包，也会调用 buildClient({ force: true })。
+  if (existsSync(join(ROOT, 'lib/packages/app/index.js')) || existsSync(join(ROOT, 'lib/revision.txt'))) {
+    const client = statSync(output, { throwIfNoEntry: false })
+    if (!client?.isFile() || !client.size) throw Error('安装包缺少控制台前端，请重新安装 V2 发行包')
+    return false
+  }
   const cache = output + '.inputs.json'
   if (!force) {
     try {

@@ -11,7 +11,11 @@ import { join } from 'node:path'
 
 const pkg = { name: 'dsh-aurabot-qq', version: '2.0.0-beta.35' }
 const commit = 'a'.repeat(40)
-const next = { ...pkg, commit: 'b'.repeat(40), sha256: 'c'.repeat(64), size: 123 }
+const installer = {
+  url: 'https://github.com/aureth-labs/dsh-aurabot/releases/download/v2-development/aurabot-' + 'd'.repeat(64) + '.tgz',
+  sha256: 'd'.repeat(64), size: 456,
+}
+const next = { ...pkg, installer, commit: 'b'.repeat(40), sha256: 'c'.repeat(64), size: 123 }
 
 test('首次启动只读本包提交，编译版和源码版不会混用标识', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'aura-revision-'))
@@ -51,7 +55,9 @@ test('开发版同版本检测、缓存、通道隔离和强制重查', async ()
   assert.deepEqual(a, b)
   assert.equal(a.newer, true)
   assert.deepEqual(a.changes, ['更新'])
-  assert.equal(a.download, 'https://github.com/aureth-labs/dsh-aurabot/archive/' + next.commit + '.tar.gz')
+  assert.equal(a.download, installer.url)
+  assert.equal(a.sha256, installer.sha256)
+  assert.equal(a.size, installer.size)
   await check()
   assert.equal(urls.length, 2)
   await check({ force: true })
@@ -79,7 +85,9 @@ test('本地领先、相同提交、分叉和旧包无标识时均不误报有�
 })
 
 test('清单无效或不可用时不生成下载目标', async () => {
-  for (const patch of [null, { version: '1.3.4' }, { name: 'fake' }, { commit: 'abc' }, { size: -1 }, { sha256: '' }]) {
+  for (const patch of [null, { installer: undefined }, { installer: { ...installer, size: 0 } },
+    { installer: { ...installer, url: 'https://example.org/aurabot.tgz' } },
+    { installer: { ...installer, sha256: '1'.repeat(64) } }, { version: '1.3.4' }, { name: 'fake' }, { commit: 'abc' }, { size: -1 }, { sha256: '' }]) {
     const check = createUpdateChecker({ pkg, commit, fetchImpl: async () =>
       patch ? Response.json({ ...next, ...patch }) : new Response(null, { status: 503 }) })
     const result = await check()

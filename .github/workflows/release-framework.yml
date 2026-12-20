@@ -58,6 +58,7 @@ jobs:
           version=$(node -p "require('./package.json').version")
           [[ "$version" =~ ^2\.[0-9]+\.[0-9]+(-[0-9a-zA-Z.-]+)?$ ]]
           gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --slurp > "$RUNNER_TEMP/releases.json"
+          echo "package_version=$version" >> "$GITHUB_OUTPUT"
           release=$(jq -c --arg tag "v$version" 'add[] | select(.tag_name == $tag)' "$RUNNER_TEMP/releases.json")
           if [[ -n "$release" ]]; then
             if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then
@@ -78,7 +79,7 @@ jobs:
           version: '12.29.0'
       - run: pnpm install --frozen-lockfile
       - run: pnpm run check
-      - run: pnpm test test/modules/update-pages.test.js test/modules/update-channel.test.js test/modules/source-runtime.test.js test/core/v1-rollback.test.js test/panel/host-owner.test.js
+      - run: pnpm test test/modules/update-pages.test.js test/modules/update-channel.test.js test/modules/source-runtime.test.js test/core/v1-rollback.test.js test/panel/v2-install.test.js test/panel/host-owner.test.js
       - name: Verify the exact GitHub archive with Harness
         run: |
           set -euo pipefail
@@ -97,9 +98,8 @@ jobs:
           path: development.json
           retention-days: 1
       - name: Build and verify installable package
-        if: steps.version.outputs.version
         env:
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ steps.version.outputs.package_version }}
         run: |
           pnpm run build
           pnpm pack --out "aurabot-$VERSION.tgz"
@@ -108,18 +108,16 @@ jobs:
             grep -Fx "package/$path" "$RUNNER_TEMP/files"
           done
       - name: Verify the packaged release with Harness
-        if: steps.version.outputs.version
         env:
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ steps.version.outputs.package_version }}
         run: |
           export DSH_BIN="$RUNNER_TEMP/harness/node_modules/@deepseek-ai/dsh/lib/bin.js"
           export EXPECTED_AURABOT_COMMIT="$GITHUB_SHA"
           node scripts/verify-install.mjs "aurabot-$VERSION.tgz" release
       - uses: actions/upload-artifact@v4
-        if: steps.version.outputs.version
         with:
           name: framework
-          path: aurabot-${{ steps.version.outputs.version }}.tgz
+          path: aurabot-${{ steps.version.outputs.package_version }}.tgz
           retention-days: 1
   publish:
     needs: build
@@ -193,6 +191,9 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: development
+      - uses: actions/download-artifact@v4
+        with:
+          name: framework
       - name: Retain only the latest verified V2 beta release
         if: needs.build.outputs.kind == 'beta'
         env:

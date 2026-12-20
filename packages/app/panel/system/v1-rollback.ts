@@ -297,38 +297,6 @@ async function installFresh(
   }
 }
 
-async function rebuildClient(dir: string, manifest: { files?: string[] }, report) {
-  const script = 'scripts/source-runtime.mjs'
-  if (manifest.files?.includes(script) || existsSync(join(dir, script))) {
-    report({ phase: 'build' })
-    try {
-      await promisify(execFile)(
-        process.execPath,
-        [
-          '--input-type=module',
-          '--eval',
-          "import { buildClient } from './scripts/source-runtime.mjs'; await buildClient({ force: true })",
-        ],
-        {
-          cwd: dir,
-          env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
-          windowsHide: true,
-          timeout: 150000,
-        },
-      )
-    } catch (error) {
-      const reason = error.killed
-        ? '编译超时'
-        : String(error.stderr || error.message)
-            .trim()
-            .slice(0, 500)
-      throw Error('版本已安装，但控制台前端重新编译失败，请检查安装目录和依赖后重试。' + reason)
-    }
-  }
-  if (!existsSync(join(dir, 'dist/client.js')))
-    throw Error('安装后未找到控制台前端文件，请重新安装。')
-}
-
 export async function installFramework(
   ctx,
   mirrors,
@@ -448,17 +416,15 @@ export async function installFramework(
         (installedCommit(root)?.slice(0, 8) || '未知') +
         '。',
     )
-  const required = commit
-    ? ['index.mjs', 'scripts/source-runtime.mjs', 'packages/app/index.ts', 'cordis.patch.yml']
-    : targetV2
-      ? ['index.mjs', 'cordis.patch.yml']
-      : ['src/host.js', 'client/client.js', 'cordis.patch.yml', 'assets/dafeiyu.jpg']
-  const missing = required.filter((f) => !existsSync(join(root, f)))
-  if (missing.length) throw Error('安装包缺少必要文件 ' + missing.join('、'))
-  if (targetV2) {
-    report({ installedCommit: installedCommit(root) })
-    await rebuildClient(root, actual, report)
-  }
+  const required = targetV2
+    ? ['index.mjs', 'cordis.patch.yml', 'lib/packages/app/index.js', 'dist/client.js']
+    : ['src/host.js', 'client/client.js', 'cordis.patch.yml', 'assets/dafeiyu.jpg']
+  const missing = required.filter((f) => {
+    const file = lstatSync(join(root, f), { throwIfNoEntry: false })
+    return !file?.isFile() || !file.size
+  })
+  if (missing.length) throw Error('安装包缺少必要文件或文件为空 ' + missing.join('、'))
+  if (targetV2) report({ installedCommit: installedCommit(root) })
   const canReload =
     typeof hmr?.runExclusive === 'function' && typeof hmr?.reconcileProfile === 'function'
   if (restart && (!canReload || (reason && reason !== 'no-hmr')))

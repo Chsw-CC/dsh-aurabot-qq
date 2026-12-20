@@ -26,7 +26,6 @@ const labels = {
   download: '正在下载更新包',
   install: '正在安装插件和依赖',
   verify: '正在校验安装结果',
-  build: '正在重新编译控制台前端',
   reload: '正在重载 AuraBot',
   cancelling: '正在取消更新',
 }
