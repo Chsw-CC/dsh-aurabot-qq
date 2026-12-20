@@ -69,6 +69,7 @@ const {
 export const DEFAULTS = {
   ...GLOBAL_CONFIG_DEFAULTS,
   github: proxyOptions(),
+  modelAlerts: { enabled: false, minutes: 60 },
   consoleNetwork: { ...consoleNetworkDefaults },
   enabled: true,
   debug: false,
@@ -124,6 +125,7 @@ export const DEFAULTS = {
     bots: {} as Record<string, { provider: string; model: string; reasoningEffort?: string }>,
     privateDefault: { provider: '', model: '', reasoningEffort: '' },
     groupDefault: { provider: '', model: '', reasoningEffort: '' },
+    rooms: {} as Record<string, { provider: string; model: string; reasoningEffort?: string }>,
     privates: {},
     groups: {},
   },

@@ -1772,6 +1772,7 @@ function AurabotPage() {
       'commandPrefixes',
       'middlewareAfterCommand',
       'github',
+      'modelAlerts',
       'owners',
       'ownerLevel',
       'permissions',
@@ -1784,7 +1785,7 @@ function AurabotPage() {
       'subagentBackground',
     ],
     group: ['chatRooms', 'group', 'chat', 'files', 'forward', 'media'],
-    model: ['chatModels', 'chatEfforts'],
+    model: ['chatModels', 'chatEfforts', 'runtimeProfiles'],
     voice: ['voice'],
     stickers: ['stickers'],
     imagegen: ['imageGen'],
@@ -1825,7 +1826,7 @@ function AurabotPage() {
       }
       return (
         !settingsEqual(normDraft.ext?.[k], normBase.ext?.[k]) ||
-        (mods.some(mod => mod.id === k && mod.kind === 'adapter') && !settingsEqual(normDraft.runtimeProfiles, normBase.runtimeProfiles)) ||
+        (k === 'group-roles' && !settingsEqual(normDraft.runtimeProfiles, normBase.runtimeProfiles)) ||
         !settingsEqual(normDraft.adapterRanges?.[id.slice(4)], normBase.adapterRanges?.[id.slice(4)]) ||
         !settingsEqual(normDraft.pluginFilters?.[k] || null, normBase.pluginFilters?.[k] || null) ||
         botOverridesDirty(k)
@@ -2242,12 +2243,11 @@ function AurabotPage() {
               onRemove={onRemoveBotScope}
             />
           )}
-          {!curTab.page && pageMod?.kind === 'adapter' && (
-            <RuntimeProfiles
-              key={'profile-' + curTab.id}
-              instance={curTab.instance ? pageMod.id + '@' + curTab.instance : pageMod.id}
-              st={st} draft={draft} setDraft={setDraft}
-            />
+          {!curTab.page && pageMod?.id === 'group-roles' && (
+            <RuntimeProfiles st={st} draft={draft} setDraft={setDraft}
+              openSettings={async (id, key) => {
+                if (await go(pluginTab(id))) setBotScopes(prev => ({ ...prev, [id]: key }))
+              }} />
           )}
           {!curTab.page && pageMod?.kind === 'adapter' && (
             <AdapterRangeCard

@@ -722,6 +722,11 @@ function startAuraBot(ctx) {
   const qqScans = qqScanSessions()
   const biliScans = qrSessions(startBiliQr, biliQrFailureMessage)
   const notRainMeow = createNotRainMeowController({
+    apifox: (url, init) => {
+      const http = mods.services.get('http')?.client?.('adapter-onebot', 'adapter-onebot')
+      if (!http?.apifox) throw Error('请启用 HTTP 服务后重试')
+      return http.apifox(url, init)
+    },
     getGithubOptions: () => getConfig().github,
     log: logger.child('notrainmeow'),
   })

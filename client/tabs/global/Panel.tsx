@@ -455,24 +455,37 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
           {f.sw('github.proxyEnabled')}
         </Row>
         {draft.github?.proxyEnabled && (
+          <>
           <Row label="镜像线路">
             <MultiSelect
               ariaLabel="镜像线路"
-              value={draft.github.proxies}
+              value={draft.github.proxies.filter(id => id !== 'apifox')}
               options={GITHUB_MIRRORS.map(({ id, label }) => ({ value: id, label }))}
               onChange={(values) =>
                 setDraft(
-                  setPath(draft, 'github.proxies', proxyOptions({ proxies: values }).proxies),
+                  setPath(draft, 'github.proxies', proxyOptions({ proxies: [...values, ...draft.github.proxies.filter(id => id === 'apifox')] }).proxies),
                 )
               }
             />
           </Row>
+          <Row label="Apifox 请求代理" hint="允许公开 GitHub 下载通过 Apifox 请求。插件显式调用 Apifox 不受此项控制。">
+            <input type="checkbox" checked={draft.github.proxies.includes('apifox')}
+              onChange={e => setDraft(setPath(draft, 'github.proxies', e.target.checked
+                ? [...draft.github.proxies, 'apifox'] : draft.github.proxies.filter(id => id !== 'apifox')))} />
+          </Row>
+          </>
         )}
       </Card>
       <Card title="主人" desc="绑定平台机器人与主人账号。">
         <Row label="主人">
           <OwnersField draft={draft} setDraft={setDraft} go={go} />
         </Row>
+      </Card>
+      <Card title="模型错误通知" desc="群聊请求失败时，只私聊通知该机器人的主人。同一群的同类错误合并通知。">
+        <Row label="私聊通知主人">{f.sw('modelAlerts.enabled')}</Row>
+        {draft.modelAlerts?.enabled && <Row label="同类错误通知间隔（分钟）">
+          {f.num('modelAlerts.minutes', { min: 1, max: 1440 })}
+        </Row>}
       </Card>
       <Card title="指令">
         <Row label="指令前缀" className="ab-tour-setting">

@@ -173,6 +173,11 @@ export function normalize(raw: RawConfig | null | undefined): AurabotConfig {
   c.delegateAdminHost = bool(c.delegateAdminHost, false)
   c.delegatedTaskMinutes = Math.max(1, Math.min(1440, Math.round(Number(c.delegatedTaskMinutes) || 180)))
   c.subagentBackground = bool(c.subagentBackground, false)
+  const minutes = Number(c.modelAlerts?.minutes)
+  c.modelAlerts = {
+    enabled: c.modelAlerts?.enabled === true,
+    minutes: Number.isInteger(minutes) && minutes >= 1 && minutes <= 1440 ? minutes : 60,
+  }
   c.chatModels = normalizeChatModels(c.chatModels)
   c.chatEfforts = normalizeChatEfforts(c.chatEfforts)
   delete (c as RawConfig).whitelistLevel

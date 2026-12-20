@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { tempV2Dir } from '../helpers/v2-data.js'
@@ -33,4 +33,28 @@ test('开发、生产和宿主共用运行锁，退出或异常退出后可重�
   release()
   assert.equal(another().status, 17)
   acquireInstance()()
+})
+
+test('kill 只停止同一数据目录的启动器，停止后锁可再次使用', async t => {
+  const { once } = await import('node:events')
+  const root = tempV2Dir(join(tmpdir(), 'aurabot-kill-'))
+  const env = { ...process.env, AURABOT_DATA_DIR: root }
+  const child = spawn(process.execPath, ['--input-type=module', '-e', `
+    import { reserveLauncher } from './src/core/runtime/instance.ts'
+    import { listenForStop } from './scripts/launcher-control.mjs'
+    const release = reserveLauncher()
+    listenForStop(() => { release(); process.exit(0) })
+    console.log('ready')
+    setTimeout(() => process.exit(17), 15000)
+  `], { env, windowsHide: true })
+  t.after(() => { if (child.exitCode === null) child.kill() })
+  const done = once(child, 'exit')
+  await once(child.stdout, 'data')
+  const stop = dir => spawnSync(process.execPath, ['scripts/kill.mjs'], {
+    env: { ...env, AURABOT_DATA_DIR: dir }, encoding: 'utf8', timeout: 12000,
+  })
+  assert.match(stop(tempV2Dir(join(tmpdir(), 'aurabot-other-'))).stdout, /没有运行/)
+  assert.match(stop(root).stdout, /已停止/)
+  assert.equal((await done)[0], 0)
+  assert.match(stop(root).stdout, /没有运行/)
 })

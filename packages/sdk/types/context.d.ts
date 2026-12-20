@@ -449,6 +449,7 @@ interface AuraContext {
   readonly profileId?: string
   profileScope(target?: Target): { id: string; partition: string; storageKey: string }
   storageScopes(): string[]
+  updateGroupConfig(target: Target, patch: Record<string, unknown> | null): void
   withProfile<T>(target: Target, run: () => T): T
   provide(name: string, impl: any, options?: { profile?: boolean }): () => void
   require<T = unknown>(name: string): T
@@ -597,6 +598,7 @@ interface AuraContext {
     | (import('./platform.js').PluginHttp & {
         request: import('./platform.js').PluginHttp
         fetch(url: string | URL, init?: RequestInit): Promise<Response>
+        apifox(input: string | URL | Request, init?: RequestInit): Promise<Response>
         body(req: any): Promise<Record<string, any>>
         raw(req: any, maxBytes: number): Promise<Buffer>
         query(req: any): Record<string, string>

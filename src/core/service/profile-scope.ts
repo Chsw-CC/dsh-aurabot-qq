@@ -1,9 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { Target } from '../../types/core/target.ts'
 import { targetOfRoom } from '../bot/room.ts'
-import { profileFor, profilePlatform, type RuntimeProfile } from '../config/runtime-profiles.ts'
+import { profileFor, profilePlatform, type EffectiveProfile, type RuntimeProfile } from '../config/runtime-profiles.ts'
 
-type Scope = { target: Target; profile?: RuntimeProfile }
+type Scope = { target: Target; profile?: EffectiveProfile }
 const current = new AsyncLocalStorage<Scope | undefined>()
 
 export function runtimeScope() { return current.getStore() }

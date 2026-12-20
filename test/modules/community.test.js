@@ -171,6 +171,24 @@ test('发行包安装、加载失败回滚和卸载保留原文件', async () =>
   assert.equal(readFileSync(join(root, removed.archive, 'local.txt'), 'utf8'), '保留')
 })
 
+test('市场更新不重启同 ID 的开发源码，也不把源码错误当作安装失败', async () => {
+  const { market, id, deps, target } = fixture('dev-shadow')
+  assert.equal((await market.install(id)).ok, true)
+  const config = deps.getConfig()
+  config.modules[id].enabled = true
+  config.ext[id] = { word: 'saved' }
+  deps.mods.status = () => [{ id, localDevelopment: true, error: '源码未通过编译' }]
+  deps.mods.stop = () => assert.fail('不能停止开发源码')
+  const result = await market.install(id)
+  assert.equal(result.ok, true, result.message)
+  assert.equal(result.startError, undefined)
+  assert.equal((await market.remove(id, { purge: true })).ok, false)
+  assert.ok(existsSync(target))
+  assert.equal((await market.remove(id)).ok, true)
+  assert.equal(config.modules[id].enabled, true)
+  assert.equal(config.ext[id].word, 'saved')
+})
+
 test('批量更新仅执行已确认的升级，单项失败回滚后继续', async () => {
   const cards = ['batch-fails', 'batch-stale', 'batch-ok', 'batch-absent'].map(fixture)
   const [broken, stale, good, absent] = cards

@@ -16,6 +16,7 @@ import * as sqlite from './modules/database-sqlite/index.ts'
 import * as subscriptions from './modules/subscriptions/index.ts'
 import * as database from './modules/database/index.ts'
 import * as logger from './modules/logger/index.ts'
+import * as groupRoles from './modules/group-roles/index.ts'
 import * as persona from './modules/persona/index.ts'
 import * as chat from './modules/chat/index.ts'
 import * as stickers from './modules/stickers/index.ts'
@@ -51,6 +52,7 @@ const entries: Array<[string, Record<string, any>]> = [
   ['outbound-filter', outboundFilter],
   ['llm', llm],
   ['persona', persona],
+  ['group-roles', groupRoles],
   ['chat', chat],
   ['stickers', stickers],
   ['gallery', gallery],

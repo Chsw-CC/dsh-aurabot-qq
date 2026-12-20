@@ -108,17 +108,17 @@ export function createModules({
   const linked = devDir ? linkedRepository(process.env.AURABOT_DEV_REPOSITORY || '') : undefined
   if (linked && !linked.modules.startsWith(devDir + sep)) roots.push(linked.modules)
   const importer = createImporter(...roots)
-  function scanUser() {
-    const users = scanDirectory()
-    if (!devDir) return users
-    const reserved = new Set([...builtinDefs.keys(), ...users.map((source) => source.id)])
+  function scanSources() {
+    const selected = new Map<string, UserModule>(scanDirectory().map((source) => [source.id, source]))
+    if (!devDir) return selected
     for (const source of developmentPlugins(devDir, linked)) {
-      if (reserved.has(source.id)) continue
-      reserved.add(source.id)
-      users.push({ ...source, localDevelopment: true })
+      const previous = selected.get(source.id)
+      if (builtinDefs.has(source.id) || previous?.localDevelopment) continue
+      selected.set(source.id, { ...source, localDevelopment: true, hasInstalledCopy: !!previous })
     }
-    return users
+    return selected
   }
+  const scanUser = () => [...scanSources().values()]
   const builtinDefs = new Map<string, ModuleDef>(
     (builtins as ModuleDef[]).map((d) => [d.id, prepareDef(d)]),
   )
@@ -215,6 +215,7 @@ export function createModules({
     'mood',
     'memory',
     'persona',
+    'group-roles',
     'chat',
     'llm',
     'stickers',
@@ -233,7 +234,7 @@ export function createModules({
     return {
       enabled: builtin
         ? !externalAdapter(builtin)
-        : local?.localDevelopment === true && !databaseDriver,
+        : local?.localDevelopment === true && !local.hasInstalledCopy && !databaseDriver,
       ...getConfig().modules?.[id],
       ...(builtin?.kind === 'adapter' && { removed: false }),
       ...(coreModules.has(id) && { enabled: true, removed: false }),
@@ -726,8 +727,13 @@ export function createModules({
       }
       rec.exports = exports
       validateTools(rec)
+      const origin = source !== 'user'
+        ? ''
+        : installed.get(id)?.localDevelopment
+          ? '（开发源码）'
+          : existsSync(join(rec.dir, '.aurabot-source.json')) ? '（模块市场）' : '（自己写的）'
       log.info(
-        `模块「${def.name || id}」${instance ? `实例 ${instance} ` : ''}${source !== 'user' ? '' : existsSync(join(rec.dir, '.aurabot-source.json')) ? '（模块市场）' : '（自己写的）'}已启动`,
+        `模块「${def.name || id}」${instance ? `实例 ${instance} ` : ''}${origin}已启动`,
       )
       bumpNavigation()
       emit('module/start', id, key)
@@ -1049,32 +1055,47 @@ export function createModules({
   let resyncRequested = false
   let knownPackages = ''
   async function syncPass(selection: Set<string> | null) {
-    const discovered = selection ? [...installed.values()] : scanUser()
     if (!selection) {
+      const next = scanSources()
+      const directories = new Set([...next.values()].map((source) => source.dir))
       for (const [id, source] of installed) {
+        const candidate = next.get(id)
         if (
           source.localDevelopment &&
           source.manifest &&
-          hasModule(id) &&
-          !discovered.some((item) => item.id === id || item.dir === source.dir) &&
+          !candidate?.localDevelopment &&
+          !directories.has(source.dir) &&
           existsSync(String(source.file)) &&
           existsSync(join(source.dir, 'package.json')) &&
           !readManifest(source.dir).manifest
-        )
-          discovered.push(source)
+        ) {
+          // 编辑清单时短暂的解析失败不能把运行来源切回安装包。
+          next.set(id, source)
+          continue
+        }
+        if (
+          candidate &&
+          candidate.dir !== source.dir &&
+          (source.localDevelopment || candidate.localDevelopment)
+        ) {
+          // 切换来源时冷启动，避免热重载失败后用新目录运行旧来源的定义。
+          stopModule(id, { quiet: true, resetSource: true })
+          definitions.delete(id)
+          for (const key of errors.keys())
+            if (key === id || key.startsWith(id + '@')) errors.delete(key)
+        }
       }
-      const idsOnDisk = new Set(discovered.map((source) => source.id))
-      for (const id of inspected.keys()) if (!idsOnDisk.has(id)) inspected.delete(id)
+      for (const id of inspected.keys()) if (!next.has(id)) inspected.delete(id)
       installed.clear()
-      for (const source of discovered) installed.set(source.id, source)
-      const inventory = JSON.stringify(discovered.map((source) => source.id).sort())
+      for (const [id, source] of next) installed.set(id, source)
+      const inventory = JSON.stringify([...next].map(([id, source]) => [id, source.dir]).sort())
       if (inventory !== knownPackages) {
         knownPackages = inventory
         bumpNavigation()
       }
       changes.index()
     }
-    const users = isUserOn() ? discovered : []
+    const users = isUserOn() ? [...installed.values()] : []
     const ids =
       selection ??
       new Set([

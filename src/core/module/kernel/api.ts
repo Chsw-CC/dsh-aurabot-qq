@@ -22,7 +22,7 @@ import {
   lstatSync,
   unlinkSync,
 } from 'node:fs'
-import { join, relative, resolve } from 'node:path'
+import { basename, join, relative, resolve } from 'node:path'
 import { organized, storageRoot } from '../../store/layout.ts'
 import { API_VERSION, BUILTIN_DIR, INSTANCE_RE } from '../loader.ts'
 import type { ModuleDef, ModuleRecord } from '../loader.ts'
@@ -284,7 +284,13 @@ export function createApi(deps: ApiDeps) {
       link(join(root, 'data'), legacy)
 
       const assets = join(rec.dir || join(BUILTIN_DIR, id), 'dist')
-      if (existsSync(assets)) link(join(root, 'dist'), assets)
+      const dist = join(root, 'dist')
+      // 数据目录跟随插件 ID，静态资源跟随当前源码或安装包。
+      if (source === 'user' && lstatSync(dist, { throwIfNoEntry: false })?.isSymbolicLink()) {
+        const previous = resolve(root, readlinkSync(dist))
+        if (basename(previous) === 'dist' && previous !== resolve(assets)) unlinkSync(dist)
+      }
+      if (existsSync(assets)) link(dist, assets)
       return (home = root)
     }
     const api = {

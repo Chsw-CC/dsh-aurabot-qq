@@ -202,6 +202,52 @@ interface Choice<T> {
   group?: string
 }
 
+function useAnchoredPopover(
+  open: boolean,
+  ref: { current: HTMLElement | null },
+  pop: { current: HTMLElement | null },
+  alignEnd: boolean,
+  search?: { current: HTMLElement | null },
+) {
+  React.useLayoutEffect(() => {
+    if (!open || !pop.current || !ref.current) return
+    const trigger = ref.current
+    const menu = pop.current
+    menu.showPopover()
+    search?.current?.focus({ preventScroll: true })
+    const position = () => {
+      const anchor = trigger.getBoundingClientRect()
+      const gutter = 8
+      const viewport = document.documentElement.clientWidth
+      if (!alignEnd) menu.style.minWidth = Math.min(anchor.width, viewport - gutter * 2) + 'px'
+      const width = menu.offsetWidth
+      const start = alignEnd ? anchor.right - width : anchor.left
+      const left = Math.max(gutter, Math.min(start, viewport - width - gutter))
+      const below = innerHeight - anchor.bottom - gutter
+      const above = anchor.top - gutter
+      const up = below < Math.min(menu.scrollHeight, 260) && above > below
+      menu.style.left = left + 'px'
+      menu.style.maxHeight = Math.max(32, Math.min(320, (up ? above : below) - 4)) + 'px'
+      menu.style.top = (up ? anchor.top - menu.offsetHeight - 4 : anchor.bottom + 4) + 'px'
+    }
+    const observer = new ResizeObserver(position)
+    observer.observe(menu)
+    observer.observe(trigger)
+    position()
+    const reposition = (e) => {
+      if (!menu.contains(e.target)) position()
+    }
+    window.addEventListener('scroll', reposition, true)
+    window.addEventListener('resize', position)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('scroll', reposition, true)
+      window.removeEventListener('resize', position)
+      menu.hidePopover()
+    }
+  }, [open, alignEnd])
+}
+
 function Select<T>({
   value,
   options,
@@ -267,40 +313,7 @@ function Select<T>({
     document.addEventListener('mousedown', close)
     return () => document.removeEventListener('mousedown', close)
   }, [open])
-  React.useLayoutEffect(() => {
-    if (!open || !pop.current) return
-    const menu = pop.current
-    menu.showPopover()
-    search.current?.focus({ preventScroll: true })
-    const position = () => {
-      const anchor = ref.current.getBoundingClientRect()
-      const gutter = 8
-      const viewport = document.documentElement.clientWidth
-      menu.style.minWidth = Math.min(anchor.width, viewport - gutter * 2) + 'px'
-      const width = menu.offsetWidth
-      const left = Math.max(gutter, Math.min(anchor.left, viewport - width - gutter))
-      const below = innerHeight - anchor.bottom - gutter
-      const above = anchor.top - gutter
-      const up = below < Math.min(menu.scrollHeight, 260) && above > below
-      menu.style.left = left + 'px'
-      menu.style.maxHeight = Math.max(32, Math.min(320, (up ? above : below) - 4)) + 'px'
-      menu.style.top = (up ? anchor.top - menu.offsetHeight - 4 : anchor.bottom + 4) + 'px'
-    }
-    const observer = new ResizeObserver(position)
-    observer.observe(menu)
-    position()
-    const reposition = (e) => {
-      if (!menu.contains(e.target)) position()
-    }
-    window.addEventListener('scroll', reposition, true)
-    window.addEventListener('resize', position)
-    return () => {
-      observer.disconnect()
-      window.removeEventListener('scroll', reposition, true)
-      window.removeEventListener('resize', position)
-      menu.hidePopover()
-    }
-  }, [open])
+  useAnchoredPopover(open, ref, pop, false, search)
   useEffect(() => {
     if (open) pop.current?.querySelector('.act')?.scrollIntoView({ block: 'nearest' })
   }, [act, open])
@@ -849,8 +862,11 @@ export function ResetValue({
   secret?: SecretField
   onEditJson?: (next: unknown) => void
 }) {
-  const [open, setOpen] = useState(false)
+  const [mode, setMode] = useState(null as 'hover' | 'click' | null)
+  const open = Boolean(mode)
   const menuWrapRef = useRef(null as HTMLDivElement | null)
+  const menuRef = useRef(null)
+  useAnchoredPopover(open, menuWrapRef, menuRef, true)
   const closeTimerRef = useRef(null as ReturnType<typeof setTimeout> | null)
   const canUndo = Boolean(onUndo && dirty)
   const canReset = Boolean(onReset && modified)
@@ -863,21 +879,23 @@ export function ResetValue({
     }
   }
   const openOnHover = () => {
+    if (disabled) return
     cancelClose()
-    setOpen(true)
+    setMode((prev) => prev || 'hover')
   }
   const scheduleClose = () => {
+    if (mode === 'click' && menuWrapRef.current?.contains(document.activeElement)) return
     cancelClose()
     closeTimerRef.current = setTimeout(() => {
       closeTimerRef.current = null
-      setOpen(false)
+      setMode(null)
     }, 150)
   }
   useEffect(() => () => cancelClose(), [])
 
   const handleEditJson = async () => {
     cancelClose()
-    setOpen(false)
+    setMode(null)
     if (!onEditJson) return
     const res = await editJsonDialog(label, value, secret)
     if (res?.ok) onEditJson(res.value)
@@ -900,13 +918,13 @@ export function ResetValue({
         onBlur={(e) => {
           if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
             cancelClose()
-            setOpen(false)
+            setMode(null)
           }
         }}
         onKeyDown={(e) => {
           if (e.key === 'Escape') {
             cancelClose()
-            setOpen(false)
+            setMode(null)
             ;(menuWrapRef.current?.querySelector('.ab-field-more') as HTMLElement | null)?.focus()
           }
         }}
@@ -920,13 +938,13 @@ export function ResetValue({
           aria-expanded={open}
           onClick={() => {
             cancelClose()
-            setOpen((prev) => !prev)
+            setMode((prev) => prev === 'click' ? null : 'click')
           }}
         >
           <FieldMenuIcon kind="more" />
         </button>
         {open && (
-          <div className="ab-field-menu" role="menu">
+          <div ref={menuRef} popover="manual" className="ab-field-menu" role="menu">
             <button
               type="button"
               role="menuitem"
@@ -943,7 +961,7 @@ export function ResetValue({
               className="ab-field-menu-item"
               disabled={!canUndo}
               onClick={() => {
-                setOpen(false)
+                setMode(null)
                 onUndo?.()
               }}
             >
@@ -956,7 +974,7 @@ export function ResetValue({
               className="ab-field-menu-item"
               disabled={!canReset}
               onClick={() => {
-                setOpen(false)
+                setMode(null)
                 onReset?.()
               }}
             >

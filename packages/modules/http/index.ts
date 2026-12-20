@@ -1,3 +1,4 @@
+import { apifoxFetch } from '../../../src/core/net/apifox.ts'
 import { activeProfile } from '../../../src/core/service/profile-scope.ts'
 import { createHttpClient } from '../../../src/core/module/context/http-client.ts'
 import { createServer } from 'node:http'
@@ -137,6 +138,7 @@ export function apply(ctx: PluginContext) {
       return {
         ...routeHelpers,
         fetch: request,
+        apifox: (input: string | URL | Request, init?: RequestInit) => apifoxFetch(request, input, init),
         request: createHttpClient({ fetch: request, providerSignal: provider.signal }),
         providerSignal: provider.signal,
         prepare(init: RequestInit) {

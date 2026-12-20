@@ -61,6 +61,7 @@ function failure(error: unknown) {
 }
 
 interface ModuleStatus {
+  localDevelopment?: boolean
   startupFailed?: boolean
   instances?: { id: string; error?: string; startupFailed?: boolean }[]
   id: string
@@ -459,6 +460,7 @@ export function createCommunity({
       )
       const upgrading = existsSync(target)
       const previousSwitch = getConfig().modules[id]
+      const developing = mods.status().some((m) => m.id === id && m.localDevelopment)
       const current = readSource(id)
       if (upgrading !== !!baseline || (upgrading && (!current?.localSha256 ||
           current.sha256 !== baseline.sha256 || directoryDigest(target, SOURCE_FILE) !== current.localSha256)))
@@ -467,9 +469,9 @@ export function createCommunity({
       try {
         if (upgrading) {
           // 市场更新按原开关冷启动新版，源码热重载仍由内核负责。
-          mods.stop(id, { resetSource: true })
+          if (!developing) mods.stop(id, { resetSource: true })
           renameSync(target, backup)
-        } else {
+        } else if (!developing || previousSwitch?.enabled == null) {
           const cfg = getConfig()
           setConfig({
             ...cfg,
@@ -482,17 +484,19 @@ export function createCommunity({
         await mods.sync()
         const status = mods.status().find((m) => m.id === id)
         if (!status) throw new Error('宿主没有发现安装的插件')
-        if (status.error && !status.startupFailed) throw new Error(status.error)
-        const issues = status.error ? [status.error] : []
-        for (const instance of status.instances || []) {
-          if (!instance.error) continue
-          if (!instance.startupFailed) throw new Error(instance.error)
-          issues.push('实例「' + instance.id + '」' + instance.error)
+        if (!status.localDevelopment) {
+          if (status.error && !status.startupFailed) throw new Error(status.error)
+          const issues = status.error ? [status.error] : []
+          for (const instance of status.instances || []) {
+            if (!instance.error) continue
+            if (!instance.startupFailed) throw new Error(instance.error)
+            issues.push('实例「' + instance.id + '」' + instance.error)
+          }
+          startError = issues.join('\n')
         }
-        startError = issues.join('\n')
       } catch (error) {
         if (placed) {
-          mods.stop(id, { resetSource: true })
+          if (!developing) mods.stop(id, { resetSource: true })
           rmSync(target, { force: true, recursive: true })
         }
         if (existsSync(backup)) renameSync(backup, target)
@@ -575,6 +579,8 @@ export function createCommunity({
       if (mods.isBuiltinAdapter?.(id))
         throw Error('内置适配器随框架提供，请在机器人页面删除对应实例')
       if (!ID_RE.test(id) || !readSource(id)) throw new Error('只能卸载市场安装的插件')
+      const developing = mods.status().some((m) => m.id === id && m.localDevelopment)
+      if (developing && purge) throw Error('开发源码正在使用同一份配置和数据，请选择保留数据卸载')
       const target = idDir(id)
       directory(dirname(target))
       if (!lstatSync(target).isDirectory()) throw new Error('无法归档插件目录')
@@ -582,7 +588,7 @@ export function createCommunity({
       directory(trash)
       const folder = id.replace('/', '__') + '-' + randomUUID()
       const archive = 'modules/.trash/' + folder
-      mods.stop(id)
+      if (!developing) mods.stop(id)
       try {
         renameSync(target, join(trash, folder))
         if (purge) {

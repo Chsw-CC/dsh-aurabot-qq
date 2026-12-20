@@ -1,3 +1,4 @@
+import { apifoxFetch } from '../../net/apifox.ts'
 import type { RequestOptions as HttpOptions } from '../../../types/plugin/http.ts'
 
 export function createHttpClient(
@@ -87,6 +88,8 @@ export function createHttpClient(
     (method: string) => async (url: string | URL, data?: unknown, config?: HttpOptions) =>
       (await request(method, url, { ...config, data })).data
   return Object.assign(call, raw, {
+    apifox: (input: string | URL | Request, init?: RequestInit) =>
+      apifoxFetch((url, options) => raw.fetch(url, options), input, init),
     get: read('GET'),
     delete: read('DELETE'),
     head: read('HEAD'),

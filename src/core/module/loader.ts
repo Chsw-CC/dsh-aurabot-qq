@@ -82,7 +82,12 @@ export interface ModuleError {
 }
 
 export interface UserModule {
+  file: string
+  single?: boolean
+  developmentRoot?: string
   manifest?: ModuleManifest
+  localDevelopment?: boolean
+  hasInstalledCopy?: boolean
   id: string
   dir: string
   safe?: boolean

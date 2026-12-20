@@ -57,15 +57,58 @@ export function profileError(rows: RuntimeProfile[]): string {
   return ''
 }
 
-export function profileFor(cfg: { runtimeProfiles?: RuntimeProfile[] }, target?: Target | null) {
-  if (!target) return
+export function profilesFor(cfg: { runtimeProfiles?: RuntimeProfile[] }, target?: Target | null) {
+  let group: RuntimeProfile | undefined
   let fallback: RuntimeProfile | undefined
-  for (const profile of cfg?.runtimeProfiles || []) {
+  if (target) for (const profile of cfg?.runtimeProfiles || []) {
     for (const binding of profile.bindings) {
       if (binding.platform !== target.platform || binding.botId !== target.botId) continue
       if (!binding.groupId) fallback = profile
-      else if (target.type === 'group' && binding.groupId === String(target.id)) return profile
+      else if (target.type !== 'private' && binding.groupId === String(target.id)) group = profile
     }
   }
-  return fallback
+  return { group, fallback }
+}
+
+export type EffectiveProfile = RuntimeProfile & { parent?: RuntimeProfile }
+
+export function profileFor(cfg: { runtimeProfiles?: RuntimeProfile[] }, target?: Target | null): EffectiveProfile | undefined {
+  const { group, fallback } = profilesFor(cfg, target)
+  if (!group || !fallback || group === fallback) return group || fallback
+  const services = { ...fallback.services, ...group.services }
+  return {
+    ...group, parent: fallback, services,
+    persona: group.persona || fallback.persona,
+    model: group.model || fallback.model,
+    proxy: services.http && services.http !== 'http' ? '' : group.proxy || fallback.proxy,
+  }
+}
+
+export function profilePartition(profile: EffectiveProfile | undefined, plugin: string) {
+  if (profile?.isolate.includes(plugin)) return profile.id
+  return profile?.parent?.isolate.includes(plugin) ? profile.parent.id : ''
+}
+
+// 修改单个绑定时才拆分旧的共享方案，保留已有插件字段。
+export function editBinding<T extends {
+  runtimeProfiles: RuntimeProfile[]
+  botOverrides?: Record<string, Record<string, any>>
+}>(cfg: T, binding: ProfileBinding, patch: Partial<Pick<RuntimeProfile, 'persona' | 'model' | 'services' | 'proxy' | 'isolate'>>, label: string) {
+  const matches = (b: ProfileBinding) => b.platform === binding.platform && b.botId === binding.botId && b.groupId === binding.groupId
+  const source = cfg.runtimeProfiles.find(row => row.bindings.some(matches))
+  const split = source && source.bindings.length > 1
+  const id = source && !split ? source.id : 'p-' + Array.from(crypto.getRandomValues(new Uint32Array(3))).join('-')
+  const row: RuntimeProfile = {
+    persona: '', services: {}, proxy: '', isolate: [], ...source, ...patch,
+    id, name: source && !split ? source.name : label, bindings: [binding],
+  }
+  const rows = cfg.runtimeProfiles.map(item => item !== source ? item : split
+    ? { ...item, bindings: item.bindings.filter(b => !matches(b)) } : row)
+  if (!source || split) rows.push(row)
+  const botOverrides = { ...cfg.botOverrides }
+  if (split) for (const [plugin, entries] of Object.entries(botOverrides)) {
+    const entry = entries[profileKey(source.id)]
+    if (entry) botOverrides[plugin] = { ...entries, [profileKey(id)]: { ...entry, botId: id } }
+  }
+  return { ...cfg, runtimeProfiles: rows, botOverrides }
 }

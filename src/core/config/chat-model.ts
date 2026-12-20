@@ -1,3 +1,5 @@
+import { profilesFor } from './runtime-profiles.ts'
+import { targetOfRoom } from '../bot/room.ts'
 import { botAccountKey } from '../bot/account-key.ts'
 
 export const CHAT_MODEL_EFFORTS = ['', 'low', 'high', 'max']
@@ -45,6 +47,7 @@ export function normalizeChatModels(raw) {
       ...Object.fromEntries(entries.filter(([id]) => !id.startsWith('['))),
       ...normalizeBots(r.pendingBots),
     },
+    rooms: normalizeBots(r.rooms),
     privates: normalizeMap(r.privates),
     groups: normalizeMap(r.groups),
   }
@@ -68,6 +71,17 @@ export function resolveChatModel(cfg, chat, available = null) {
       ['group', c.groups[String(chat.groupId ?? '')]],
       ['groupDefault', normalizeSelection(c.groupDefault)],
     ]
+  const target = chat.roomTarget || targetOfRoom(chat.chatId) || {
+    platform: chat.platform, botId: chat.botId, type: chat.kind, id: chat.groupId || chat.userId,
+  }
+  const { group, fallback } = profilesFor(cfg, target)
+  const selection = (value?: string) => {
+    const [provider, ...parts] = (value || '').split('::')
+    return normalizeSelection({ provider, model: parts.join('::') })
+  }
+  if (chat.kind === 'private' && chat.chatId) order.unshift(['room', c.rooms[chat.chatId]])
+  if (group?.model) order.unshift(['groupProfile', selection(group.model)])
+  if (fallback?.model) order.push(['botProfile', selection(fallback.model)])
   const account = botAccountKey({ platform: chat.platform, id: chat.botId, selfId: chat.selfId })
   if (account) order.push(['bot', c.bots[account]])
   for (const [source, sel] of order) if (ok(sel)) return { ...sel, source }

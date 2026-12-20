@@ -115,6 +115,8 @@ export function mergeFromPanel(
     next.group.overrides = incomingGroup.overrides as AurabotConfig['group']['overrides']
 
   const incomingChatModels = isObj(incoming?.chatModels) ? incoming.chatModels : ({} as RawConfig)
+  if (isObj(incomingChatModels.rooms))
+    next.chatModels.rooms = incomingChatModels.rooms as AurabotConfig['chatModels']['rooms']
   if (isObj(incomingChatModels.bots))
     next.chatModels.bots = incomingChatModels.bots as AurabotConfig['chatModels']['bots']
   if (incomingChatModels.privates)

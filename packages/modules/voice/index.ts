@@ -1,3 +1,4 @@
+import { profileFor } from '../../../src/core/config/runtime-profiles.ts'
 import { transcribeLastVoice } from './history.ts'
 
 import { existsSync, readFileSync, unlinkSync } from 'node:fs'
@@ -180,7 +181,11 @@ export function apply(ctx, config) {
     if (ref?.platform !== profilePlatform) return run(body.bot)
     const profile = ctx.root.config.runtimeProfiles?.find(p => p.id === ref.botId)
     if (!profile) throw Error('运行方案已失效，请刷新后重试')
-    return withProfilePreview(profile, run)
+    const binding = profile.bindings[0]
+    const effective = binding?.groupId && profile.bindings.length === 1
+      ? profileFor(ctx.root.config, { ...binding, type: 'group', id: binding.groupId })
+      : profile
+    return withProfilePreview(effective || profile, run)
   }
 
   ctx.server.post('/voice/test', async (req) => previewVoice(await http.body(req)))

@@ -24,6 +24,14 @@ import {
 import { randomUUID } from 'node:crypto'
 import { redact } from '../../../../src/core/support/log/redact.ts'
 
+// 宿主把上下文和审批结果也作为 user/message 发送，它们不代表新的发言人。
+const hostNotices = new Set([
+  'agent-instructions', 'chess-context', 'compact-basic', 'compact-checkpoint',
+  'model-selection', 'plan-mode', 'ptc-mode', 'repeat-tool-reminder', 'runtime-context',
+  'skill-catalog', 'time-context', 'tmux-context', 'user-approval',
+])
+const backgroundSources = new Set(['timer', 'job', 'cron', 'automation', 'schedule', 'scheduled-task'])
+
 function replySenders(state) {
   return [...new Set([...(state.senders || []), ...(state.authoritySenders || [])])]
 }
@@ -65,6 +73,7 @@ function replySnapshot(token, state) {
 }
 
 export function createTurnEvents({
+  notifyFailure,
   recoverInput,
   refreshQueuedTools,
   closeGroupGate,
@@ -168,17 +177,25 @@ export function createTurnEvents({
         refreshQueuedTools?.(key)
         return
       }
+      const kind = source?.kind
+      if (hostNotices.has(kind)) return
+      const background = backgroundSources.has(kind)
+      // 平台请求已提交但尚未回显。保留预挂的工具，执行权限仍由 acceptInput 确认。
+      if (kind && kind !== 'user' && !background && !source.principal && st.stagedInputs?.size &&
+          !st.accepted?.size && !st.directOwner) return
+
       if (!st.accepted?.size) st.taskSourceId = undefined
-      const operator = source?.kind === 'user' && !source.principal
+      const operator = kind === 'user' && !source.principal
       if (operator) {
         st.directOwner = true
         st.toolRound = Symbol()
         refreshQueuedTools?.(key)
         if (!st.senders.size) st.speakers = []
       }
-      // Host-injected timer/job messages have no verified platform speaker.
-      if (!operator && !st.system && !st.accepted?.size) {
+      if (!operator && !st.system && (background || !st.accepted?.size)) {
         st.accepted = new Set()
+        st.taskSourceId = undefined
+        st.speakers = []
         st.directOwner = false
         st.senders = new Set()
         st.authoritySenders = undefined
@@ -490,6 +507,7 @@ export function createTurnEvents({
         return
       }
       if (completed && batch) store.accepted?.(chatId, key)
+      if (!completed && !turnToken?.interrupted) void notifyFailure?.(chatId, d.reason)
       if (!completed && batch && recoverInput && inputRejected(d.reason)) {
         try {
           recoverInput(chatId, key, batch)

@@ -81,6 +81,8 @@ export async function startMockOneBot({
 
   function handle(action, params) {
     switch (action) {
+      case 'get_group_list':
+        return state.groups || []
       case 'get_login_info':
         return { user_id: Number(selfId), nickname: state.selfProfile.nickname }
       case 'set_qq_profile':

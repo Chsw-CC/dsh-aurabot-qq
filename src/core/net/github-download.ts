@@ -1,3 +1,4 @@
+import { apifoxFetch } from './apifox.ts'
 import { GITHUB_MIRRORS, proxyOptions, type GithubMirrorOptions } from '../config/github-mirrors.ts'
 
 export type DownloadFetch = (url: string, init: RequestInit) => Promise<Response>
@@ -72,12 +73,12 @@ export async function githubDownload<T>(
   target.hash = ''
   const stops: AbortController[] = []
   let winner: AbortController | undefined
-  const attempt = async (address: string, options: RequestInit, mirrored: boolean) => {
+  const attempt = async (address: string, options: RequestInit, mirrored: boolean, send: DownloadFetch = fetcher) => {
     const stop = new AbortController()
     stops.push(stop)
     const signal = init.signal ? AbortSignal.any([init.signal, stop.signal]) : stop.signal
     try {
-      const result = await accept(await fetcher(address, { ...options, signal }), mirrored, true)
+      const result = await accept(await send(address, { ...options, signal }), mirrored, true)
       signal.throwIfAborted()
       return { result, stop }
     } catch (error) {
@@ -87,13 +88,10 @@ export async function githubDownload<T>(
   }
   const tasks = mirrorOnly ? [] : [attempt(directUrl, init, false)]
   for (const mirror of GITHUB_MIRRORS.filter((row) => selected.proxies.includes(row.id))) {
-    const headers = new Headers(init.headers)
-    if (mirror.id === 'apifox') {
-      headers.set('api-u', target.href)
-      headers.set('api-o0', 'method=GET')
-      headers.set('content-type', 'application/json')
-      tasks.push(attempt(mirror.base, { ...init, headers, method: 'POST', body: '{}' }, true))
-    } else tasks.push(attempt(mirror.base + target.href, { ...init, headers }, true))
+    tasks.push(attempt(mirror.base + target.href, init, true))
+  }
+  if (selected.proxies.includes('apifox')) {
+    tasks.push(attempt(target.href, init, true, (url, options) => apifoxFetch(fetcher, url, options)))
   }
   try {
     const first = await Promise.any(tasks)

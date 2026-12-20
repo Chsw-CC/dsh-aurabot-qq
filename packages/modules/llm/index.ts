@@ -1,3 +1,4 @@
+import { profilesFor, editBinding } from '../../../src/core/config/runtime-profiles.ts'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
 import { createLlmFacade } from '../../../src/core/llm/facade.ts'
 import { askModel } from '../../../src/core/llm/index.ts'
@@ -26,6 +27,30 @@ export function apply(ctx: PluginContext) {
             saveEffort(ctx.root.config, roomKey(target), choice, effort, (next) =>
               ctx.root.update((current) => ({ ...current, chatEfforts: next.chatEfforts })),
             )
+          },
+          {
+            read(target) {
+              const cfg = ctx.root.config
+              if (target.type === 'private') return cfg.chatModels.rooms?.[roomKey(target)] ?? null
+              const model = profilesFor(cfg, target).group?.model
+              if (!model) return null
+              const [provider, ...parts] = model.split('::')
+              return { provider, model: parts.join('::') }
+            },
+            write(target, choice) {
+              ctx.root.update(current => {
+                if (target.type === 'private') {
+                  const rooms = { ...current.chatModels.rooms }
+                  if (choice) rooms[roomKey(target)] = choice
+                  else delete rooms[roomKey(target)]
+                  return { ...current, chatModels: { ...current.chatModels, rooms } }
+                }
+                if (!choice && !profilesFor(current, target).group?.model) return current
+                const { platform, botId, id: groupId } = target
+                const model = choice ? choice.provider + '::' + choice.model : ''
+                return editBinding(current, { platform, botId, groupId }, { model }, botId + ' · ' + groupId)
+              })
+            },
           },
         ),
       },

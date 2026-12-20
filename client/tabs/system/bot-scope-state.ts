@@ -153,13 +153,22 @@ export function collectBotScopeOptions(
 
   for (const profile of draft?.runtimeProfiles || []) {
     const key = profileKey(profile.id)
-    const label = '方案 · ' + profile.name
+    const label = '角色 · ' + profile.name
     const first = profile.bindings[0]
     const parent = first && profile.bindings.every(b => b.platform === first.platform && b.botId === first.botId)
       ? [...seen.values()].find(o => o.platform === first.platform && o.botId === first.botId)
       : undefined
     add({ key, label, shortLabel: label, platform: profilePlatform, botId: profile.id, parent,
       online: false, hasOverride: Boolean(Object.keys(existing[key]?.config || {}).length), added: true })
+  }
+
+  for (const profile of draft?.runtimeProfiles || []) {
+    const scope = seen.get(profileKey(profile.id))
+    const binding = profile.bindings[0]
+    if (!scope?.parent || !binding?.groupId || profile.bindings.length !== 1) continue
+    const fallback = draft.runtimeProfiles.find(p => p.bindings.some(b =>
+      b.platform === binding.platform && b.botId === binding.botId && !b.groupId))
+    if (fallback) scope.parent = seen.get(profileKey(fallback.id)) || scope.parent
   }
 
   for (const [key, entry] of existingEntries) {

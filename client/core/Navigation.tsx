@@ -624,7 +624,9 @@ function NavBar({
           {id === 'archive' && archivedTotal > 0 && (
             <small className="v2-archive-count">{archivedTotal}</small>
           )}
-          {community && <small className="v2-community">社区</small>}
+          {m?.localDevelopment ? (
+            <small className="v2-community">开发</small>
+          ) : community && <small className="v2-community">社区</small>}
           {!archivable && !isEntry(id) && mark(t)}
         </button>
         {archivable ? (

@@ -1,5 +1,5 @@
 import { activeProfile } from '../service/profile-scope.ts'
-import { profileKey } from './runtime-profiles.ts'
+import { profileKey, profilePlatform, type RuntimeProfile } from './runtime-profiles.ts'
 import { botKey } from '../bot/instance/registry.ts'
 import { roomOf } from '../bot/room.ts'
 import { sectionsByPlugin } from './plugin-sections.ts'
@@ -228,8 +228,10 @@ export function configForBot<T extends RawConfig = RawConfig>(
   if (!ref) return structuredClone(base) as T
   const entry = findBotOverrideEntry(cfg, pluginId, ref)
   const fields = options?.fields ?? []
-  const inherited = entry ? mergePluginSettings(base, entry.config, fields) : base
+  let inherited = entry ? mergePluginSettings(base, entry.config, fields) : base
   const profile = activeProfile(ref)
+  const parent = profile?.parent && cfg.botOverrides?.[pluginId]?.[profileKey(profile.parent.id)]?.config
+  if (parent) inherited = mergePluginSettings(inherited, parent, fields)
   const patch = profile && cfg.botOverrides?.[pluginId]?.[profileKey(profile.id)]?.config
   return structuredClone(patch ? mergePluginSettings(inherited, patch, fields) : inherited) as T
 }
@@ -339,8 +341,8 @@ function restoreEntryConfig(
 }
 
 export function restoreBotOverrides(
-  next: { botOverrides?: BotOverrideTable },
-  previous: { botOverrides?: BotOverrideTable } | undefined,
+  next: { botOverrides?: BotOverrideTable; runtimeProfiles?: RuntimeProfile[] },
+  previous: { botOverrides?: BotOverrideTable; runtimeProfiles?: RuntimeProfile[] } | undefined,
   incoming: unknown,
   schemas: PluginFields = new Map(),
 ): void {
@@ -348,6 +350,15 @@ export function restoreBotOverrides(
   if (!isObj(incoming)) {
     next.botOverrides = base
     return
+  }
+  // 拆分共享绑定时，浏览器只能传回脱敏字段。按原绑定找回服务端密钥。
+  const origins = new Map<string, string>()
+  for (const profile of Array.isArray(next.runtimeProfiles) ? next.runtimeProfiles : []) {
+    if (profile?.bindings?.length !== 1 || !profile.bindings[0] || previous?.runtimeProfiles?.some(p => p.id === profile.id)) continue
+    const binding = profile.bindings[0]
+    const source = previous?.runtimeProfiles?.find(p => p.bindings.length > 1 && p.bindings.some(b =>
+      b.platform === binding.platform && b.botId === binding.botId && b.groupId === binding.groupId))
+    if (source) origins.set(profile.id, profileKey(source.id))
   }
   const merged: BotOverrideTable = structuredClone(base)
   for (const [pluginId, rawPlugin] of Object.entries(incoming)) {
@@ -372,7 +383,8 @@ export function restoreBotOverrides(
           ? rawEntry.botId.trim()
           : parsed?.botId || ''
       const canonicalKey = platform && botId ? botKey(platform, botId) : rawKey
-      const prevEntry = prevPlugin[canonicalKey] ?? prevPlugin[rawKey]
+      const origin = platform === profilePlatform && origins.get(botId)
+      const prevEntry = prevPlugin[canonicalKey] ?? prevPlugin[rawKey] ?? (origin ? prevPlugin[origin] : undefined)
       const restored = restoreEntryConfig(
         pluginId,
         rawEntry.config,

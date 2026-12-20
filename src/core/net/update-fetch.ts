@@ -69,7 +69,7 @@ export function updateTransport(mirrors: GithubMirrorOptions = {}, fetcher: Down
 export function manualDownload(mirrors: GithubMirrorOptions, url: string) {
   const selected = proxyOptions(mirrors)
   if (!selected.proxyEnabled) return url
-  const mirror = GITHUB_MIRRORS.find((m) => m.id !== 'apifox' && selected.proxies.includes(m.id))
+  const mirror = GITHUB_MIRRORS.find((m) => selected.proxies.includes(m.id))
   return (mirror || GITHUB_MIRRORS[0]).base + url
 }
 

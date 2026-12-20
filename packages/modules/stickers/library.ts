@@ -1,3 +1,4 @@
+import { profilePartition } from '../../../src/core/config/runtime-profiles.ts'
 import { activeProfile } from '../../../src/core/service/profile-scope.ts'
 import { existsSync, renameSync } from 'node:fs'
 import { createHash } from 'node:crypto'
@@ -40,7 +41,7 @@ export function stickerLibraries(ctx: PluginContext) {
     if (!ctx.scope.isActive) throw Error('表情库已卸载')
     const self = String(bot.selfId || '')
     const profile = activeProfile({ platform: bot.platform, botId: bot.id })
-    const partition = requested ?? (profile?.isolate.includes('stickers') ? profile.id : '')
+    const partition = requested ?? (profilePartition(profile, 'stickers'))
     if (requested && !ctx.root.config.runtimeProfiles?.some(p => p.id === requested && p.isolate.includes('stickers')
       && p.bindings.some(b => b.platform === bot.platform && b.botId === bot.id))) throw Error('该表情库未绑定此账号')
     const key = JSON.stringify(partition ? [bot.platform, bot.id, partition] : [bot.platform, bot.id])

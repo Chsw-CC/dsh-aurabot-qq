@@ -24,7 +24,8 @@ export function moduleChanges(
       if (source && path === (source.single ? source.file : source.dir)) continue
       importer.forget(path)
       panels.delete(id)
-      revisions.delete(id)
+      if (source && (source.localDevelopment || revisions.has(id))) revisions.set(id, ++serial)
+      else revisions.delete(id)
     }
     owners.clear()
     for (const [id, source] of installed)

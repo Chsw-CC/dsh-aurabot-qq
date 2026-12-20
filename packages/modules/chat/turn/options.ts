@@ -17,6 +17,7 @@ export interface TurnToken {
   signature?: string
   version?: number
   blocked?: boolean
+  interrupted?: boolean
   toolsBlocked?: boolean
   delivery?: AbortController
   steerId?: string

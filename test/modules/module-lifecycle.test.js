@@ -5,7 +5,7 @@ import { Pipeline } from '../../src/core/pipeline/index.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createBotsAccessor, BotRegistry } from '../../src/core/bot/instance/registry.ts'
@@ -1177,12 +1177,10 @@ test('开发工程在已运行框架中新建 TypeScript 插件、刷新、停�
   )
 })
 
-test('平级开发仓库仅加载指定源码，跨插件 TS 依赖可重载，已安装插件和数据库选择优先', async (t) => {
-  const project = tempV2Dir(join(tmpdir(), 'aurabot-dev-siblings-'))
-  const repo = join(project, '社区 插件')
+function pluginEnvironment(t, root, repo = '', dev = true) {
   const vars = {
-    AURABOT_DEV: '1',
-    AURABOT_DEV_PLUGINS: join(project, 'framework', 'plugins'),
+    AURABOT_DEV: dev ? '1' : '0',
+    AURABOT_DEV_PLUGINS: root,
     AURABOT_DEV_REPOSITORY: repo,
   }
   for (const [key, value] of Object.entries(vars)) {
@@ -1193,6 +1191,12 @@ test('平级开发仓库仅加载指定源码，跨插件 TS 依赖可重载，�
     })
     process.env[key] = value
   }
+}
+
+test('平级开发仓库优先于安装包，跨插件 TS 依赖可重载，数据库仍需显式选择', async (t) => {
+  const project = tempV2Dir(join(tmpdir(), 'aurabot-dev-siblings-'))
+  const repo = join(project, '社区 插件')
+  pluginEnvironment(t, join(project, 'framework', 'plugins'), repo)
   const plugin = (slug, src, base = repo, kind = 'plugin') => {
     const dir = join(base, 'data', 'modules', slug)
     mkdirSync(join(dir, 'src'), { recursive: true })
@@ -1220,7 +1224,7 @@ test('平级开发仓库仅加载指定源码，跨插件 TS 依赖可重载，�
     'subscriber',
     "import {Shared} from '../../shared/src/command.js'; export function apply(ctx){ctx.command(new Shared().name,()=>{})}",
   )
-  plugin('duplicate', "throw Error('不能覆盖已安装的插件')")
+  plugin('duplicate', "export function apply(ctx){ctx.command('local',()=>{})}")
   plugin(
     'database-test',
     "export function apply(ctx){ctx.command('driver',()=>{})}",
@@ -1238,16 +1242,111 @@ test('平级开发仓库仅加载指定源码，跨插件 TS 依赖可重载，�
       .map((c) => c.name)
       .sort()
   assert.ok(!f.modules.status().some((s) => s.id === 'team/ignored'))
-  assert.deepEqual(commands(), ['first', 'installed'], f.warnings.join('\n'))
+  assert.deepEqual(commands(), ['first', 'local'], f.warnings.join('\n'))
   update('second')
   for (let i = 0; i < 100 && !commands().includes('second'); i++) await sleep(50)
-  assert.deepEqual(commands(), ['installed', 'second'], f.warnings.join('\n'))
+  assert.deepEqual(commands(), ['local', 'second'], f.warnings.join('\n'))
   f.setConfig({
     ...f.config(),
     modules: { ...f.config().modules, 'team/database-test': { enabled: true } },
   })
   await f.modules.sync()
-  assert.deepEqual(commands(), ['driver', 'installed', 'second'])
+  assert.deepEqual(commands(), ['driver', 'local', 'second'])
+})
+
+test('同 ID 的开发源码与安装包切换时保留配置，热重载失败不会误用市场版', async (t) => {
+  const project = tempV2Dir(join(tmpdir(), 'aurabot-source-priority-'))
+  const root = join(project, 'plugins')
+  const repo = join(root, 'team', 'example')
+  const local = join(repo, 'data/modules/probe')
+  const id = 'team/probe'
+  pluginEnvironment(t, root)
+  const f = fixture(t)
+  const code = `
+    import { readFileSync } from 'node:fs'
+    import { join } from 'node:path'
+    import { Schema } from 'aurabot'
+    export const config = Schema.object({ word: Schema.string() })
+    export function apply(ctx, cfg) {
+      const asset = readFileSync(join(ctx.baseDir, 'dist', 'value.txt'), 'utf8')
+      return { value: [asset, cfg.word, version].join('/') }
+    }
+  `
+  const market = join(f.dir, 'modules', id)
+  const installed = "const version = 'release'\n" + code
+  f.write(id, installed)
+  mkdirSync(join(market, 'dist'))
+  writeFileSync(join(market, 'dist/value.txt'), 'market')
+  writeFileSync(join(market, '.aurabot-source.json'), '{}')
+  f.config().ext[id] = { word: 'saved' }
+  const row = () => f.modules.status().find((m) => m.id === id)
+  const value = () => f.modules.use(id)?.value
+  const waitFor = async (check) => {
+    for (let i = 0; i < 100 && !check(); i++) await sleep(50)
+    assert.ok(check(), JSON.stringify(row()))
+  }
+  await f.modules.boot()
+  assert.equal(value(), 'market/saved/release')
+  mkdirSync(join(repo, '.git'), { recursive: true })
+  mkdirSync(join(local, 'src'), { recursive: true })
+  mkdirSync(join(local, 'dist'))
+  writeFileSync(join(local, 'dist/value.txt'), 'source')
+  const entry = join(local, 'src/index.ts')
+  writeFileSync(entry, "throw Error('broken-source')")
+  writeFileSync(join(local, 'package.json'), JSON.stringify({
+    name: '@team/probe', type: 'module', main: 'lib/index.js', version: '0.0.1', aurabot: { api: 3 },
+  }))
+  await waitFor(() => row()?.error.includes('broken-source'))
+  assert.equal(row().localDevelopment, true)
+  assert.equal(row().running, null)
+  const helper = join(local, 'src/version.ts')
+  writeFileSync(helper, "export const version = 'first'")
+  writeFileSync(entry, "import { version } from './version.js'\n" + code)
+  await waitFor(() => value() === 'source/saved/first')
+  writeFileSync(helper, "export const version = 'second'")
+  await waitFor(() => value() === 'source/saved/second')
+  writeFileSync(entry, "throw Error('bad-edit')")
+  await waitFor(() => row()?.error.includes('bad-edit'))
+  assert.equal(value(), 'source/saved/second')
+  assert.equal(readFileSync(join(market, 'index.mjs'), 'utf8'), installed)
+  renameSync(repo, join(project, 'parked'))
+  await waitFor(() => value() === 'market/saved/release')
+  assert.equal(row().localDevelopment, false)
+  assert.equal(row().community, true)
+  assert.equal(row().error, '')
+  assert.deepEqual(f.config().ext[id], { word: 'saved' })
+})
+
+test('正常模式忽略开发目录，开发模式仍遵守已有插件开关和安全模式', async (t) => {
+  const project = tempV2Dir(join(tmpdir(), 'aurabot-source-mode-'))
+  const root = join(project, 'plugins')
+  const repo = join(root, 'team', 'example')
+  const local = join(repo, 'modules/probe')
+  mkdirSync(join(repo, '.git'), { recursive: true })
+  mkdirSync(join(local, 'src'), { recursive: true })
+  writeFileSync(join(local, 'package.json'), JSON.stringify({
+    name: '@team/probe', type: 'module', main: 'lib/index.js', aurabot: { api: 3 },
+  }))
+  writeFileSync(join(local, 'src/index.ts'), "export function apply(){return { value: 'source' }}")
+  for (const dev of [false, true]) await t.test(dev ? '开发模式' : '正常模式', async (t) => {
+    pluginEnvironment(t, root, '', dev)
+    const f = fixture(t)
+    const id = 'team/probe'
+    f.write(id, "export function apply(){return { value: 'market' }}", false)
+    await f.modules.boot()
+    const row = () => f.modules.status().find((m) => m.id === id)
+    assert.equal(row().localDevelopment, dev)
+    assert.equal(row().enabled, false)
+    f.config().modules[id] = { enabled: false }
+    await f.modules.sync()
+    assert.equal(row().running, null)
+    f.config().modules[id].enabled = true
+    await f.modules.sync()
+    assert.equal(f.modules.use(id).value, dev ? 'source' : 'market')
+    f.config().safeMode = true
+    await f.modules.sync()
+    assert.equal(row().running, null)
+  })
 })
 
 test('插件清单同时约束指令和工具，控制台保留注册记录', async t => {

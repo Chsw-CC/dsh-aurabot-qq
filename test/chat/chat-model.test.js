@@ -117,6 +117,7 @@ test('配置：默认值、保存后原样读回、面板删掉的条目真的�
     bots: {},
     privateDefault: { provider: '', model: '', reasoningEffort: '' },
     groupDefault: { provider: '', model: '', reasoningEffort: '' },
+    rooms: {},
     privates: {},
     groups: {},
   })
@@ -251,7 +252,8 @@ before(async () => {
     }),
   )
   fake = createFakeDsh({
-    brain: async ({ callTool }) => {
+    brain: async ({ callTool, text }) => {
+      if (text.includes('模拟限流')) return { failure: { message: 'HTTP 429 sensitive-input' } }
       if (effortProbe) await effortProbe(callTool)
       return '<message>嗯</message>'
     },
@@ -399,4 +401,65 @@ test('管理员思考档位工具读取当前 DSH 模型档位并用于下一轮
   assert.deepEqual(api.getConfig().chatEfforts, {})
   currentModel = 'm-pdef'
   assert.match(await command('/effort'), /没有可选的思考档位/)
+})
+
+test('群聊角色和插件 API 按下一轮选模，原有私聊不被机器人默认值覆盖', async () => {
+  const botId = 'adapter-onebot'
+  const group = { platform: 'qq', botId, type: 'group', id: '888' }
+  const chat = 'group:888#qq/' + botId
+  const privChat = 'private:' + FRIEND + '#qq/' + botId
+  const bot = {
+    id: 'default', name: '机器人', persona: '', services: {}, isolate: [], proxy: '',
+    model: 'fake::m-gdef', bindings: [{ platform: 'qq', botId, groupId: '' }],
+  }
+  const save = async patch => {
+    const result = (await fake.call('/save', patch)).json()
+    assert.equal(result.ok, true, result.message)
+  }
+  await save({ runtimeProfiles: [bot], chatModels: { privates: {}, groups: {}, privateDefault: sel('m-pdef'), groupDefault: { provider: '', model: '', reasoningEffort: '' } } })
+  await expectModel(privChat, privMsg(FRIEND, '私聊默认'), 'm-pdef')
+  const before = agentOf(privChat)
+  await save({ chatModels: { ...api.getConfig().chatModels, privates: { [FRIEND]: sel('m-owner') } } })
+  await expectModel(privChat, privMsg(FRIEND, '私聊新设置'), 'm-owner')
+  assert.equal(agentOf(privChat), before)
+  await expectModel(chat, grpMsg(888, '默认'), 'm-gdef')
+  const session = agentOf(chat)
+  const models = api.modules.services.get('llm').config.model
+  models.set(group, BOT, sel('m-g777'))
+  await expectModel(chat, grpMsg(888, '插件切换'), 'm-g777')
+  await expectModel(chat, grpMsg(888, '保持选择'), 'm-g777')
+  await save({ runtimeProfiles: api.getConfig().runtimeProfiles.map(p => p.id === bot.id ? p : { ...p, model: 'fake::m-owner' }) })
+  await expectModel(chat, grpMsg(888, '面板切换'), 'm-owner')
+  models.set(group, BOT, null)
+  await expectModel(chat, grpMsg(888, '恢复继承'), 'm-gdef')
+  await save({ runtimeProfiles: [{ ...bot, model: 'fake::m-pdef' }] })
+  await expectModel(chat, grpMsg(888, '机器人切换'), 'm-pdef')
+  await save({ runtimeProfiles: [], model: sel('m-owner') })
+  await expectModel(chat, grpMsg(888, '全局切换'), 'm-owner')
+  assert.equal(agentOf(chat), session)
+})
+
+test('OneBot 群聊连续两轮限流时只私聊对应主人一次', async () => {
+  const saved = (await fake.call('/save', { modelAlerts: { enabled: true, minutes: 60 } })).json()
+  assert.equal(saved.ok, true)
+  const start = mock.calls.length
+  const notices = () => mock.calls.slice(start).filter(c => /429|sensitive-input/.test(JSON.stringify(c.params.message)))
+  for (const text of ['模拟限流一', '模拟限流二']) {
+    await api.hub.pushToSession({ ...grp(888), chatId: 'group:888#qq/adapter-onebot' },
+      [{ type: 'text', text }], '123456')
+    await until(() => fake.turns.some(turn => turn.userText.includes(text)))
+  }
+  await until(() => notices().length > 0)
+  assert.equal(notices().length, 1)
+  const [notice] = notices()
+  assert.equal(notice.action, 'send_private_msg')
+  assert.equal(String(notice.params.user_id), OWNER)
+  assert.match(JSON.stringify(notice.params.message), /888/)
+  assert.doesNotMatch(JSON.stringify(notice.params.message), /sensitive-input/)
+})
+
+test('群聊角色只列出所选 OneBot 的群号与名称', async () => {
+  mock.state.groups = [{ group_id: 888, group_name: '交流群', member_count: 20 }]
+  const result = (await fake.call('/group-roles/groups?botId=adapter-onebot&platform=qq')).json()
+  assert.deepEqual(result.groups, [{ id: '888', name: '交流群' }])
 })

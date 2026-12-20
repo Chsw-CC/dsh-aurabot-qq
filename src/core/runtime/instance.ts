@@ -12,7 +12,7 @@ export function acquireInstance(kind: 'runtime' | 'launcher' = 'runtime') {
   } catch (error) {
     db.close()
     if (error.errcode === 5 || error.errcode === 6)
-      throw new Error('当前已有正在运行的 AuraBot 实例，请先关闭该实例再启动。')
+      throw new Error('当前已有正在运行的 AuraBot 实例，请先关闭该实例再启动。', { cause: error })
     throw error
   }
   let released = false

@@ -230,6 +230,9 @@ test('同一沙盒适配器两个群同时触发不同人格、社区语音和�
   }
   assert.deepEqual(rows().sort(), [['speaker-a','测试语音甲','a'],['speaker-b','测试语音乙','b']])
   const panel = await (await fake.call('/panel/state')).json()
+  assert.ok(panel.modules.some(m => m.id === 'group-roles' && m.enabled))
+  const groups = (await fake.call('/group-roles/groups?platform=sandbox&botId=sandbox-bot')).json()
+  assert.ok(Array.isArray(groups.groups) || groups.message)
   assert.deepEqual(panel.profileServices.find(s => s.name === 'voice').providers.sort(), ['speaker-a','speaker-b'])
   const routes = panel.config.runtimeProfiles
   const original = fake.turns.find(turn => turn.userText.includes('问题甲')).sessionId
@@ -255,4 +258,46 @@ test('同一沙盒适配器两个群同时触发不同人格、社区语音和�
   assert.ok(seen.at(-1)[1].includes('专属人格b'))
   for (let i = 0; i < 50 && rows().length < 4; i++) await delay(75)
   assert.deepEqual(rows()[3], ['speaker-a','测试语音乙','b'])
+})
+
+test('独立群继承机器人服务和配置，插件写入只拆分目标绑定', async t => {
+  const base = profile('base', 'http://localhost:8123')
+  base.bindings[0].groupId = ''
+  const shared = { ...profile('shared'), persona: '', services: {}, bindings: [
+    { platform: 'sandbox', botId, groupId: 'a' }, { platform: 'sandbox', botId, groupId: 'b' },
+  ] }
+  let cfg = normalize({ runtimeProfiles: [base, shared], botOverrides: { consumer: {
+    [profileKey('base')]: { platform: '@profile', botId: 'base', config: { volume: 5, voice: 'base' } },
+    [profileKey('shared')]: { platform: '@profile', botId: 'shared', config: { voice: 'shared' } },
+  } } })
+  const ctx = createPluginContext({
+    id: 'consumer', log: {}, settings: () => ({}), http: {},
+    onDispose: fn => { t.after(fn); return fn },
+    setConfig: fn => { cfg = normalize(fn(cfg)) },
+  }, { services: new ServiceRegistry(), rootConfig: () => cfg })
+  ctx.updateGroupConfig(target('a'), { volume: 9 })
+  const config = id => bindProfile(cfg, target(id))(() => configForBot(cfg, 'consumer', target(id)))
+  assert.deepEqual(config('a'), { voice: 'shared', volume: 9 })
+  assert.deepEqual(config('b'), { voice: 'shared', volume: 5 })
+  assert.equal(boundPersona(cfg, target('a')), 'rolebase')
+  ctx.updateGroupConfig(target('a'), null)
+  assert.deepEqual(config('a'), { voice: 'base', volume: 5 })
+  assert.throws(() => ctx.updateGroupConfig({ ...target('a'), type: 'private' }, {}))
+})
+
+test('面板拆分共享角色时保留服务密钥，其他群仍沿用原绑定', async () => {
+  const { editBinding } = await import('../../src/core/config/runtime-profiles.ts')
+  const shared = profile('shared')
+  shared.bindings.push({ platform: 'sandbox', botId, groupId: 'b' })
+  const cfg = normalize({ runtimeProfiles: [shared], botOverrides: { voice: {
+    [profileKey(shared.id)]: { platform: '@profile', botId: shared.id, config: { fishApiKey: 'private-token' } },
+  } } })
+  const draft = editBinding(publicConfig(cfg), shared.bindings[0], { persona: 'new' }, '独立')
+  assert.ok(!JSON.stringify(draft.botOverrides).includes('private-token'))
+  const next = mergeFromPanel(cfg, { runtimeProfiles: draft.runtimeProfiles, botOverrides: draft.botOverrides })
+  for (const id of ['shared', 'b']) {
+    const room = target(id)
+    assert.equal(bindProfile(next, room)(() => configForBot(next, 'voice', room).fishApiKey), 'private-token')
+    assert.equal(boundPersona(next, room), id === 'b' ? 'roleshared' : 'new')
+  }
 })

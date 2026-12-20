@@ -17,6 +17,7 @@ import { admitModelImages } from '../../../../src/core/message/media/admission.t
 import { randomUUID } from 'node:crypto'
 
 export function createTurnSubmission({
+  notifyFailure = undefined,
   recoverInput = undefined,
   prepareImages,
   getConfig,
@@ -456,6 +457,7 @@ export function createTurnSubmission({
         await withPromptCapture(sources, () => agent.steer(message))
       } catch (error) {
         st.stagedInputs.delete(message.id)
+        if (!turnToken?.interrupted) void notifyFailure?.(chat.chatId, error)
         if (turnToken?.steerId === message.id) turnToken.steerId = undefined
         if (recoverInput && inputRejected(error) && st[batchKey]) {
           recoverInput(chat.chatId, key, st[batchKey])
@@ -471,6 +473,7 @@ export function createTurnSubmission({
         await withPromptCapture(sources, () => agent.followup(message))
       } catch (error) {
         st.stagedInputs.delete(message.id)
+        if (!turnToken?.interrupted) void notifyFailure?.(chat.chatId, error)
         if (recoverInput && inputRejected(error) && st[batchKey]) {
           recoverInput(chat.chatId, key, st[batchKey])
           throw new Error('模型拒绝本轮输入，已隔离')

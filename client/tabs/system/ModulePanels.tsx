@@ -1,3 +1,4 @@
+import { buildScopedDraft } from './bot-scope-state.ts'
 import { GalleryPanel } from '../../../packages/modules/gallery/Panel.tsx'
 import { SubscriptionBoard } from '../../../packages/modules/subscriptions/web/Panel.tsx'
 import { VersionDialog } from '../../core/ui/VersionDialog.tsx'
@@ -109,6 +110,9 @@ function ModuleRow({ m, st, draft, setModules, toast, reload, changePlugin, go }
           {m.name}
           <code>{m.id}</code>
           <span className={cx('ab-badge', s.cls)}>{s.text}</span>
+          {m.localDevelopment && (
+            <span className="ab-badge" title={m.userDir}>开发源码</span>
+          )}
           {m.kind === 'adapter' ? (
             <span className="ab-badge" title="适配器插件：把某个平台接进框架">
               适配器
@@ -191,7 +195,7 @@ function ModuleRow({ m, st, draft, setModules, toast, reload, changePlugin, go }
                     卸载
                   </Btn>
                 ) : null}
-                {!(m.builtin && m.kind === 'adapter') && !m.community ? (
+                {!(m.builtin && m.kind === 'adapter') && !m.community && !m.localDevelopment ? (
                   <Btn
                     small
                     kind="danger"
@@ -1108,6 +1112,7 @@ function ExtPage({
 }) {
   const m = (st.modules || []).find((x) => x.id === mod)
   if (!m) return <Empty icon="🧩" text="这个模块没在跑了" />
+  if (m.id === 'group-roles') return null
   const settings = {
     ...(m.defaults || {}),
     ...((st.config.ext || {})[m.id] || {}),
@@ -1125,9 +1130,11 @@ function ExtPage({
     ? draft.botOverrides?.[m.id]?.[activeBot.key]?.config || {}
     : {}
   const effectiveDraftSettings = activeBot
-    ? { ...draftSettings, ...draftBotOverride }
+    ? { ...draftSettings, ...buildScopedDraft(draft, m.id, activeBot).ext?.[m.id] }
     : draftSettings
-  const effectiveSavedSettings = activeBot ? { ...settings, ...savedBotOverride } : settings
+  const effectiveSavedSettings = activeBot
+    ? { ...settings, ...buildScopedDraft(st.config, m.id, activeBot).ext?.[m.id] }
+    : settings
   const settingsPatch = (previous, patch) => {
     if (!activeBot) return { ext: { [m.id]: patch } }
 

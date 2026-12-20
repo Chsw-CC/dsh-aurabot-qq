@@ -1,3 +1,4 @@
+import { listenForStop } from './launcher-control.mjs'
 import { formatRuntimeLabel, resolveHarnessRuntime } from './resolve-harness.mjs'
 import { availablePort, launcherNetwork } from './console-network.mjs'
 import { spawn, spawnSync } from 'node:child_process'
@@ -204,6 +205,8 @@ process.on('SIGTERM', () => {
   stop()
   process.exit(0)
 })
+
+let closeControl
 let releaseLauncher
 try {
   const { reserveLauncher } = await import('../src/core/runtime/instance.ts')
@@ -214,6 +217,10 @@ try {
     console.log('[dev] 主框架 ' + process.cwd() + '\n[dev] 社区插件源码 ' + modules)
   }
   releaseLauncher = reserveLauncher()
+  closeControl = listenForStop(() => {
+    stop()
+    process.exit(0)
+  })
   const runtime = await resolveHarnessRuntime({
     configure: process.argv.includes('--configure'),
     requireHarness: true,
@@ -234,5 +241,6 @@ try {
   process.exitCode = 1
 } finally {
   stop()
+  closeControl?.()
   releaseLauncher?.()
 }

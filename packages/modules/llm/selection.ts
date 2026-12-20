@@ -14,6 +14,10 @@ export function modelPreferences(
   list: ChatModelConfig['list'],
   active = () => true,
   writeEffort?: (target: Target, choice: ChatModelChoice, effort: string) => void,
+  scoped?: {
+    read(target: Target): ChatModelChoice | null
+    write(target: Target, choice: ChatModelChoice | null): void
+  },
 ): ChatModelConfig {
   let choices: Record<string, ChatModelChoice> = readJson(file, {})
   let available: Set<string> | undefined
@@ -25,11 +29,13 @@ export function modelPreferences(
       return rows
     },
     get(target, selfId) {
-      const choice = choices[key(target, selfId)]
+      const id = key(target, selfId)
+      const choice = scoped?.read(target) ?? choices[id]
       return choice && (!available || available.has(modelKey(choice))) ? { ...choice } : null
     },
     setEffort(target, selfId, choice, effort) {
-      const selected = choices[key(target, selfId)]
+      const id = key(target, selfId)
+      const selected = scoped?.read(target) ?? choices[id]
       if (!active() || !selected || modelKey(selected) !== modelKey(choice))
         throw Error('会话模型已更改')
       if (!writeEffort) throw Error('当前宿主没有提供思考强度设置')
@@ -43,6 +49,11 @@ export function modelPreferences(
         if (!choice.provider.trim() || !choice.model.trim()) throw new Error('需要指定供应商和模型')
         next[id] = { provider: choice.provider, model: choice.model }
       } else delete next[id]
+      if (scoped) {
+        scoped.write(target, next[id] ?? null)
+        if (!choices[id]) return
+        delete next[id]
+      }
       writeJson(file, next)
       choices = next
     },

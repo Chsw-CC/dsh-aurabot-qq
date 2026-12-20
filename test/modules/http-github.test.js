@@ -143,3 +143,56 @@ test('停用 HTTP 调用插件时，仅取消该实例正在等待的请求', as
   second.abort()
   await assert.rejects(requests[1], { name: 'AbortError' })
 })
+
+test('显式 Apifox 使用所选客户端并保留上游状态和取消信号', async () => {
+  const { createHttpClient } = await import('../../src/core/module/context/http-client.ts')
+  const stop = new AbortController()
+  let options
+  const http = createHttpClient({ fetch: async (address, init) => {
+    assert.match(address, /web-proxy.apifox.cn/)
+    options = init
+    return new Response('slow', { headers: { 'api-s': '429' } })
+  } })
+  const response = await http.apifox(new Request(url), { signal: stop.signal })
+  assert.equal(response.status, 429)
+  assert.equal(options.headers.get('api-u'), url)
+  assert.equal(await response.text(), 'slow')
+  stop.abort()
+  assert.ok(options.signal.aborted)
+  await assert.rejects(http.apifox(url, { headers: { Authorization: 'secret' } }), /凭据/)
+})
+
+test('Apifox 将目标请求头编码进 api-h0，并还原真实上游响应', async () => {
+  const { apifoxFetch } = await import('../../src/core/net/apifox.ts')
+  let outer
+  const send = async (_, init) => {
+    outer = init
+    return new Response('limited', { headers: {
+      'api-o0': 'statusCode=429, statusText=Too Many Requests, session=ignored',
+      'api-h0': 'Content-Type=application/json%3B charset%3Dutf-8, Retry-After=60',
+      'api-h1': 'X-Note=one%2Ctwo%3Dthree',
+      'content-type': 'text/plain',
+    } })
+  }
+  const response = await apifoxFetch(send, url, {
+    headers: { Accept: 'application/json', 'X-Test': 'a,b=1%20' },
+  })
+  assert.equal(outer.method, 'POST')
+  assert.equal(outer.headers.get('api-o0'), 'method=GET')
+  assert.equal(outer.headers.get('x-test'), null)
+  assert.match(outer.headers.get('api-h0'), /x-test=a%2Cb%3D1%2520/)
+  assert.equal(outer.body, undefined)
+  assert.equal(response.status, 429)
+  assert.equal(response.ok, false)
+  assert.equal(response.headers.get('retry-after'), '60')
+  assert.equal(response.headers.get('content-type'), 'application/json; charset=utf-8')
+  assert.equal(response.headers.get('x-note'), 'one,two=three')
+  assert.equal(response.headers.get('api-o0'), null)
+  assert.equal(await response.text(), 'limited')
+  await apifoxFetch(send, new Request(url, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: '{"demo":true}',
+  }))
+  assert.equal(outer.headers.get('api-o0'), 'method=PUT')
+  assert.equal(new TextDecoder().decode(outer.body), '{"demo":true}')
+  await assert.rejects(apifoxFetch(send, url, { headers: { 'api-h0': 'cookie=secret' } }), /凭据/)
+})

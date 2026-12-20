@@ -1,6 +1,7 @@
 import { sandboxAdapterId } from '../../../../src/core/bot/sandbox.ts'
 import * as React from 'react'
 import styles from './panel.css'
+import { editBinding, profilesFor } from '../../../../src/core/config/runtime-profiles.ts'
 import { botAccountKey } from '../../../../src/core/bot/account-key.ts'
 import { accountName, isAccountEnabled } from '../../../../client/core/ui/bot-account.ts'
 import { useState } from '../../../../client/core/ui/react.ts'
@@ -107,28 +108,31 @@ function ChatModels({ draft, setDraft, list, connections = [] }) {
     <Card
       className="ab-model-panel"
       title="按聊天选模型 / 思考强度"
-      desc="模型依次取自单个会话、私聊或群聊默认值、机器人账号、全局设置。思考强度按会话和模型保存，与 /effort 共用配置。只有控制台管理员能修改这些覆盖设置，从下一条消息生效。"
+      desc="单独指定的会话优先，其次使用私聊或群聊默认模型、机器人默认模型、全局模型。保存后从下一条消息生效。"
     >
       <style>{styles}</style>
       {connections
         .filter((bot) => isAccountEnabled(bot) && botAccountKey(bot))
         .map((bot) => {
           const id = botAccountKey(bot)
+          const binding = { platform: bot.platform, botId: bot.id, groupId: '' }
+          const target = { ...binding, type: 'private' as const, id: '' }
+          const current = profilesFor(draft, target).fallback?.model || val(cm.bots?.[id])
           return (
             <Row
               key={id}
               label={accountName(bot, connections)}
               hint={bot.platform + ' · ' + bot.selfId}
-              dirty={val(cm.bots?.[id]) !== val(savedCm.bots?.[id])}
+              dirty={current !== (profilesFor(savedRoot, target).fallback?.model || val(savedCm.bots?.[id]))}
             >
               <Select
-                value={val(cm.bots?.[id])}
-                options={optsFor(val(cm.bots?.[id]))}
+                value={current}
+                options={optsFor(current)}
                 onChange={(v) => {
                   const bots = { ...cm.bots }
-                  if (v) bots[id] = toSel(v)
-                  else delete bots[id]
-                  setCm({ bots })
+                  delete bots[id]
+                  const next = editBinding(draft, binding, { model: v }, accountName(bot, connections) + ' · 默认')
+                  setDraft({ ...next, chatModels: { ...cm, bots } })
                 }}
               />
             </Row>
@@ -171,6 +175,16 @@ function ChatModels({ draft, setDraft, list, connections = [] }) {
           onChange={(v) => setCm({ groupDefault: toSel(v) })}
         />
       </Row>
+      {Object.entries(cm.rooms || {}).map(([room, selection]) => (
+        <Row key={room} label={'独立私聊 · ' + room}>
+          <Select value={val(selection)} options={optsFor(val(selection))} onChange={v => {
+            const rooms = { ...cm.rooms }
+            if (v) rooms[room] = toSel(v)
+            else delete rooms[room]
+            setCm({ rooms })
+          }} />
+        </Row>
+      ))}
       <div className="model-exceptions">
         <button
           type="button"

@@ -190,7 +190,7 @@ export function PluginControls({
           />
         </label>
       )}
-      {mod.hasUser && !mod.locked && !(mod.builtin && mod.kind === 'adapter') && (
+      {mod.hasUser && !mod.localDevelopment && !mod.locked && !(mod.builtin && mod.kind === 'adapter') && (
         <details
           className="ab-plugin-more"
           onBlur={(e) => {

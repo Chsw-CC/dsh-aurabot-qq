@@ -1,3 +1,6 @@
+import { apifoxFetch } from '../../net/apifox.ts'
+import { editBinding, profileKey, profilePlatform, profilesFor } from '../../config/runtime-profiles.ts'
+import { profilePartition } from '../../config/runtime-profiles.ts'
 import { profileFor, type RuntimeProfile } from '../../config/runtime-profiles.ts'
 import { fetchImage } from '../../net/index.ts'
 import { activeProfile, bindProfile } from '../../service/profile-scope.ts'
@@ -216,7 +219,7 @@ export function createPluginContext(
   getter('profileId', () => activeProfile()?.id)
   const profileScope = (profile?: RuntimeProfile) => {
     const id = profile?.id || ''
-    const partition = profile?.isolate.includes(api.id) ? id : ''
+    const partition = profilePartition(profile, api.id)
     const instance = api.instanceId ?? api.id
     return { id, partition, storageKey: partition ? JSON.stringify([instance, partition]) : instance }
   }
@@ -225,6 +228,28 @@ export function createPluginContext(
     profileScope().storageKey,
     ...(readRoot().runtimeProfiles || []).map(p => profileScope(p).storageKey),
   ])])
+  value('updateGroupConfig', (target: Target, patch: Record<string, unknown> | null) => {
+    api.assertActive?.()
+    assertTarget(target)
+    if (target.type === 'private') throw Error('请选择群聊或频道')
+    if (patch !== null && (!patch || typeof patch !== 'object' || Array.isArray(patch)))
+      throw Error('插件配置需要对象或 null')
+    const { platform, botId, id: groupId } = target
+    api.setConfig((cfg) => {
+      const existing = profilesFor(cfg, target).group
+      if (patch === null && (!existing || !cfg.botOverrides?.[api.id]?.[profileKey(existing.id)])) return cfg
+      const next = editBinding(cfg, { platform, botId, groupId }, {}, botId + ' · ' + groupId)
+      const id = profileFor(next, target)!.id
+      const key = profileKey(id)
+      const entries = { ...next.botOverrides[api.id] }
+      if (patch === null) delete entries[key]
+      else entries[key] = { platform: profilePlatform, botId: id, config: {
+        ...entries[key]?.config, ...structuredClone(patch),
+      } }
+      next.botOverrides[api.id] = entries
+      return next
+    })
+  })
   value('withProfile', (target, fn) => bindProfile(readRoot(), target)(() => withActiveBot(target, fn)))
   const readConfigForBot = (bot?: BotRef) => {
     if (!bot) return api.settings()
@@ -965,7 +990,19 @@ export function createPluginContext(
     return createPluginContext(childApi, childExtras, child)
   }
   const httpFor = (selection: RuntimeContext, service: any) => {
-    if (typeof service?.client !== 'function') return service
+    if (typeof service?.client !== 'function') {
+      if (!service?.fetch || service.apifox) return service
+      return new Proxy(service, {
+        get(target, key) {
+          if (key !== 'apifox') return Reflect.get(target, key)
+          return (input, init) => apifoxFetch((url, options) => {
+            api.assertActive?.()
+            const signal = options.signal ? AbortSignal.any([lifetime, options.signal]) : lifetime
+            return target.fetch(url, { ...options, signal })
+          }, input, init)
+        },
+      })
+    }
     const raw = service.client(
       api.id,
       api.instanceId ?? api.id,

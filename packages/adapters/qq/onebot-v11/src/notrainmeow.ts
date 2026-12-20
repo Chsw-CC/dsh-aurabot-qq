@@ -1,3 +1,4 @@
+import { apifoxFetch } from '../../../../../src/core/net/apifox.ts'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
 import dns from 'node:dns'
@@ -15,7 +16,6 @@ import net from 'node:net'
 import { dirname, join, resolve } from 'node:path'
 import { crc32, inflateRawSync } from 'node:zlib'
 import {
-  GITHUB_MIRRORS,
   proxyOptions,
   type GithubMirrorOptions,
 } from '../../../../../src/core/config/github-mirrors.ts'
@@ -696,12 +696,6 @@ export function selectNotRainMeowRelease(releases: unknown): NotRainMeowRelease 
   return null
 }
 
-function apifoxEndpoint(): string {
-  return (
-    GITHUB_MIRRORS.find((item) => item.id === 'apifox')?.base ||
-    'https://web-proxy.apifox.cn/api/v1/request'
-  )
-}
 
 export async function fetchWithApifoxFallback<T>(
   url: string,
@@ -709,6 +703,7 @@ export async function fetchWithApifoxFallback<T>(
   opts?: {
     mirrors?: GithubMirrorOptions
     signal?: AbortSignal
+    apifox?: typeof fetch
     fetcher?: typeof fetch
     timeoutMs?: number
     retries?: number
@@ -732,14 +727,11 @@ export async function fetchWithApifoxFallback<T>(
       if (timeoutMs > 0) signals.push(AbortSignal.timeout(timeoutMs))
       const signal = AbortSignal.any(signals)
       try {
-        const response = await fetcher(address, { ...init, signal })
+        const response = viaApifox
+          ? await (opts?.apifox ?? apifoxFetch.bind(null, fetcher))(address, { ...init, signal })
+          : await fetcher(address, { ...init, signal })
         if (!response.ok) throw new Error(`HTTP ${response.status}`)
-        if (viaApifox) {
-          const apiErr = response.headers.get('api-e')
-          if (apiErr) throw new Error(`代理请求上游失败：${apiErr}`)
-          const apiStatus = Number(response.headers.get('api-s') || 0)
-          if (apiStatus >= 400) throw new Error(`上游返回 HTTP ${apiStatus}`)
-        }
+
         const result = await accept(response, viaApifox)
         signal.throwIfAborted()
         return { result, stop }
@@ -750,23 +742,7 @@ export async function fetchWithApifoxFallback<T>(
     }
 
     const tasks: Array<Promise<{ result: T; stop: AbortController }>> = []
-    if (useApifox) {
-      tasks.push(
-        run(
-          apifoxEndpoint(),
-          {
-            method: 'POST',
-            headers: {
-              'api-u': url,
-              'api-o0': 'method=GET',
-              'content-type': 'application/json',
-            },
-            body: '{}',
-          },
-          true,
-        ),
-      )
-    }
+    if (useApifox) tasks.push(run(url, {}, true))
     tasks.push(
       run(
         url,
@@ -812,6 +788,7 @@ export async function downloadNotRainMeowZip(
   opts?: {
     mirrors?: GithubMirrorOptions
     signal?: AbortSignal
+    apifox?: typeof fetch
     fetcher?: typeof fetch
     timeoutMs?: number
     directHeadstartMs?: number
@@ -849,14 +826,11 @@ export async function downloadNotRainMeowZip(
     if (timeoutMs > 0) signals.push(AbortSignal.timeout(timeoutMs))
     const signal = AbortSignal.any(signals)
     try {
-      const response = await fetcher(address, { ...init, signal })
+      const response = viaApifox
+          ? await (opts?.apifox ?? apifoxFetch.bind(null, fetcher))(address, { ...init, signal })
+          : await fetcher(address, { ...init, signal })
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      if (viaApifox) {
-        const apiErr = response.headers.get('api-e')
-        if (apiErr) throw new Error(`代理请求上游失败：${apiErr}`)
-        const apiStatus = Number(response.headers.get('api-s') || 0)
-        if (apiStatus >= 400) throw new Error(`上游返回 HTTP ${apiStatus}`)
-      }
+
       const headerLen = Number(response.headers.get('content-length') || 0)
       const total = expectedTotal || headerLen
       const limit = Math.min(expectedTotal || MAX_ZIP_BYTES, MAX_ZIP_BYTES)
@@ -929,16 +903,7 @@ export async function downloadNotRainMeowZip(
     clearTimeout(sampling)
     proxyStop.signal.throwIfAborted()
     opts?.signal?.throwIfAborted()
-    return runCandidate(
-      apifoxEndpoint(),
-      {
-        method: 'POST',
-        headers: { 'api-u': url, 'api-o0': 'method=GET', 'content-type': 'application/json' },
-        body: '{}',
-      },
-      true,
-      proxyStop,
-    )
+    return runCandidate(url, {}, true, proxyStop)
   })
   try {
     return await Promise.any([direct, proxy])
@@ -957,6 +922,7 @@ export async function downloadNotRainMeowZip(
 export async function resolveLatestNotRainMeowRelease(opts?: {
   mirrors?: GithubMirrorOptions
   signal?: AbortSignal
+  apifox?: typeof fetch
   fetcher?: typeof fetch
   apiUrl?: string
 }): Promise<NotRainMeowRelease> {
@@ -1084,6 +1050,7 @@ export async function downloadAndInstallNotRainMeow(opts?: {
   baseDir?: string
   mirrors?: GithubMirrorOptions
   signal?: AbortSignal
+  apifox?: typeof fetch
   fetcher?: typeof fetch
   apiUrl?: string
   onProgress?: (info: {
@@ -1112,6 +1079,7 @@ export async function downloadAndInstallNotRainMeow(opts?: {
     const release = await resolveLatestNotRainMeowRelease({
       mirrors: opts?.mirrors,
       signal: opts?.signal,
+      apifox: opts?.apifox,
       fetcher: opts?.fetcher,
       apiUrl: opts?.apiUrl,
     })
@@ -1131,6 +1099,7 @@ export async function downloadAndInstallNotRainMeow(opts?: {
     const zipBuffer = await downloadNotRainMeowZip(release.downloadUrl, release.size, {
       mirrors: opts?.mirrors,
       signal: opts?.signal,
+      apifox: opts?.apifox,
       fetcher: opts?.fetcher,
       timeoutMs: 180000,
       onProgress: (downloaded, total) => {
@@ -1797,6 +1766,7 @@ export async function ensureNotRainMeowAccountReady(opts: {
   baseDir?: string
   signal?: AbortSignal
   log?: NotRainMeowLogger
+  apifox?: typeof fetch
   getGithubOptions?: () => GithubMirrorOptions | undefined
 }): Promise<{ wsUrl: string; wsToken: string; daemonUrl: string }> {
   const conflicts = detectNotRainMeowConflicts({
@@ -1811,6 +1781,7 @@ export async function ensureNotRainMeowAccountReady(opts: {
   if (!isNotRainMeowInstalled(opts.baseDir)) {
     await downloadAndInstallNotRainMeow({
       baseDir: opts.baseDir,
+      apifox: opts.apifox,
       mirrors: opts.getGithubOptions?.(),
       signal: opts.signal,
     })
@@ -1890,6 +1861,7 @@ export async function ensureNotRainMeowAccountReady(opts: {
 
 export function createNotRainMeowController(opts?: {
   baseDir?: string
+  apifox?: typeof fetch
   getGithubOptions?: () => GithubMirrorOptions | undefined
   log?: NotRainMeowLogger
   lookupNickname?: (uin: string) => string | undefined
@@ -1981,6 +1953,7 @@ export function createNotRainMeowController(opts?: {
         if (!isNotRainMeowInstalled(opts?.baseDir)) {
           const { release } = await downloadAndInstallNotRainMeow({
             baseDir: opts?.baseDir,
+            apifox: opts?.apifox,
             mirrors: opts?.getGithubOptions?.(),
             signal: controller.signal,
             onProgress: (info) => {

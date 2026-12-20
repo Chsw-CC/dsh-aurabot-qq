@@ -31,6 +31,7 @@ export function apply(ctx: PluginContext, config: Config) {
           selfId: activeConfig.selfId,
           signal,
           log: pluginCtx.logger,
+          apifox: pluginCtx.http?.apifox,
           getGithubOptions: () => pluginCtx.root.config.github,
         }),
     })

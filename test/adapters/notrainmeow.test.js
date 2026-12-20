@@ -234,7 +234,7 @@ test('fetchWithApifoxFallback uses apifox proxy header contract and falls back o
   assert.equal(result.via, 'apifox')
   const apifoxCall = calls.find((item) => String(item.url).includes('apifox'))
   assert.equal(apifoxCall?.method, 'POST')
-  assert.equal(apifoxCall?.headers['api-o0'], 'method=GET')
+  assert.equal(new Headers(apifoxCall?.headers).get('api-o0'), 'method=GET')
 })
 
 test('fetchWithApifoxFallback rejects apifox HTTP 200 with api-e header and falls back to direct', async () => {

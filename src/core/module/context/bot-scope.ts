@@ -1,3 +1,4 @@
+import { profilePartition } from '../../config/runtime-profiles.ts'
 import { activeProfile, runtimeScope } from '../../service/profile-scope.ts'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { mkdirSync } from 'node:fs'
@@ -85,7 +86,7 @@ export function createBotScopeManager(options: {
       const adapterInstance =
         ref.adapterInstance ?? options.adapterInstanceOf?.(ref.platform, ref.botId)
       const profile = activeProfile(ref)
-      const partition = profile?.isolate.includes(options.pluginId) ? profile.id : ''
+      const partition = profilePartition(profile, options.pluginId)
       const key = partition ? JSON.stringify([ref.platform, ref.botId, partition]) : ref.key
       return { ...ref, key, partition, ...(adapterInstance ? { adapterInstance } : {}) }
     }

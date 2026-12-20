@@ -38,6 +38,7 @@ interface Field {
   hidden?: boolean
 }
 interface Props {
+  tableCell?: boolean
   siblings?: object
   field: Field
   accounts?: {
@@ -80,6 +81,7 @@ function initial(field: Field): unknown {
 }
 
 export function SchemaField({
+  tableCell = false,
   field,
   value,
   onChange,
@@ -113,7 +115,20 @@ export function SchemaField({
   const isDirty = hasSavedBaseline && !settingsEqual(effectiveValue, effectiveSaved)
   const undo =
     onUndo || (savedValue !== undefined ? () => onChange(structuredClone(savedValue)) : undefined)
-  const control = (
+  const input = (
+    <FieldInput
+      secretSource={secretSource}
+      siblings={siblings}
+      field={field}
+      value={value}
+      onChange={onChange}
+      saved={saved}
+      accounts={accounts}
+    />
+  )
+  const control = tableCell ? (
+    field.disabled ? <fieldset disabled className="ab-schema-disabled">{input}</fieldset> : input
+  ) : (
     <ResetValue
       disabled={field.disabled}
       label={field.label || field.key}
@@ -129,15 +144,7 @@ export function SchemaField({
           : saved || (value !== undefined && !settingsEqual(effectiveValue, defaultVal))
       }
     >
-      <FieldInput
-        secretSource={secretSource}
-        siblings={siblings}
-        field={field}
-        value={value}
-        onChange={onChange}
-        saved={saved}
-        accounts={accounts}
-      />
+      {input}
     </ResetValue>
   )
   const content = field.collapsed ? (
@@ -233,6 +240,129 @@ function DynamicSelect({
         )}
       </div>
       {message && <small role="status">{message}</small>}
+    </div>
+  )
+}
+
+function SchemaTable({ field, accounts, rows, onChange }: Omit<Props, 'value'> & { rows: unknown[] }) {
+  const scope = React.useContext(PickerScope)
+  const item = field.item
+  const columns = item.fields?.filter((column) => !column.hidden)
+  const label = field.label || field.key
+  const fixed = field.min !== undefined && field.min === field.max
+  const rowScope = scope && { ...scope, trail: [...scope.trail, null] }
+  const replace = (index: number, next: unknown) =>
+    onChange(rows.map((row, i) => (i === index ? next : row)))
+  // 换序时让选择器、路径等控件的本地状态跟随原行。
+  const [order, setOrder] = React.useState([] as number[])
+  const offset = order.reduce((max, key) => Math.max(max, key + 1), 0)
+  const keys = rows.map((_, index) => order[index] ?? offset + index)
+  const remove = (index: number) => {
+    setOrder(keys.filter((_, i) => i !== index))
+    onChange(rows.filter((_, i) => i !== index))
+  }
+  const move = (from: number, to: number) => {
+    const next = rows.slice()
+    keys.splice(to, 0, ...keys.splice(from, 1))
+    setOrder(keys)
+    next.splice(to, 0, ...next.splice(from, 1))
+    onChange(next)
+  }
+  return (
+    <div className="ab-schema-table">
+      {!fixed && (
+        <button
+          type="button"
+          className="ab-btn sm ab-schema-add"
+          disabled={field.max !== undefined && rows.length >= field.max}
+          onClick={() => onChange([...rows, initial(item)])}
+        >
+          添加行
+        </button>
+      )}
+      {rows.length > 0 && (
+        <div className="ab-schema-scroll">
+          <table
+            className="ab-table"
+            aria-label={label}
+            style={{ minWidth: `var(--ab-table-min, ${(columns?.length ?? 1) * 140 + 100}px)` }}
+          >
+            <colgroup>
+              {columns ? columns.map((column) => <col key={column.key} />) : <col />}
+              <col className="ab-schema-actions-col" />
+            </colgroup>
+            {columns && (
+              <thead>
+                <tr>
+                  {columns.map((column) => (
+                    <th scope="col" key={column.key} title={column.hint}>
+                      {column.label || column.key}
+                    </th>
+                  ))}
+                  <th scope="col">操作</th>
+                </tr>
+              </thead>
+            )}
+            <tbody>
+              {rows.map((row, index) => {
+                const data = row && typeof row === 'object' ? row : {}
+                return (
+                  <tr key={keys[index]}>
+                    {columns ? columns.map((column) => (
+                      <td key={column.key} data-label={column.label || column.key}>
+                        {fieldVisible(column, data) && (
+                          <PickerScope.Provider value={rowScope}>
+                            <SchemaField
+                              tableCell
+                              siblings={data}
+                              accounts={accounts}
+                              field={column}
+                              value={data[column.key]}
+                              onChange={(next) => replace(index, { ...data, [column.key]: next })}
+                            />
+                          </PickerScope.Provider>
+                        )}
+                      </td>
+                    )) : (
+                      <td>
+                        <SchemaField
+                          tableCell
+                          stepKey={null}
+                          accounts={accounts}
+                          field={item}
+                          value={row}
+                          onChange={(next) => replace(index, next)}
+                        />
+                      </td>
+                    )}
+                    <td>
+                      <div className="ab-schema-actions">
+                        <button type="button" title="上移" aria-label={`上移第 ${index + 1} 行`}
+                          disabled={index === 0} onClick={() => move(index, index - 1)}>
+                          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14V2m-5 5 5-5 5 5" /></svg>
+                        </button>
+                        <button type="button" title="下移" aria-label={`下移第 ${index + 1} 行`}
+                          disabled={index === rows.length - 1} onClick={() => move(index, index + 1)}>
+                          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12m-5-5 5 5 5-5" /></svg>
+                        </button>
+                        {!fixed && (
+                          <button type="button" className="ab-schema-delete" title="删除" aria-label={`删除第 ${index + 1} 行`}
+                            disabled={rows.length <= (field.min ?? 0)}
+                            onClick={() => remove(index)}>
+                            <svg viewBox="0 0 16 16" aria-hidden="true">
+                              <path d="M2 4h12M6 4V2h4v2M4 4l.6 10h6.8L12 4M7 7v4m2-4v4" />
+                            </svg>
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   )
 }
@@ -388,91 +518,8 @@ function FieldInput({
   if (field.item) {
     const item = field.item
     const rows = Array.isArray(value) ? value : []
-    if (field.role === 'table' && !item.fields) {
-      return (
-        <div className="ab-schema-table">
-          <table className="ab-table">
-            <tbody>
-              {rows.map((row, i) => (
-                <tr key={i}>
-                  <td>
-                    <SchemaField
-                      stepKey={null}
-                      accounts={accounts}
-                      field={item}
-                      value={row}
-                      onChange={(v) => onChange(rows.map((old, j) => (i === j ? v : old)))}
-                    />
-                  </td>
-                  <td>
-                    <Btn small onClick={() => onChange(rows.filter((_, j) => i !== j))}>
-                      移除
-                    </Btn>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <Btn small onClick={() => onChange([...rows, initial(item)])}>
-            添加一项
-          </Btn>
-        </div>
-      )
-    }
-    if (field.role === 'table' && item.fields) {
-      const columns = item.fields.filter((column) => !column.hidden)
-      const renderRow = (row, index) => {
-        const data = row && typeof row === 'object' ? row : {}
-        const cells = columns.map((column) => {
-          const update = (next) =>
-            onChange(
-              rows.map((value, i) => (i === index ? { ...data, [column.key]: next } : value)),
-            )
-          return (
-            <td key={column.key}>
-              {fieldVisible(column, data) && (
-                <PickerScope.Provider value={{ ...scope, trail: [...(scope?.trail || []), null] }}>
-                  <SchemaField
-                    siblings={data}
-                    accounts={accounts}
-                    field={column}
-                    value={data[column.key]}
-                    onChange={update}
-                  />
-                </PickerScope.Provider>
-              )}
-            </td>
-          )
-        })
-        return (
-          <tr key={index}>
-            {cells}
-            <td>
-              <Btn small onClick={() => onChange(rows.filter((_, i) => i !== index))}>
-                移除
-              </Btn>
-            </td>
-          </tr>
-        )
-      }
-      return (
-        <div className="ab-schema-table">
-          <table className="ab-table">
-            <thead>
-              <tr>
-                {columns.map((column) => (
-                  <th key={column.key}>{column.label || column.key}</th>
-                ))}
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody>{rows.map(renderRow)}</tbody>
-          </table>
-          <Btn small onClick={() => onChange([...rows, initial(item)])}>
-            添加一项
-          </Btn>
-        </div>
-      )
+    if (field.role === 'table') {
+      return <SchemaTable field={field} accounts={accounts} rows={rows} onChange={onChange} />
     }
     input = (
       <div className="ab-schema-list">

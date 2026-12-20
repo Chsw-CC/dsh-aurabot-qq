@@ -129,7 +129,7 @@ export function apply(ctx: Ctx, config: { reply: string }) {
 | `reusable = true` | 允许多份配置（适配器默认开） |
 | `reloadOnConfig = true` | 改配置后整个插件重载；默认只更新 `ctx.config` |
 
-`Schema` 字段用 `title()` 设标签、`description()` 设提示、`role('secret')` 遮盖凭据。字符串使用 `Schema.string().role('textarea', { rows: [2, 4] })` 后按内容从两行增至四行。对象数组使用 `Schema.array(Schema.object({ prefix: Schema.string() })).role('table')` 后可在表格里编辑、增删整行。
+`Schema` 字段用 `title()` 设标签、`description()` 设提示、`role('secret')` 遮盖凭据。字符串使用 `Schema.string().role('textarea', { rows: [2, 4] })` 后按内容从两行增至四行。对象数组使用 `Schema.array(Schema.object({ prefix: Schema.string() })).role('table')` 后可直接编辑单元格，在行尾调整顺序或删除行。右上角可添加行、编辑整表 JSON、撤销更改或恢复默认值。
 
 ## 指令与工具
 
@@ -363,7 +363,7 @@ export function apply(ctx: Ctx) {
 | `ctx.think(bot, session.target, prompt, options?)` / `await ctx.thinkCooldown(bot, session.target, key?)` | 以人格跑一轮后台会话，返回正文；退避期给出 `retryAt` |
 | `ctx.ask(options)` | 直接问一次模型（无人格、无会话） |
 | `ctx.llm.generate / polish / rewrite / summarize` | 由 `llm` 服务提供的文本能力；失败抛错 |
-| `ctx.llm.config.model` | `list()` 模型目录；`get(target, selfId)` / `set(target, selfId, choice \| null)` 读写会话的模型。模型目录的 reasoning.efforts 列出支持的档位，用 setEffort(target, selfId, choice, effort) 保存选择 |
+| `ctx.llm.config.model` | `list()` 模型目录；`get(target, selfId)` / `set(target, selfId, choice \| null)` 读写会话的模型。群聊选择同步到「群聊角色」，私聊选择按机器人单独保存。从下一轮生效，传入 null 恢复继承。模型目录的 reasoning.efforts 列出支持的档位，用 setEffort(target, selfId, choice, effort) 保存选择 |
 | `ctx.bots.get(botId, platform).sendMessage(channelId, content, options?)` | 发到指定目标；`proactive: true` 表示主动消息，会过出站治理 |
 | `ctx.broadcast(channels, content, forced?)` | 发送到数据库中已分配的频道，返回消息 ID。需要 database 服务。 |
 | `ctx.broadcastTo(bot, channelIds, content)` | 批量发送，返回每个目标的结果 |
@@ -384,6 +384,8 @@ export function apply(ctx: Ctx) {
 | `bot.selfId` / `bot.userId` / `bot.sid` | 前两者是平台登录号。`sid` 形如 `nextchat:42`，可用 `ctx.bots[bot.sid]` 读取全局的首个匹配实例。 |
 | `bot.user` | 登录账号资料。`bot.name`、`bot.nick`、`bot.avatar` 分别读取 `user.name`、`user.nick`、`user.avatar`。同步读取不会发起请求，平台未提供的字段为 undefined。 |
 | `bot.status` / `bot.isActive` | 连接中和在线时 `isActive` 为 true。判断是否已上线可用 `bot.status === 'online'`。 |
+| `ctx.http.apifox(input, init?)` | 显式通过 Apifox 请求公开资源。参数形式同 fetch，接受 URL、字符串或 Request，返回 Response。支持 signal 取消。上游状态码可从 status 读取，网络异常或代理报告上游连接失败时会抛错。目标地址、请求头和请求体会交给第三方，切勿传入密钥、Cookie 或私有链接。 |
+| `ctx.updateGroupConfig(target, patch)` | 只修改当前插件在指定群聊或频道的配置。传入字段对象做顶层合并，传 null 清除本插件的覆盖。请在写入前校验操作者权限。 |
 | `ctx.http(url, config?)` | 启用 HTTP 服务后，可从返回值读取 `status`、`headers` 和解码后的 `data` |
 | `ctx.http.get/delete(url, config?)`、`ctx.http.post/put/patch(url, data?, config?)` | 返回解码后的正文。`ctx.http.head(url)` 返回响应头，`ctx.http.fetch(url, init)` 返回原生 `Response`。控制台可按插件实例配置代理。公开 GitHub 文件默认与全局选中的镜像竞速，鉴权请求和分段下载使用原地址 |
 | `ctx.baseDir` / `ctx.pluginDir` | 实例工作目录 / 安装源码目录。`join(ctx.baseDir, 'data')` 与 `ctx.dataDir()` 相同。 |
@@ -398,6 +400,25 @@ export function apply(ctx: Ctx) {
 | `ctx.dataDir(...parts)` | 当前实例的持久数据目录（已建好） |
 | `ctx.tempDir(...parts)` | 当前实例的系统临时目录（已建好）。缓存可以被系统清理，插件应限制容量并处理缓存未命中。 |
 | `ctx.harness` | DeepSeek Harness 原生 ctx |
+
+**通过 Apifox 请求公开资源**
+
+目标站点的请求头写在 `headers`，查询参数写在 URL 里。框架将目标地址、方法和请求头分别封装为 `api-u`、`api-o0` 和 `api-h0`。无需手填代理参数。
+
+~~~ts
+const url = new URL('https://httpbin.org/anything')
+url.searchParams.set('page', '1')
+const response = await ctx.http.apifox(url, {
+  method: 'POST',
+  headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Client': 'AuraBot' },
+  body: JSON.stringify({ demo: true }),
+  signal: ctx.signal,
+})
+if (!response.ok) throw new Error('请求失败，HTTP ' + response.status)
+const data = await response.json()
+~~~
+
+目标站点返回 429 时，`response.status` 为 429，`response.ok` 为 false。不要在 URL、正文或自定义请求头中放入敏感数据。框架会拒绝 `Authorization`、`Proxy-Authorization`、`Cookie`、`X-API-Key` 和 `api-*` 控制头。
 
 本机托管前端时，把创建 HTTP 服务的函数交给 `ctx.page()`。框架在监听成功后公布入口，插件卸载时移除页面并关闭连接。
 

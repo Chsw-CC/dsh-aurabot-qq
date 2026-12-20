@@ -1,3 +1,4 @@
+import { createModelAlerts } from './turn/model-alerts.ts'
 import { selfName } from '../../../src/persona/personas.ts'
 import { createGroupScenes } from '../../../src/chat/policy/rules/group-scene.ts'
 import { chatSettingsScope } from './context/settings.ts'
@@ -767,7 +768,9 @@ export function createHub({
       )).catch(() => log.warn('输入拒绝提醒未送达'))
     }
   }
+  const notifyFailure = createModelAlerts({ getConfig, sendText, log })
   const { pushToSession, clearSeed } = createTurnSubmission({
+    notifyFailure,
     recoverInput,
     prepareImages: async (content) => {
       const account = currentMedia()
@@ -954,6 +957,7 @@ export function createHub({
     rankOf,
   })
   const { onSessionEvent } = createTurnEvents({
+    notifyFailure,
     recoverInput,
     refreshQueuedTools: refreshChatTools,
     closeGroupGate: (key) => applyGroupGate(key, false),
