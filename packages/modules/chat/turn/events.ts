@@ -24,6 +24,24 @@ import {
 import { randomUUID } from 'node:crypto'
 import { redact } from '../../../../src/core/support/log/redact.ts'
 
+// DSH appends these as user/message inside a step. They carry no platform
+// speaker and must not end the turn or invalidate its accepted tool snapshot.
+const HOST_CONTEXT_SOURCES = new Set([
+  'agent-instructions',
+  'chess-context',
+  'compact-basic',
+  'compact-checkpoint',
+  'model-selection',
+  'plan-mode',
+  'ptc-mode',
+  'repeat-tool-reminder',
+  'runtime-context',
+  'skill-catalog',
+  'time-context',
+  'tmux-context',
+  'user-approval',
+])
+
 function replySenders(state) {
   return [...new Set([...(state.senders || []), ...(state.authoritySenders || [])])]
 }
@@ -177,7 +195,10 @@ export function createTurnEvents({
         if (!st.senders.size) st.speakers = []
       }
       // Host-injected timer/job messages have no verified platform speaker.
-      if (!operator && !st.system && !st.accepted?.size) {
+      // Context notices and a submitted input still waiting for the host echo
+      // are not such a turn: DSH can interleave them before the user message.
+      if (!operator && !HOST_CONTEXT_SOURCES.has(source?.kind) && !st.system &&
+          !st.accepted?.size && !st.stagedInputs?.size) {
         st.accepted = new Set()
         st.directOwner = false
         st.senders = new Set()

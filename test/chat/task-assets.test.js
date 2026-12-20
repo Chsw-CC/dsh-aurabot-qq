@@ -10,6 +10,7 @@ import { normalize } from '../../src/core/config/index.ts'
 import { tempV2Dir } from '../helpers/v2-data.js'
 import { createCoordination } from '../../packages/modules/chat/subagent/coordination.ts'
 import { createTurnEvents } from '../../packages/modules/chat/turn/events.ts'
+import { stageInput } from '../../packages/modules/chat/turn/principals.ts'
 import { createImageReader } from '../../packages/modules/chat/media/images.ts'
 import { createQuoteResolver } from '../../packages/modules/chat/format/quote.ts'
 import { assetStore } from '../../packages/modules/chat/media/assets.ts'
@@ -154,6 +155,47 @@ test('#555 无发言人的后台消息不沿用上轮权限',()=>{
     assert.equal(st.toolRound,undefined)
     assert.equal(st.messageId,'')
   }
+})
+
+test('宿主上下文与审批通知先到时不重置本轮工具，待接纳输入仍保留身份',()=>{
+  const hostEvent=(kind,text=kind)=>({type:'user/message',data:{source:{kind},content:[{type:'text',text}]}})
+  const state=(withStaged)=>{
+    const round=Symbol('round')
+    const st={senders:new Set([owner.user]),directOwner:false,toolRound:round,
+      messageId:'mid',authoritySenders:[owner.user],turnToken:{version:0}}
+    if(withStaged) stageInput(st,'local-1',owner.user,
+      {authoritySenders:[owner.user],directRequester:{uid:owner.user,mid:'mid'},messageId:'mid'},'mid')
+    let refreshed=0
+    const {onSessionEvent}=createTurnEvents({isDisposed:()=>false,getConfig:()=>normalize({}),sessionToChat:new Map([['g',group]]),
+      store:{sessionPersona:new Map(),pnow:()=>''},turnState:new Map([['g',st]]),turnGuard:{},
+      refreshQueuedTools:()=>{refreshed++}})
+    return {st,round,refreshed:()=>refreshed,event:event=>onSessionEvent({id:'g'},event)}
+  }
+
+  // No staged request: DSH's ambient notices carry no speaker and must not
+  // discard the accepted turn's tool snapshot.
+  for(const kind of ['user-approval','runtime-context','time-context','ptc-mode','chess-context']){
+    const s=state(false)
+    s.event(hostEvent(kind))
+    assert.equal(s.st.toolRound,s.round,`${kind} 不应清空本轮工具`)
+    assert.equal(s.st.senders.size,1,`${kind} 不应清空发言人`)
+    assert.equal(s.refreshed(),0,`${kind} 不应触发中途重挂`)
+  }
+
+  // Staged request: even an unknown notice interleaved by the host before the
+  // aurabot echo cannot clear the request; the echo keeps the same tool round.
+  const s=state(true)
+  s.event(hostEvent('host-notice-before-echo','审批策略已更新'))
+  assert.equal(s.st.toolRound,s.round)
+  assert.equal(s.st.senders.size,1)
+  assert.equal(s.refreshed(),0)
+  s.event({type:'user/message',data:{id:'local-1',source:{kind:'aurabot'},content:[{type:'text',text:'去玩一下雾都吧'}]}})
+  assert.equal(s.st.toolRound,s.round)
+  assert.deepEqual([...s.st.accepted],[owner.user])
+  assert.equal(s.refreshed(),1)
+  s.event(hostEvent('runtime-context'))
+  assert.equal(s.st.toolRound,s.round)
+  assert.equal(s.refreshed(),1)
 })
 
 test('#331 图片未回复，跨 7 小时和重启后离线读取，跨群拒绝、撤回与过期清理、哈希去重', async t=>{
