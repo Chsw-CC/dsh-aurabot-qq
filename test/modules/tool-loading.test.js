@@ -202,6 +202,17 @@ test('Harness 仅向模型提供当前已展开工具，保留宿主工具且每
   assert.equal(requests[2].tools, request.tools)
 })
 
+test('模型请求会收起 DSH 在会话内单独注册的未授权程序工具', () => {
+  const task = { name: 'aura-tool-task' }
+  const tools = [task, { name: 'cua_run_code' }, { name: 'run_code' }]
+  let sent
+  const proxy = sessionStreamProxy(() => 'private:owner', undefined, undefined, undefined,
+    request => { sent = request }, undefined, (sid, name) => sid === 'main' && name === task.name)
+  proxy({ sessionId: 'main', tools, messages: [], toolHistory: { tools, updates: [] } }, assert.fail)
+  assert.deepEqual(sent.tools, [task])
+  assert.deepEqual(sent.toolHistory.tools, [task])
+})
+
 test('直接对话不必先展开就可精确调用，错误名称和权限不足不能执行', async () => {
   const { turn, where, calls } = setup()
   const name = 'aura-tool-act_one'

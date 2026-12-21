@@ -33,7 +33,7 @@ function setup(t, options = {}) {
   const bot = { platform: 'qq', id: scope.botId, selfId: '888', status: 'online' }
   const deps = {
     scope, botOf: () => bot, getConfig: () => cfg, log: { warn() {} },
-    buildTools: options.buildTools,
+    buildTools: options.buildTools, promptBlocks: options.promptBlocks,
     collaboration: options.collaboration,
     rankOf: () => ctx.rank, current: () => !options.reset,
     sendFile: async (...args) => { files.push(args); return true },
@@ -172,6 +172,11 @@ test('直接执行仅对可核验的单一主人和当前授权有效', t => {
     assert.equal(can(), true)
     assert.ok(mainTool('bash', session, can()))
     assert.ok(mainTool('todo_write', session, can()))
+    for (const name of ['cua_run_code', 'cua', 'run_code']) {
+      assert.ok(mainTool(name, session, can(), mode))
+      assert.equal(mainTool(name, session, false, mode), false)
+      assert.equal(mainTool(name, session, true, 'delegate'), false)
+    }
     assert.equal(mainTool('aura-tool-task', session, can(), mode), mode === 'auto')
     assert.ok(directHost(cfg, room, { ...session, messageId: 'image', taskSource: () => session.sourceMessage('m') }))
     assert.ok(mainTool('aura-tool-browser_click', session, can()))
@@ -356,6 +361,61 @@ test('启动卡住也能取消，迟到的执行句柄必须释放', async t => 
   await tick(t)
   assert.equal(s.calls[0].disposed, 1)
   assert.equal(s.tasks.review(id).state, 'cancelled')
+})
+
+test('自主委派继承当前机器人固定提示词和普通插件，撤权后立即失效', async t => {
+  const sections = new Map(), registered = new Map()
+  const s = setup(t, {
+    promptBlocks: kind => {
+      assert.equal(kind, 'section')
+      return [
+        { name: 'style', forTask: true, read: where =>
+          where.target.botId === scope.botId && where.session.userId === owner && where.task ? '只用短句' : '' },
+        { name: 'parent', read: () => '主会话聊天历史' },
+      ]
+    },
+    buildTools: () => ['lookup', 'draw_image', 'send_message', 'grant_user_authority', 'task']
+      .map(name => ({ name: 'aura-tool-' + name })),
+  })
+  const id = await s.start()
+  const guard = childGuard(s.calls[0].spec.childId)
+  const register = map => entry => {
+    map.set(entry.name, entry)
+    return () => map.delete(entry.name)
+  }
+  assert.ok(guard.prepare({ ctx: {
+    tools: { register: register(registered) }, systemPrompt: { section: register(sections) },
+  } }))
+  assert.deepEqual([...sections.keys()], ['style'])
+  assert.equal(sections.get('style').text(), '只用短句')
+  assert.deepEqual([...registered.keys()], ['aura-tool-lookup', 'aura-tool-draw_image'])
+  for (const name of ['cua_run_code', 'cua', 'run_code', 'aura-tool-lookup']) {
+    assert.ok(guard.visible(name))
+    assert.ok(guard.allow(name))
+  }
+  s.cfg.group.ownerTools = 'off'
+  assert.equal(sections.get('style').text(), '')
+  assert.equal(guard.allow('cua_run_code'), false)
+  s.cfg.group.ownerTools = 'owner'
+  await s.run('cancel', { id })
+  await tick(t)
+  assert.equal(registered.size + sections.size, 0)
+})
+
+test('普通工作区和受托管理员无法取得主人的桌面程序权限', async t => {
+  const s = setup(t)
+  s.ctx.user = 'other'
+  s.ctx.rank = 4
+  for (const host of [false, true]) {
+    s.cfg.delegateAdminHost = host
+    await s.start()
+    const child = childGuard(s.calls.at(-1).spec.childId)
+    assert.equal(child.allow('pwsh'), host)
+    for (const name of ['run_code', 'cua_run_code', 'cua']) {
+      assert.equal(child.visible(name), false)
+      assert.equal(child.allow(name), false)
+    }
+  }
 })
 
 test('强制委派只给主会话任务入口，子模型按发起人权限操作插件', async t => {

@@ -968,7 +968,7 @@ export function createHub({
     { type: target.type, channelId: target.id, userId },
   ) ?? 0
   const tasks = createTasks({
-    scope, getConfig, botOf, dsh, log, sendFile, buildTools,
+    scope, getConfig, botOf, dsh, log, sendFile, buildTools, promptBlocks,
     collaboration: { sendText, askModel, muted: isMuted, checkSendableFile },
     current: (room, sid) => !resettingSessions && turnGuard.isCurrentSession(room, sid),
     wake: directTurns.runTaskReview,

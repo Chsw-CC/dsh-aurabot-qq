@@ -1,5 +1,5 @@
 import { roomKey } from '../../bot/room.ts'
-import { createChatTools, loaderName } from './chat-tools.ts'
+import { createChatTools, loaderName, pluginPermitted } from './chat-tools.ts'
 import { RegistrationConflict } from '../conflict.ts'
 import { defineTool, toolResultSchema, withAuraToolPrefix, stripAuraToolPrefix } from '../../../tools/index.ts'
 import { permits, toolFeature } from '../../config/permissions.ts'
@@ -342,7 +342,11 @@ export function createContributions(
       .sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
       .map((block) => ({
         name: block.name,
+        forTask: kind === 'section' && rec.def?.category === 'prompt',
         read(args) {
+          if (args?.task && (!pluginPermitted(rec, getConfig(), args) ||
+            (Array.isArray(rec.def.platforms) && rec.def.platforms.length && !rec.def.platforms.includes('*') &&
+              !rec.def.platforms.includes(args.target?.platform)))) return ''
           if (live.get(rec.key) !== rec || !rec.contexts.includes(block)) return ''
           try {
             return block.read(args)

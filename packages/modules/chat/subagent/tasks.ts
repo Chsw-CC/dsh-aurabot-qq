@@ -14,7 +14,7 @@ import { SOURCE_KIND } from '../context/context.ts'
 import { recordHarnessSession } from '../session/ownership.ts'
 import { openHarnessSession } from '../session/reset-guard.ts'
 import { createCoordination, type Collaboration } from './coordination.ts'
-import { access, guardChild, retireChild, stopChildJobs, scopedFileAllowed, scopedFileTools, workerTool } from './policy.ts'
+import { access, guardChild, hostProgram, retireChild, stopChildJobs, scopedFileAllowed, scopedFileTools, workerTool } from './policy.ts'
 
 type State = 'starting' | 'running' | 'completed' | 'failed' | 'cancelled' | 'timeout' | 'interrupted'
 const labels: Record<State, string> = {
@@ -62,7 +62,7 @@ const summary = (t: Task) =>
     active(t) ? '已用 ' + Math.floor((Date.now() - t.created) / 1000) + ' 秒 ' + (t.progress || '') :
       t.evidence.slice(0, 600), t.cleanup, t.next && '后续任务 ' + t.next].filter(Boolean).join(' · ')
 
-export function createTasks({ scope, getConfig, botOf, dsh, rankOf, current, wake, sendFile, log, buildTools = undefined, collaboration = undefined }) {
+export function createTasks({ scope, getConfig, botOf, dsh, rankOf, current, wake, sendFile, log, buildTools = undefined, promptBlocks = (_kind: string): any[] => [], collaboration = undefined }) {
   const key = createHash('sha256').update(JSON.stringify([scope?.platform, scope?.botId])).digest('hex')
   const file = dataDir('modules-data', 'chat', 'tasks', key + '.json')
   const jobs = new Map<string, Task>()
@@ -322,7 +322,6 @@ export function createTasks({ scope, getConfig, botOf, dsh, rankOf, current, wak
     let prepared = false
     const off: Array<() => void> = []
     const plugins = new Set<string>()
-    const delegated = cfg.taskStrategy === 'delegate'
     const allowPlugin = (name: string) => {
       if (!name.startsWith('aura-tool-') || t.scopedChanges) return false
       const current = getConfig()
@@ -330,18 +329,24 @@ export function createTasks({ scope, getConfig, botOf, dsh, rankOf, current, wak
       if (!permitsTool(current, rank, tool)) return false
       if (tool === 'load_tools') return true
       if (tool.startsWith('browser_')) return t.scope === 'host' && workerTool(name)
-      if (!delegated || current.taskStrategy !== 'delegate' || rankOf(targetForAccount(room, botOf()), user) < rank) return false
+      const target = targetForAccount(room, botOf())
+      if (!target || rankOf(target, user) < rank) return false
       // A worker has no live platform message for grants, relays or management.
       return !/^(?:task(?:_|$)|send_|autotelic_|set_user_bot$|search_chatlog$|chat_history$|subagent)/.test(tool) &&
         ['tools', 'web', 'drawing', 'media', 'attachments', 'outputs'].includes(toolFeature(tool))
     }
+    const visible = (name: string) => {
+      if (!active(t) || !eligible(t)) return false
+      if (t.scopedChanges) return t.scope === 'host' && scopedFileTools.includes(name)
+      if (name.startsWith('aura-tool-')) return plugins.has(name) && allowPlugin(name)
+      if (t.scope !== 'host') return false
+      return workerTool(name) || (rank === 5 && hostProgram(name))
+    }
     const removeGuard = guardChild(t.child, {
       chatId: room,
+      visible,
       allow(name, args, host) {
-        if (!active(t) || !eligible(t)) return false
-        if (name.startsWith('aura-tool-')) {
-          if (!plugins.has(name) || !allowPlugin(name)) return false
-        } else if (t.scope !== 'host' || !workerTool(name)) return false
+        if (!visible(name)) return false
         if (t.scopedChanges && (host !== undefined || !scopedFileAllowed(run.cwd, name, args))) return false
         t.progress = '最近操作 ' + name
         return true
@@ -353,16 +358,26 @@ export function createTasks({ scope, getConfig, botOf, dsh, rankOf, current, wak
         prepared = true
         if (t.scope === 'workspace') off.push(agent.ctx.tools.restrict({ allow: [] }))
         else if (t.scopedChanges) off.push(agent.ctx.tools.restrict({ allow: scopedFileTools }))
-        if (!t.scopedChanges && buildTools && (delegated || t.scope === 'host')) {
+        if (!t.scopedChanges) {
           const target = targetForAccount(room, botOf())
           const where = {
             sessionId: t.child, target, selfId: t.login, level: t.scope === 'host' ? 'full' : 'social', task: true,
-            chat: { chatId: room, kind: target.type, groupId: target.id, userId: user },
+            chat: { chatId: room, kind: target.type, groupId: target.id, channelId: target.id, userId: user },
             session: { userId: user, authority: rank, participantRanks: [rank], platformTurn: true },
             actors: () => [user],
           }
           const turn = Symbol()
           const current = () => active(t) && !t.scopedChanges && eligible(t)
+          // Resolve only stable prompt plugins for this bot. Never copy the parent transcript.
+          for (const block of promptBlocks('section')) {
+            if (!block.forTask) continue
+            off.push(agent.ctx.systemPrompt.section({
+              name: block.name, order: 901, interpolate: false,
+              text: () => current() ? block.read(where) : '',
+              retirement: '此前该段指令已失效。',
+            }))
+          }
+          if (!buildTools) return true
           const unregister: Array<() => void> = []
           const clear = () => {
             plugins.clear()

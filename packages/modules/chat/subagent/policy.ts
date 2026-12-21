@@ -16,6 +16,10 @@ export function directHost(cfg, room: string, session) {
     access(cfg, room, session.userId, 5) === 'host'
 }
 
+// DSH uses both an outer program tool and inner calls. Each is guarded independently.
+export const hostProgram = (name: string) =>
+  ['run_code', 'cua_run_code', 'cua'].includes(name)
+
 export function mainTool(name: string, session?: {
   platformTurn: boolean
   userId?: string
@@ -23,6 +27,7 @@ export function mainTool(name: string, session?: {
 }, direct = false, strategy = 'auto') {
   if (strategy === 'delegate') return name === 'aura-tool-task'
   if (strategy === 'main' && /^aura-tool-task(?:$|_)/.test(name)) return false
+  if (hostProgram(name)) return direct
   if (direct && ['todo_write', 'skill', 'present', 'ask_user_question', 'recall_memory'].includes(name)) return true
   if (direct && (workerTool(name) || ['aura-tool-device_control', 'aura-tool-autotelic_run_python',
     'aura-tool-autotelic_write_module', 'aura-tool-edit_local_text', 'aura-tool-import_workspace_file'].includes(name)))
@@ -72,7 +77,7 @@ export function stopChildJobs(dsh, child: string, log) {
   return stopped
 }
 
-type Guard = { chatId: string; allow: (name: string, args?: Record<string, unknown>, host?: unknown) => boolean; prepare: (agent: any) => boolean }
+type Guard = { chatId: string; visible?: (name: string) => boolean; allow: (name: string, args?: Record<string, unknown>, host?: unknown) => boolean; prepare: (agent: any) => boolean }
 const children = new Map<string, Guard>()
 // A delayed guard can outlive disposal of the activation that asked for approval.
 const retired = new Set<string>()

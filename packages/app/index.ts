@@ -71,7 +71,7 @@ import { createLocal } from '../../src/local/index.ts'
 
 import { createSendEvents } from '../../src/core/bot/send-events.ts'
 import { roomOf } from '../../src/core/bot/room.ts'
-import { childGuard, toolDenial } from '../modules/chat/subagent/policy.ts'
+import { childGuard, hostProgram, toolDenial } from '../modules/chat/subagent/policy.ts'
 import { listHostModels } from '../../src/core/llm/catalog.ts'
 import { credentialFailure, resetModelAvailability } from '../../src/core/llm/availability.ts'
 import { defaultModel, type AskModelOptions } from '../../src/core/llm/index.ts'
@@ -591,6 +591,8 @@ function startAuraBot(ctx) {
         (provider, error) => credentialFailure(ctx, provider, error),
         request => ctx.llm.stream(request),
         contextUsage.remember,
+        // DSH can add program tools directly to the agent, outside inherited restrictions.
+        (id, name) => childGuard(id)?.visible?.(name) ?? (!hostProgram(name) || !hub.checkChatTool?.(id, name)),
       ),
     ),
   )
