@@ -73,6 +73,8 @@ export function ArchiveBox({ navTabs = [], st, go, markTab, toast }: any) {
 
   const total = grouped.reduce((sum, entry) => sum + entry.ids.length, 0)
 
+  const satoriId = 'ext:server-satori'
+  const satoriVisible = byId.has(satoriId) && !archivedSet.has(satoriId)
   const unarchive = (group: string, id: string) => {
     const nextArchived = archived.filter((item) => item !== id)
     setArchived(nextArchived)
@@ -138,8 +140,13 @@ export function ArchiveBox({ navTabs = [], st, go, markTab, toast }: any) {
           </div>
         }
       >
+        {satoriVisible && <div className="ab-flex ab-note">
+          <span>Satori 服务端已在侧栏「服务」分组中。</span>
+          <Btn small onClick={() => go(satoriId)}>打开 Satori 服务端</Btn>
+          <Btn small kind="ghost" onClick={() => writeArchived([...archived, satoriId])}>重新收纳</Btn>
+        </div>}
         {grouped.length === 0 ? (
-          <div className="ab-note">
+          !satoriVisible && <div className="ab-note">
             当前收纳箱为空。在导航中点击插件旁的小盒子即可收纳，按住拖动可调整顺序。使用鼠标时，将指针移到插件上即可看到小盒子。
           </div>
         ) : (

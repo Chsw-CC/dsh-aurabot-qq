@@ -64,7 +64,7 @@ export class AdapterRegistry {
   private readonly entries = new Map<string, Entry>()
   private readonly connecting = new Map<
     symbol,
-    { instance: string; platform: string; signal: AbortSignal }
+    { instance: string; platform: string; signal: AbortSignal; reason?: string }
   >()
   private readonly failures = new Map<string, ConnectionInfo>()
   private lifetime = new AbortController()
@@ -207,7 +207,14 @@ export class AdapterRegistry {
         wrapBot && ((bot, spec) => wrapBot(bot, spec, instanceIdentity ? instance : undefined)),
       active: () => !signal.aborted,
       statusChanged: (reason) => {
-        if (!entry) return
+        if (!entry) {
+          const pending = this.connecting.get(attempt)
+          if (pending && reason && !signal.aborted) {
+            pending.reason = redact(reason).slice(0, 400)
+            this.changed()
+          }
+          return
+        }
         announce()
         refreshProfile()
         entry.reason = reason ? redact(reason).slice(0, 400) : undefined
@@ -317,9 +324,10 @@ export class AdapterRegistry {
     })
     const pending = [...this.connecting.values()]
       .filter((row) => !row.signal.aborted)
-      .map(({ instance, platform }) => ({
+      .map(({ instance, platform, reason }) => ({
         instance,
         platform,
+        ...(reason && { reason }),
         id: '',
         selfId: '',
         status: 'connecting',

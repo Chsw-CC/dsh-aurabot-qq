@@ -194,6 +194,7 @@ function startAuraBot(ctx) {
     log.error('恢复备份失败：', error.message)
   }
   let cfg = loadConfig()
+  const serverTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
   const setTimeZone = processClock()
   ctx.effect(() => {
     setTimeZone(cfg.timeZone)
@@ -1082,6 +1083,7 @@ function startAuraBot(ctx) {
     return {
       ok: true,
       version: VERSION,
+      serverTimeZone,
       sourceCheckout: process.env.AURABOT_DEV === '1',
       startedAt: STARTED_AT,
       apiVersion: API_VERSION,

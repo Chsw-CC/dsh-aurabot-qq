@@ -6,6 +6,7 @@ import {
   roomSettings,
   roomSettingsDiff,
 } from '../../../../src/chat/policy/room-settings.ts'
+import { useConversations } from '../../../../client/core/ui/use-conversations.ts'
 import { setPath } from '../../../../client/core/ui/format.ts'
 import { Btn, Card, Row, Seg, Select, useField } from '../../../../client/core/ui/ui.ts'
 
@@ -20,20 +21,18 @@ function Group({ draft, setDraft, st }) {
   const [platform, setPlatform] = useState('sandbox')
   const [channel, setChannel] = useState('')
   const [editing, setEditing] = useState('')
-  const prefix = /^(group|private|channel):(.*)$/.exec(channel.trim())
-  const kind =
-    prefix?.[1] === 'private' ? 'private' : prefix?.[1] === 'channel' ? 'channel' : 'group'
-  const channelId = prefix ? prefix[2].trim() : channel.trim()
-  const key =
-    platform.trim() && channelId
-      ? chatSettingsKey({
-          platform: platform.trim(),
-          type: kind,
-          id: channelId,
-        })
-      : ''
+  const directory = useConversations(section === 'single' ? platform : '')
+  const options = directory.rows.map(row => ({
+    value: chatSettingsKey({ platform, type: row.kind, id: row.id }),
+    label: row.name || row.id,
+    desc: (row.kind === 'private' ? '私聊' : row.kind === 'channel' ? '频道' : '群聊') + ' · ' + row.id,
+  }))
+  const key = options.some(o => o.value === channel) ? channel : ''
   const profiles = draft.chatRooms || {}
-  const label = (key) => JSON.parse(key).join(' / ')
+  const label = (key) => {
+    const option = options.find(o => o.value === key)
+    return option ? platform + ' / ' + option.label + ' · ' + option.desc : JSON.parse(key).join(' / ')
+  }
   const update = (next) =>
     setDraft({
       ...draft,
@@ -78,7 +77,7 @@ function Group({ draft, setDraft, st }) {
       ) : (
         <Card
           title="单独配置会话"
-          desc="选择平台并填写群号或频道 ID。可用 group:、channel: 或 private: 指定类型。未改动的配置跟随共用设置。"
+          desc="选择平台和群聊、频道或私聊。未改动的配置跟随共用设置。"
         >
           <form
             className="ab-binding-form"
@@ -91,33 +90,24 @@ function Group({ draft, setDraft, st }) {
               setChannel('')
             }}
           >
-            <label>
+            <div className="ab-conversation-field">
               平台
-              <Select
-                ariaLabel="平台"
-                value={platform}
-                options={platforms.map((id) => ({
-                  value: id,
-                  label: id === 'sandbox' ? '沙盒' : id,
-                }))}
-                onChange={setPlatform}
-              />
-            </label>
-            <label>
-              会话 ID
-              <input
-                className="ab-input"
-                required
-                value={channel}
-                data-empty={!channel || undefined}
-                placeholder="channel:general"
-                onChange={(e) => setChannel(e.target.value)}
-              />
-            </label>
+              <Select ariaLabel="平台" value={platform}
+                options={platforms.map(id => ({ value: id, label: id === 'sandbox' ? '沙盒' : id }))}
+                onChange={id => { setPlatform(id); setChannel('') }} />
+            </div>
+            <div className="ab-conversation-field">
+              会话
+              <Select ariaLabel="选择会话" value={key} options={options} onChange={setChannel}
+                width="100%" disabled={!options.length}
+                placeholder={directory.loading ? '正在读取…' : options.length ? '选择群聊、频道或私聊' : '暂无可用会话'} />
+            </div>
+            <Btn small disabled={directory.loading} onClick={directory.refresh}>刷新</Btn>
             <button type="submit" className="ab-btn primary" disabled={!key}>
               {key && Object.hasOwn(profiles, key) ? '编辑会话' : '添加会话'}
             </button>
           </form>
+          {directory.message && <small role="alert">{directory.message}</small>}
           {Object.keys(profiles).map((key) => (
             <Row key={key} label={label(key)}>
               <Btn small onClick={() => setEditing(key)}>

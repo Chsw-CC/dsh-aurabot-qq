@@ -13,3 +13,6 @@
 .ab-feed>footer{font-size:13px;color:var(--sub);font-variant-numeric:tabular-nums}
 .ab-feed>footer span:first-child{margin-right:auto}
 @media(max-width:620px){.ab-feed>footer span:first-child{width:100%}.ab-feed-log{padding-inline:10px}}
+
+.ab-feed .ab-sandbox-frame{display:block;width:100%;height:clamp(420px,68vh,920px);border:0;border-top:1px solid var(--t-line)}
+.ab-feed-log article[hidden]{display:none}

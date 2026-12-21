@@ -1,3 +1,4 @@
+import { feedRow } from './feed-row.ts'
 import { microphoneButton } from './microphone.ts'
 import type { SandboxMessage, SandboxSnapshot } from '../protocol.ts'
 import type { Element as MessageElement } from '../../../../src/types/core/element.ts'
@@ -32,9 +33,8 @@ window.addEventListener('message', (e) => {
 const log = document.querySelector<HTMLElement>('#log')!
 const form = document.querySelector<HTMLFormElement>('#send')!
 const input = form.querySelector<HTMLInputElement>('#text')!
-const conversations = document.querySelector<HTMLElement>('#conversations')!
-const roomTitle = document.querySelector<HTMLElement>('#room-title')!
-const memberCount = document.querySelector<HTMLElement>('#member-count')!
+const conversations = document.querySelector<HTMLSelectElement>('#conversations')!
+const filter = document.querySelector<HTMLInputElement>('#filter')!
 const groupSpeakers = document.querySelector<HTMLElement>('#group-speakers')!
 const addUser = document.querySelector<HTMLButtonElement>('#add-user')!
 const suggestions = document.querySelector<HTMLElement>('#suggestions')!
@@ -231,83 +231,16 @@ try {
 } catch {}
 
 function renderConversationList() {
-  conversations.replaceChildren()
-  const adminUser = usersList.find((u) => u.id === 'admin') ||
-    usersList[0] || { id: 'admin', name: 'Admin' }
-  const guests = usersList.filter((u) => u.id !== adminUser.id)
-  memberCount.textContent = `共 ${usersList.length + 1} 个对话`
-
-  const addItem = (
-    itemKind: RoomKind,
-    userId: string,
-    title: string,
-    subtitle: string,
-    badge: string,
-    avatarText: string,
-    isGroup = false,
-  ) => {
-    const btn = document.createElement('button')
-    btn.type = 'button'
-    btn.role = 'option'
-    const selected = itemKind === activeKind && (itemKind === 'group' || userId === activeUserId)
-    btn.className = 'im-conv-item' + (selected ? ' is-active' : '')
-    btn.setAttribute('aria-selected', String(selected))
-    btn.dataset.kind = itemKind
-    btn.dataset.userId = userId
-
-    const avatar = document.createElement('span')
-    avatar.className = 'im-conv-avatar' + (isGroup ? ' is-group' : '')
-    avatar.textContent = avatarText
-
-    const body = document.createElement('span')
-    body.className = 'im-conv-body'
-    const top = document.createElement('span')
-    top.className = 'im-conv-top'
-    const nameEl = document.createElement('b')
-    nameEl.textContent = title
-    const tagEl = document.createElement('small')
-    tagEl.className = 'im-conv-badge'
-    tagEl.textContent = badge
-    top.append(nameEl, tagEl)
-    const subEl = document.createElement('small')
-    subEl.className = 'im-conv-sub'
-    subEl.textContent = subtitle
-    body.append(top, subEl)
-    btn.append(avatar, body)
-    btn.onclick = () => selectConversation(itemKind, userId)
-    conversations.append(btn)
-  }
-
-  addItem(
-    'private',
-    adminUser.id,
-    adminUser.name,
-    '管理员私聊 · 主人视角',
-    '私聊',
-    adminUser.name.slice(0, 1).toUpperCase(),
-  )
-
-  addItem(
-    'group',
-    'sandbox-1',
-    '沙盒群聊',
-    `群成员 ${usersList.length + 1} 人（含机器人）`,
-    '群聊',
-    '群',
-    true,
-  )
-
-  for (const guest of guests) {
-    addItem(
-      'private',
-      guest.id,
-      guest.name,
-      `以 ${guest.name} 身份私聊`,
-      '私聊',
-      guest.name.slice(0, 1).toUpperCase(),
-    )
-  }
+  conversations.replaceChildren(new Option('沙盒群聊', ''))
+  for (const user of usersList) conversations.add(new Option('私聊 · ' + user.name, user.id))
+  conversations.value = activeKind === 'group' ? '' : activeUserId
 }
+conversations.onchange = () => selectConversation(conversations.value ? 'private' : 'group', conversations.value)
+
+function match(row: HTMLElement) {
+  row.hidden = !(row.textContent || '').toLowerCase().includes(filter.value.trim().toLowerCase())
+}
+filter.oninput = () => rows.forEach(match)
 
 function renderGroupSpeakers() {
   const isGroup = activeKind === 'group'
@@ -334,11 +267,6 @@ function renderGroupSpeakers() {
       } catch {}
       renderGroupSpeakers()
       refreshHeader()
-      for (const row of rows.values()) {
-        const uid = row.dataset.userId || ''
-        const dir = row.dataset.direction || ''
-        row.className = 'row ' + (dir === 'in' && uid === currentActorId() ? 'me' : 'out')
-      }
     }
     groupSpeakers.append(chip)
   }
@@ -347,11 +275,9 @@ function renderGroupSpeakers() {
 function refreshHeader() {
   if (activeKind === 'group') {
     const speaker = usersList.find((u) => u.id === groupSpeakerId) || usersList[0]
-    roomTitle.textContent = `沙盒群聊（${usersList.length + 1}人）`
     input.placeholder = `以 ${speaker?.name || 'Admin'} 身份在群聊中发言…`
   } else {
     const target = usersList.find((u) => u.id === activeUserId) || usersList[0]
-    roomTitle.textContent = `${target?.name || 'Admin'} · 私聊`
     input.placeholder = `以 ${target?.name || 'Admin'} 身份发送私聊消息…`
   }
 }
@@ -593,26 +519,22 @@ function append(
   prepend = false,
   target: HTMLElement | DocumentFragment = log,
 ) {
-  const row = document.createElement('div')
-  row.dataset.id = message.id
-  row.dataset.kind = message.kind
-  row.dataset.userId = message.userId
-  row.dataset.direction = message.direction
-  row.hidden = row.dataset.kind !== activeKind
-  row.className =
-    'row ' + (message.direction === 'in' && message.userId === currentActorId() ? 'me' : 'out')
-  const who = document.createElement('span')
-  who.className = 'who'
-  who.textContent = message.userName
-  who.title = message.userId
-  const bubble = document.createElement('div')
-  bubble.className = 'bubble'
-  renderMessage(bubble, message)
   const actions = document.createElement('button')
   actions.type = 'button'
   actions.className = 'quote-action'
   actions.textContent = '⋯'
   actions.setAttribute('aria-label', '消息操作')
+  const row = feedRow<HTMLElement>((tag, attrs, ...children) => {
+    const element = Object.assign(document.createElement(tag), attrs)
+    element.append(...children)
+    return element
+  }, { time: message.at, sender: message.userName, userId: message.userId,
+    outgoing: message.direction === 'out' }, '', actions)
+  row.dataset.id = message.id
+  const bubble = row.querySelector<HTMLElement>('.bubble')!
+  bubble.replaceChildren()
+  renderMessage(bubble, message)
+  match(row)
   const open = (x: number, y: number) => {
     closeMenu()
     const menu = document.createElement('div')
@@ -707,10 +629,6 @@ function append(
     const rect = actions.getBoundingClientRect()
     open(rect.left, rect.bottom)
   }
-  const meta = document.createElement('div')
-  meta.className = 'meta'
-  meta.append(who, actions)
-  row.append(meta, bubble)
   const previous = rows.get(message.id)
   if (previous) previous.replaceWith(row)
   else if (prepend) target.prepend(row)
@@ -777,8 +695,9 @@ function connect() {
     status.textContent = '连接中断，正在重连'
   }
   stream.onmessage = (event) => {
+    const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 60
     append(JSON.parse(event.data))
-    log.scrollTop = log.scrollHeight
+    if (follow) log.scrollTop = log.scrollHeight
   }
   stream.addEventListener('change', (event) => {
     const change: { message: SandboxMessage; deleted: boolean } = JSON.parse(event.data)

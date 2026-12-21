@@ -143,6 +143,7 @@ export function applyOneBotAdapter(
     async connect(_, runtime) {
       let sn = 0
       if (options.prepare) {
+        runtime.statusChanged?.('正在启动内置协议端并检查本机 QQ 登录状态')
         const prepared = await options.prepare(ctx, normalizedConfig, runtime.signal)
         daemonUrl = prepared.daemonUrl || ''
         activeConfig = {
@@ -176,6 +177,8 @@ export function applyOneBotAdapter(
         onOffline: (_, reason) => runtime.statusChanged?.(reason),
         onReady: async () => ctx.emit('onebot/ready', ctx.instanceId),
         onState(state, detail) {
+          if (state === 'disconnected') runtime.statusChanged?.((detail || 'QQ 网关连接中断') + '，正在自动重试')
+          if (state === 'connected') runtime.statusChanged?.('已连接 QQ 网关，正在核对登录账号')
           warmup.state(state, detail)
           ctx.emit('onebot/connection', ctx.instanceId, state, detail)
           if (state === 'stopped')

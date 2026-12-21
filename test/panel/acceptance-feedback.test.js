@@ -444,6 +444,9 @@ test('沙盒适配器在前端隐藏、市场页去掉模块市场大标题、�
         running: 'builtin',
         usage: '人格说明',
       },
+      { id: 'logger', name: '日志', kind: 'service', builtin: true, enabled: true, running: 'builtin' },
+      { id: 'group-roles', name: '群聊角色', builtin: true, enabled: true, running: 'builtin' },
+      { id: 'server-satori', name: 'Satori 服务端', kind: 'service', builtin: true, enabled: false },
       {
         id: 'demo-ext',
         name: '示例插件',
@@ -583,16 +586,24 @@ test('沙盒适配器在前端隐藏、市场页去掉模块市场大标题、�
     (node) => node.props?.['data-tab'] === 'ext:adapter-sandbox',
   )
   assert.equal(sandboxExtBtn, null, '前端不应展示 adapter-sandbox 配置入口')
-  assert.ok(
-    find(marketTree, (node) => node.props?.['data-tab'] === 'page:/sandbox'),
-    '工作台沙盒入口应继续可用',
-  )
+  assert.equal(find(marketTree, node => node.props?.['data-tab'] === 'page:/sandbox'), null)
+  assert.ok(find(marketTree, node => node.props?.['data-tab'] === 'messages'), '沙盒合并至实时消息')
 
   const viewHeading = find(marketTree, (node) => node.props?.className === 'ab-view-heading')
   assert.equal(viewHeading, null, '市场页不应渲染「模块市场」大标题')
   const content = text(marketTree)
   assert.match(content, /插件市场/)
   assert.match(content, /人格市场/)
+
+  assert.equal(find(marketTree, node => node.props?.['data-tab'] === 'ext:group-roles'), null)
+  assert.ok(find(marketTree, node => node.props?.['data-tab'] === 'logs'))
+  find(marketTree, node => node.props?.['data-tab'] === 'character').props.onClick()
+  await flush()
+  const assignment = find(drawPage(), node => node.props?.role === 'tab' && text(node) === '人格分配')
+  assert.ok(assignment)
+  assignment.props.onClick()
+  await flush()
+  assert.match(text(drawPage()), /选择机器人/)
 
   const demoTab = find(marketTree, (node) => node.props?.['data-tab'] === 'ext:demo-ext')
   assert.ok(demoTab, '应能切换到示例插件页')

@@ -1152,7 +1152,8 @@ function AurabotPage() {
 
   const commandEditName = String(tab).startsWith('cmd:') ? tab.slice(4) : ''
   const debugRoute = /^tool-debug:(overview|manage):([^:]+):(.+)$/.exec(String(tab))
-  const navTabId = commandEditName || tab === 'commands' || debugRoute ? 'manage' : tab
+  const navTabId = commandEditName || tab === 'commands' || debugRoute ? 'manage'
+    : tab === 'page:/sandbox' ? 'messages' : tab
 
   if (!ready || !st || !draft) {
     const hintMap = {
@@ -1590,7 +1591,7 @@ function AurabotPage() {
     mods.find((m) => m.id === tab.slice(8) && m.kind === 'adapter')
   if (newAdapter) tabs.push({ id: tab, label: newAdapter.name, navGroup: 'adapters' })
   const sandboxUrl = boot.pages?.find(p => p.path === '/sandbox' && p.moduleId === 'adapter-sandbox')?.url
-  const pageTabs = (boot.pages || [])
+  const pageTabs = (boot.pages || []).filter(p => !isLocalSandboxPage(p))
     .filter((p) =>
       mods.some(
         (m) =>
@@ -1740,6 +1741,11 @@ function AurabotPage() {
     }
   })
   const selected = navTabs.find((t) => t.id === curTab.id)!
+  const rolesTab = 'ext:group-roles'
+  const hasPersona = navTabs.some(t => t.id === 'character')
+  const sidebarTabs = hasPersona ? navTabs.filter(t => t.id !== rolesTab) : navTabs
+  const personaTabs = hasPersona && navTabs.some(t => t.id === rolesTab) &&
+    (curTab.id === 'character' || curTab.id === rolesTab)
   const pageTitle = commandEditName
     ? '指令管理 · ' + commandEditName
     : debugRoute
@@ -1888,7 +1894,6 @@ function AurabotPage() {
 
   const toggleRuntime = (key: 'enabled' | 'debug', v: boolean) =>
     key === 'enabled' ? quickToggle('enabled', v) : toggleRun('debug', v)
-  const isSandboxPage = Boolean(curTab.page && isLocalSandboxPage(curTab.page))
   const renderTabMark = (t) => {
     const mod = mods.find((m) => m.id === (t.page?.moduleId || t.ext || pagePlugin(t.id)))
     const instance = mod?.instances?.find((row) => row.id === t.instance)
@@ -1951,7 +1956,6 @@ function AurabotPage() {
       data-scheme={resolvedKey(appearance, systemDark, boot?.themes)}
       data-accent={appearance.accent}
       data-saved={savedAt && !dirty ? '' : undefined}
-      data-sandbox={isSandboxPage ? '' : undefined}
       data-reduced-motion={appearance.reducedMotion ? '' : undefined}
     >
       {boot?.themes && <style>{Object.entries(boot.themes).map(paletteCss).join('\n')}</style>}
@@ -2000,8 +2004,8 @@ function AurabotPage() {
         navigation={
           <NavBar
             tour={showTour ? tourSection(tourStep) : null}
-            tabs={navTabs}
-            cur={selected}
+            tabs={sidebarTabs}
+            cur={personaTabs ? sidebarTabs.find(t => t.id === 'character')! : selected}
             go={go}
             mods={mods}
             rename={rename}
@@ -2127,7 +2131,7 @@ function AurabotPage() {
                     <span className="ab-debug-name">{debugRoute[3]}</span>
                   </>
                 ) : (
-                  pageTitle
+                  personaTabs ? '人格' : pageTitle
                 )}
               </h2>
               {pageMod && (
@@ -2145,6 +2149,13 @@ function AurabotPage() {
               )}
             </div>
           )}
+          {personaTabs && <div className="ab-market-tabs" role="tablist" aria-label="人格设置">
+            {[['character', '人格'], [rolesTab, '人格分配']].map(([id, label]) => (
+              <button key={id} type="button" role="tab" aria-selected={curTab.id === id}
+                className={'ab-market-tab' + (curTab.id === id ? ' on' : '')}
+                onClick={() => { if (curTab.id !== id) void go(id) }}>{label}</button>
+            ))}
+          </div>}
           {!curTab.page && !commandEditName && !debugRoute && (
             <div className="ab-capabilities">
               <CapabilityNotice
@@ -2312,7 +2323,9 @@ function AurabotPage() {
                     setCommandReturnTab(curTab.id)
                     go('cmd:' + cmdName)
                   }}
-                  navTabs={navTabs}
+                  navTabs={sidebarTabs}
+                  sandboxPage={boot.pages?.find(isLocalSandboxPage)}
+                  startSandbox={tab === 'page:/sandbox'}
                   markTab={renderTabMark}
                   activeBotScope={activeBotScope}
                   lastSyncAt={lastSyncAt}

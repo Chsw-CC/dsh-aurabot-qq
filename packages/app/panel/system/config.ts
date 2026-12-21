@@ -389,8 +389,12 @@ export function registerConfigRoutes({
         message: String(error.message || error),
       })
     }
-    const serverChanged = ['modules', 'ext'].some(key =>
-      !isDeepStrictEqual(before[key]?.['server-satori'], next[key]?.['server-satori']))
+    // 旧配置没有服务端条目，补齐默认的停用状态不属于权限变更。
+    const serverSettings = (cfg: typeof before) => ({
+      module: { enabled: false, useBuiltin: false, ...cfg.modules?.['server-satori'] },
+      config: cfg.ext?.['server-satori'],
+    })
+    const serverChanged = !isDeepStrictEqual(serverSettings(before), serverSettings(next))
     if (serverChanged && (assistant || !listener?.canEditPermissions?.(req)))
       return saveEnvelope({ ok: false, message: '只有主人可以在控制台设置 Satori 服务端。' })
     const imageModuleEnabled = body.modules?.imagegen?.enabled ?? base.modules?.imagegen?.enabled

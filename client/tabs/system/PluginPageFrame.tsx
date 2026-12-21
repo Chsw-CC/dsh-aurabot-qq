@@ -62,7 +62,7 @@ export function PluginPageFrame({
       onLoad={send}
       allow={sandboxPage ? 'microphone' : undefined}
       title={page.name}
-      className={'v2-frame ' + (sandboxPage ? 'ab-sandbox-frame' : '')}
+      className={sandboxPage ? 'ab-sandbox-frame' : 'v2-frame'}
     />
   )
 }

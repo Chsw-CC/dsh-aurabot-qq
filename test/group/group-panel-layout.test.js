@@ -43,6 +43,7 @@ function panel() {
   }
   new PanelScript(injectExports(source, '{ GroupOverrides, Group }')).runInNewContext({
     structuredClone,
+    URLSearchParams,
     window: {
       __ModuleLoader__: {
         load: (v) => {
@@ -192,7 +193,7 @@ test('页面默认展示共用设置，分区切换不修改配置，旧入口�
   assert.match(srcText, /群聊 发言 白名单/)
 })
 
-test('共用配置直接展示会话行为，单个会话先选择平台和 ID', () => {
+test('共用配置直接展示会话行为，单个会话从平台的会话列表选择', () => {
   const p = panel()
   const tree = p.render(p.Group)
   const headings = nodes(tree)
@@ -203,6 +204,9 @@ test('共用配置直接展示会话行为，单个会话先选择平台和 ID',
   find(tree, (n) => n.type === 'button' && text(n) === '单个会话').props.onClick()
   const single = p.render(p.Group)
   assert.ok(find(single, (n) => n.type === 'button' && text(n) === '添加会话').props.disabled)
+  const form = find(single, n => n.type === 'form')
+  assert.ok(nodes(form).some(n => (n.props?.ariaLabel || n.props?.['aria-label']) === '选择会话'))
+  assert.ok(!nodes(form).some(n => n.type === 'input' && n.props?.type !== 'search'))
 })
 
 test('通用规则只改通用字段，不覆盖单群选择；回复页不再混入群叫醒规则', () => {

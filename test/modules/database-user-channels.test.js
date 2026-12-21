@@ -10,6 +10,28 @@ import { createMemoryStore } from '../../packages/modules/memory/engine/index.ts
 import { normalize } from '../../src/core/config/index.ts'
 import { cleanupDir } from '../helpers/cleanup.js'
 
+test('会话选择器能找到第 101 个群，区分平台、机器人、群聊与私聊', () => {
+  const directory = createIdentityDirectory(() => '', () => ({}))
+  const scope = { platform: 'qq', botId: 'one' }
+  directory.publish(Array.from({ length: 101 }, (_, i) => ({
+    key: { ...scope, kind: 'group', id: String(i + 1) },
+    patch: { name: '群' + (i + 1) },
+  })))
+  directory.publish([
+    { key: { ...scope, kind: 'user', id: '101' }, patch: { name: '管理员' } },
+    { key: { ...scope, kind: 'private', id: '101' }, patch: {} },
+    { key: { ...scope, botId: 'two', kind: 'group', id: '102' }, patch: {} },
+    { key: { ...scope, platform: 'other', kind: 'group', id: '103' }, patch: {} },
+  ])
+  const groups = directory.conversationTargets('qq', 'one', true)
+  assert.equal(groups.size, 101)
+  assert.equal(groups.get('group:101').name, '群101')
+  const all = directory.conversationTargets('qq', '', false)
+  assert.equal(all.size, 103)
+  assert.equal(all.get('private:101').name, '管理员')
+  assert.equal(all.get('group:102').name, '102')
+})
+
 test('user.channelId 记录共同群组、去重、跨平台/跨机器人隔离且重启持久化', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-user-channels-'))
   const identityPath = join(dir, 'identity.sqlite')

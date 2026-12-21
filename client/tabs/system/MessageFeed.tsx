@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from '../../core/ui/react
 import { panelGet } from '../../core/api/api.ts'
 import { platformLabel } from '../../core/ui/bot-account.ts'
 import { messageFeedLimit, type FeedMessage } from '../../../src/types/core/feed-message.ts'
+import { PluginPageFrame } from './PluginPageFrame.tsx'
+import { feedRow } from '../../../packages/adapters/sandbox/web/feed-row.ts'
 import styles from './message-feed.css'
 
 const pageSize = 50
@@ -11,21 +13,26 @@ const botLabel = (m: FeedMessage) => platformLabel(m.platform) + ' · ' + (m.sel
 const roomLabel = (m: FeedMessage) =>
   (m.type === 'private' ? '私聊 ' : m.type === 'group' ? '群聊 ' : '频道 ') +
   (m.name && m.name !== m.room ? m.name + ' · ' : '') + m.room
-const clock = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+const sandbox = 'sandbox'
 
-export function MessageFeed() {
+export function MessageFeed({ sandboxPage, startSandbox, appearance, systemDark, extraThemes }) {
   const [rows, setRows] = useState([] as FeedMessage[])
   const [error, setError] = useState('')
   const [paused, setPaused] = useState(false)
   const [page, setPage] = useState(0)
-  const [bot, setBot] = useState('')
+  const [bot, setBot] = useState(startSandbox && sandboxPage?.url ? sandbox : '')
+  const inSandbox = bot === sandbox && Boolean(sandboxPage?.url)
+  useEffect(() => {
+    if (startSandbox && sandboxPage?.url) setBot(sandbox)
+    else if (!sandboxPage?.url) setBot(prev => prev === sandbox ? '' : prev)
+  }, [startSandbox, sandboxPage?.url])
   const [room, setRoom] = useState('')
   const [search, setSearch] = useState('')
   const cursor = useRef({ epoch: '', seq: 0 })
   const log = useRef(null)
 
   useEffect(() => {
-    if (paused) return
+    if (paused || inSandbox) return
     const registry = new Set<AbortController>()
     let timer: ReturnType<typeof setTimeout>
     let stopped = false
@@ -57,15 +64,16 @@ export function MessageFeed() {
       registry.forEach((controller) => controller.abort())
       document.removeEventListener('visibilitychange', refresh)
     }
-  }, [paused])
+  }, [paused, inSandbox])
 
   const { bots, rooms, matches } = useMemo(() => {
     const bots = new Map<string, string>()
     const rooms = new Map<string, string>()
     const query = search.trim().toLowerCase()
     const matches = rows.filter((m: FeedMessage) => {
-      const id = account(m)
-      bots.set(id, botLabel(m))
+      const simulated = sandboxPage?.url && m.platform === 'sandbox'
+      const id = simulated ? sandbox : account(m)
+      if (!simulated) bots.set(id, botLabel(m))
       if (bot && id !== bot) return false
       const key = conversation(m)
       if (m.name || !rooms.has(key)) rooms.set(key, roomLabel(m) + (bot ? '' : ' · ' + botLabel(m)))
@@ -73,7 +81,7 @@ export function MessageFeed() {
       return !query || [m.text, m.sender, m.userId, m.room, m.name].some((s) => s.toLowerCase().includes(query))
     })
     return { bots, rooms, matches }
-  }, [rows, bot, room, search])
+  }, [rows, bot, room, search, sandboxPage?.url])
 
   const end = matches.length - page * pageSize
   const visible = matches.slice(Math.max(0, end - pageSize), end)
@@ -98,9 +106,11 @@ export function MessageFeed() {
           turn(0)
         }}>
           <option value="">全部机器人</option>
-          {bot && !bots.has(bot) && <option value={bot}>所选机器人暂无消息</option>}
+          {sandboxPage?.url && <option value={sandbox}>聊天沙盒</option>}
+          {bot && !inSandbox && !bots.has(bot) && <option value={bot}>所选机器人暂无消息</option>}
           {[...bots].map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </select>
+        {!inSandbox && <>
         <select aria-label="会话" value={room} onChange={(e) => { setRoom(e.target.value); turn(0) }}>
           <option value="">全部会话</option>
           {room && !rooms.has(room) && <option value={room}>所选会话暂无消息</option>}
@@ -111,7 +121,9 @@ export function MessageFeed() {
         <button className="ab-btn" onClick={() => paused ? turn(0) : setPaused(true)}>
           {paused ? '回到实时' : '暂停刷新'}
         </button>
+        </>}
       </div>
+      {inSandbox ? <PluginPageFrame page={sandboxPage} appearance={appearance} systemDark={systemDark} extraThemes={extraThemes} /> : <>
       {error && <div role="alert">{error}</div>}
       <div className="ab-feed-log" ref={log} onScroll={(e) => {
         const el = e.currentTarget
@@ -121,15 +133,11 @@ export function MessageFeed() {
           {rows.length ? '没有匹配的消息' : '等待机器人收发消息'}
         </div>}
         {visible.map((m: FeedMessage) => (
-          <article key={m.seq} className={m.outgoing ? 'out' : ''}>
-            <header>
-              <time>{clock.format(m.time)}</time>
-              {!bot && <span title={m.botId}>{botLabel(m)}</span>}
-              {!room && <span>{roomLabel(m)}</span>}
-              <strong title={m.userId}>{m.sender}</strong>
-            </header>
-            <div dir="auto">{m.text}</div>
-          </article>
+          <React.Fragment key={m.seq}>
+            {feedRow(React.createElement, {
+              ...m, account: !bot ? botLabel(m) : '', room: !room ? roomLabel(m) : '',
+            }, m.text)}
+          </React.Fragment>
         ))}
       </div>
       <footer>
@@ -138,6 +146,7 @@ export function MessageFeed() {
         <span>{matches.length ? Math.max(1, end - pageSize + 1) + '–' + end : '0'} / {matches.length}</span>
         <button className="ab-btn" disabled={!page} onClick={() => turn(page - 1)}>较新</button>
       </footer>
+      </>}
     </section>
   )
 }

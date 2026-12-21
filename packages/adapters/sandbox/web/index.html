@@ -7,27 +7,17 @@
 <link rel="stylesheet" href="/chat.css">
 </head>
 <body>
-<div class="im-shell">
-  <aside class="im-sidebar" aria-label="会话列表">
-    <div class="im-sidebar-head">
-      <strong>聊天沙盒</strong>
-      <span class="im-sidebar-sub" id="member-count">会话列表</span>
-    </div>
-    <div id="conversations" class="im-conv-list" role="listbox" aria-label="对话列表"></div>
-  </aside>
-  <section class="im-room">
-    <header>
-      <div class="channel">
-        <strong id="room-title">沙盒群聊</strong>
-        <span class="hint" id="status" role="status">正在连接</span>
-      </div>
-      <span class="grow"></span>
+  <section class="ab-feed">
+    <div class="ab-feed-tools">
+      <select id="conversations" aria-label="沙盒会话"></select>
+      <input id="filter" type="search" placeholder="搜索消息或发送者" aria-label="搜索消息或发送者">
+      <span class="hint" id="status" role="status">正在连接</span>
       <button type="button" id="add-user">＋ 添加用户</button>
-    </header>
+    </div>
     <div id="group-speakers" class="im-speakers" hidden aria-label="群成员与当前发言人"></div>
     <main>
       <button id="earlier" type="button" hidden>加载更早的消息</button>
-      <div id="log" role="log" aria-label="消息"></div>
+      <div class="ab-feed-log" id="log" role="log" aria-label="消息"></div>
       <div id="attachments" aria-live="polite"></div>
       <button type="button" id="mention" hidden></button>
       <div id="suggestions" aria-label="可用指令" hidden></div>
@@ -45,7 +35,6 @@
       </form>
     </main>
   </section>
-</div>
 <script src="/markdown-it.js"></script>
 <script type="module" src="/chat.js"></script>
 </body>

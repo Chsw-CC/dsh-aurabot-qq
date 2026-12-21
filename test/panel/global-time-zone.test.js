@@ -2,6 +2,18 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { find, text, loadPanel } from '../helpers/panel-render.js'
 
+test('时区设置同时显示浏览器和服务器时区，区分是否一致', () => {
+  const ui = loadPanel(['TimeZoneSettings'])
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  const other = zone === 'UTC' ? 'Asia/Shanghai' : 'UTC'
+  for (const serverZone of [zone, other]) {
+    const { tree } = ui.render('TimeZoneSettings', { draft: { timeZone: '' }, serverZone })
+    const content = text(tree)
+    assert.ok(content.includes(serverZone === zone ? '时区一致' : '时区不同'))
+    assert.ok(content.includes('浏览器 · ' + zone) && content.includes('服务器 · ' + serverZone))
+  }
+})
+
 test('同步时区与恢复服务器时区均需确认，仅修改草稿', async () => {
   const ui = loadPanel(['TimeZoneSettings'])
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone

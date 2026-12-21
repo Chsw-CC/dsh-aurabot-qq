@@ -378,8 +378,11 @@ function MaintenanceActions({ toast }) {
   )
 }
 
-function TimeZoneSettings({ draft, setDraft }) {
+function TimeZoneSettings({ draft, setDraft, serverZone = '' }) {
   const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  const same = Boolean(browserZone && serverZone && browserZone === serverZone)
+  const effective = draft.timeZone || serverZone
+  const status = !serverZone || !browserZone ? '时区信息不完整' : same ? '时区一致' : '时区不同'
   async function changeTimeZone(zone: string) {
     const confirmed = await confirmAction(
       `确定将时区切换为「${zone || '跟随服务器'}」吗？\n\n保存后会影响同一个 DSH 进程内的其他插件，不会修改操作系统时钟。已预约的时间点不变，尚未到期的 cron 任务按新时区执行。`,
@@ -388,10 +391,14 @@ function TimeZoneSettings({ draft, setDraft }) {
   }
   return (
     <Card title="时区" desc="保存后影响整个 DSH 进程的本地时间、主动私聊和插件。不会修改系统时钟或已预约的时间点。">
-      <Row label={draft.timeZone || '跟随服务器'} hint={'浏览器当前时区 · ' + browserZone}>
-        <Btn disabled={!browserZone || draft.timeZone === browserZone} onClick={() => changeTimeZone(browserZone)}>同步浏览器时区</Btn>
-        {draft.timeZone && <Btn kind="ghost" onClick={() => changeTimeZone('')}>跟随服务器</Btn>}
+      <Row label={status} hint={'浏览器 · ' + (browserZone || '未知') + '　服务器 · ' + (serverZone || '未知')}>
+        <Btn kind={browserZone && serverZone && (same || effective !== browserZone) ? 'primary' : 'ghost'}
+          disabled={!browserZone || draft.timeZone === browserZone}
+          onClick={() => changeTimeZone(browserZone)}>同步浏览器时区</Btn>
+        {draft.timeZone && <Btn kind={serverZone && !same && effective === browserZone ? 'primary' : 'ghost'}
+          onClick={() => changeTimeZone('')}>跟随服务器</Btn>}
       </Row>
+      <small className="ab-muted">框架时区 · {draft.timeZone || '跟随服务器'}</small>
     </Card>
   )
 }
@@ -426,8 +433,8 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts, di
   return (
     <div className="ab-grid">
       <style>{styles}</style>
-      <TimeZoneSettings draft={draft} setDraft={setDraft} />
       <GlobalModel st={st} draft={draft} setDraft={setDraft} toast={toast} save={save} go={go} />
+      <TimeZoneSettings draft={draft} setDraft={setDraft} serverZone={st.serverTimeZone} />
       <Card
         title="局域网访问"
         desc="AuraBot 插件服务固定监听本机 127.0.0.1。要从同一局域网打开 DSH 控制台，可在这里安装并启用 DSH Pocket。"
