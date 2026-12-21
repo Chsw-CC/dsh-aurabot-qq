@@ -62,6 +62,27 @@ export function toolResultSchema(fields: Record<string, JsonSchemaProp> = {}) {
   }
 }
 
+const RESULT_FALLBACK_MAX_CHARS = 4000
+
+function clipResultText(text: string): string {
+  return text.length > RESULT_FALLBACK_MAX_CHARS
+    ? text.slice(0, RESULT_FALLBACK_MAX_CHARS) + `…（已截断，原文共 ${text.length} 字符）`
+    : text
+}
+
+// 成功结果没带 message 时，紧凑展示 ok 之外的数据字段。
+// town-fish 这类社区模块把结果放在 actor/tools/data 等字段，旧默认渲染只读
+// message，整包结果会被塌成一个 ✓，模型读不到任何内容，也无法区分空成功。
+function fallbackResultText(value: ToolResult): string {
+  if (typeof value === 'string') return value.trim() ? clipResultText(value) : '✓'
+  if (!value || typeof value !== 'object') return '✓'
+  const rest = Object.fromEntries(
+    Object.entries(value as Record<string, unknown>).filter(([key]) => key !== 'ok'),
+  )
+  if (!Object.keys(rest).length) return '✓'
+  return clipResultText(JSON.stringify(rest))
+}
+
 export interface ToolDefinition {
   summary?: string
   always?: boolean
@@ -117,7 +138,10 @@ export function defineTool({
           return [
             {
               type: 'text',
-              text: v.ok === false ? '✗ ' + (v.message || '没成功') : v.message || '✓',
+              text:
+                v.ok === false
+                  ? '✗ ' + (v.message || '没成功')
+                  : v.message || fallbackResultText(value),
             },
           ]
         }),
