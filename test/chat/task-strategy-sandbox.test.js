@@ -6,6 +6,49 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { tempV2Dir } from '../helpers/v2-data.js'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
+import { createSessionBindings } from '../../packages/modules/chat/session/bindings.ts'
+import { normalize } from '../../src/core/config/index.ts'
+
+test('按 DSH 继承工具规则切换主会话的可见工具，混合发言时收回本机工具', t => {
+  const cfg = normalize({ enabled: true, owners: [{ platform: 'qq', userId: '10001' }], group: { ownerTools: 'owner' } })
+  const chat = { kind: 'group', chatId: 'group:123#qq/adapter-onebot', groupId: '123' }
+  const session = { platformTurn: true, participantRanks: [5], userId: '10001', messageId: 'm',
+    sourceMessage: () => ({ userId: '10001', authority: 5 }) }
+  const inherited = ['pwsh', 'read', 'grep', 'web_search', 'subagent', 'spawn_teammate', 'schedule']
+  const local = new Set(), filters = new Set()
+  const tools = {
+    register({ name }) {
+      local.add(name)
+      return () => local.delete(name)
+    },
+    restrict({ allow, deny = [] }) {
+      // DSH accepts arbitrary deny names but validates inherited allow names.
+      if (allow?.some(name => !inherited.includes(name)))
+        throw Error('unknown tool; known inherited tools: ' + inherited.join(', '))
+      const filter = name => (!allow || allow.includes(name)) && !deny.includes(name)
+      filters.add(filter)
+      return () => filters.delete(filter)
+    },
+  }
+  const agent = { id: 'main', ctx: { tools, systemPrompt: { section: () => () => {} } } }
+  const bindings = createSessionBindings({
+    getConfig: () => cfg, sessionFor: () => session, assertActive() {}, botSelfId: () => '888',
+    log: { info() {}, warn: assert.fail }, turnGuard: {}, outbound: {}, turnState: new Map(),
+    buildTools: () => ['task', 'draw_image', 'load_tools'].map(name => ({ name: 'aura-tool-' + name })),
+  })
+  t.after(() => bindings.dispose())
+  for (const [mode, owner] of [['auto', true], ['delegate', true], ['main', true], ['auto', false], ['auto', true]]) {
+    cfg.taskStrategy = mode
+    session.participantRanks = owner ? [5] : [5, 1]
+    bindings.mount(agent, chat, 'group-full')
+    bindings.applyGroupGate('main', owner)
+    const native = inherited.filter(name => [...filters].every(filter => filter(name)))
+    assert.deepEqual(native, owner && mode !== 'delegate' ? ['pwsh', 'read', 'grep', 'web_search'] : [])
+    assert.equal(local.has('aura-tool-task'), mode !== 'main')
+    assert.equal(local.has('aura-tool-load_tools'), mode !== 'delegate')
+    if (mode === 'delegate') assert.deepEqual([...local], ['aura-tool-task'])
+  }
+})
 
 test('主人在同一沙盒会话热切换任务策略，授权变更立即生效', async t => {
   const old = process.env.AURABOT_DATA_DIR
@@ -15,7 +58,9 @@ test('主人在同一沙盒会话热切换任务策略，授权变更立即生�
   const fake = createFakeDsh({ brain: async ({ toolNames }) => {
     const agent = [...fake.agents.values()].find(a => a.tools.size)
     const denied = [...fake.ctx.guards].map(guard => guard({ agent, name: 'bash' })).filter(Boolean)
-    checks.push([toolNames.includes('aura-tool-task'), !denied.length, denied])
+    const pluginDenied = [...fake.ctx.guards].some(guard => guard({ agent, name: 'aura-tool-draw_image' }))
+    checks.push([toolNames.includes('aura-tool-task'), !denied.length, !pluginDenied,
+      toolNames.includes('aura-tool-load_tools'), toolNames.length, denied])
     return '<message>测试完成</message>'
   } })
   t.after(async () => {
@@ -43,6 +88,7 @@ test('主人在同一沙盒会话热切换任务策略，授权变更立即生�
     const s = (await fake.call('/sandbox/status')).json()
     return s.connected && s.url
   })
+  assert.equal(app.getConfig().taskStrategy, 'auto')
   assert.equal((await fake.call('/save', { taskStrategy: 'main' })).json().ok, false)
   fake.ctx.provide('connection', { admit: () => ({ peer: { principal: { kind: 'owner' } } }) })
   for (const [mode, delegation, direct] of [
@@ -60,6 +106,7 @@ test('主人在同一沙盒会话热切换任务策略，授权变更立即生�
     assert.equal(response.status, 200)
     await wait(async () => (await (await fetch(url + '/_sandbox/state')).json()).messages
       .filter(m => m.direction === 'out').length > n)
-    assert.deepEqual(checks[n].slice(0, 2), [delegation, direct], mode + JSON.stringify(checks))
+    assert.deepEqual(checks[n].slice(0, 4), [delegation, direct, direct, direct], mode + JSON.stringify(checks))
+    if (!direct) assert.equal(checks[n][4], 1)
   }
 })

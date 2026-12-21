@@ -8,10 +8,10 @@ import { sessionKey } from '../context/context.ts'
 // Both the advertised list and the dispatch hook use this predicate. Deferred tools
 // and calls remembered from an older turn must obey the same policy.
 export function directHost(cfg, room: string, session) {
-  if (!['auto', 'main'].includes(cfg?.taskStrategy) || !session?.platformTurn || !session.userId) return false
+  if (cfg?.taskStrategy === 'delegate' || !session?.platformTurn || !session.userId) return false
   const ranks = session.participantRanks
   if (ranks.length !== 1 || ranks[0] !== 5) return false
-  const source = session.sourceMessage?.(session.messageId)
+  const source = session.sourceMessage?.(session.messageId) || session.taskSource?.()
   return source?.userId === session.userId && source.authority === 5 &&
     access(cfg, room, session.userId, 5) === 'host'
 }
@@ -20,7 +20,10 @@ export function mainTool(name: string, session?: {
   platformTurn: boolean
   userId?: string
   participantRanks: number[]
-}, direct = false) {
+}, direct = false, strategy = 'auto') {
+  if (strategy === 'delegate') return name === 'aura-tool-task'
+  if (strategy === 'main' && /^aura-tool-task(?:$|_)/.test(name)) return false
+  if (direct && ['todo_write', 'skill', 'present', 'ask_user_question', 'recall_memory'].includes(name)) return true
   if (direct && (workerTool(name) || ['aura-tool-device_control', 'aura-tool-autotelic_run_python',
     'aura-tool-autotelic_write_module', 'aura-tool-edit_local_text', 'aura-tool-import_workspace_file'].includes(name)))
     return true

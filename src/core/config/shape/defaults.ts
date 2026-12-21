@@ -96,7 +96,7 @@ export const DEFAULTS = {
   delegatedTaskMinutes: 180,
 
   timeZone: '',
-  taskStrategy: 'delegate',
+  taskStrategy: 'auto',
   subagentBackground: false,
   workspaceDir: '',
 

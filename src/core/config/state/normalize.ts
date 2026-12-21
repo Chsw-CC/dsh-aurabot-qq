@@ -174,7 +174,7 @@ export function normalize(raw: RawConfig | null | undefined): AurabotConfig {
   c.delegateAdminHost = bool(c.delegateAdminHost, false)
   c.delegatedTaskMinutes = Math.max(1, Math.min(1440, Math.round(Number(c.delegatedTaskMinutes) || 180)))
   c.timeZone = timeZoneId(c.timeZone)
-  if (!['auto', 'main'].includes(c.taskStrategy)) c.taskStrategy = 'delegate'
+  if (!['delegate', 'main'].includes(c.taskStrategy)) c.taskStrategy = 'auto'
   c.subagentBackground = bool(c.subagentBackground, false)
   const minutes = Number(c.modelAlerts?.minutes)
   c.modelAlerts = {

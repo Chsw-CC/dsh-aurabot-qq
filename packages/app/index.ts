@@ -585,7 +585,7 @@ function startAuraBot(ctx) {
     ctx.on(
       'llm/stream',
       sessionStreamProxy(
-        (id) => hub.chatOfSession(id),
+        (id) => childGuard(id)?.chatId || hub.chatOfSession(id),
         (id) => ctx.sessions?.get(id)?.header?.parentSession,
         contextUsage.observe,
         (provider, error) => credentialFailure(ctx, provider, error),
@@ -824,6 +824,11 @@ function startAuraBot(ctx) {
       } catch (error) {}
     }
   }, 'aurabot: QQ 审批')
+  // DSH captures the first step's tool list before agent/pre-step.
+  onRunning(() => ctx.on('agent/created', ({ agent }) => {
+    const sid = agent.session?.id ?? agent.id
+    if (sid) childGuard(sid)?.prepare(agent)
+  }), 'aurabot: 初始化委派工具')
   onRunning(() => ctx.on('agent/pre-step', ({ agent }, next) => {
     const sid = agent.session?.id ?? agent.id
     const child = childGuard(sid)

@@ -164,11 +164,16 @@ test('直接执行仅对可核验的单一主人和当前授权有效', t => {
   const session = { platformTurn: true, participantRanks: [5], userId: owner, messageId: 'm',
     sourceMessage: id => id === 'm' && { userId: owner, authority: 5 } }
   const can = () => directHost(cfg, room, session)
+  assert.equal(can(), true)
+  cfg.taskStrategy = 'delegate'
   assert.equal(can(), false)
   for (const mode of ['main', 'auto']) {
     cfg.taskStrategy = mode
     assert.equal(can(), true)
     assert.ok(mainTool('bash', session, can()))
+    assert.ok(mainTool('todo_write', session, can()))
+    assert.equal(mainTool('aura-tool-task', session, can(), mode), mode === 'auto')
+    assert.ok(directHost(cfg, room, { ...session, messageId: 'image', taskSource: () => session.sourceMessage('m') }))
     assert.ok(mainTool('aura-tool-browser_click', session, can()))
     assert.equal(mainTool('subagent', session, can()), false)
     for (const bad of [{ platformTurn: false }, { userId: 'other' }, { messageId: 'revoked' }, { participantRanks: [5, 1] }])
@@ -196,7 +201,7 @@ test('工具分层，四级必须另开授权，普通用户不能派本机操�
   assert.ok(mainTool('aura-tool-task'))
 })
 
-test('仅单个四级平台请求者可走文件审批，主人操作仍须委派', () => {
+test('仅单个四级平台请求者可走文件审批，主人直连另行校验', () => {
   const admin = { platformTurn: true, userId: 'admin', participantRanks: [4] }
   for (const name of ['aura-tool-edit_local_text', 'aura-tool-import_workspace_file']) {
     assert.equal(mainTool(name, admin), true)
@@ -351,6 +356,33 @@ test('启动卡住也能取消，迟到的执行句柄必须释放', async t => 
   await tick(t)
   assert.equal(s.calls[0].disposed, 1)
   assert.equal(s.tasks.review(id).state, 'cancelled')
+})
+
+test('强制委派只给主会话任务入口，子模型按发起人权限操作插件', async t => {
+  const registered = new Map()
+  const names = ['draw_image', 'load_tools', 'task', 'send_message', 'grant_user_authority', 'group_settings', 'task_collaborate']
+  const s = setup(t, { buildTools: (where, opts) => {
+    assert.equal(where.session.userId, owner)
+    return names.map(name => ({ name: 'aura-tool-' + name })).filter(tool => opts.allowTool(tool.name))
+  } })
+  s.cfg.taskStrategy = 'delegate'
+  for (const name of [...names.map(n => 'aura-tool-' + n), 'pwsh', 'read', 'web_search'])
+    assert.equal(mainTool(name, undefined, true, 'delegate'), name === 'aura-tool-task')
+  await s.start()
+  const child = childGuard(s.calls[0].spec.childId)
+  assert.ok(child.prepare({ ctx: { tools: { register(tool) {
+    registered.set(tool.name, tool)
+    return () => registered.delete(tool.name)
+  } } } }))
+  assert.deepEqual([...registered.keys()], ['aura-tool-draw_image', 'aura-tool-load_tools'])
+  assert.ok(child.allow('aura-tool-draw_image'))
+  assert.equal(child.allow('aura-tool-grant_user_authority'), false)
+  assert.equal(child.allow('aura-tool-unregistered'), false)
+  s.cfg.permissions.level5 = s.cfg.permissions.level5.filter(k => k !== 'drawing')
+  assert.equal(child.allow('aura-tool-draw_image'), false)
+  s.tasks.forget('main')
+  await tick(t)
+  assert.equal(registered.size, 0)
 })
 
 test('浏览器绑定独立子会话，收回权限后禁止继续操作，重置清理原任务', async t => {

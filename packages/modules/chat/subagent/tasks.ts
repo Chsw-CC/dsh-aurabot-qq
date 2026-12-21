@@ -3,11 +3,12 @@ import { existsSync, readFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { dataDir, writeJson } from '../../../../src/core/store/index.ts'
+import { permitsTool, toolFeature } from '../../../../src/core/config/permissions.ts'
 import { targetForAccount } from '../../../../src/core/bot/room.ts'
 import { inRange } from '../../../../src/core/bot/adapter-range.ts'
 import { deferredChatTools } from '../../../../src/core/module/kernel/chat-tools.ts'
 import { checkAllowed } from '../../../../src/chat/policy/rules/access.ts'
-import { defineTool, str } from '../../../../src/tools/index.ts'
+import { defineTool, str, stripAuraToolPrefix } from '../../../../src/tools/index.ts'
 import { taskDirectory } from '../../chat-tools/workspace.ts'
 import { SOURCE_KIND } from '../context/context.ts'
 import { recordHarnessSession } from '../session/ownership.ts'
@@ -320,10 +321,27 @@ export function createTasks({ scope, getConfig, botOf, dsh, rankOf, current, wak
     }
     let prepared = false
     const off: Array<() => void> = []
+    const plugins = new Set<string>()
+    const delegated = cfg.taskStrategy === 'delegate'
+    const allowPlugin = (name: string) => {
+      if (!name.startsWith('aura-tool-') || t.scopedChanges) return false
+      const current = getConfig()
+      const tool = stripAuraToolPrefix(name)
+      if (!permitsTool(current, rank, tool)) return false
+      if (tool === 'load_tools') return true
+      if (tool.startsWith('browser_')) return t.scope === 'host' && workerTool(name)
+      if (!delegated || current.taskStrategy !== 'delegate' || rankOf(targetForAccount(room, botOf()), user) < rank) return false
+      // A worker has no live platform message for grants, relays or management.
+      return !/^(?:task(?:_|$)|send_|autotelic_|set_user_bot$|search_chatlog$|chat_history$|subagent)/.test(tool) &&
+        ['tools', 'web', 'drawing', 'media', 'attachments', 'outputs'].includes(toolFeature(tool))
+    }
     const removeGuard = guardChild(t.child, {
       chatId: room,
       allow(name, args, host) {
-        if (!active(t) || t.scope !== 'host' || !workerTool(name) || !eligible(t)) return false
+        if (!active(t) || !eligible(t)) return false
+        if (name.startsWith('aura-tool-')) {
+          if (!plugins.has(name) || !allowPlugin(name)) return false
+        } else if (t.scope !== 'host' || !workerTool(name)) return false
         if (t.scopedChanges && (host !== undefined || !scopedFileAllowed(run.cwd, name, args))) return false
         t.progress = '最近操作 ' + name
         return true
@@ -333,28 +351,38 @@ export function createTasks({ scope, getConfig, botOf, dsh, rankOf, current, wak
         run.agent = agent
         if (prepared) return true
         prepared = true
-        if (t.scope === 'workspace') {
-          off.push(agent.ctx.tools.restrict({ allow: [] }))
-        } else if (t.scopedChanges) {
-          off.push(agent.ctx.tools.restrict({ allow: scopedFileTools }))
-        } else if (buildTools) {
-          // Use the same plugin filters as the initiating user with a fresh browser session.
+        if (t.scope === 'workspace') off.push(agent.ctx.tools.restrict({ allow: [] }))
+        else if (t.scopedChanges) off.push(agent.ctx.tools.restrict({ allow: scopedFileTools }))
+        if (!t.scopedChanges && buildTools && (delegated || t.scope === 'host')) {
           const target = targetForAccount(room, botOf())
-          const tools = buildTools({
-            sessionId: t.child, target, selfId: t.login, level: 'full', task: true,
+          const where = {
+            sessionId: t.child, target, selfId: t.login, level: t.scope === 'host' ? 'full' : 'social', task: true,
             chat: { chatId: room, kind: target.type, groupId: target.id, userId: user },
             session: { userId: user, authority: rank, participantRanks: [rank], platformTurn: true },
             actors: () => [user],
-          }, {
-            turn: Symbol(), current: () => active(t) && !t.scopedChanges && eligible(t),
-            allowTool: (name: string) => name.startsWith('aura-tool-browser_') && workerTool(name),
-          })
-          for (const tool of [...tools, ...deferredChatTools(tools)]) {
-            if (!tool.name.startsWith('aura-tool-browser_')) continue
-            off.push(agent.ctx.tools.register(tool))
-            if (tool.name === 'aura-tool-browser_close')
-              off.push(() => { void tool.execute({}).catch(() => {}) })
           }
+          const turn = Symbol()
+          const current = () => active(t) && !t.scopedChanges && eligible(t)
+          const unregister: Array<() => void> = []
+          const clear = () => {
+            plugins.clear()
+            for (const dispose of unregister.splice(0).reverse()) dispose()
+          }
+          let closeBrowser
+          off.push(clear, () => { void closeBrowser?.execute({}).catch(() => {}) })
+          const refresh = () => {
+            if (!current()) return
+            const tools = buildTools(where, { turn, current, refresh, allowTool: allowPlugin })
+            clear()
+            const deferred = deferredChatTools(tools).map(tool => ({ ...tool, deferLoading: true }))
+            for (const tool of [...tools, ...deferred]) {
+              if (!allowPlugin(tool.name) || plugins.has(tool.name)) continue
+              unregister.push(agent.ctx.tools.register(tool))
+              plugins.add(tool.name)
+              if (tool.name === 'aura-tool-browser_close') closeBrowser = tool
+            }
+          }
+          refresh()
         }
         return true
       },
@@ -422,7 +450,10 @@ export function createTasks({ scope, getConfig, botOf, dsh, rankOf, current, wak
     }
     return Object.assign(defineTool({
       name: 'task',
-      description: '后台独立任务。操作失败时说明原因并结束，不要用 status 或 load_tools 重试。start 立即接单，status 查进度，steer 追加要求，cancel 取消。仅发起人明确要求时用 resume 核对进度后继续、retry 重新执行。accept 验收，rework 按修正要求返工。任务结束自动通知，不要轮询。工作区任务只能处理输入材料、生成文本，不能操作主机。',
+      description: (getConfig().taskStrategy === 'delegate'
+        ? '主会话需要操作工具时，通过这里委派子模型。'
+        : '普通请求由主模型直接执行，仅后台长任务或批量任务考虑委派。') +
+        '操作失败时说明原因并结束，不要用 status 或 load_tools 重试。start 立即接单，status 查进度，steer 追加要求，cancel 取消。仅发起人明确要求时用 resume 核对进度后继续、retry 重新执行。accept 验收，rework 按修正要求返工。任务结束自动通知，不要轮询。工作区任务只能处理输入材料、生成文本，不能操作主机。',
       properties: {
         action: { type: 'string', enum: ['start', 'status', 'steer', 'cancel', 'resume', 'retry', 'accept', 'rework'] },
         id: str('任务 ID，多项时必须先向用户确认'),

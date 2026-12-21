@@ -59,14 +59,14 @@ function modelRequest(options) {
   const hidden = new Set<string>()
   const active = new Set<string>()
   for (const tool of options.tools ?? []) {
-    if (!tool.name.startsWith(AURA_TOOL_PREFIX)) continue
-    if (tool.deferLoading === true) hidden.add(tool.name)
+    if (tool.name.startsWith(AURA_TOOL_PREFIX) && tool.deferLoading === true) hidden.add(tool.name)
     else active.add(tool.name)
   }
   const history = options.toolHistory
   if (history) {
     const excludeStale = ({ name }) => {
-      if (name.startsWith(AURA_TOOL_PREFIX) && !active.has(name)) hidden.add(name)
+      // Native tools can also disappear when the speaker or execution mode changes.
+      if (!active.has(name)) hidden.add(name)
     }
     history.tools.forEach(excludeStale)
     for (const update of history.updates) update.additions.forEach(excludeStale)

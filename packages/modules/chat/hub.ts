@@ -371,6 +371,11 @@ export function createHub({
           return turnState.get(sessionKey(where.sessionId))?.messageId || ''
         },
         sourceMessage,
+        taskSource() {
+          const state = turnState.get(sessionKey(where.sessionId))
+          if (!state?.taskSourceId || state.turnToken?.revoked?.size) return
+          return sourceMessage(state.taskSourceId)
+        },
         get platformTurn() {
           const state = turnState.get(sessionKey(where.sessionId))
           return Boolean(state?.turnToken && !state.directOwner && !state.system)
@@ -416,8 +421,6 @@ export function createHub({
     const state = turnState.get(key)
     const session = turnContext({sessionId, chat: {chatId: room}}).session
     const cfg = getConfig()
-    if (!mainTool(name, session, directHost(cfg, room, session)))
-      return cfg.taskStrategy === 'main' ? '本轮没有直接操作权限。' : '请使用 aura-tool-task 委派给独立子会话。'
     const token = state?.turnToken
     if (token?.blocked || token?.superseded || token?.toolsBlocked) return '本轮请求已结束。'
     if (token?.review) {
@@ -426,6 +429,10 @@ export function createHub({
         ? undefined : '只能验收本轮获准的任务。'
     }
     if (!currentInput(state)) return '本轮没有可核验的请求者，只能回复。'
+    if (!mainTool(name, session, directHost(cfg, room, session), cfg.taskStrategy))
+      return cfg.taskStrategy === 'delegate'
+        ? '当前强制委派子模型，主会话只能通过 aura-tool-task 管理任务。'
+        : '本轮未开放此工具，请核对请求者、会话权限和当前工具列表。'
     const tool = name.startsWith('aura-tool-') ? name.slice('aura-tool-'.length) : name
     const ranks = session.participantRanks
     if (state.directOwner) ranks.push(5)
@@ -460,7 +467,10 @@ export function createHub({
       const context = turnContext(where)
       const build = () => buildTools?.(context, turn ? {
         turn, current, refresh: () => refreshChatTools(sid),
-        allowTool: where.chat.kind !== 'system' ? name => mainTool(name, context.session, directHost(getConfig(), where.chat.chatId, context.session)) : undefined,
+        allowTool: where.chat.kind !== 'system' ? name => {
+          const cfg = getConfig()
+          return mainTool(name, context.session, directHost(cfg, where.chat.chatId, context.session), cfg.taskStrategy)
+        } : undefined,
       } : undefined) || []
       if (where.chat.kind !== 'system') {
         const resolveActor = (forTask = false) => {
@@ -483,16 +493,19 @@ export function createHub({
           const user = context.session.userId
           if (!user) return unavailable('本轮无法确认唯一发起人，请由一位用户单独发送任务要求。')
           const source = context.sourceMessage(context.session.messageId) ||
-            (forTask && context.sourceMessage(turnState.get(sid)?.taskSourceId))
+            (forTask && context.session.taskSource())
           if (!source || source.userId !== user) return unavailable('本轮缺少可核验的文字指令，请发起人用文字单独说明任务。')
           const rank = Math.min(context.session.authority, source.authority)
           if (rank < 1) return unavailable('无法核实发起人的权限等级。')
           return { room, sid, parent, user, rank, token }
         }
+        const strategy = getConfig().taskStrategy
+        if (strategy === 'delegate' || turnState.get(sid)?.turnToken?.review)
+          return [tasks.tool(() => resolveActor(true))]
         const { collaborate, inquire } = tasks.coordination.tools(resolveActor)
         // Let the built-in chat plugin register optional tools in the normal folded
         // catalog. Keep the original task tool resident for isolated review turns.
-        if (getConfig().taskStrategy === 'main' && !turnState.get(sid)?.turnToken?.review) {
+        if (strategy === 'main') {
           Object.assign(context, { chatUtilities: [library.tool(resolveActor)] })
           return build()
         }

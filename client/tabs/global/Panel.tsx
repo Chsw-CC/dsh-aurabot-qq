@@ -685,10 +685,10 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts, di
         desc="设置聊天中已授权任务的处理方式。权限等级、审批和群聊限制始终生效。插件的后台委派单独控制。"
       >
         <Row label="任务处理方式">
-          <Choices value={draft.taskStrategy || 'delegate'} onChange={(v) => setDraft(setPath(draft, 'taskStrategy', v))}
+          <Choices value={draft.taskStrategy || 'auto'} onChange={(v) => setDraft(setPath(draft, 'taskStrategy', v))}
             options={[
-              { value: 'delegate', label: '优先委派', desc: '本机操作交给独立子会话，保留原行为' },
-              { value: 'auto', label: '自主选择', desc: '主模型自行决定直接执行或委派' },
+              { value: 'delegate', label: '强制委派子模型', desc: '主模型只聊天、派发和验收任务，操作工具交给子模型' },
+              { value: 'auto', label: '自主选择（默认）', desc: '主模型优先自己处理，后台长任务或批量任务可委派' },
               { value: 'main', label: '主模型执行', desc: '直接使用本轮可用工具，不发起新委派' },
             ]}
           />

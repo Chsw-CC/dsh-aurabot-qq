@@ -181,7 +181,7 @@ test('Harness 仅向模型提供当前已展开工具，保留宿主工具且每
       { type: 'tool-addition', toolName: hidden.name },
       { type: 'tool-addition', toolName: host.name },
     ] }],
-    toolHistory: { tools: [visible[0], hidden], updates: [{ messageId: 'update', additions: [host, hidden] }] },
+    toolHistory: { tools: [visible[0], hidden, { name: 'pwsh' }], updates: [{ messageId: 'update', additions: [host, hidden] }] },
   })
   const send = options => hook(options, () => {
     requests.push(options)
