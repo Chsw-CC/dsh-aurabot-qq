@@ -125,7 +125,7 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.package_version }}
         run: |
-          npm publish "$GITHUB_WORKSPACE/aurabot-$VERSION.tgz" --dry-run --ignore-scripts --tag next --access public --registry=https://registry.npmjs.org/
+          npm publish "$GITHUB_WORKSPACE/aurabot-$VERSION.tgz" --dry-run --ignore-scripts --tag beta --access public --registry=https://registry.npmjs.org/
       - uses: actions/upload-artifact@v4
         with:
           name: framework
@@ -190,7 +190,7 @@ jobs:
           set -euo pipefail
           file="aurabot-$VERSION.tgz"
           registry=https://registry.npmjs.org
-          # 重试时只接受内容完全相同的已发布版本，保留 V1 的 latest 和 beta。
+          # V2 使用 beta，latest 留给 V1。重试时只接受内容完全相同的已发布版本。
           code=$(curl -sS --retry 3 -o metadata.json -w '%{http_code}' "$registry/dsh-aurabot-qq/$VERSION")
           case "$code" in
             200)
@@ -199,7 +199,7 @@ jobs:
               echo "dsh-aurabot-qq@$VERSION already published with matching integrity"
               ;;
             404)
-              npm publish "./$file" --ignore-scripts --tag next --access public --provenance --registry="$registry/"
+              npm publish "./$file" --ignore-scripts --tag beta --access public --provenance --registry="$registry/"
               ;;
             *) echo "::error::npm registry returned HTTP $code"; exit 1 ;;
           esac
