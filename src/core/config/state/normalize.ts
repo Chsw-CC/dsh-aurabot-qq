@@ -1,3 +1,4 @@
+import { timeZoneId } from '../../support/time/time-zone.ts'
 import { normalizeVolcanoCloneModel } from '../shape/volcano.ts'
 import { profileError } from '../runtime-profiles.ts'
 import { normalizeRanges } from '../../bot/adapter-range.ts'
@@ -172,6 +173,8 @@ export function normalize(raw: RawConfig | null | undefined): AurabotConfig {
   delete (c as RawConfig).forceDelegation
   c.delegateAdminHost = bool(c.delegateAdminHost, false)
   c.delegatedTaskMinutes = Math.max(1, Math.min(1440, Math.round(Number(c.delegatedTaskMinutes) || 180)))
+  c.timeZone = timeZoneId(c.timeZone)
+  if (!['auto', 'main'].includes(c.taskStrategy)) c.taskStrategy = 'delegate'
   c.subagentBackground = bool(c.subagentBackground, false)
   const minutes = Number(c.modelAlerts?.minutes)
   c.modelAlerts = {

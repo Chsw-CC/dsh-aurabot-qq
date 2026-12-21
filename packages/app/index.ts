@@ -1,3 +1,4 @@
+import { processClock } from '../../src/core/support/time/time-zone.ts'
 import { lifecycle } from './runtime/lifecycle.ts'
 import { registerBehavior } from './panel/system/behavior.ts'
 import { migrateSessionTitles } from '../modules/chat/session/ownership.ts'
@@ -10,6 +11,7 @@ import { createPluginJournal } from './runtime/journal.ts'
 import { createOutboundRuntime } from './runtime/outbound.ts'
 import { createMessageCounts } from './runtime/message-counts.ts'
 import { createTransport } from './runtime/transport.ts'
+import { createMessageFeed, registerMessageFeed } from './runtime/message-feed.ts'
 import { createChatGateway } from './runtime/chat-gateway.ts'
 import { registerUpdateRoutes } from './panel/system/update.ts'
 import { registerDiagnostics } from './panel/platform/diagnostics.ts'
@@ -192,6 +194,11 @@ function startAuraBot(ctx) {
     log.error('恢复备份失败：', error.message)
   }
   let cfg = loadConfig()
+  const setTimeZone = processClock()
+  ctx.effect(() => {
+    setTimeZone(cfg.timeZone)
+    return () => setTimeZone('')
+  })
   const migratedSessions = migrateBilibiliSessions(cfg)
   if (migratedSessions !== cfg) cfg = commitConfig(migratedSessions, cfg)
   debugSwitch.on = Boolean(cfg.debug)
@@ -246,6 +253,7 @@ function startAuraBot(ctx) {
     registerSecret(cfg.imageGen.apiKey)
     for (const e of cfg.imageGen.fallbacks || []) registerSecret(e.apiKey)
     registerSecret(cfg.bridge.token)
+    registerSecret(cfg.ext?.['server-satori']?.token)
     registerSecret(cfg.backup?.remote?.token)
     registerSecret(cfg.backup?.remote?.webdav?.password)
   }
@@ -254,6 +262,8 @@ function startAuraBot(ctx) {
     const before = cfg
 
     cfg = commitConfig(migrateBilibiliSessions(next), before)
+    setTimeZone(cfg.timeZone)
+    if (before.timeZone !== cfg.timeZone) mods?.rescheduleCron()
     hub?.recheckTasks?.()
     debugSwitch.on = Boolean(cfg.debug)
     secrets()
@@ -365,9 +375,12 @@ function startAuraBot(ctx) {
   })
 
   const messageCounts = createMessageCounts(dataDir(), logger.child('stats'))
+  const messageFeed = createMessageFeed()
+  onRunning(() => messageFeed.clear, '实时消息')
   const sendEvents = createSendEvents(
     (name, data) => mods?.claim(name, data) ?? Promise.resolve(false),
     async (name, data) => {
+      messageFeed.sent(data)
       try {
         await recordSent(data)
       } catch (error) {
@@ -418,6 +431,7 @@ function startAuraBot(ctx) {
       hasListeners: (event) => mods?.hasListeners(event) ?? false,
       emitAsync: (event, data) => mods?.emitAsync(event, data) ?? Promise.resolve(),
       sendEvents,
+      onReceive: messageFeed.receive,
       beforeMessage: (bot, message) => {
         if (message.userId !== bot.selfId) messageCounts.stats.bump('received')
         return gateway.beforeMessage(bot, message)
@@ -580,6 +594,7 @@ function startAuraBot(ctx) {
     ),
   )
   const http = createHttp({ ctx, getConfig, log, prefix: PREFIX, getMods: () => mods })
+  registerMessageFeed(http, ctx, messageFeed)
   const {
     send,
     readBody,
@@ -747,6 +762,7 @@ function startAuraBot(ctx) {
     list: () => connectionRows(Boolean(cfg.enabled), configuredConnections()),
   })
   registerBootstrap({
+    ctx,
     getConfig,
     connections: configuredConnections,
     mods,

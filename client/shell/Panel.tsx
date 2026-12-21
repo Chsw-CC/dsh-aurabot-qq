@@ -95,6 +95,7 @@ import { stickerPages } from '../../packages/modules/stickers/web/client.ts'
 import { songPages } from '../../packages/modules/song/web/client.ts'
 import { Backup, LocalApi, Security } from '../tabs/system/system.ts'
 import { ArchiveBox } from '../tabs/system/ArchiveBox.tsx'
+import { MessageFeed } from '../tabs/system/MessageFeed.tsx'
 import { voicePages } from '../../packages/modules/voice/web/client.ts'
 
 function usePanelSubview(key: string, fallback: string, alternatives: string[]) {
@@ -118,6 +119,7 @@ function usePanelSubview(key: string, fallback: string, alternatives: string[]) 
 const nativePages = {
   global: GlobalAccess,
   archive: ArchiveBox,
+  messages: MessageFeed,
   overview: Overview,
   manage: Manage,
   bots: Bots,
@@ -1587,6 +1589,7 @@ function AurabotPage() {
     String(tab).startsWith('new-bot:') &&
     mods.find((m) => m.id === tab.slice(8) && m.kind === 'adapter')
   if (newAdapter) tabs.push({ id: tab, label: newAdapter.name, navGroup: 'adapters' })
+  const sandboxUrl = boot.pages?.find(p => p.path === '/sandbox' && p.moduleId === 'adapter-sandbox')?.url
   const pageTabs = (boot.pages || [])
     .filter((p) =>
       mods.some(
@@ -1745,7 +1748,7 @@ function AurabotPage() {
   const showCrumbTitle = curTab.page || ['overview', 'market'].includes(pageId)
   const group =
     selected.page ||
-    ['overview', 'global', 'archive', 'logs', 'database'].includes(selected.id)
+    ['overview', 'global', 'archive', 'messages', 'logs', 'database'].includes(selected.id)
       ? { label: '工作台' }
       : navGroupOf(selected)
   const voiceExtensions =
@@ -1782,6 +1785,8 @@ function AurabotPage() {
       'approvalViaChat',
       'delegateAdminHost',
       'delegatedTaskMinutes',
+      'timeZone',
+      'taskStrategy',
       'subagentBackground',
     ],
     group: ['chatRooms', 'group', 'chat', 'files', 'forward', 'media'],
@@ -2278,7 +2283,10 @@ function AurabotPage() {
             <PluginUsage
               usage={(pageMod || newAdapter).usage}
               extra={
-                pageMod?.id === 'adapter-onebot' && (selectedInstance ? selectedInstance.config : cfg.ext?.[pageMod.id])?.connectionMode === 'notrainmeow' ? (
+                pageMod?.id === 'server-satori' ? (
+                  sandboxUrl ? <p>本机接入地址 <code>{new URL('/satori/v1', sandboxUrl).href}</code></p>
+                    : <p>请先启动聊天沙盒以获取本机接入地址。</p>
+                ) : pageMod?.id === 'adapter-onebot' && (selectedInstance ? selectedInstance.config : cfg.ext?.[pageMod.id])?.connectionMode === 'notrainmeow' ? (
                   <NotRainMeowUsageLink
                     running={Boolean(pageMod.running)}
                     statusKey={
@@ -2323,6 +2331,7 @@ function AurabotPage() {
                   appearance={appearance}
                   systemDark={systemDark}
                   changeAppearance={changeAppearance}
+                  dirty={dirty}
                   reloadAccounts={reloadAccounts}
                   adapterId={newAdapter?.id}
                   instance={curTab.instance}

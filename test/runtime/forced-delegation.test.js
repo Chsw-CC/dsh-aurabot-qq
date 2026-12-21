@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { cleanupDir } from '../helpers/cleanup.js'
 import { normalize } from '../../src/core/config/index.ts'
 import { createTasks } from '../../packages/modules/chat/subagent/tasks.ts'
-import { access, mainTool, childGuard } from '../../packages/modules/chat/subagent/policy.ts'
+import { access, directHost, mainTool, childGuard } from '../../packages/modules/chat/subagent/policy.ts'
 
 const room = 'group:123#qq/adapter-onebot'
 const owner = '10001'
@@ -157,6 +157,25 @@ test('开放协作接入正在执行的任务，后续工具限定在原任务�
   assert.equal(retryGuard.allow('pwsh'),false)
   assert.equal(retryGuard.allow('read',{file_path:file}),false)
   assert.equal(s.tasks.review(next.id).grant,undefined)
+})
+
+test('直接执行仅对可核验的单一主人和当前授权有效', t => {
+  const { cfg } = setup(t)
+  const session = { platformTurn: true, participantRanks: [5], userId: owner, messageId: 'm',
+    sourceMessage: id => id === 'm' && { userId: owner, authority: 5 } }
+  const can = () => directHost(cfg, room, session)
+  assert.equal(can(), false)
+  for (const mode of ['main', 'auto']) {
+    cfg.taskStrategy = mode
+    assert.equal(can(), true)
+    assert.ok(mainTool('bash', session, can()))
+    assert.ok(mainTool('aura-tool-browser_click', session, can()))
+    assert.equal(mainTool('subagent', session, can()), false)
+    for (const bad of [{ platformTurn: false }, { userId: 'other' }, { messageId: 'revoked' }, { participantRanks: [5, 1] }])
+      assert.equal(directHost(cfg, room, { ...session, ...bad }), false)
+  }
+  cfg.permissions.level5 = cfg.permissions.level5.filter(k => k !== 'localRead')
+  assert.equal(can(), false)
 })
 
 test('工具分层，四级必须另开授权，普通用户不能派本机操作', t => {

@@ -439,6 +439,8 @@ export function createTasks({ scope, getConfig, botOf, dsh, rankOf, current, wak
         const { room, sid, user, review } = ctx
         if (review && (id !== review || !['accept', 'rework'].includes(String(action))))
           throw Error('验收轮次只能处理当前已完成任务')
+        if (getConfig().taskStrategy === 'main' && !['status', 'cancel', 'accept'].includes(String(action)))
+          throw Error('当前只允许主模型执行任务，不能发起或继续委派。')
         if (action === 'start')
           return start(ctx, String(goal || ''), filename ? String(filename) : undefined)
         const rows = owned(room, sid, user).filter(t => !id || t.id === id)

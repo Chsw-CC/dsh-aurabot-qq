@@ -156,13 +156,13 @@ test('deliver 没真发出去（sent 空）：按 silent 结算，不算说过�
   assert.equal(s.lastOutcome, 'silent', '没实际发出的文字不能算 sent')
 })
 
-test('闸门：主人今天已经聊过，到点取消当天寒暄', async () => {
-  const hub = makeHub({ lastOwnerChatAt: Date.now() - 2 * MIN })
+test('今天已聊天是人格提示，空闲期结束后仍可主动发送', async t => {
+  t.mock.method(Date, 'now', () => new Date(2026, 11, 15, 12).getTime())
+  const hub = makeHub({ lastOwnerChatAt: Date.now() - 45 * MIN })
   const { p } = makePurpose(hub)
   await setupTick(p, hub)
-  assert.equal(hub.delivered.length, 0)
-  const s = JSON.parse(readFileSync(stateFile(), 'utf8'))
-  assert.equal(s.lastSkip.reason, 'already-chatted')
+  assert.match(hub.turns[0].prompt, /今天已经联系过/)
+  assert.equal(hub.delivered.length, 1)
 })
 
 test('闸门：安静时段（醒着窗口外）不发，推到安静结束', async () => {

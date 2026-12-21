@@ -191,11 +191,12 @@ export function registerConfigRoutes({
   route('/panel/pocket-enable', (req) => listener.enablePocket(req))
   route('/save', async (req) => {
     const body = await readBody(req)
-    for (const key of ['permissions', 'delegatedFiles']) {
+    const assistant = Object.hasOwn(body, '_assistantRevision')
+    for (const key of ['permissions', 'delegatedFiles', 'taskStrategy', 'timeZone']) {
       if (!Object.hasOwn(body, key)) continue
       if (isDeepStrictEqual(body[key], getConfig()[key])) delete body[key]
-      else if (Object.hasOwn(body, '_assistantRevision') || !listener?.canEditPermissions?.(req))
-        return saveEnvelope({ ok: false, message: '只有主人可以在控制台修改各级权限。' })
+      else if (assistant || !listener?.canEditPermissions?.(req))
+        return saveEnvelope({ ok: false, message: '只有主人可以在控制台修改权限、任务处理方式或时区。' })
     }
     if (Object.hasOwn(body, 'delegatedFiles')) {
       const grants = fileGrants(body.delegatedFiles)
@@ -388,6 +389,10 @@ export function registerConfigRoutes({
         message: String(error.message || error),
       })
     }
+    const serverChanged = ['modules', 'ext'].some(key =>
+      !isDeepStrictEqual(before[key]?.['server-satori'], next[key]?.['server-satori']))
+    if (serverChanged && (assistant || !listener?.canEditPermissions?.(req)))
+      return saveEnvelope({ ok: false, message: '只有主人可以在控制台设置 Satori 服务端。' })
     const imageModuleEnabled = body.modules?.imagegen?.enabled ?? base.modules?.imagegen?.enabled
     if (
       body.modules?.imagegen?.enabled === true ||

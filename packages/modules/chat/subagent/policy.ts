@@ -7,13 +7,24 @@ import { sessionKey } from '../context/context.ts'
 
 // Both the advertised list and the dispatch hook use this predicate. Deferred tools
 // and calls remembered from an older turn must obey the same policy.
+export function directHost(cfg, room: string, session) {
+  if (!['auto', 'main'].includes(cfg?.taskStrategy) || !session?.platformTurn || !session.userId) return false
+  const ranks = session.participantRanks
+  if (ranks.length !== 1 || ranks[0] !== 5) return false
+  const source = session.sourceMessage?.(session.messageId)
+  return source?.userId === session.userId && source.authority === 5 &&
+    access(cfg, room, session.userId, 5) === 'host'
+}
+
 export function mainTool(name: string, session?: {
   platformTurn: boolean
   userId?: string
   participantRanks: number[]
-}) {
-  // Only a single administrator may request a reviewed file operation. Owner
-  // operations would skip review, so they must still go through a worker.
+}, direct = false) {
+  if (direct && (workerTool(name) || ['aura-tool-device_control', 'aura-tool-autotelic_run_python',
+    'aura-tool-autotelic_write_module', 'aura-tool-edit_local_text', 'aura-tool-import_workspace_file'].includes(name)))
+    return true
+  // Outside direct mode only a single administrator can request a reviewed file operation.
   if (name === 'aura-tool-edit_local_text' || name === 'aura-tool-import_workspace_file') {
     if (!session?.platformTurn || !session.userId) return false
     const ranks = session.participantRanks

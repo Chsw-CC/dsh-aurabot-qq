@@ -95,6 +95,8 @@ export const DEFAULTS = {
   delegateAdminHost: false,
   delegatedTaskMinutes: 180,
 
+  timeZone: '',
+  taskStrategy: 'delegate',
   subagentBackground: false,
   workspaceDir: '',
 
@@ -524,6 +526,7 @@ export const DEFAULTS = {
 
   modules: {
     autotelic: { enabled: true },
+    'server-satori': { enabled: false },
     imagegen: { enabled: false },
     song: { enabled: false },
     video: { enabled: false },

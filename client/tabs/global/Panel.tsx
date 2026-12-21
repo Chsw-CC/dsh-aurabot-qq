@@ -1,3 +1,4 @@
+import { WelcomeMigration } from '../../shell/WelcomeMigration.tsx'
 import { SourceUpgrade } from '../../core/ui/FrameworkUpdate.tsx'
 import { VersionDialog } from '../../core/ui/VersionDialog.tsx'
 import {
@@ -377,7 +378,26 @@ function MaintenanceActions({ toast }) {
   )
 }
 
-function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) {
+function TimeZoneSettings({ draft, setDraft }) {
+  const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  async function changeTimeZone(zone: string) {
+    const confirmed = await confirmAction(
+      `确定将时区切换为「${zone || '跟随服务器'}」吗？\n\n保存后会影响同一个 DSH 进程内的其他插件，不会修改操作系统时钟。已预约的时间点不变，尚未到期的 cron 任务按新时区执行。`,
+    )
+    if (confirmed) setDraft((current) => setPath(current, 'timeZone', zone))
+  }
+  return (
+    <Card title="时区" desc="保存后影响整个 DSH 进程的本地时间、主动私聊和插件。不会修改系统时钟或已预约的时间点。">
+      <Row label={draft.timeZone || '跟随服务器'} hint={'浏览器当前时区 · ' + browserZone}>
+        <Btn disabled={!browserZone || draft.timeZone === browserZone} onClick={() => changeTimeZone(browserZone)}>同步浏览器时区</Btn>
+        {draft.timeZone && <Btn kind="ghost" onClick={() => changeTimeZone('')}>跟随服务器</Btn>}
+      </Row>
+    </Card>
+  )
+}
+
+function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts, dirty = false }) {
+  const [importing, setImporting] = useState(false)
   const [versions, setVersions] = useState(false)
   const [network, setNetwork] = useState(null)
   const [lan, setLan] = useState(null)
@@ -406,6 +426,7 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
   return (
     <div className="ab-grid">
       <style>{styles}</style>
+      <TimeZoneSettings draft={draft} setDraft={setDraft} />
       <GlobalModel st={st} draft={draft} setDraft={setDraft} toast={toast} save={save} go={go} />
       <Card
         title="局域网访问"
@@ -654,8 +675,17 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
       </Card>
       <Card
         title="任务执行"
-        desc="聊天中的命令、文件编辑和浏览器操作自动委派给独立子会话。主会话可以继续聊天、查询进度和验收结果。需要宿主支持本地子智能体。"
+        desc="设置聊天中已授权任务的处理方式。权限等级、审批和群聊限制始终生效。插件的后台委派单独控制。"
       >
+        <Row label="任务处理方式">
+          <Choices value={draft.taskStrategy || 'delegate'} onChange={(v) => setDraft(setPath(draft, 'taskStrategy', v))}
+            options={[
+              { value: 'delegate', label: '优先委派', desc: '本机操作交给独立子会话，保留原行为' },
+              { value: 'auto', label: '自主选择', desc: '主模型自行决定直接执行或委派' },
+              { value: 'main', label: '主模型执行', desc: '直接使用本轮可用工具，不发起新委派' },
+            ]}
+          />
+        </Row>
         <Row label="单次执行上限（分钟）" hint="默认 180 分钟，超时会中止任务并通知原会话。">
           {f.num('delegatedTaskMinutes', { min: 1, max: 1440 })}
         </Row>
@@ -698,6 +728,10 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
           </Card>
         </>
       )}
+      <Card title="导入 V1 数据" desc="可多次从原数据目录补导人格、聊天记录、记忆和其他支持的数据。每次可选择一份记忆库及目标机器人，已存在的数据按迁移规则去重。">
+        <Btn onClick={() => dirty ? toast('请先保存或撤销当前更改', 'err') : setImporting(true)}>导入 V1 数据</Btn>
+        {importing && <WelcomeMigration manual visible next={() => setImporting(false)} refresh={reloadAccounts} />}
+      </Card>
       {!st.sourceCheckout && versions && (
         <VersionDialog
           name="AuraBot"

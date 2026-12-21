@@ -1,3 +1,4 @@
+import { emitAdapterMessage } from '../../../../../src/core/message/satori/event.ts'
 import type { PluginContext } from '../../../../../src/types/plugin/ctx.ts'
 import { gatewayAddress } from './endpoint.ts'
 import { oneBotAccountId } from '../../../../../src/core/config/state/onebot.ts'
@@ -181,7 +182,7 @@ export function applyOneBotAdapter(
             ready.reject(new Error(conn.wrongAccount ? '网关登录账号不匹配' : 'OneBot 连接已停止'))
         },
         onEvent(event) {
-          if (isMessageEvent(event)) runtime.emitMessage({ ...inboundOf(event), sn: ++sn })
+          if (isMessageEvent(event)) emitAdapterMessage(runtime, { ...inboundOf(event), sn: ++sn })
           else {
             const raw = event as {
               post_type?: string

@@ -113,6 +113,14 @@ export function apply(
     error = cause instanceof Error ? cause.message : String(cause)
     ctx.logger.warn('沙盒启动失败', error)
   })
+  ctx.provide?.('sandbox-satori', {
+    async endpoint() {
+      await ready
+      if (disposed || !server.running) throw Error(error || '聊天沙盒未启动')
+      return server.url + '/satori/v1'
+    },
+    mount: server.mountSatori,
+  })
   ctx.server.get('/sandbox/status', () => ({
     ok: !error,
     error,

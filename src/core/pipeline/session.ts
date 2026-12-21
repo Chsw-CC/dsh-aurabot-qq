@@ -1,6 +1,5 @@
-import { randomUUID } from 'node:crypto'
+import { adapterMessage, messageEvent } from '../message/satori/event.ts'
 import { enqueueSend, cancelSends } from './send-queue.ts'
-import { loginSnapshot } from '../bot/instance/protocol.ts'
 import type { MessageEvent } from '../../types/core/session.ts'
 import type { ConnectedBot as BotLike } from '../../types/adapter/protocol.ts'
 import type { SendOptions, User } from '../../types/adapter/bot.ts'
@@ -99,22 +98,13 @@ export class Session implements SessionLike {
     this.author = init.author ?? parent?.author ?? { id: this.userId, name: this.userName }
     this.channelName = init.channelName ?? parent?.channelName
     this.guildName = init.guildName ?? parent?.guildName
-    this.event = parent?.event ?? {
-      id: init.eventId ?? randomUUID(),
-      sn: init.sn,
-      type: 'message-created',
-      timestamp: this.timestamp,
-      login: loginSnapshot(this.bot),
-      user: this.author,
-      channel: { id: this.channelId, type: this.isDirect ? 1 : 0, name: this.channelName },
-      guild: this.guildId ? { id: this.guildId, name: this.guildName } : undefined,
-      message: {
-        id: this.messageId,
-        content: this.content,
-        elements: this.elements,
-        quote: this.quote,
-      },
+    if (parent) this.event = parent.event
+    else if (init.event) this.event = init.event
+    else {
+      const { event, context } = adapterMessage({ ...init, timestamp: this.timestamp, elements: this.elements })
+      this.event = messageEvent(this.bot, event, context)
     }
+    if (!parent && this.quote) this.event.message.quote = this.quote
   }
 
   async authorize(userId: string, level: number): Promise<void> {
@@ -254,11 +244,13 @@ export function inboundSession(
   quote?: MessageQuote,
   authority = 1,
   grant?: SessionInit['grant'],
+  event?: MessageEvent,
 ): Session {
   const elements = message.elements?.length ? normalize(message.elements) : undefined
   const content = message.content ?? (elements ? toText(elements) : '')
   const session = new Session({
     ...message,
+    event,
     bot,
     pipeline,
     authority,

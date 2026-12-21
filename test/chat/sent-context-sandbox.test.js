@@ -80,6 +80,15 @@ test('非主人群聊看到插件发送的视频回执，能用其 ID 引用并�
   const images = async () => (await outgoing()).filter(m => /<(img|image)\b/.test(m.content))
   await send('BV1234567890', false)
   videoId = await until(async () => (await outgoing()).find(m => m.content.includes('<video'))?.id)
+  assert.equal((await fake.call('/panel/messages')).status, 403)
+  fake.ctx.provide('connection', { admit: () => ({ peer: { principal: { kind: 'owner' } } }) })
+  const feed = await until(async () => {
+    const result = (await fake.call('/panel/messages')).json()
+    return result.rows?.some(m => m.outgoing) && result
+  })
+  assert.deepEqual(feed.rows.map(m => [m.outgoing, m.text]), [[false, 'BV1234567890'], [true, '[视频]']])
+  assert.ok(feed.rows.every(m => m.platform === 'sandbox' && m.room === channelId))
+  assert.deepEqual((await fake.call('/panel/messages?epoch=' + feed.epoch + '&after=' + feed.seq)).json().rows, [])
   assert.equal(fake.turns.length, 0)
   await send('看看视频，发一张米雪儿')
   await until(async () => (await images()).length === 1)

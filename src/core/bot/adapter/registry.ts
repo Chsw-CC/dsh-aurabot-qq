@@ -1,3 +1,6 @@
+import { adapterMessage, inboundFromEvent, messageEvent } from '../../message/satori/event.ts'
+import type { AdapterMessageContext, SatoriMessageInput } from '../../../types/adapter/satori.ts'
+import type { MessageEvent } from '../../../types/core/session.ts'
 import type {
   AdapterHandle,
   AdapterInfo,
@@ -20,6 +23,7 @@ export interface AdapterRegistryDeps {
   log: (message: string) => void
 
   onLogin?: (type: LoginEvent, bot: BotLike, login: Login) => void
+  onSatori?: (bot: BotLike, event: MessageEvent, context: AdapterMessageContext) => void
   onMessage?: (bot: BotLike, message: InboundMessage) => void
 
   onEvent?: (platform: string, event: string, payload: unknown, bot: BotLike) => void
@@ -125,13 +129,33 @@ export class AdapterRegistry {
         this.deps.onLogin?.(event, entry.bot, structuredClone(login))
       }
     }
+    const emitSatori = (input: SatoriMessageInput, context: AdapterMessageContext = {}) => {
+      deliver((bot) => {
+        if (
+          input?.type !== 'message-created' || !input.message ||
+          typeof input.user?.id !== 'string' || !input.user.id ||
+          typeof input.channel?.id !== 'string' || !input.channel.id ||
+          (input.channel.type !== 0 && input.channel.type !== 1)
+        ) return
+        if ((input.login?.platform && input.login.platform !== bot.platform) ||
+          (input.login?.user?.id && input.login.user.id !== bot.selfId)) return
+        const event = messageEvent(bot, input, context, metadata.sn)
+        if (this.deps.onSatori) this.deps.onSatori(bot, event, context)
+        else this.deps.onMessage?.(bot, inboundFromEvent(event, context))
+      })
+    }
     const runtime: AdapterRuntime = {
       signal,
       timers,
       platform,
       log: this.deps.log,
       speak: this.deps.speak,
-      emitMessage: (message) => deliver((bot) => this.deps.onMessage?.(bot, message)),
+      emitSatori,
+      emitMessage: (message) => {
+        if (!this.deps.onSatori) return deliver((bot) => this.deps.onMessage?.(bot, message))
+        const { event, context } = adapterMessage(message)
+        emitSatori(event, context)
+      },
       emitEvent: (event, payload) => {
         const lifecycle =
           event === 'login-added' || event === 'login-updated' || event === 'login-removed'
