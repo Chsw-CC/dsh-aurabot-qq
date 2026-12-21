@@ -61,7 +61,7 @@ function line(value: unknown) {
   return typeof value === 'string' ? value.replace(/\s+/gu, ' ').trim().slice(0, 200) : ''
 }
 
-export function pluginPermitted(rec: ModuleRecord, cfg, where, native = false) {
+function pluginPermitted(rec: ModuleRecord, cfg, where, native = false) {
   if (rec.stopped) return false
   const filter = cfg.pluginFilters?.[rec.moduleId]
   if (!filter || !supportsPluginFilter(rec.source === 'builtin', rec.def.filter)) return true

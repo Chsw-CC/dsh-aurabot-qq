@@ -92,12 +92,9 @@ export const DEFAULTS = {
   runtimeProfiles: [] as import('../runtime-profiles.ts').RuntimeProfile[],
   adapterRanges: {} as Record<string, import('../../bot/adapter-range.ts').AdapterRange>,
   pluginFilters: {} as Record<string, PluginFilterConfig>,
-  delegateAdminHost: false,
   delegatedTaskMinutes: 180,
 
   timeZone: '',
-  taskStrategy: 'auto',
-  subagentBackground: false,
   workspaceDir: '',
 
   media: { ...defaultMediaLimits },

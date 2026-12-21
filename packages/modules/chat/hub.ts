@@ -429,10 +429,8 @@ export function createHub({
         ? undefined : '只能验收本轮获准的任务。'
     }
     if (!currentInput(state)) return '本轮没有可核验的请求者，只能回复。'
-    if (!mainTool(name, session, directHost(cfg, room, session), cfg.taskStrategy))
-      return cfg.taskStrategy === 'delegate'
-        ? '当前强制委派子模型，主会话只能通过 aura-tool-task 管理任务。'
-        : '本轮未开放此工具，请核对请求者、会话权限和当前工具列表。'
+    if (!mainTool(name, session, directHost(cfg, room, session)))
+      return '本轮未开放此工具，请核对请求者、会话权限和当前工具列表。'
     const tool = name.startsWith('aura-tool-') ? name.slice('aura-tool-'.length) : name
     const ranks = session.participantRanks
     if (state.directOwner) ranks.push(5)
@@ -446,10 +444,12 @@ export function createHub({
     sessionFor: (sessionId, chat) => turnContext({ sessionId, chat }).session,
     canDelegate(sid, chat) {
       const state = turnState.get(sid)
-      if (!currentInput(state) || !turnSendersAllOwner(sid) || !state.turnToken ||
+      if (!currentInput(state) || !state.turnToken ||
           state.turnToken.review || turnGuard.busyTurns.get(chat.chatId) !== state.turnToken) return false
       const ids = participants(state)
-      return ids.length === 1 && access(getConfig(), chat.chatId, ids[0], 5) === 'host'
+      const session = turnContext({ sessionId: sid, chat }).session
+      return ids.length === 1 && directHost(getConfig(), chat.chatId, session) &&
+        access(getConfig(), chat.chatId, ids[0], session.authority) === 'host'
     },
     log,
     getConfig,
@@ -469,7 +469,7 @@ export function createHub({
         turn, current, refresh: () => refreshChatTools(sid),
         allowTool: where.chat.kind !== 'system' ? name => {
           const cfg = getConfig()
-          return mainTool(name, context.session, directHost(cfg, where.chat.chatId, context.session), cfg.taskStrategy)
+          return mainTool(name, context.session, directHost(cfg, where.chat.chatId, context.session))
         } : undefined,
       } : undefined) || []
       if (where.chat.kind !== 'system') {
@@ -499,18 +499,14 @@ export function createHub({
           if (rank < 1) return unavailable('无法核实发起人的权限等级。')
           return { room, sid, parent, user, rank, token }
         }
-        const strategy = getConfig().taskStrategy
-        if (strategy === 'delegate' || turnState.get(sid)?.turnToken?.review)
+        if (turnState.get(sid)?.turnToken?.review)
           return [tasks.tool(() => resolveActor(true))]
         const { collaborate, inquire } = tasks.coordination.tools(resolveActor)
         // Let the built-in chat plugin register optional tools in the normal folded
         // catalog. Keep the original task tool resident for isolated review turns.
-        if (strategy === 'main') {
-          Object.assign(context, { chatUtilities: [library.tool(resolveActor)] })
-          return build()
-        }
         Object.assign(context, { chatUtilities: [collaborate, inquire, library.tool(resolveActor)] })
-        return [...build(), tasks.tool(() => resolveActor(true))]
+        const task = tasks.tool(() => resolveActor(true))
+        return task.taskMode() ? [...build(), task] : build()
       }
       return build()
     },
@@ -968,7 +964,7 @@ export function createHub({
     { type: target.type, channelId: target.id, userId },
   ) ?? 0
   const tasks = createTasks({
-    scope, getConfig, botOf, dsh, log, sendFile, buildTools, promptBlocks,
+    scope, getConfig, botOf, dsh, log, sendFile, buildTools,
     collaboration: { sendText, askModel, muted: isMuted, checkSendableFile },
     current: (room, sid) => !resettingSessions && turnGuard.isCurrentSession(room, sid),
     wake: directTurns.runTaskReview,

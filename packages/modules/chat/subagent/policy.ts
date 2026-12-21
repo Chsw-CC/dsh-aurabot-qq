@@ -8,12 +8,12 @@ import { sessionKey } from '../context/context.ts'
 // Both the advertised list and the dispatch hook use this predicate. Deferred tools
 // and calls remembered from an older turn must obey the same policy.
 export function directHost(cfg, room: string, session) {
-  if (cfg?.taskStrategy === 'delegate' || !session?.platformTurn || !session.userId) return false
+  if (!session?.platformTurn || !session.userId) return false
   const ranks = session.participantRanks
-  if (ranks.length !== 1 || ranks[0] !== 5) return false
+  if (ranks.length !== 1 || ranks[0] < 4) return false
   const source = session.sourceMessage?.(session.messageId) || session.taskSource?.()
-  return source?.userId === session.userId && source.authority === 5 &&
-    access(cfg, room, session.userId, 5) === 'host'
+  return source?.userId === session.userId && source.authority === ranks[0] &&
+    access(cfg, room, session.userId, ranks[0], false) === 'host'
 }
 
 // DSH uses both an outer program tool and inner calls. Each is guarded independently.
@@ -24,9 +24,8 @@ export function mainTool(name: string, session?: {
   platformTurn: boolean
   userId?: string
   participantRanks: number[]
-}, direct = false, strategy = 'auto') {
-  if (strategy === 'delegate') return name === 'aura-tool-task'
-  if (strategy === 'main' && /^aura-tool-task(?:$|_)/.test(name)) return false
+}, direct = false, review = false) {
+  if (review) return name === 'aura-tool-task'
   if (hostProgram(name)) return direct
   if (direct && ['todo_write', 'skill', 'present', 'ask_user_question', 'recall_memory'].includes(name)) return true
   if (direct && (workerTool(name) || ['aura-tool-device_control', 'aura-tool-autotelic_run_python',
@@ -42,17 +41,16 @@ export function mainTool(name: string, session?: {
     !/^aura-tool-(?:device_control|autotelic_run_python|autotelic_write_module|browser_.+)$/.test(name)
 }
 
-export function access(cfg, chatId: string, user: string, rank: number) {
+export function access(cfg, chatId: string, user: string, rank: number, delegate = true) {
+  if (delegate && !permits(cfg, rank, 'delegation')) return
   const room = roomOf(chatId)
   if (!room || !cfg.enabled || !permits(cfg, rank, 'chat') ||
       !permits(cfg, rank, 'tools') || (room.kind === 'private' && cfg.ownerLevel === 'chat' &&
         isOwner(cfg, user, { chatId }))) return
   const mode = groupOwnerTools(cfg, { kind: 'group', groupId: room.id })
   const owner = rank === 5 && isOwner(cfg, user, { chatId })
-  const admin = rank === 4 && cfg.delegateAdminHost === true &&
-    (['localRead', 'localSend', 'localWrite', 'web'] as const).every(k => permits(cfg, rank, k))
-  const allowed = room.kind === 'private' ? cfg.ownerLevel === 'full' : mode !== 'off'
-  if (allowed && fullHost(cfg) && (owner || admin)) return 'host'
+  const allowed = room.kind === 'private' ? cfg.ownerLevel === 'full' : owner ? mode !== 'off' : mode === 'members'
+  if (allowed && (owner || rank === 4) && fullHost(cfg, rank) && fullHost(cfg)) return 'host'
   if (cfg.files?.enabled && permits(cfg, rank, 'outputs')) return 'workspace'
 }
 

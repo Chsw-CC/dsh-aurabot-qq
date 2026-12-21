@@ -43,14 +43,14 @@ test('按 DSH 继承工具规则切换主会话的可见工具，混合发言时
     bindings.mount(agent, chat, 'group-full')
     bindings.applyGroupGate('main', owner)
     const native = inherited.filter(name => [...filters].every(filter => filter(name)))
-    assert.deepEqual(native, owner && mode !== 'delegate' ? ['pwsh', 'read', 'grep', 'web_search'] : [])
-    assert.equal(local.has('aura-tool-task'), mode !== 'main')
-    assert.equal(local.has('aura-tool-load_tools'), mode !== 'delegate')
-    if (mode === 'delegate') assert.deepEqual([...local], ['aura-tool-task'])
+    assert.deepEqual(native, owner ? ['pwsh', 'read', 'grep', 'web_search'] : [])
+    assert.equal(local.has('aura-tool-task'), true)
+    assert.equal(local.has('aura-tool-load_tools'), true)
+    assert.ok(local.has('aura-tool-draw_image'))
   }
 })
 
-test('主人在同一沙盒会话热切换任务策略，授权变更立即生效', async t => {
+test('旧任务策略失效，沙盒主人委派权限可独立撤销', async t => {
   const old = process.env.AURABOT_DATA_DIR
   const root = tempV2Dir(join(tmpdir(), 'task-strategy-'))
   process.env.AURABOT_DATA_DIR = root
@@ -88,17 +88,20 @@ test('主人在同一沙盒会话热切换任务策略，授权变更立即生�
     const s = (await fake.call('/sandbox/status')).json()
     return s.connected && s.url
   })
-  assert.equal(app.getConfig().taskStrategy, 'auto')
-  assert.equal((await fake.call('/save', { taskStrategy: 'main' })).json().ok, false)
+  assert.equal(app.getConfig().taskStrategy, undefined)
+  assert.equal((await fake.call('/save', { permissions: { level5: [] } })).json().ok, false)
   fake.ctx.provide('connection', { admit: () => ({ peer: { principal: { kind: 'owner' } } }) })
   for (const [mode, delegation, direct] of [
-    ['delegate', true, false], ['auto', true, true], ['main', false, true], ['delegate', true, false],
+    ['delegate', true, true], ['auto', true, true], ['main', false, true], ['delegate', true, true],
   ]) {
-    const saved = (await fake.call('/save', { taskStrategy: mode, timeZone: 'Asia/Shanghai' })).json()
+    const permissions = structuredClone(app.getConfig().permissions)
+    permissions.level5 = permissions.level5.filter(k => k !== 'delegation')
+    if (delegation) permissions.level5.push('delegation')
+    const saved = (await fake.call('/save', { permissions, taskStrategy: mode, timeZone: 'Asia/Shanghai' })).json()
     assert.ok(saved.ok, saved.message)
     const config = app.getConfig()
     assert.equal(config.timeZone, 'Asia/Shanghai')
-    assert.equal(config.taskStrategy, mode)
+    assert.equal(config.taskStrategy, undefined)
     const n = checks.length
     const response = await fetch(url + '/_sandbox/send', { method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -106,7 +109,7 @@ test('主人在同一沙盒会话热切换任务策略，授权变更立即生�
     assert.equal(response.status, 200)
     await wait(async () => (await (await fetch(url + '/_sandbox/state')).json()).messages
       .filter(m => m.direction === 'out').length > n)
-    assert.deepEqual(checks[n].slice(0, 4), [delegation, direct, direct, direct], mode + JSON.stringify(checks))
-    if (!direct) assert.equal(checks[n][4], 1)
+    assert.deepEqual(checks[n].slice(0, 3), [delegation, direct, direct], mode + JSON.stringify(checks))
+    if (delegation) assert.equal(checks[n][3], true)
   }
 })

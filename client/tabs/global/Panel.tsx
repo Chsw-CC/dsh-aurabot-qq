@@ -557,7 +557,7 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts, di
                   '普通用户默认为一级，可聊天、搜索和处理自己的附件。',
                   '可使用绘图、生成视频和翻唱。插件可额外限制使用范围。',
                   '可编辑、删除表情包。默认从四级及以上用户收集表情。',
-                  '可授予 1～3 级。未授权目录和原件修改须主人逐次审批，本机委派须另行授权。',
+                  '可授予 1～3 级。未授权目录和原件修改须主人逐次审批，完整本机工具默认关闭，开启后可直接执行命令、修改工作区外文件，须同时具备网页和三项文件权限。',
                   '每个机器人仅绑定一名主人，可授予 1～4 级。完整本机工具还需要网页和三项文件权限。',
                 ][rank]
               }
@@ -682,35 +682,10 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts, di
       </Card>
       <Card
         title="任务执行"
-        desc="设置聊天中已授权任务的处理方式。权限等级、审批和群聊限制始终生效。插件的后台委派单独控制。"
+        desc="主模型决定是否委派独立的长任务或批量任务。可在等级权限中调整子智能体委派和本机工具权限。"
       >
-        <Row label="任务处理方式">
-          <Choices value={draft.taskStrategy || 'auto'} onChange={(v) => setDraft(setPath(draft, 'taskStrategy', v))}
-            options={[
-              { value: 'delegate', label: '强制委派子模型', desc: '主模型只聊天、派发和验收任务，操作工具交给子模型' },
-              { value: 'auto', label: '自主选择（默认）', desc: '主模型优先自己处理，后台长任务或批量任务可委派' },
-              { value: 'main', label: '主模型执行', desc: '直接使用本轮可用工具，不发起新委派' },
-            ]}
-          />
-        </Row>
         <Row label="单次执行上限（分钟）" hint="默认 180 分钟，超时会中止任务并通知原会话。">
           {f.num('delegatedTaskMinutes', { min: 1, max: 1440 })}
-        </Row>
-        <Row label="允许四级管理员委派本机命令" hint="默认关闭。开启后，具备全部本机文件和网页权限的管理员可通过子会话执行终端命令，能访问工作区之外的文件。群聊还须开放本机工具。">
-          {f.sw('delegateAdminHost')}
-        </Row>
-        <Row
-          label="允许插件无人值守委派"
-          hint="默认只有主人在本轮获准的工具调用中可以让插件委派任务。开启后，获授权的插件也可以在无人操作时委派本机任务。群友不会因此获得主人权限。"
-        >
-          <Choices
-            value={draft.subagentBackground ? 'on' : 'off'}
-            onChange={(v) => setDraft(setPath(draft, 'subagentBackground', v === 'on'))}
-            options={[
-              { value: 'off', label: '关', desc: '限主人近期活跃时（默认）' },
-              { value: 'on', label: '开', desc: '主人不在线时也可委派' },
-            ]}
-          />
         </Row>
       </Card>
       <HistoryRollback toast={toast} />

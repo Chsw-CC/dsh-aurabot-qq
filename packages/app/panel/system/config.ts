@@ -192,11 +192,12 @@ export function registerConfigRoutes({
   route('/save', async (req) => {
     const body = await readBody(req)
     const assistant = Object.hasOwn(body, '_assistantRevision')
-    for (const key of ['permissions', 'delegatedFiles', 'taskStrategy', 'timeZone']) {
+    for (const key of ['delegateAdminHost', 'subagentBackground', 'taskStrategy', 'permissionVersion']) delete body[key]
+    for (const key of ['permissions', 'delegatedFiles', 'timeZone']) {
       if (!Object.hasOwn(body, key)) continue
       if (isDeepStrictEqual(body[key], getConfig()[key])) delete body[key]
       else if (assistant || !listener?.canEditPermissions?.(req))
-        return saveEnvelope({ ok: false, message: '只有主人可以在控制台修改权限、任务处理方式或时区。' })
+        return saveEnvelope({ ok: false, message: '只有主人可以在控制台修改权限或时区。' })
     }
     if (Object.hasOwn(body, 'delegatedFiles')) {
       const grants = fileGrants(body.delegatedFiles)

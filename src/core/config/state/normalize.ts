@@ -171,11 +171,11 @@ export function normalize(raw: RawConfig | null | undefined): AurabotConfig {
   c.delegatedFiles = fileGrants(c.delegatedFiles)
   delete (c as RawConfig).longTasks
   delete (c as RawConfig).forceDelegation
-  c.delegateAdminHost = bool(c.delegateAdminHost, false)
+  if (raw?.delegateAdminHost === true && Number(raw.permissionVersion ?? 0) < 3 &&
+      !c.permissions.level4.includes('harness')) c.permissions.level4.push('harness')
+  for (const key of ['delegateAdminHost', 'taskStrategy', 'subagentBackground']) delete (c as RawConfig)[key]
   c.delegatedTaskMinutes = Math.max(1, Math.min(1440, Math.round(Number(c.delegatedTaskMinutes) || 180)))
   c.timeZone = timeZoneId(c.timeZone)
-  if (!['delegate', 'main'].includes(c.taskStrategy)) c.taskStrategy = 'auto'
-  c.subagentBackground = bool(c.subagentBackground, false)
   const minutes = Number(c.modelAlerts?.minutes)
   c.modelAlerts = {
     enabled: c.modelAlerts?.enabled === true,
