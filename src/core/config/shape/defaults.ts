@@ -383,7 +383,7 @@ export const DEFAULTS = {
 
   conversationContext: { enabled: false },
   memory: {
-    sharing: 'groups' as 'off' | 'owner' | 'groups',
+    sharing: 'owner' as 'off' | 'owner',
     sharedGroups: [] as string[],
     sharedLines: 24,
     adaptStyle: true,

@@ -574,6 +574,9 @@ export function createTurnEvents({
       const sendLast = () =>
         deliver(chatId, text, {
           rawReply,
+          impressionSource: !sys && sourceUserIds.length ? {
+            selfId: selfId(), persona: sessionPersona.get(key) || pnow(), speakers: sourceUserIds,
+          } : undefined,
           wantVoice,
           quoteIds,
           sourceUserId,

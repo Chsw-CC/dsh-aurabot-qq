@@ -1,6 +1,6 @@
 import { showBirthday } from './birthday.ts'
 import { isOwnerRoom, ownersForRoom } from '../../../../src/core/config/owners.ts'
-import { authorizedGroup, receivesGroupMemory } from '../../../../src/chat/memory-sharing.ts'
+import { canReadGroup, receivesGroupMemory } from '../../../../src/chat/memory-sharing.ts'
 import {
   roomOf,
   roomId,
@@ -61,14 +61,10 @@ export function createContextBuilder(deps: ContextDeps) {
     visibleRelations,
   } = deps
 
-  function sharedSource(row) {
+  function sharedSource(row, destination) {
     const room = roomOf(row.chatId)
-    const cfg = getConfig()
-    return (
-      room &&
-      row.selfId && deps.accountSelfId?.(room.botId, room.platform) &&
-      authorizedGroup(cfg, room.platform, room.botId, room.id)
-    )
+    return room && row.selfId === deps.accountSelfId?.(room.botId, room.platform) &&
+      canReadGroup(getConfig(), destination, row.chatId, row.selfId, row.personaId)
   }
 
   function contextFor(chat, sessionId) {
@@ -83,24 +79,23 @@ export function createContextBuilder(deps: ContextDeps) {
     const samePerson = !isSharedRoom(chat.chatId)
 
     const owners = ownersForRoom(getConfig(), chat.chatId)
-    const speakers = hub?.speakersOf?.(sessionId) || []
-    const people = isSharedRoom(chat.chatId)
-      ? [...new Set([...speakers].reverse().map(String))]
-          .filter((qq) => !owners.includes(qq) && remembers(qq, state))
-          .slice(0, cfg.profilePeople ?? 2)
-      : chat.userId
-        ? [chat.userId]
-        : []
+    // Person cards aggregate private facts and must never be rendered in a group.
+    const people = samePerson ? (chat.userId ? [chat.userId] : []) :
+      [...new Set<string>((hub?.speakersOf?.(sessionId) || []).map(String).reverse())]
+        .filter(qq => !owners.includes(qq))
+        .slice(0, cfg.profilePeople ?? 2)
     const profs = people
       .filter((qq) => remembers(qq, state))
       .map((qq) => {
         const p = profileOf(qq, state)
+        if (!samePerson) return p?.birthdayRoom === chat.chatId && p.birthday
+          ? { qq, birthdayRoom: chat.chatId, birthday: p.birthday } : null
         return p || personTags(qq, state).length ? { ...(p || {}), qq } : null
       })
       .filter(Boolean)
     const descriptions = profs
       .map((p) => {
-        const tags = personTags(p.qq, state).map((tag) =>
+        const tags = (samePerson ? personTags(p.qq, state) : []).map((tag) =>
           tag === '喜欢'
             ? '你挺喜欢TA'
             : tag === '讨厌'
@@ -117,8 +112,7 @@ export function createContextBuilder(deps: ContextDeps) {
           [
             '生日',
             !p.birthdayRoom ||
-            p.birthdayRoom === chat.chatId ||
-            (samePerson && p.qq === chat.userId)
+            p.birthdayRoom === chat.chatId
               ? showBirthday(p.birthday)
               : '',
           ],
@@ -174,7 +168,7 @@ export function createContextBuilder(deps: ContextDeps) {
           ins.map((x) => x.text).join('；') +
           '）',
       )
-    const self = cfg.adaptStyle === false ? [] : styleOf('self', state)
+    const self = cfg.adaptStyle === false || !samePerson ? [] : styleOf('self', state)
     if (sty.length || self.length) {
       parts.push(
         '（说话方式：' +
@@ -236,7 +230,7 @@ export function createContextBuilder(deps: ContextDeps) {
           )
             continue
           const t = Number(l.t) || 0
-          if (l.chatId === chat.chatId || !sharedSource(l) || (t && t < cutoff)) continue
+          if (l.chatId === chat.chatId || !sharedSource(l, chat.chatId) || (t && t < cutoff)) continue
           rows.push(l)
         }
       }
