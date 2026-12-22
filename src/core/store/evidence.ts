@@ -120,16 +120,28 @@ export async function openEvidenceStore(
       }
       if (account) {
         const self = scope.slice('account:'.length)
+        // beta.63 起命名空间是 account:<sha256 摘要>，摘要不能当 selfId 用；
+        // 旧命名空间是 account:<selfId> 或 instance:<json>。房间键已固定 platform/botId，
+        // 同房间旧命名空间的行都属于本实例，要并入新命名空间而不是跳过。
+        const hashed = /^[0-9a-f]{64}$/.test(self)
         const rows = await tx.get('chat_evidence', { room }, { sort: { at: 'asc', seq: 'asc' } })
-        const old = rows.filter((row) => !row.scope.startsWith('account:'))
+        const old = rows.filter((row) => {
+          if (!row.scope.startsWith('account:')) return true
+          return hashed && !/^[0-9a-f]{64}$/.test(row.scope.slice('account:'.length))
+        })
 
-        const blocked = new Set(
-          old
-            .filter((row) => row.role === 'assistant' && row.speakerId && row.speakerId !== self)
-            .map((row) => row.scope),
+        const blocked = new Set<string>(
+          hashed
+            ? []
+            : old
+                .filter((row) => row.role === 'assistant' && row.speakerId && row.speakerId !== self)
+                .map((row) => row.scope),
         )
+        // 新摘要命名空间只按本命名空间去重；其它人格的新命名空间各自迁移，互不吞并行。
         const ids = new Set(
-          rows.filter((row) => row.scope.startsWith('account:')).map((row) => row.id),
+          rows
+            .filter((row) => row.scope === scope || (!hashed && row.scope.startsWith('account:')))
+            .map((row) => row.id),
         )
         let seq = await length(tx, key)
         for (const row of old) {

@@ -48,7 +48,7 @@ export interface ChatLogDeps {
   log: any
   hooks?: any
 
-  saidElsewhere: Map<string, Array<{ at: number; text: string }>>
+  saidElsewhere: Map<string, Array<{ at: number; text: string; personaId?: string }>>
 
   proactiveLogAt: Map<string, number>
   isBeforeMemoryReset: (chatId: string, uid?: string, at?: number) => boolean
@@ -173,7 +173,11 @@ export function createChatLog(deps: ChatLogDeps) {
       chatId,
       [
         ...(saidElsewhere.get(chatId) || []),
-        { at: Date.now(), text: String(text).slice(0, 300) },
+        {
+          at: Date.now(),
+          text: String(text).slice(0, 300),
+          personaId: deps.logIdentity?.()?.personaId,
+        },
       ].slice(-5),
     )
   }
@@ -198,9 +202,10 @@ export function createChatLog(deps: ChatLogDeps) {
     })
     saidElsewhere.set(
       chatId,
-      [...(saidElsewhere.get(chatId) || []), { at: Date.now(), text: said.slice(0, 300) }].slice(
-        -5,
-      ),
+      [
+        ...(saidElsewhere.get(chatId) || []),
+        { at: Date.now(), text: said.slice(0, 300), personaId: deps.logIdentity?.()?.personaId },
+      ].slice(-5),
     )
   }
 
