@@ -118,6 +118,16 @@ export function createCommands(deps: Record<string, any>) {
       count += s.styles[key].length - kept.length
       s.styles[key] = kept
     }
+    // 普通遗忘也要清理涉及本人的群见闻，否则 24 小时内 lookupChat 仍查得到。
+    for (const room of Object.keys(s.chats || {})) {
+      const c = s.chats[room]
+      if (!c?.glimpses?.length || !sameRoomAccount(room, chat.chatId)) continue
+      const kept = c.glimpses.filter(
+        (g) => !(g.speakers?.includes(qq) && matchesMemoryKeyword(g.text, cmd.text)),
+      )
+      count += c.glimpses.length - kept.length
+      c.glimpses = kept
+    }
     s.dirtyProfiles = { ...(s.dirtyProfiles || {}), [qq]: true }
     invalidateProfile(s, qq)
     s.rev = (s.rev || 0) + 1
