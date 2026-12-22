@@ -437,7 +437,7 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts, di
       <TimeZoneSettings draft={draft} setDraft={setDraft} serverZone={st.serverTimeZone} />
       <Card
         title="局域网访问"
-        desc="AuraBot 插件服务固定监听本机 127.0.0.1。要从同一局域网打开 DSH 控制台，可在这里安装并启用 DSH Pocket。"
+        desc="面板沿用 DSH 的访问地址和登录状态。要从同一局域网打开控制台，也可以在这里安装并启用 DSH Pocket。"
       >
         <Row label="DSH 监听地址">
           {network?.host ? network.host + ':' + network.port : '尚未读取到监听地址'}

@@ -630,6 +630,19 @@ function AurabotPage() {
         timer = null
       }
     }
+    let accessRetries = 0
+    const retryLater = (failure, bootstrapping = false) => {
+      // 重装时宿主可能短暂恢复会话。持续拒绝时停止轮询，保留手动重试。
+      const denied = failure.code === 'AUTH'
+      if (denied && accessRetries++ >= 2) {
+        setBootErr(failure)
+        return
+      }
+      if (!denied && (!bootstrapping || Date.now() - started >= 12000))
+        setBootErr(failure)
+      timer = setTimeout(attempt, delay)
+      delay = Math.min(delay * 2, 4000)
+    }
     const attempt = async () => {
       if (stopped) return
       const r = await sharedPanelGet('/panel/bootstrap', {
@@ -638,15 +651,10 @@ function AurabotPage() {
       })
       if (stopped) return
       if (!r || r.ok === false) {
-        if (r?.code === 'AUTH' || Date.now() - started >= 12000)
-          setBootErr({
-            code: r?.code || 'CONNECT',
-            message: r?.message || '暂时连不上插件',
-          })
-        if ((r && r.code) === 'AUTH') return
-        timer = setTimeout(attempt, delay)
-        delay = Math.min(delay * 2, 4000)
-        return
+        return retryLater({
+          code: r?.code || 'CONNECT',
+          message: r?.message || '暂时连不上插件',
+        }, true)
       }
       if (r.bootId && /^1\./.test(r.version)) {
         if (!openV1(r)) setBootErr({ code: 'STALE', message: 'V1 已启动，请强制刷新以加载旧版界面。' })
@@ -657,21 +665,19 @@ function AurabotPage() {
       const [sr, cr] = await Promise.all([reload(), loadConfigDraft()])
       if (stopped) return
       if (!sr || sr.ok === false || !cr || cr.ok === false) {
-        const failed = !sr || sr.ok === false ? sr : cr
-        setBootErr({
+        const failed = cr?.code === 'AUTH' || (sr && sr.ok !== false) ? cr : sr
+        return retryLater({
           code: failed?.code || (!sr || sr.ok === false ? 'STATE' : 'CONFIG'),
           message: failed?.message,
         })
-        if (failed?.code === 'AUTH') return
-        timer = setTimeout(attempt, delay)
-        delay = Math.min(delay * 2, 4000)
-        return
       }
       setBootErr(null)
       setReady(true)
     }
     retryRef.current = () => {
       clear()
+      setBootErr(null)
+      accessRetries = 0
       delay = 400
       attempt()
     }
@@ -1160,12 +1166,12 @@ function AurabotPage() {
       TIMEOUT: '连接插件用时较长，正在重新读取。',
       BOOTSTRAPPING: '插件正在启动：核心还没就绪，会自动重试。',
       CONNECT: bootErr?.message || '暂时连不上插件，请检查 Harness 连接。',
-      AUTH: '权限受限：当前身份没有打开 Aurabot 面板的权限。',
+      AUTH: bootErr?.message || '请检查 DSH 会话后重试。',
       STATE: bootErr?.message || '暂时读不到插件状态。',
       CONFIG: bootErr?.message || '暂时读不到插件配置。',
     }
     const hint = bootErr ? hintMap[bootErr.code] || bootErr.message || '暂时连不上插件' : ''
-    const canRetry = Boolean(bootErr && bootErr.code !== 'AUTH' && retryRef.current)
+    const canRetry = Boolean(bootErr && retryRef.current)
     const shellTabs = TABS
     const shellCur = shellTabs.find((t) => t.id === navTabId) || shellTabs[0]
     return (
@@ -1187,7 +1193,7 @@ function AurabotPage() {
               <h1>AuraBot</h1>
               <p>
                 <i data-state={bootErr ? 'err' : ''} aria-hidden />
-                {(bootErr ? '还没就绪' : '读取中') + ' · 正在读取面板…'}
+                {bootErr?.code === 'AUTH' ? '面板读取失败' : (bootErr ? '还没就绪' : '读取中') + ' · 正在读取面板…'}
               </p>
             </div>
           </section>
@@ -1203,7 +1209,7 @@ function AurabotPage() {
                 ) : null}
                 <span className="ab-muted ab-small">
                   {bootErr.code === 'AUTH'
-                    ? '请联系宿主管理员确认权限。'
+                    ? '面板沿用 DSH 登录状态，无需单独登录 AuraBot。'
                     : '会自动重试，也可以点「重试」马上再试一次。'}
                 </span>
               </Fragment>

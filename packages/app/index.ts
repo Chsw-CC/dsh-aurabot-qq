@@ -605,10 +605,6 @@ function startAuraBot(ctx) {
     query,
     answer,
     route,
-    panelBlocked,
-    adminHostBlocked,
-    csrfBlocked,
-    isLoopbackAddr,
   } = http
   const { outbound, wirePolicySources, deliverModule } = createOutboundRuntime({
     getConfig,
