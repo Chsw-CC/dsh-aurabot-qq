@@ -343,7 +343,13 @@ export function createSessionManager({
 
     const mode = cfg.debug ? 'debug' : 'live'
     const account = accountFor(chat)
-    const privacy = createHash('sha256').update(privacyScope(cfg)).digest('hex')
+    // 正式和调试会话已按 mode 分开保存。私聊放行名单只影响私聊，不能重置群会话。
+    const inboundAccess = chat.kind === 'group' && cfg.inboundAccess
+      ? { ...cfg.inboundAccess, privateUsers: [] }
+      : cfg.inboundAccess
+    const privacy = createHash('sha256')
+      .update(privacyScope({ ...cfg, debug: false, inboundAccess }))
+      .digest('hex')
     const sameLevel = Boolean(
       entry &&
       entry.privacy === privacy && entry.account?.selfId === account.selfId && sameLogin(entry.account, account) &&

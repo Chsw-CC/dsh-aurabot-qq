@@ -90,7 +90,7 @@ export function createSessionStore({ getConfig, scope }: CreateSessionStoreOptio
     const existing = lstatSync(path, { throwIfNoEntry: false })
     if (existing && (!existing.isFile() || existing.nlink !== 1))
       throw Error('会话锁文件不是独立文件')
-    const lock = acquireStoreLock(path, 500)
+    const lock = acquireStoreLock(path)
     try {
       const state = readMap(file)
       const migrated =
