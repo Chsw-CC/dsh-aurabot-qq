@@ -90,9 +90,15 @@ export async function openEvidenceStore(
       .digest('hex')
     return join(directory, hash + '.jsonl')
   }
+  // 冻结命名空间创建时的登录身份：迁移事务内不再重读当前身份，
+  // 避免登录中途切换把新登录的行写进旧登录的摘要命名空间。
+  const frozenSelfId = currentSelfId ? currentSelfId() : undefined
   async function migrate(scope: string, room: string) {
     const key = { scope, room }
     if ((await db.get('chat_imported_room', key)).length) return
+    // 迁移期间登录已切换：中止且不写 imported 标记，之后可按正确身份重迁
+    if (/^account:[0-9a-f]{64}$/.test(scope) && currentSelfId && frozenSelfId != null &&
+        currentSelfId() !== frozenSelfId) return
     const account = scope.startsWith('account:') && legacyPersonas
     if (account) {
 
@@ -127,13 +133,13 @@ export async function openEvidenceStore(
         const hashed = /^[0-9a-f]{64}$/.test(self)
         // 摘要命名空间下只并入确认属于当前登录的旧 account: 行；登录切换后
         // 身份不符的旧行一律不迁移，避免把旧登录的私聊资料带进新登录提示词。
-        const currentSelf = hashed && currentSelfId ? currentSelfId() : undefined
+        const currentSelf = hashed ? frozenSelfId : undefined
         const rows = await tx.get('chat_evidence', { room }, { sort: { at: 'asc', seq: 'asc' } })
         const old = rows.filter((row) => {
           if (!row.scope.startsWith('account:')) return true
           const legacySelf = row.scope.slice('account:'.length)
           if (!hashed || /^[0-9a-f]{64}$/.test(legacySelf)) return false
-          return currentSelf == null || legacySelf === currentSelf
+          return currentSelf != null && legacySelf === currentSelf
         })
 
         const blocked = new Set<string>(
