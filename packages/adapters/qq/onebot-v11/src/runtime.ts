@@ -185,7 +185,11 @@ export function applyOneBotAdapter(
             ready.reject(new Error(conn.wrongAccount ? '网关登录账号不匹配' : 'OneBot 连接已停止'))
         },
         onEvent(event) {
-          if (isMessageEvent(event)) emitAdapterMessage(runtime, { ...inboundOf(event), sn: ++sn })
+          if (isMessageEvent(event)) {
+            const message = inboundOf(event)
+            if (message.elements.some(e => e.type !== 'text' || String(e.attrs.content ?? '').trim()))
+              emitAdapterMessage(runtime, { ...message, sn: ++sn })
+          }
           else {
             const raw = event as {
               post_type?: string

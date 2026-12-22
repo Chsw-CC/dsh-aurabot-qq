@@ -153,7 +153,9 @@ export function automaticArchive(tabs, mods, kept: string[]) {
   const ready = new Set(mods.filter(autoArchived).map((m) => m.id))
   return tabs
     .filter(
-      (t) => !t.instance && !t.page && !visible.has(t.id) && ready.has(t.ext || pagePlugin(t.id)),
+      (t) => !visible.has(t.id) && (
+        t.id === 'page:/sandbox' || (!t.instance && !t.page && ready.has(t.ext || pagePlugin(t.id)))
+      ),
     )
     .map((t) => t.id)
 }
@@ -289,7 +291,8 @@ const NAV_ALIAS = {
   modules: '扩展 自己写 模板 安全模式',
   market: '模块 市场 插件 社区 下载 安装 群管',
   logs: '日志 报错',
-  messages: '实时消息 聊天 收发 私聊 群聊 沙盒 sandbox',
+  messages: '实时消息 聊天 收发 私聊 群聊',
+  'page:/sandbox': '聊天沙盒 sandbox 模拟用户 测试',
   about: '关于 关于我们 版本 许可 鸣谢 开源',
   backup: '备份 恢复 换电脑 迁移 导入 导出',
 }

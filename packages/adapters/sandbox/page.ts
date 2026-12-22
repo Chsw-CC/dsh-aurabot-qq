@@ -18,9 +18,6 @@ const accents = readFileSync(
   ),
   'utf8',
 )
-const feedStyles = readFileSync(new URL(
-  source ? '../../../client/tabs/system/message-feed.css' : './web/message-feed.css', import.meta.url,
-), 'utf8')
 const adaptiveSchemes = schemeIds.filter(followsMode).join(' ')
 const assets = new Map([
   ['/', ['index.html', 'text/html']],
@@ -57,7 +54,6 @@ export async function servePage(
       appearanceCss +
         accents +
         Object.entries(themes).map(paletteCss).join('\n') +
-        feedStyles +
         data +
         typographyCss(':root'),
     )

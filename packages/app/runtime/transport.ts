@@ -297,10 +297,20 @@ export function createTransport({
       }
       if (!allowed(bot) || !accepts(bot, message.type, message.channelId)) return
       const actor = { type: message.type, channelId: message.channelId, userId: message.userId }
+      const login = bot.selfId
       const session = inboundSession(
         bot, message, pipeline, quote, authority,
         (userId, level) => directory.authorize(scope, actor, userId, level),
         event,
+        fromAdapter ? () => {
+          const cfg = getConfig()
+          return allowed(bot) && bot.selfId === login && botRegistry.get(scope.botId, scope.platform) === bot &&
+            hasOwner(bot) && accepts(bot, actor.type, actor.channelId) &&
+            listMembership(cfg.inboundAccess ?? defaultInboundAccess, bot, actor) === 'whitelisted' &&
+            directory.authority(scope, actor) === authority &&
+            session.bot === bot && session.userId === actor.userId && session.channelId === actor.channelId &&
+            session.type === actor.type && session.authority === authority
+        } : undefined,
       )
       if (!session.content.trim() && !session.elements.length) return
       slots.set(session, slot)

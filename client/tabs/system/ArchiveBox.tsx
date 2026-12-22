@@ -23,7 +23,6 @@ const WORKBENCH_IDS = new Set([
   'overview',
   'global',
   'archive',
-  'page:/sandbox',
   'messages',
   'database',
   'logs',
@@ -59,7 +58,7 @@ export function ArchiveBox({ navTabs = [], st, go, markTab, toast }: any) {
   const defaults: Record<string, string[]> = {}
   for (const group of SETTINGS_GROUP_NAMES) defaults[group] = []
   for (const tab of navTabs) {
-    if (WORKBENCH_IDS.has(tab.id) || tab.page) continue
+    if (WORKBENCH_IDS.has(tab.id) || (tab.page && tab.id !== 'page:/sandbox')) continue
     const group = settingsGroupOfTab(tab)
     defaults[group]?.push(tab.id)
     const mod = mods.find((m) => m.id === (tab.ext || pagePlugin(tab.id)))
@@ -118,7 +117,7 @@ export function ArchiveBox({ navTabs = [], st, go, markTab, toast }: any) {
     <div className="ab-grid">
       <Card
         title="收纳箱"
-        desc="Satori 服务端未启用时默认收纳。环境服务通过本地检查后自动收纳，检测失败时重新显示。手动移出的入口会保留在侧栏。收纳只影响当前浏览器的显示，点击名称即可打开配置。"
+        desc="聊天沙盒、图片预处理、数据库和 HTTP 请求默认收纳，Satori 服务端未启用时默认收纳。环境服务通过本地检查后自动收纳，检测失败时重新显示。手动移出的入口会保留在侧栏。收纳只影响当前浏览器的显示，点击名称即可打开配置。"
         right={
           <div className="ab-flex" style={{ flexWrap: 'wrap' }}>
             {disabled.length > 0 && (

@@ -476,21 +476,13 @@ test('面板注册人物记忆及四个子页，旧人格页仍可访问', () =>
   assert.equal(panel.nativePages.persona, undefined)
   assert.doesNotMatch(panel.nativePages.mood.toString(), /ProfilesCard/)
 
-  const render = () => {
+  const render = page => {
     hook = 0
-    return panel.PersonaMemory({ toast() {} })
+    return panel.PersonaMemory({ toast() {}, page })
   }
-  let tree = render()
-  const seg = tree.children[0].children[0]
-  assert.deepEqual(
-    Array.from(seg.props.options, (o) => o.label),
-    ['人物墙', '群印象', '时间轴'],
-  )
-  assert.equal(tree.children[1].type.name, 'PersonaWall')
-  seg.props.onChange('chats')
-  assert.equal(render().children[1].type.name, 'PersonaChats')
-  seg.props.onChange('timeline')
-  assert.equal(render().children[1].type.name, 'PersonaTimeline')
+  assert.equal(render('wall').children[1].type.name, 'PersonaWall')
+  assert.equal(render('chats').children[1].type.name, 'PersonaChats')
+  assert.equal(render('timeline').children[1].type.name, 'PersonaTimeline')
 
   const text = (node) =>
     node == null || node === false

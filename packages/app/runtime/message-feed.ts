@@ -4,6 +4,7 @@ import type { BotLike } from '../../../src/types/adapter/bot.ts'
 import type { InboundMessage } from '../../../src/types/adapter/adapter.ts'
 import type { Element } from '../../../src/types/core/element.ts'
 import type { SendEvent } from '../../../src/core/bot/send-events.ts'
+import { isSandboxBot } from '../../../src/core/config/owners.ts'
 import { isHostOwner } from '../../../src/core/runtime/host-owner.ts'
 import { redact } from '../../../src/core/support/log/redact.ts'
 import type { createHttp } from '../http.ts'
@@ -52,6 +53,7 @@ export function createMessageFeed() {
 
   function record(bot: Account, msg: InboundMessage, outgoing: boolean) {
     try {
+      if (isSandboxBot(bot)) return
       const room = msg.type === 'private' ? msg.userId : msg.channelId
       if (!room) return
       const key = msg.messageId && JSON.stringify(

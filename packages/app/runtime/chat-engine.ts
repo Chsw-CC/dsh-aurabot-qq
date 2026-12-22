@@ -3,6 +3,7 @@ import { personaScope } from '../../../src/persona/personas.ts'
 import { createHub, withChatSettings } from '../../modules/chat/index.ts'
 import { isSandboxBot, isSandboxRoom } from '../../../src/core/config/owners.ts'
 import type { BotLike } from '../../../src/types/adapter/bot.ts'
+import { canResume } from '../../../src/core/pipeline/session.ts'
 import { roomKey, roomOf, targetForAccount } from '../../../src/core/bot/room.ts'
 import { toText, type Element } from '../../../src/core/message/element/element.ts'
 
@@ -318,10 +319,18 @@ export function createChatEngines({ registry, create, log, ownerChat = () => '',
             return hub.runSystemTurn(...args)
           }
         if (name === 'runTurnInChat')
-          return (room, ...args) =>
-            isSandboxRoom(room)
-              ? Promise.resolve({ ok: false, reason: 'disabled' })
-              : withChatSettings(room, () => ofRoom(room)?.runTurnInChat(room, ...args))
+          return async (room, prompt, opts) => {
+            if (isSandboxRoom(room)) return { ok: false, reason: 'disabled' }
+            if (opts && Object.hasOwn(opts, 'session')) {
+              const session = opts.session
+              if (!canResume(session) || roomKey(session.target) !== room || session.type !== 'private' ||
+                  Object.keys(opts).some(k => k !== 'session') || !String(prompt || '').trim())
+                return { ok: false, reason: 'invalid-session' }
+              const result = await withChatSettings(room, () => session.execute('【后台续办】' + prompt))
+              return { ok: result.handled && !result.error, reason: result.error, by: result.by }
+            }
+            return withChatSettings(room, () => ofRoom(room)?.runTurnInChat(room, prompt, opts))
+          }
         if (name === 'runRoomSystemTurn' || name === 'roomSystemCooldown')
           return (room, ...args) => {
             if (isSandboxRoom(room)) {

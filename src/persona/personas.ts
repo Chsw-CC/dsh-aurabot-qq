@@ -139,7 +139,7 @@ export function seedPersonas(refreshDefault = false) {
         if (!entry.isFile() || !entry.name.endsWith('.md')) continue
         const rawId = entry.name.slice(0, -3)
         const id = safeId(rawId)
-        if (!id || id !== rawId) continue
+        if (!id || id !== rawId || existsSync(join(dir(), `.deleted-${id}`))) continue
         const destFolder = join(dir(), id)
         const destCard = join(destFolder, `${id}.md`)
         if (!existsSync(destCard)) {
@@ -151,7 +151,7 @@ export function seedPersonas(refreshDefault = false) {
     for (const entry of readdirSync(BUNDLED, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue
       const id = safeId(entry.name)
-      if (!id || id !== entry.name) continue
+      if (!id || id !== entry.name || existsSync(join(dir(), `.deleted-${id}`))) continue
       const srcFolder = join(BUNDLED, id)
       const cardName = `${id}.md`
       const srcCard = join(srcFolder, cardName)
@@ -351,6 +351,9 @@ export function deletePersona(id) {
   const sid = safeId(id)
   if (!sid || sid !== id) throw new Error('人格 id 无效')
   const folder = join(dir(), sid)
+  // A bundled or legacy card must not be re-created on the very next list/read.
+  if (existsSync(join(BUNDLED, sid, sid + '.md')) || existsSync(join(dir(), sid + '.md')))
+    writeFileSync(join(dir(), '.deleted-' + sid), '', { flag: 'a' })
   deleteLook(sid)
   if (existsSync(folder)) rmSync(folder, { recursive: true, force: true })
 }

@@ -615,7 +615,7 @@ function Autotelic({ st, draft, setDraft, toast }) {
             }
           />
         ) : (
-          <div className="ab-list">{tShown.map(taskLine)}</div>
+          <div className="ab-list ab-plan-rows">{tShown.map(taskLine)}</div>
         )}
       </Card>
       <Card title="节奏与预算" desc="上限是你定的；她能往下调，永远调不上来。">

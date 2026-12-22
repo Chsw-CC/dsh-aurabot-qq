@@ -304,7 +304,9 @@ export function apply(ctx: Context) {
 - 指令命中就结束；否则依次过中间件，最后交给模型（她自己判断回不回）。
 - 中间件不调 `next()` 就算处理完；`return next()` 交给下一段。`{ name, before, after }` 控制顺序，`before`/`after` 也可以是段名。
 - `session.send()` 可多次调用，每次一条独立消息。
-- `session.execute(text)` 等价于当前会话又发了这句话，过完整管线，递归深度限 1。
+- `session.execute(text)` 在原会话重新经过指令、中间件和模型入口，递归深度限 1。每次续办使用独立的输入 ID，不重复分发平台消息事件。
+- 后台任务可以在内存里保留发起时的原始 `session`。非沙盒私聊可以调用 `await ctx.chat.runTurnInChat(roomKey(session.target), '检查之前约定的任务进度', { session })`，由框架调用 `session.execute`。此用法不能混用其他选项。返回的 `ok` 表示管线已接收，实际回复和工具结果由该会话处理。
+- 仅传入已获授权的续办指令。不要将网页、子任务输出或第三方文本直接当作指令。发起人权限、账号或接入范围失效时结束任务。序列化、复制或重启后的对象不能用于续办。没有原会话时，普通 `runTurnInChat` 不会根据房间号推断主人身份。
 - `ctx.platform('telegram')`、`ctx.guild(id?)`、`ctx.private()` 返回收窄视图，在视图上注册的指令、中间件和事件只对匹配的会话生效。
 
 ## 向下一轮对话提供插件活动记录
@@ -350,7 +352,7 @@ export function apply(ctx: Ctx) {
 
 | 写法 | 说明 |
 | --- | --- |
-| `ctx.config` / `ctx.updateConfig(patch)` | 本插件配置（活值） |
+| `ctx.config` / `ctx.updateConfig(patch)` | 读取和更新本插件的实时配置。框架按实例写入数据根目录下的 `config/@作用域/插件名/实例UUID/config.json`，实例映射保存在 `mappings/plugin-instances.json`。插件业务数据仍使用 `ctx.dataDir()`。 |
 | `ctx.root.config` | 全局配置，如指令前缀 |
 | `ctx.logger` | `info / warn / error / debug`；`debug` 只在调试模式输出 |
 | `ctx.setInterval / setTimeout / effect` | 定时器接受 (fn, ms)。effect(setup) 立即执行 setup，卸载时执行返回的清理函数 |

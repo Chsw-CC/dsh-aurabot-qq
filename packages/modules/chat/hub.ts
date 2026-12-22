@@ -376,6 +376,9 @@ export function createHub({
           if (!state?.taskSourceId || state.turnToken?.revoked?.size) return
           return sourceMessage(state.taskSourceId)
         },
+        get privateOwner() {
+          return target?.type === 'private' && this.userId === target.id && isOwnerRoom(getConfig(), chat.chatId)
+        },
         get platformTurn() {
           const state = turnState.get(sessionKey(where.sessionId))
           return Boolean(state?.turnToken && !state.directOwner && !state.system)

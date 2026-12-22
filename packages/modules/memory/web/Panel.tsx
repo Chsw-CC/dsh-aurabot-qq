@@ -16,7 +16,7 @@ import { Btn, Card, Empty, Fold, Row, Select, cx, useField } from '../../../../c
 import { AssocPreview, BotPersonaMemory, RecallLog } from './People.tsx'
 
 function MemoryTab({ memoryView, setMemoryView, st, draft, setDraft, toast }) {
-  const view = memoryView === 'entries' ? memoryView : 'person'
+  const view = memoryView || 'person'
   const tab = (id, label) => (
     <button
       key={id}
@@ -31,7 +31,9 @@ function MemoryTab({ memoryView, setMemoryView, st, draft, setDraft, toast }) {
   )
   const seg = (
     <div className="ab-seg" role="tablist" aria-label="记忆子视图">
-      {tab('person', '人物')}
+      {tab('person', '人物墙')}
+      {tab('chats', '群印象')}
+      {tab('timeline', '时间轴')}
       {tab('entries', '记忆条目')}
     </div>
   )
@@ -39,7 +41,7 @@ function MemoryTab({ memoryView, setMemoryView, st, draft, setDraft, toast }) {
     <div className="ab-memory-panel">
       <style>{styles}</style>
       <div className="ab-flex ab-memory-tabs">{seg}</div>
-      <BotPersonaMemory toast={toast}>
+      <BotPersonaMemory toast={toast} page={view === 'person' ? 'wall' : view}>
         {view === 'entries' && (
           <MemoryPage st={st} draft={draft} setDraft={setDraft} toast={toast} />
         )}
@@ -135,8 +137,7 @@ function MemoryPage({ st, draft, setDraft, toast }) {
         {items}
       </Card>
     ) : null
-  return (
-    <div className="ab-grid">
+  const records = (
       <Fold
         title="翻一翻"
         icon="🔍"
@@ -175,13 +176,18 @@ function MemoryPage({ st, draft, setDraft, toast }) {
           </div>
         )}
       </Fold>
+  )
+  if (accounts.overview) return records
+  return (
+    <div className="ab-grid">
+      {records}
       <Card
         title="记忆开关与整理"
         right={f.sw('memory.enabled')}
         desc="长期记忆来自聊天中的主动记录、印象整理、空间日记和手动添加的内容。回复前会按当前话题查找相关记忆。"
       >
         <p className="ab-muted ab-small" style={{ marginTop: 0 }}>
-          记忆和会话记录跟随机器人账号。切换或删除人格后，原来的聊天仍能继续。
+          记忆按机器人账号和人格隔离。切换或删除人格不会删除原记录。
         </p>
         <div className="ab-grid ab-memory-stats" style={{ marginBottom: 12 }}>
           <div className="ab-card ab-stat">

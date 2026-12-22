@@ -545,6 +545,7 @@ function AurabotPage() {
     'services',
   ])
   const [memoryView, pickMemoryView] = usePanelSubview('aurabot.memory-view', 'person', [
+    'chats', 'timeline',
     'entries',
   ])
   const [botScopes, setBotScopes] = useState({} as Record<string, string>)
@@ -1152,7 +1153,7 @@ function AurabotPage() {
   const commandEditName = String(tab).startsWith('cmd:') ? tab.slice(4) : ''
   const debugRoute = /^tool-debug:(overview|manage):([^:]+):(.+)$/.exec(String(tab))
   const navTabId = commandEditName || tab === 'commands' || debugRoute ? 'manage'
-    : tab === 'page:/sandbox' ? 'messages' : tab
+    : tab
 
   if (!ready || !st || !draft) {
     const hintMap = {
@@ -1590,7 +1591,7 @@ function AurabotPage() {
     mods.find((m) => m.id === tab.slice(8) && m.kind === 'adapter')
   if (newAdapter) tabs.push({ id: tab, label: newAdapter.name, navGroup: 'adapters' })
   const sandboxUrl = boot.pages?.find(p => p.path === '/sandbox' && p.moduleId === 'adapter-sandbox')?.url
-  const pageTabs = (boot.pages || []).filter(p => !isLocalSandboxPage(p))
+  const pageTabs = (boot.pages || [])
     .filter((p) =>
       mods.some(
         (m) =>
@@ -1601,7 +1602,7 @@ function AurabotPage() {
       id: 'page:' + p.path,
       label: p.name,
       page: p,
-      navGroup: 'platform',
+      navGroup: isLocalSandboxPage(p) ? 'adapters' : 'platform',
     }))
   tabs.splice(
     tabs.findIndex((t) => t.id === 'logs'),
@@ -1740,11 +1741,13 @@ function AurabotPage() {
     }
   })
   const selected = navTabs.find((t) => t.id === curTab.id)!
-  const rolesTab = 'ext:group-roles'
-  const hasPersona = navTabs.some(t => t.id === 'character')
-  const sidebarTabs = hasPersona ? navTabs.filter(t => t.id !== rolesTab) : navTabs
-  const personaTabs = hasPersona && navTabs.some(t => t.id === rolesTab) &&
-    (curTab.id === 'character' || curTab.id === rolesTab)
+  const pairs = [
+    [['character', '人格'], ['ext:group-roles', '人格分配']],
+    [['stickers', '表情包'], ['ext:gallery', '图库']],
+    [['security', '安全防护'], ['ext:outbound-filter', '输出关键词审查']],
+  ].filter(pair => pair.every(([id]) => navTabs.some(t => t.id === id)))
+  const sidebarTabs = navTabs.filter(t => !pairs.some(pair => pair[1][0] === t.id))
+  const relatedTabs = pairs.find(pair => pair.some(([id]) => curTab.id === id))
   const pageTitle = commandEditName
     ? '指令管理 · ' + commandEditName
     : debugRoute
@@ -1752,7 +1755,7 @@ function AurabotPage() {
       : selected.pageTitle
   const showCrumbTitle = curTab.page || ['overview', 'market'].includes(pageId)
   const group =
-    selected.page ||
+    (selected.page && !isLocalSandboxPage(selected.page)) ||
     ['overview', 'global', 'archive', 'messages', 'logs', 'database'].includes(selected.id)
       ? { label: '工作台' }
       : navGroupOf(selected)
@@ -2001,7 +2004,7 @@ function AurabotPage() {
           <NavBar
             tour={showTour ? tourSection(tourStep) : null}
             tabs={sidebarTabs}
-            cur={personaTabs ? sidebarTabs.find(t => t.id === 'character')! : selected}
+            cur={relatedTabs ? sidebarTabs.find(t => t.id === relatedTabs[0][0])! : selected}
             go={go}
             mods={mods}
             rename={rename}
@@ -2127,7 +2130,7 @@ function AurabotPage() {
                     <span className="ab-debug-name">{debugRoute[3]}</span>
                   </>
                 ) : (
-                  personaTabs ? '人格' : pageTitle
+                  relatedTabs ? relatedTabs[0][1] : pageTitle
                 )}
               </h2>
               {pageMod && (
@@ -2145,8 +2148,8 @@ function AurabotPage() {
               )}
             </div>
           )}
-          {personaTabs && <div className="ab-market-tabs" role="tablist" aria-label="人格设置">
-            {[['character', '人格'], [rolesTab, '人格分配']].map(([id, label]) => (
+          {relatedTabs && <div className="ab-market-tabs" role="tablist" aria-label={relatedTabs[0][1] + '设置'}>
+            {relatedTabs.map(([id, label]) => (
               <button key={id} type="button" role="tab" aria-selected={curTab.id === id}
                 className={'ab-market-tab' + (curTab.id === id ? ' on' : '')}
                 onClick={() => { if (curTab.id !== id) void go(id) }}>{label}</button>
@@ -2320,8 +2323,6 @@ function AurabotPage() {
                     go('cmd:' + cmdName)
                   }}
                   navTabs={sidebarTabs}
-                  sandboxPage={boot.pages?.find(isLocalSandboxPage)}
-                  startSandbox={tab === 'page:/sandbox'}
                   markTab={renderTabMark}
                   activeBotScope={activeBotScope}
                   lastSyncAt={lastSyncAt}

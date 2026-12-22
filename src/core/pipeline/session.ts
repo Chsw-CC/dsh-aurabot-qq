@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { adapterMessage, messageEvent } from '../message/satori/event.ts'
 import { enqueueSend, cancelSends } from './send-queue.ts'
 import type { MessageEvent } from '../../types/core/session.ts'
@@ -33,6 +34,12 @@ function sentTextOf(content: unknown): string {
     }
   }
   return String(content ?? '').trim()
+}
+
+// Only a live transport can vouch for the original sender of a deferred turn.
+const resumable = new WeakMap<Session, () => boolean>()
+export function canResume(session: Session): boolean {
+  return resumable.get(session)?.() === true
 }
 
 export class Session implements SessionLike {
@@ -216,6 +223,8 @@ export class Session implements SessionLike {
 
   async execute(text: string): Promise<PipelineResult> {
     if (!this.pipeline) throw new Error('当前会话没有挂管线，execute 不可用')
+    if (resumable.has(this) && !canResume(this))
+      return { handled: false, by: null, error: '原会话的账号、访问范围或发起人权限已变化' }
     return this.pipeline.execute(this, text)
   }
 
@@ -228,6 +237,8 @@ export class Session implements SessionLike {
         userId: this.userId,
         userName: this.userName,
         replyTo: this.replyTo,
+        // Never reuse a platform message ID for a new input.
+        messageId: canResume(this) ? 'execute-' + randomUUID() : undefined,
         content,
         guildId: this.guildId,
         pipeline: this.pipeline,
@@ -245,6 +256,7 @@ export function inboundSession(
   authority = 1,
   grant?: SessionInit['grant'],
   event?: MessageEvent,
+  current?: () => boolean,
 ): Session {
   const elements = message.elements?.length ? normalize(message.elements) : undefined
   const content = message.content ?? (elements ? toText(elements) : '')
@@ -260,6 +272,7 @@ export function inboundSession(
     quote,
     userName: message.userName ?? message.userId,
   })
+  if (current) resumable.set(session, current)
   observeChannel(bot, message.channelId, session.target)
   return session
 }

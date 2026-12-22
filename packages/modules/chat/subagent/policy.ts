@@ -22,11 +22,14 @@ export const hostProgram = (name: string) =>
 
 export function mainTool(name: string, session?: {
   platformTurn: boolean
+  privateOwner?: boolean
   userId?: string
   participantRanks: number[]
 }, direct = false, review = false) {
   if (review) return name === 'aura-tool-task'
   if (hostProgram(name)) return direct
+  if (name === 'day_read' || name === 'recall')
+    return direct && session?.privateOwner === true && session.participantRanks[0] === 5
   if (direct && ['todo_write', 'skill', 'present', 'ask_user_question', 'recall_memory'].includes(name)) return true
   if (direct && (workerTool(name) || ['aura-tool-device_control', 'aura-tool-autotelic_run_python',
     'aura-tool-autotelic_write_module', 'aura-tool-edit_local_text', 'aura-tool-import_workspace_file'].includes(name)))

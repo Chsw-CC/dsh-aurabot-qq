@@ -2,37 +2,18 @@ import React, { useEffect, useMemo, useRef, useState } from '../../core/ui/react
 import { panelGet } from '../../core/api/api.ts'
 import { platformLabel } from '../../core/ui/bot-account.ts'
 import { messageFeedLimit, type FeedMessage } from '../../../src/types/core/feed-message.ts'
-import { PluginPageFrame } from './PluginPageFrame.tsx'
-import { feedRow } from '../../../packages/adapters/sandbox/web/feed-row.ts'
+import { groupMessages, matchingMessages, type FeedBot, type FeedRoom } from './feed-model.ts'
 import styles from './message-feed.css'
 
 const pageSize = 50
-const account = (m: FeedMessage) => JSON.stringify([m.platform, m.botId, m.selfId])
-const conversation = (m: FeedMessage) => JSON.stringify([account(m), m.type, m.room])
-const botLabel = (m: FeedMessage) => platformLabel(m.platform) + ' · ' + (m.selfId || m.botId)
-const roomLabel = (m: FeedMessage) =>
-  (m.type === 'private' ? '私聊 ' : m.type === 'group' ? '群聊 ' : '频道 ') +
-  (m.name && m.name !== m.room ? m.name + ' · ' : '') + m.room
-const sandbox = 'sandbox'
 
-export function MessageFeed({ sandboxPage, startSandbox, appearance, systemDark, extraThemes }) {
+function useFeed(paused: boolean) {
   const [rows, setRows] = useState([] as FeedMessage[])
   const [error, setError] = useState('')
-  const [paused, setPaused] = useState(false)
-  const [page, setPage] = useState(0)
-  const [bot, setBot] = useState(startSandbox && sandboxPage?.url ? sandbox : '')
-  const inSandbox = bot === sandbox && Boolean(sandboxPage?.url)
-  useEffect(() => {
-    if (startSandbox && sandboxPage?.url) setBot(sandbox)
-    else if (!sandboxPage?.url) setBot(prev => prev === sandbox ? '' : prev)
-  }, [startSandbox, sandboxPage?.url])
-  const [room, setRoom] = useState('')
-  const [search, setSearch] = useState('')
-  const cursor = useRef({ epoch: '', seq: 0 })
-  const log = useRef(null)
+  const cursor = useRef({ epoch: '', seq: 0, baseline: 0 })
 
   useEffect(() => {
-    if (paused || inSandbox) return
+    if (paused) return
     const registry = new Set<AbortController>()
     let timer: ReturnType<typeof setTimeout>
     let stopped = false
@@ -43,13 +24,16 @@ export function MessageFeed({ sandboxPage, startSandbox, appearance, systemDark,
       const result = await panelGet('/panel/messages?epoch=' + epoch + '&after=' + seq, { registry })
       if (stopped) return
       if (result.ok && Array.isArray(result.rows)) {
-        cursor.current = { epoch: result.epoch, seq: result.seq }
+        cursor.current = {
+          epoch: result.epoch, seq: result.seq,
+          baseline: result.epoch === epoch ? cursor.current.baseline : result.seq,
+        }
         if (result.reset || result.rows.length)
           setRows((prev) => result.reset ? result.rows : prev.concat(result.rows).slice(-messageFeedLimit))
         setError('')
       } else {
         if (result.code === 'AUTH' || result.code === 'DISABLED') {
-          cursor.current = { epoch: '', seq: 0 }
+          cursor.current = { epoch: '', seq: 0, baseline: 0 }
           setRows([])
         }
         setError(result.message || '无法读取消息')
@@ -64,89 +48,203 @@ export function MessageFeed({ sandboxPage, startSandbox, appearance, systemDark,
       registry.forEach((controller) => controller.abort())
       document.removeEventListener('visibilitychange', refresh)
     }
-  }, [paused, inSandbox])
+  }, [paused])
+  return { rows, error, ...cursor.current }
+}
 
-  const { bots, rooms, matches } = useMemo(() => {
-    const bots = new Map<string, string>()
-    const rooms = new Map<string, string>()
-    const query = search.trim().toLowerCase()
-    const matches = rows.filter((m: FeedMessage) => {
-      const simulated = sandboxPage?.url && m.platform === 'sandbox'
-      const id = simulated ? sandbox : account(m)
-      if (!simulated) bots.set(id, botLabel(m))
-      if (bot && id !== bot) return false
-      const key = conversation(m)
-      if (m.name || !rooms.has(key)) rooms.set(key, roomLabel(m) + (bot ? '' : ' · ' + botLabel(m)))
-      if (room && key !== room) return false
-      return !query || [m.text, m.sender, m.userId, m.room, m.name].some((s) => s.toLowerCase().includes(query))
-    })
-    return { bots, rooms, matches }
-  }, [rows, bot, room, search, sandboxPage?.url])
+const roomType = { group: '群聊', private: '私聊', channel: '频道' }
+const clock = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit' })
 
+function Avatar({ bot, room, message }: { bot: FeedBot; room?: FeedRoom; message?: FeedMessage }) {
+  const self = !room || message?.outgoing
+  const name = self ? bot.name : message?.sender || room.name
+  const id = self ? bot.id : message?.userId || room.id
+  const group = !message && room?.type === 'group'
+  let url = self ? bot.avatar : ''
+  if (!url && bot.platform === 'qq' && /^\d+$/.test(id)) {
+    if (group) url = 'https://p.qlogo.cn/gh/' + id + '/' + id + '/100'
+    else if (message || !room || room.type === 'private') url = 'https://q1.qlogo.cn/g?b=qq&s=100&nk=' + id
+  }
+  return <span className="feed-avatar" aria-hidden="true">
+    {Array.from(name)[0]}
+    {url && <img key={url} alt="" src={url} loading="lazy" referrerPolicy="no-referrer"
+      onLoad={e => { e.currentTarget.style.opacity = '1' }} />}
+  </span>
+}
+
+function MessageBody({ bot, room, message: m }: { bot: FeedBot; room: FeedRoom; message: FeedMessage }) {
+  return <article className={m.outgoing ? 'message me right' : 'message'}>
+    <Avatar bot={bot} room={room} message={m} />
+    <div>
+      <div className="feed-sender">
+        <span title={m.userId}>{m.outgoing ? bot.name : m.sender}</span>
+        <time title={new Date(m.time).toLocaleString()}>{clock.format(m.time)}</time>
+      </div>
+      <div className="feed-bubble">{m.text}</div>
+    </div>
+  </article>
+}
+
+function Conversation({ bot, room, matches, paused, pause, back }) {
+  const [page, setPage] = useState(0)
+  const log = useRef(null)
   const end = matches.length - page * pageSize
-  const visible = matches.slice(Math.max(0, end - pageSize), end)
-  const last = visible.at(-1)?.seq
+  const start = Math.max(0, end - pageSize)
+  const last = matches[end - 1]?.seq
   React.useLayoutEffect(() => {
     const el = log.current
     if (el && (!paused || page > 0)) el.scrollTop = el.scrollHeight
-  }, [last, bot, room, search, page, paused])
+  }, [last, page, paused])
+  return <section className="chat-pan">
+    <header>
+      <button className="feed-back" onClick={back} aria-label="返回消息列表">‹</button>
+      <Avatar bot={bot} room={room} />
+      <div className="feed-title">
+        <strong title={room.name}>{room.name}</strong>
+        <small>{roomType[room.type]} · {room.id} · {bot.name}</small>
+      </div>
+      <button className="feed-toggle" onClick={() => { setPage(0); pause(!paused) }}>
+        {paused ? '回到实时' : '暂停刷新'}
+      </button>
+    </header>
+    <div className="feed-history" ref={log} onScroll={e => {
+      const el = e.currentTarget
+      if (!paused && el.scrollHeight - el.clientHeight - el.scrollTop > 60) pause(true)
+    }}>
+      {matches.slice(start, end).map((message: FeedMessage) =>
+        <MessageBody key={message.seq} bot={bot} room={room} message={message} />)}
+    </div>
+    <footer>
+      <span>{paused ? '已暂停' : '实时'} · 只读</span>
+      <button disabled={start === 0} onClick={() => { pause(true); setPage(page + 1) }}>更早</button>
+      <span>{start + 1}–{end} / {matches.length}</span>
+      <button disabled={!page} onClick={() => setPage(page - 1)}>较新</button>
+    </footer>
+  </section>
+}
 
-  function turn(next: number) {
-    setPaused(next > 0)
-    setPage(next)
+// 将 chat-patch 的 Messages / FriendBody / Chat 布局移植到面板的 React 运行时。
+export function MessageFeed({ st }) {
+  const [paused, setPaused] = useState(false)
+  const { rows, error, epoch, baseline } = useFeed(paused)
+  const root = useRef(null)
+  const [compact, setCompact] = useState(false)
+  React.useLayoutEffect(() => {
+    const node = root.current
+    if (!node) return
+    const measure = () => setCompact(node.clientWidth <= 650)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
+  const [search, setSearch] = useState('')
+  const [expanded, setExpanded] = useState(null as string | null)
+  const [selected, setSelected] = useState(new Map<string, string>())
+  const [inChat, setInChat] = useState(false)
+  const [read, setRead] = useState(new Map<string, number>())
+  const query = search.trim().toLowerCase()
+  const bots: Map<string, FeedBot> = useMemo(() => groupMessages(st?.connections || [], rows), [st?.connections, rows])
+  const filtered: Map<string, FeedMessage[]> = useMemo(() => {
+    const result = new Map<string, FeedMessage[]>()
+    for (const bot of bots.values()) {
+      for (const room of bot.rooms.values()) {
+        const matches = matchingMessages(room, query)
+        if (matches.length) result.set(room.key, matches)
+      }
+    }
+    return result
+  }, [bots, query])
+  const accounts = [...bots.values()].filter(bot =>
+    !query || [...bot.rooms.keys()].some(key => filtered.has(key)))
+  const current = expanded === null || query && expanded !== ''
+    ? accounts.find(bot => bot.key === expanded) || accounts.find(bot => bot.rooms.size) || accounts[0]
+    : bots.get(expanded)
+  const rooms = current ? [...current.rooms.values()].reverse().filter(r => filtered.has(r.key)) : []
+  const choice = current && selected.get(current.key)
+  const active = rooms.find(r => r.key === choice) || (query || !choice ? rooms[0] : undefined)
+  const showing = Boolean(active && (!compact || inChat))
+
+  useEffect(() => {
+    setRead(new Map())
+  }, [epoch])
+  useEffect(() => {
+    if (!current || !active || !showing) return
+    if (!query && expanded === null) setExpanded(current.key)
+    if (!query && !choice) setSelected(new Map(selected).set(current.key, active.key))
+    if (!query && active.received > (read.get(active.key) ?? baseline)) {
+      const next = new Map<string, number>(read)
+      for (const key of next.keys()) if (!filtered.has(key)) next.delete(key)
+      setRead(next.set(active.key, active.received))
+    }
+  }, [current, active, showing, expanded, choice, selected, read, filtered, query, baseline])
+
+  function openBot(key: string) {
+    setExpanded(key === current?.key ? '' : key)
+    setInChat(false)
+    setPaused(false)
   }
 
-  return (
-    <section className="ab-feed">
-      <style>{styles}</style>
-      <div className="ab-feed-tools">
-        <select aria-label="机器人" value={bot} onChange={(e) => {
-          setBot(e.target.value)
-          setRoom('')
-          turn(0)
-        }}>
-          <option value="">全部机器人</option>
-          {sandboxPage?.url && <option value={sandbox}>聊天沙盒</option>}
-          {bot && !inSandbox && !bots.has(bot) && <option value={bot}>所选机器人暂无消息</option>}
-          {[...bots].map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-        </select>
-        {!inSandbox && <>
-        <select aria-label="会话" value={room} onChange={(e) => { setRoom(e.target.value); turn(0) }}>
-          <option value="">全部会话</option>
-          {room && !rooms.has(room) && <option value={room}>所选会话暂无消息</option>}
-          {[...rooms].map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-        </select>
-        <input type="search" placeholder="搜索消息或发送者" aria-label="搜索消息或发送者"
-          value={search} onChange={(e) => { setSearch(e.target.value); turn(0) }} />
-        <button className="ab-btn" onClick={() => paused ? turn(0) : setPaused(true)}>
-          {paused ? '回到实时' : '暂停刷新'}
-        </button>
-        </>}
-      </div>
-      {inSandbox ? <PluginPageFrame page={sandboxPage} appearance={appearance} systemDark={systemDark} extraThemes={extraThemes} /> : <>
-      {error && <div role="alert">{error}</div>}
-      <div className="ab-feed-log" ref={log} onScroll={(e) => {
-        const el = e.currentTarget
-        if (!paused && el.scrollHeight - el.clientHeight - el.scrollTop > 60) setPaused(true)
-      }}>
-        {!visible.length && !error && <div className="ab-feed-empty">
-          {rows.length ? '没有匹配的消息' : '等待机器人收发消息'}
-        </div>}
-        {visible.map((m: FeedMessage) => (
-          <React.Fragment key={m.seq}>
-            {feedRow(React.createElement, {
-              ...m, account: !bot ? botLabel(m) : '', room: !room ? roomLabel(m) : '',
-            }, m.text)}
-          </React.Fragment>
-        ))}
-      </div>
-      <footer>
-        <span>{paused ? '已暂停' : error ? '连接异常' : '实时'} · 仅在内存保留最近 {messageFeedLimit} 条预览</span>
-        <button className="ab-btn" disabled={end <= pageSize} onClick={() => turn(page + 1)}>更早</button>
-        <span>{matches.length ? Math.max(1, end - pageSize + 1) + '–' + end : '0'} / {matches.length}</span>
-        <button className="ab-btn" disabled={!page} onClick={() => turn(page - 1)}>较新</button>
-      </footer>
-      </>}
-    </section>
-  )
+  return <section ref={root} className="ab-feed" data-compact={compact}>
+    <style>{styles}</style>
+    {error && <div role="alert">{error}</div>}
+    <div className="friend-view" data-chat={showing}>
+      <aside className="friend-list">
+        <header>
+          <strong>消息列表</strong>
+          <small>{accounts.length} 个机器人</small>
+        </header>
+        <input type="search" aria-label="搜索会话、消息或发送者" placeholder="搜索会话、消息或发送者"
+          value={search} onChange={e => { setSearch(e.target.value); setPaused(false); setInChat(false) }} />
+        <div className="robot-accordion-list">
+          {accounts.map(bot => {
+            const open = bot.key === current?.key
+            const unread = (r: FeedRoom) => r.received > (read.get(r.key) ?? baseline)
+            return <div key={bot.key} className={'robot-accordion' + (open ? ' expanded' : '')}>
+              <button className="robot-accordion-header" aria-expanded={open} onClick={() => openBot(bot.key)}>
+                <Avatar bot={bot} />
+                <span className="feed-title">
+                  <strong>{bot.name}</strong>
+                  <small>{platformLabel(bot.platform)} · {bot.id}{bot.online ? '' : ' · 离线'}</small>
+                </span>
+                {!open && [...bot.rooms.values()].some(unread) && <i aria-label="有未读消息" />}
+                <span className="feed-chevron" aria-hidden="true" />
+              </button>
+              {open && <div className="robot-accordion-content">
+                {!rooms.length && <div className="feed-empty">暂无会话</div>}
+                {rooms.map(room => {
+                  const m = filtered.get(room.key)!.at(-1)!
+                  const chosen = showing && active?.key === room.key
+                  return <button key={room.key} className={'friend-body' + (chosen ? ' active' : '')}
+                    title={room.name + ' · ' + roomType[room.type] + ' ' + room.id}
+                    aria-current={chosen ? 'true' : undefined} onClick={() => {
+                      setSelected(new Map(selected).set(bot.key, room.key))
+                      setExpanded(bot.key)
+                      setInChat(true)
+                      setPaused(false)
+                    }}>
+                    <Avatar bot={bot} room={room} />
+                    <span className="feed-title">
+                      <strong>{room.name}</strong>
+                      <small>{roomType[room.type]} · {m.sender}：{m.text}</small>
+                    </span>
+                    <span className="feed-meta">
+                      <time>{clock.format(m.time)}</time>
+                      {!chosen && unread(room) && <i aria-label="有未读消息" />}
+                    </span>
+                  </button>
+                })}
+              </div>}
+            </div>
+          })}
+          {!accounts.length && <div className="feed-empty">{query ? '没有匹配的会话' : '等待机器人上线'}</div>}
+        </div>
+        <footer>内存中保留最近 {messageFeedLimit} 条预览</footer>
+      </aside>
+      {showing && current && active ?
+        <Conversation key={JSON.stringify([epoch, active.key, query])} bot={current} room={active}
+          matches={filtered.get(active.key)} paused={paused} pause={setPaused} back={() => setInChat(false)} /> :
+        <div className="feed-empty">{query ? '没有匹配的消息' : current && !rooms.length ? '等待机器人收发消息' : '请选择会话'}</div>}
+    </div>
+  </section>
 }

@@ -212,6 +212,12 @@ test('直接执行仅对可核验的单一主人和当前授权有效', t => {
     sourceMessage: id => id === 'm' && { userId: owner, authority: 5 } }
   const can = () => directHost(cfg, room, session)
   assert.equal(can(), true)
+  for (const name of ['day_read', 'recall']) {
+    assert.equal(mainTool(name, session, true), false)
+    assert.equal(mainTool(name, { ...session, privateOwner: true }, false), false)
+    assert.equal(mainTool(name, { ...session, privateOwner: true }, true), true)
+    assert.equal(mainTool(name, { ...session, privateOwner: true }, true, true), false)
+  }
   cfg.taskStrategy = 'delegate'
   assert.equal(can(), true)
   for (const mode of ['main', 'auto']) {

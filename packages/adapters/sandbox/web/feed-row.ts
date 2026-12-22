@@ -1,4 +1,4 @@
-// 主面板用 React 渲染，隔离在本机端口的沙盒用原生 DOM 渲染同一行。
+// 沙盒在独立的本机页面中使用原生 DOM 渲染消息和用户操作。
 const clock = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 
 export function feedRow<T>(

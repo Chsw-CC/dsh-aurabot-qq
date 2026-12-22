@@ -15,7 +15,7 @@ import { icon } from './client.ts'
 export const inject = ['database']
 export const name = 'adapter-sandbox'
 export const kind = 'adapter'
-export const usage = '打开 **实时消息**，选择 **聊天沙盒** 后发送一条消息，即可在本机测试指令、插件和 AI 回复。'
+export const usage = '在 **收纳箱** 打开 **聊天沙盒** 后发送一条消息，即可在本机测试指令、插件和 AI 回复。'
 export const version = '1.0.0'
 export const description = '通过本地 Satori 连接测试指令、插件与 AI 对话'
 export const reloadOnConfig = true

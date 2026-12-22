@@ -38,13 +38,17 @@ function Group({ draft, setDraft, st }) {
       ...draft,
       chatRooms: { ...profiles, [editing]: roomSettingsDiff(draft, next) },
     })
-  const remove = () => {
+  const remove = (key: string) => {
     const remaining = { ...profiles }
-    delete remaining[editing]
+    delete remaining[key]
     setDraft({ ...draft, chatRooms: remaining })
     setEditing('')
   }
-  if (editing)
+  if (editing) {
+    const [, kind, id] = JSON.parse(editing)
+    const group = draft.group
+    const mode = group.disabledGroups?.includes(id) ? '不响应'
+      : group.moduleOnlyGroups?.includes(id) ? '仅模块' : '允许 AI 聊天'
     return (
       <div className="ab-grid ab-chat-settings">
         <style>{styles}</style>
@@ -54,13 +58,22 @@ function Group({ draft, setDraft, st }) {
           </Btn>
           <strong>{label(editing)}</strong>
           <div className="ab-spacer" />
-          <Btn small disabled={!profiles[editing]} onClick={remove}>
-            恢复共用配置
+          <Btn small disabled={!profiles[editing]} kind="danger" onClick={() => remove(editing)}>
+            删除独立配置
           </Btn>
         </div>
+        {kind !== 'private' && (
+          <div className="ab-note">
+            群响应模式：{mode}。{mode !== '允许 AI 聊天' && '本页的 AI 设置暂不生效。'}
+            平台准入和群响应模式请在「会话限制」中调整。
+            {Object.keys(group.overrides?.[id] || {}).length > 0 &&
+              '此群另有旧版设置，删除独立配置后旧值仍生效，可在「会话限制 → 群聊」清除。'}
+          </div>
+        )}
         <ChatSettingsForm perRoom draft={roomSettings(draft, editing)} setDraft={update} />
       </div>
     )
+  }
   return (
     <div className="ab-grid ab-chat-settings">
       <style>{styles}</style>
@@ -108,8 +121,10 @@ function Group({ draft, setDraft, st }) {
             </button>
           </form>
           {directory.message && <small role="alert">{directory.message}</small>}
+          {Object.keys(profiles).length > 0 && <p className="ab-muted ab-small">删除后请保存设置。该会话将恢复共用设置，聊天记录会保留。</p>}
           {Object.keys(profiles).map((key) => (
             <Row key={key} label={label(key)}>
+              <Btn small kind="danger" onClick={() => remove(key)}>删除</Btn>
               <Btn small onClick={() => setEditing(key)}>
                 配置
               </Btn>
@@ -137,7 +152,7 @@ function ChatSettingsForm({ draft, setDraft, perRoom = false }) {
   return (
     <div className="ab-grid">
       <Card
-        title="群聊通用设置"
+        title={perRoom ? '本会话的接话设置' : '群聊通用设置'}
         desc="允许 AI 聊天的群默认按这些规则接话；单个群另有设置的项目优先。"
       >
         <div className="ab-grp-row">
