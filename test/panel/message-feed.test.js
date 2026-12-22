@@ -1,6 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createMessageFeed } from '../../packages/app/runtime/message-feed.ts'
+import { readFileSync } from 'node:fs'
+import { fromOneBot } from '../../packages/adapters/qq/onebot-v11/src/element.ts'
+import { buildWav } from '../../src/core/message/media/wav.ts'
+import { createHttp } from '../../packages/app/http.ts'
+import { createMessageFeed, registerMessageFeed } from '../../packages/app/runtime/message-feed.ts'
 import { createSendEvents } from '../../src/core/bot/send-events.ts'
 import { groupMessages, matchingMessages } from '../../client/tabs/system/feed-model.ts'
 
@@ -102,4 +106,89 @@ test('实时消息只保留最近 500 条，游标过期或框架重启后重新
   assert.equal(empty.reset, true)
   assert.notEqual(empty.epoch, epoch)
   assert.deepEqual(empty.rows, [])
+})
+
+test('实时附件按原顺序呈现，不泄露地址或原始内容，只有宿主所有者可分段读取', async () => {
+  const feed = createMessageFeed()
+  const routes = new Map()
+  const ctx = { effect: fn => fn(), webServer: { register: r => routes.set(r.path, r.handler) } }
+  const http = createHttp({ ctx, prefix: '/aurabot/api', getConfig: () => ({ enabled: true }), log: console })
+  registerMessageFeed(http, ctx, feed)
+  const jpeg = readFileSync(new URL('../../data/assets/dafeiyu.jpg', import.meta.url))
+  const video = Buffer.from('000000186674797069736f6d00000200', 'hex')
+  feed.receive(bot, { ...msg, elements: [
+    { type: 'text', attrs: { content: '前' } },
+    { type: 'img', attrs: { src: 'data:image/jpeg;base64,' + jpeg.toString('base64') } },
+    { type: 'text', attrs: { content: '后' } },
+    { type: 'video', attrs: { file: 'base64://' + video.toString('base64') } },
+    { type: 'image', attrs: { url: 'https://example.org/a?secret=abc' } },
+    { type: 'image', attrs: { file: 'file:///etc/hosts' } },
+  ] })
+  const row = feed.read('', 0).rows[0]
+  assert.doesNotMatch(JSON.stringify(row), /base64|secret|example.org|hosts/)
+  assert.deepEqual(row.parts.map(p => p.kind || p), ['前', 'image', '后', 'video', 'image', '[图片]'])
+  const imageId = row.parts[1].id, videoId = row.parts[3].id
+  async function request(id, range, kind = 'owner') {
+    const path = '/aurabot/api/panel/messages/media'
+    const req = { method: 'GET', url: path + '?id=' + id, headers: { host: '127.0.0.1:5099', range } }
+    const headers = {}
+    const res = { headers, setHeader(k, v) { headers[k.toLowerCase()] = v }, end(v) { this.body = v } }
+    await routes.get(path)(req, res, { principal: { kind } })
+    return res
+  }
+  assert.equal((await request(imageId, undefined, 'guest')).statusCode, 403)
+  assert.equal((await request('not-an-id')).statusCode, 404)
+  const image = await request(imageId)
+  assert.equal(image.headers['content-type'], 'image/jpeg')
+  assert.deepEqual(image.body, jpeg)
+  const clip = await request(videoId, 'bytes=2-5')
+  assert.equal(clip.statusCode, 206)
+  assert.equal(clip.headers['content-type'], 'video/mp4')
+  assert.equal(clip.headers['content-range'], 'bytes 2-5/16')
+  assert.deepEqual(clip.body, video.subarray(2, 6))
+  assert.deepEqual((await request(videoId, 'bytes=-2')).body, video.subarray(-2))
+  assert.equal((await request(videoId, 'bytes=16-')).statusCode, 416)
+  feed.clear()
+  assert.equal((await request(imageId)).statusCode, 404)
+})
+
+test('OneBot 语音按需取回，合并并发播放请求，禁止跨账号回取，淘汰后释放', async () => {
+  const feed = createMessageFeed()
+  let calls = 0
+  const wav = buildWav(new Int16Array(32), 16000)
+  const qq = { ...bot, platform: 'qq', async internal(action, params) {
+    calls++
+    assert.equal(action, 'get_record')
+    assert.equal(params.file, 'demo.amr')
+    return { base64: wav.toString('base64') }
+  } }
+  feed.receive(qq, { ...msg, elements: fromOneBot([{ type: 'record', data: { file: 'demo.amr' } }]) })
+  const id = feed.read('', 0).rows[0].parts[0].id
+  assert.equal(calls, 0)
+  await assert.rejects(feed.attachment(id, false, () => ({ ...qq, selfId: 'another' })))
+  const read = () => feed.attachment(id, false, () => qq)
+  const [first, second] = await Promise.all([read(), read()])
+  assert.equal(first.mime, 'audio/wav')
+  assert.deepEqual(first.bytes, wav)
+  assert.equal(first, second)
+  assert.equal(await read(), first)
+  assert.equal(calls, 1)
+  for (let i = 0; i < 500; i++) feed.receive(qq, { ...msg, messageId: String(i) })
+  assert.equal(await read(), undefined)
+})
+
+test('Telegram 只有文件 ID 时，按当前会话取回 data URL 并识别实际视频格式', async () => {
+  const feed = createMessageFeed()
+  const movie = Buffer.from('1a45dfa300000000', 'hex')
+  feed.receive(bot, { ...msg, elements: [{ type: 'video', attrs: { fileId: 'movie' } }] })
+  const video = feed.read('', 0).rows[0].parts[0]
+  const result = await feed.attachment(video.id, false, () => ({
+    ...bot,
+    async getFileUrl(room, file, type) {
+      assert.deepEqual([room, file.id, type], ['42', 'movie', 'group'])
+      return 'data:application/octet-stream;base64,' + movie.toString('base64')
+    },
+  }))
+  assert.equal(result.mime, 'video/webm')
+  assert.deepEqual(result.bytes, movie)
 })

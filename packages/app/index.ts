@@ -376,7 +376,7 @@ function startAuraBot(ctx) {
   })
 
   const messageCounts = createMessageCounts(dataDir(), logger.child('stats'))
-  const messageFeed = createMessageFeed()
+  const messageFeed = createMessageFeed(() => getConfig().local.ffmpegPath)
   onRunning(() => messageFeed.clear, '实时消息')
   const sendEvents = createSendEvents(
     (name, data) => mods?.claim(name, data) ?? Promise.resolve(false),
@@ -597,7 +597,7 @@ function startAuraBot(ctx) {
     ),
   )
   const http = createHttp({ ctx, getConfig, log, prefix: PREFIX, getMods: () => mods })
-  registerMessageFeed(http, ctx, messageFeed)
+  registerMessageFeed(http, ctx, messageFeed, (id, platform) => botRegistry.get(id, platform))
   const {
     send,
     readBody,

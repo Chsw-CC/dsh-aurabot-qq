@@ -215,8 +215,13 @@ export function createTurnSubmission({
     }
     if (switched) {
       noticesFor.delete(chat.chatId)
-      saidElsewhere.delete(chat.chatId)
-      proactiveLogAt.set(chat.chatId, Date.now())
+      // 只丢弃旧人格的主动记录；当前（新人格）身份下已发出的主动消息要保留，
+      // 也不推进 proactiveLogAt，让流水里当前人格的主动消息之后仍可被取回。
+      const kept = (saidElsewhere.get(chat.chatId) || []).filter(
+        (x) => x.personaId === archivePersona.id,
+      )
+      if (kept.length) saidElsewhere.set(chat.chatId, kept)
+      else saidElsewhere.delete(chat.chatId)
     }
     const happened = noticesFor.get(chat.chatId)
     if (happened?.length) {
