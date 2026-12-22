@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from '../../core/ui/react.ts'
-import { panelGet } from '../../core/api/api.ts'
+import { API, panelGet } from '../../core/api/api.ts'
 import { platformLabel } from '../../core/ui/bot-account.ts'
-import { messageFeedLimit, type FeedMessage } from '../../../src/types/core/feed-message.ts'
+import { messageFeedLimit, type FeedMessage, type FeedAttachment } from '../../../src/types/core/feed-message.ts'
 import { groupMessages, matchingMessages, type FeedBot, type FeedRoom } from './feed-model.ts'
+import { exclusivePlayback, showOriginal } from '../../../packages/adapters/sandbox/web/preview.ts'
 import styles from './message-feed.css'
 
 const pageSize = 50
@@ -72,6 +73,67 @@ function Avatar({ bot, room, message }: { bot: FeedBot; room?: FeedRoom; message
   </span>
 }
 
+// 相册中的所有附件共用滚动区的一个观察器。
+const watchers = new WeakMap<Element, {
+  observer: IntersectionObserver
+  listeners: Map<Element, (visible: boolean) => void>
+}>()
+function observeMedia(node: Element, update: (visible: boolean) => void) {
+  const root = node.closest('.feed-history')!
+  let watcher = watchers.get(root)
+  if (!watcher) {
+    const listeners = new Map<Element, (visible: boolean) => void>()
+    const observer = new IntersectionObserver(entries => {
+      for (const item of entries) listeners.get(item.target)?.(item.isIntersecting)
+    }, { root, rootMargin: '240px' })
+    watcher = { listeners, observer }
+    watchers.set(root, watcher)
+  }
+  const { listeners, observer } = watcher
+  listeners.set(node, update)
+  observer.observe(node)
+  return () => {
+    observer.unobserve(node)
+    listeners.delete(node)
+    if (!listeners.size) {
+      observer.disconnect()
+      watchers.delete(root)
+    }
+  }
+}
+
+function Attachment({ part }: { part: FeedAttachment }) {
+  const [failed, setFailed] = useState(false)
+  const [playing, setPlaying] = useState(false)
+  const [visible, setVisible] = useState(false)
+  const ref = useRef(null)
+  const close = useRef(null)
+  const url = API + '/panel/messages/media?id=' + encodeURIComponent(part.id)
+  const label = { image: '图片', audio: '语音', video: '视频' }[part.kind]
+  useEffect(() => {
+    const stop = observeMedia(ref.current, setVisible)
+    return () => {
+      stop()
+      close.current?.()
+    }
+  }, [part.id])
+  const onError = () => {
+    setPlaying(false)
+    setFailed(true)
+  }
+  const Player = part.kind
+  return <span ref={ref} className={'feed-asset feed-' + part.kind}>
+    {failed ? <button className="feed-retry" onClick={() => setFailed(false)}>
+      {label}无法加载，点击重试
+    </button> : (visible || playing) && (part.kind === 'image'
+      ? <button aria-label="查看原图" onClick={() => { close.current = showOriginal(url) }}>
+          <img alt="图片" decoding="async" src={url + '&thumb=1'} onError={onError} />
+        </button>
+      : <Player aria-label={label} src={url} controls playsInline preload="none" onError={onError}
+          onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} />)}
+  </span>
+}
+
 function MessageBody({ bot, room, message: m }: { bot: FeedBot; room: FeedRoom; message: FeedMessage }) {
   return <article className={m.outgoing ? 'message me right' : 'message'}>
     <Avatar bot={bot} room={room} message={m} />
@@ -80,7 +142,8 @@ function MessageBody({ bot, room, message: m }: { bot: FeedBot; room: FeedRoom; 
         <span title={m.userId}>{m.outgoing ? bot.name : m.sender}</span>
         <time title={new Date(m.time).toLocaleString()}>{clock.format(m.time)}</time>
       </div>
-      <div className="feed-bubble">{m.text}</div>
+      <div className="feed-bubble">{m.parts?.map(part =>
+        typeof part === 'string' ? part : <Attachment key={part.id} part={part} />) ?? m.text}</div>
     </div>
   </article>
 }
@@ -88,6 +151,7 @@ function MessageBody({ bot, room, message: m }: { bot: FeedBot; room: FeedRoom; 
 function Conversation({ bot, room, matches, paused, pause, back }) {
   const [page, setPage] = useState(0)
   const log = useRef(null)
+  useEffect(() => exclusivePlayback(log.current), [])
   const end = matches.length - page * pageSize
   const start = Math.max(0, end - pageSize)
   const last = matches[end - 1]?.seq

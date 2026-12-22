@@ -111,6 +111,44 @@
 .ab-feed .me .feed-bubble { background: var(--feed-active); margin-left: auto; border-radius: 14px 4px 14px 14px }
 .ab-feed .chat-pan footer span:first-child { margin-right: auto }
 .ab-feed .chat-pan footer button:not(:disabled) { color: var(--acc-ink) }
+.ab-feed .feed-asset {
+  width: min(310px, 49vw);
+  display: grid;
+  overflow: hidden;
+  border-radius: 8px;
+  place-items: center;
+}
+.ab-feed .feed-asset + .feed-asset { margin-top: 6px }
+.ab-feed .feed-audio { height: 54px }
+.ab-feed .feed-video { aspect-ratio: 16/9; background: #101010 }
+.ab-feed .feed-image {
+  display: grid;
+  place-items: center;
+  width: min(240px, 46vw);
+  height: clamp(94px, 28vw, 166px);
+  background: var(--feed-soft);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.ab-feed .feed-image button, .ab-feed .feed-image img {
+  width: 100%; height: 100%; min-height: 0; display: block; object-fit: contain; cursor: zoom-in;
+}
+.ab-feed .feed-asset :is(audio,video) { display: block; width: 100%; max-width: 100%; min-width: 0 }
+.ab-feed .feed-asset video { height: 100%; min-height: 0 }
+.ab-feed .feed-bubble .feed-retry { cursor: pointer; color: var(--sub); padding: 8px; font-size: 13px }
+.ab-feed .feed-bubble .feed-video .feed-retry { color: #fff }
+.ab-original {
+  padding: 0; border: 0; background: transparent; color: white; overflow: auto;
+  max-width: 96vw; max-height: 95dvh; overscroll-behavior: contain;
+}
+.ab-original::backdrop { background: rgb(0 0 0 / .82) }
+.ab-original img { display: block; max-width: 95vw; max-height: 92dvh; cursor: zoom-in }
+.ab-original img.actual-size { max-width: none; max-height: none; cursor: zoom-out }
+.ab-original button {
+  position: fixed; top: 15px; right: 16px; width: 40px; height: 40px;
+  border-radius: 50%; padding: 0; border: 1px solid #fff5; background: #161616c9;
+  color: white; cursor: pointer; font: 26px/1 sans-serif;
+}
 .ab-feed .feed-back { display: none; font-size: 28px; width: 30px }
 .ab-feed[data-compact=true] .friend-view { grid-template-columns: minmax(0, 1fr) }
 .ab-feed[data-compact=true] .friend-list { border-right: 0 }
