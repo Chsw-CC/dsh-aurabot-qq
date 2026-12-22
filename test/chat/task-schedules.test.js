@@ -102,7 +102,10 @@ test('manage rejects ambiguous, missing, past or timezone-less times', (t) => {
   const at = new Date(Date.now() + 60000).toISOString()
   assert.throws(() => schedules.manage(ctx, { action: 'schedule', goal: 'g', at, cron: '0 9 * * *' }), /一种执行时间/)
   assert.throws(() => schedules.manage(ctx, { action: 'schedule', goal: 'g' }), /一种执行时间/)
-  assert.throws(() => schedules.manage(ctx, { action: 'schedule', goal: 'g', at: '2030-01-01T10:00:00' }), /含时区的未来时间/)
+  // Relative +1d with the zone suffix stripped: still future under any local-vs-UTC
+  // reading, and recomputed each run so the TZ check can never rot into the past branch.
+  const noTz = new Date(Date.now() + 86400000).toISOString().replace(/Z$/, '')
+  assert.throws(() => schedules.manage(ctx, { action: 'schedule', goal: 'g', at: noTz }), /含时区的未来时间/)
   assert.throws(() => schedules.manage(ctx, { action: 'schedule', goal: 'g', at: new Date(Date.now() - 60000).toISOString() }), /含时区的未来时间/)
   assert.throws(() => schedules.manage(ctx, { action: 'schedule', goal: 'x'.repeat(6001), at }), /验收标准/)
 })
