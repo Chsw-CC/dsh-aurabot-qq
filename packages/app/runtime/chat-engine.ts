@@ -463,7 +463,7 @@ export function createChatEngines({ registry, create, log, ownerChat = () => '',
   }
   const timeline = {
     enabled: () => true,
-    read(target, selfId, _persona) {
+    read(target, selfId, persona) {
       const room = roomKey(target)
       const hub = ofRoom(room)
       if (!hub) return { room, busy: false, revision: 0, messages: [] }
@@ -474,7 +474,7 @@ export function createChatEngines({ registry, create, log, ownerChat = () => '',
             row.chatId === room &&
             row.text &&
             !row.forgottenAt &&
-            (!row.selfId || row.selfId === selfId),
+            row.selfId === selfId && row.personaId === persona,
         )
       const messages = rows.slice(-40).map((row) => ({
         role: (!row.uid && row.who === 'bot') || row.uid === selfId ? 'assistant' : 'user',

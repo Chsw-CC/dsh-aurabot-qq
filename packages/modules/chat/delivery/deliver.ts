@@ -1,3 +1,4 @@
+import { stripGlimpses } from '../../../../src/chat/reply/format/glimpse.ts'
 import { activeProfile, bindProfile } from '../../../../src/core/service/profile-scope.ts'
 import { matchesPluginFilter } from '../../../../src/core/module/filter.ts'
 import { isSharedRoom, roomOf } from '../../../../src/core/bot/room.ts'
@@ -190,9 +191,9 @@ export function createDeliver(deps: DeliverDeps) {
       !opts.simulate &&
       !token?.superseded &&
       token?.sceneScope &&
-      /<\/message>\s*<end-dialogue\s*\/>\s*(?:⟦\/REPLY⟧)?\s*$/i.test(rawReply)
+      /<\/message>\s*<end-dialogue\s*\/>\s*(?:⟦\/REPLY⟧)?\s*$/i.test(stripGlimpses(rawReply).trim())
     if (opts.modelReply) {
-      text = replyMessageFrames(text)
+      text = replyMessageFrames(stripGlimpses(text))
       if (!text) {
         if (parseMoodTag(rawReply)) onActivity?.({ kind: 'mood', chatId, rawReply })
         return opts.interim ? { silent: true } : silenceTurn(chatId)
@@ -558,7 +559,7 @@ export function createDeliver(deps: DeliverDeps) {
             !replyChanged &&
             !outputScope.getStore().textChanged &&
             sentTexts.length
-              ? requestedFollowup(rawReply, participants)
+              ? requestedFollowup(stripGlimpses(rawReply), participants)
               : undefined,
         })
         if (endScene && !failures.length) scenes.close(token.sceneScope, token.sceneId)
@@ -602,7 +603,8 @@ export function createDeliver(deps: DeliverDeps) {
 
     noteTurnActivity(chatId, sentItems)
     if (said)
-      onActivity?.({ kind: 'out', chatId, reply: said, rawReply, userText: opts.userText || '' })
+      onActivity?.({ kind: 'out', chatId, reply: said, rawReply, userText: opts.userText || '',
+        impressionSource: !failures.length && !opts.interim && !opts.simulate ? opts.impressionSource : undefined })
     return {
       missedAt,
       failed: failures.length,

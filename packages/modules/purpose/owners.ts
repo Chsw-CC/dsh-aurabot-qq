@@ -1,3 +1,5 @@
+import { privacyScope } from '../../../src/chat/memory-sharing.ts'
+import type { GroupActivity } from '../memory/activity.ts'
 import { isSandboxBot } from '../../../src/core/config/owners.ts'
 import { inRange } from '../../../src/core/bot/adapter-range.ts'
 import { accountSettings } from '../../../src/chat/proactive-settings.ts'
@@ -117,12 +119,13 @@ export function openOwnerChannel(
     const source = timeline()
     const card = persona()
     const state = snapshot()
+    const privacy = privacyScope(ctx.root.config)
     const preparedAt = Date.now()
     const revision = sentRevision
     if (state.busy) return
     const latestUser = (rows: ConversationLine[]) => rows.findLast((row) => row.role === 'user')
     const valid = (continuing = false) => {
-      if (!available() || source !== timeline() || persona().id !== card.id) return false
+      if (privacy !== privacyScope(ctx.root.config) || !available() || source !== timeline() || persona().id !== card.id) return false
       if (!continuing && revision !== sentRevision) return false
       if (Date.now() - preparedAt > 120_000) return false
       const now = snapshot()
@@ -153,6 +156,7 @@ export function openOwnerChannel(
         model: model ?? undefined,
         system: [
           card.body,
+          !friend && ctx.get<GroupActivity>('group-activity')?.brief?.(roomKey(target), self, card.id),
           currentTimeLine(new Date(Date.now())),
           '你正在' +
             target.platform +

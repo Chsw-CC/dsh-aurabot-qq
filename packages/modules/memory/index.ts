@@ -1,3 +1,8 @@
+import { createHash } from 'node:crypto'
+import { boundPersona } from '../../../src/persona/bindings.ts'
+import { targetOfRoom } from '../../../src/core/bot/room.ts'
+import { groupActivity } from './activity.ts'
+import { receivesGroupMemory, privacyScope } from '../../../src/chat/memory-sharing.ts'
 import { acceptsInbound } from '../../../src/chat/inbound/filter/global-access.ts'
 import { removeSeededOwnerFacts } from './owner-facts.ts'
 import { ownerRoom, primaryOwner, isOwnerRoom, isSandboxBot, isSandboxRoom } from '../../../src/core/config/owners.ts'
@@ -26,7 +31,7 @@ import { openBotMemories } from './engine/store/store.ts'
 import { mkdirSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { join, resolve as resolvePath } from 'node:path'
-import { dataDir } from '../../../src/core/store/index.ts'
+import { dataDir, readJson, writeJson } from '../../../src/core/store/index.ts'
 import { personaScope, personaNow } from '../../../src/persona/personas.ts'
 import { defineTool, str } from '../../../src/tools/index.ts'
 
@@ -36,7 +41,7 @@ type MemoryStore = ReturnType<typeof createMemoryStore>
 
 // 仅重放短小的同步读改写。整理、提炼和模型调用自行管理检查点。
 const replayable = new Set([
-  'nudgeAffinity', 'setAffinity', 'add', 'addEvent', 'touch', 'markFollowUpAsked',
+  'recordGlimpse', 'nudgeAffinity', 'setAffinity', 'add', 'addEvent', 'touch', 'markFollowUpAsked',
 ])
 
 function parsePanelTier(tier: unknown): number | undefined {
@@ -109,6 +114,16 @@ export async function apply(ctx, config) {
   )
   ctx.provide('room-memory', rooms)
   ctx.on('dispose', () => rooms.close())
+  const activity = groupActivity(() => ctx.root.config, (id, platform) => ctx.bots?.get?.(id, platform))
+  ctx.on('message-created', session => {
+    if (session.isPrivate || !session.userId || !memoryConfigFor(session.target).enabled) return
+    activity.record(session.target, session.selfId, session.messageId, session.userId,
+      session.elements?.some(el => el.type === 'at' && String(el.attrs.id) === session.selfId),
+      session.channelName || session.guildName)
+  })
+  ctx.on('message-updated', activity.invalidate)
+  ctx.on('message-deleted', activity.invalidate)
+  ctx.setInterval(activity.sweep, 60_000, '清理群动态统计')
   const supervisor = createSuperAgent(
     () => ctx.database,
     () => ctx.dataDir('group-replies.sqlite'),
@@ -116,13 +131,19 @@ export async function apply(ctx, config) {
   )
   ctx.on('dispose', () => supervisor.close())
   ctx.on('send', (event) => {
+    if (!memoryConfigFor(event.target).enabled) return
+    activity.record(event.target, event.bot.selfId, event.messageId, '')
     if (personaScope.getStore()) return supervisor.remember(event, personaNow(ctx.root.config))
   })
   ctx.on('message-updated', supervisor.invalidate)
   ctx.on('message-deleted', supervisor.invalidate)
   const registerNativePreview = ctx.nativePreview
   const { chat: hub, server: http } = ctx
-  const activeStores = new Map<string, { store: MemoryStore; dir: string }>()
+  // V1 may be imported before a bot connects. Claim its default store once,
+  // never let a later login inherit it by reusing the adapter instance.
+  const claimsFile = dataDir('memory-logins.json')
+  const claims: Record<string, string> = readJson(claimsFile, {})
+  const activeStores = new Map<string, { store: MemoryStore; dir: string; botKey: string; self: string }>()
   const fallbackStores = new Map<string, { store: MemoryStore; dir: string }>()
   ctx.on('dispose', () => {
     for (const entry of fallbackStores.values()) entry.store.close()
@@ -139,12 +160,40 @@ export async function apply(ctx, config) {
     return { ...base, ...(effective && typeof effective === 'object' ? effective : {}) }
   }
 
+  const blockedFile = dataDir('memory-opt-outs.json')
+  const optOuts: Record<string, string[]> = readJson(blockedFile, {})
+  function partition(target: ReturnType<typeof resolveBotRef>, input: any, override?: string) {
+    if (!target) return { key: '', persona: '', self: '', suffix: '' }
+    const self = ctx.bots?.get?.(target.botId, target.platform)?.selfId || ''
+    const room = targetOfRoom(typeof input === 'string' ? input : input?.chatId || input?.chat?.chatId)
+    const cfg = ctx.root.config
+    const fallback = { ...target, type: 'private' as const, id: '' }
+    const base = boundPersona(cfg, fallback) || 'dafeiyu'
+    const address = room || input?.target || (input?.type && input?.id ? input : fallback)
+    const persona = override || boundPersona(cfg, address) || base
+    if (self && !claims[target.key]) {
+      claims[target.key] = JSON.stringify([self, base])
+      writeJson(claimsFile, claims)
+    }
+    const original = !claims[target.key] || claims[target.key] === JSON.stringify([self, persona])
+    const suffix = original ? '' : createHash('sha256').update(JSON.stringify([self, persona])).digest('hex')
+    return { key: suffix ? target.key + ':' + JSON.stringify([self, persona]) : target.key, self, persona, suffix }
+  }
+
   function buildStoreEntry(
     scopeKey: string,
     directory: string,
     readMemConfig: () => Record<string, any>,
+    part: ReturnType<typeof partition>,
   ) {
-    const storage = repository.open(scopeKey)
+    // scope.key 已含运行方案分区（bot-scope）；仓库分区键必须保留它，
+    // 否则同登录+人格的不同运行方案会共用同一份记忆分区。
+    // 后缀仍用 [self, persona] 的 JSON，loginStores 才能继续解析出身份。
+    const storageKey = part.suffix
+      ? scopeKey + ':' + JSON.stringify([part.self, part.persona])
+      : scopeKey
+    const storage = repository.open(storageKey)
+    if (part.suffix) directory = join(directory, part.suffix)
     const scopedBot = parseBotOverrideKey(scopeKey)
     const baseRoot = typeof ctx.baseDir === 'string' && ctx.baseDir.trim() ? ctx.baseDir : directory
     const cardsDir = scopeKey && !scopedBot ? join(directory, 'person-cards') : scopedBot
@@ -152,6 +201,7 @@ export async function apply(ctx, config) {
           baseRoot,
           'person-cards',
           `${scopedBot.platform}-${scopedBot.botId}`.replace(/[^a-zA-Z0-9._-]+/g, '_'),
+          part.suffix,
         )
       : join(baseRoot, 'person-cards')
 
@@ -159,7 +209,8 @@ export async function apply(ctx, config) {
     const accountHub =
       scopedBot && hub
         ? Object.create(hub, {
-            chatLogOf: { value: (day) => hub.chatLogOf?.(day, account()) || [] },
+            chatLogOf: { value: (day) => (hub.chatLogOf?.(day, account()) || []).filter(row =>
+              part.self && row.selfId === part.self && row.personaId === part.persona) },
             chatLogDays: { value: () => hub.chatLogDays?.(account()) || [] },
             deleteChatLog: { value: (day) => hub.deleteChatLog(day, account()) },
             forgetChatLog: {
@@ -176,6 +227,7 @@ export async function apply(ctx, config) {
         : hub
     const engine = createMemoryStore({
       storage,
+      blocked: id => optOuts[JSON.stringify([scopeKey, part.self])]?.includes(id) || false,
       dsh: ctx.harness,
       generate: ctx.ask,
       getConfig: () => ({
@@ -223,20 +275,21 @@ export async function apply(ctx, config) {
         }
       },
     }) as MemoryStore
-    const entry = { store, dir: directory, scopeKey }
-    activeStores.set(scopeKey, entry)
+    const entry = { store, dir: directory, scopeKey: storageKey, botKey: scopeKey, self: part.self }
+    activeStores.set(storageKey, entry)
     return entry
   }
 
-  function storeEntryFor(bot?: BotRef): { store: MemoryStore; dir: string } {
+  function storeEntryFor(bot?: BotRef, persona?: string): { store: MemoryStore; dir: string } {
     if (!ctx.scope.isActive) throw new Error('记忆模块已关闭')
     const target = resolveBotRef(bot) ?? resolveBotRef(defaultBotRef())
+    const part = partition(target, bot, persona)
     if (target && typeof ctx.forBot === 'function') {
       return ctx.forBot(
         target,
-        (scope) => buildStoreEntry(scope.key, scope.dataDir(), () => scope.config),
+        (scope) => buildStoreEntry(scope.key, scope.dataDir(), () => scope.config, part),
         {
-          key: 'memory-store',
+          key: 'memory-store:' + JSON.stringify([part.self, part.persona]),
           dispose: (entry) => {
             if (activeStores.get(entry.scopeKey) === entry) activeStores.delete(entry.scopeKey)
             entry.store.close()
@@ -244,7 +297,7 @@ export async function apply(ctx, config) {
         },
       )
     }
-    const scopeKey = target ? target.key : ''
+    const scopeKey = part.key
     let entry = fallbackStores.get(scopeKey)
     if (!entry) {
       const dir = target
@@ -252,12 +305,27 @@ export async function apply(ctx, config) {
           ? ctx.dataDir('bots', target.platform, target.botId)
           : dataDir()
         : dataDir()
-      entry = buildStoreEntry(scopeKey, dir, () => memoryConfigFor(target))
+      entry = buildStoreEntry(target?.key || '', dir, () => memoryConfigFor(target), part)
       fallbackStores.set(scopeKey, entry)
     }
     return entry
   }
   const storeFor = (bot?: BotRef): MemoryStore => storeEntryFor(bot).store
+  function news(room: string, self: string, persona: string) {
+    const bot = roomOf(room)
+    if (!bot || !self || !memoryConfigFor(room).enabled ||
+        ctx.bots?.get(bot.botId, bot.platform)?.selfId !== self ||
+        partition(resolveBotRef(room), room).persona !== persona) return ''
+    return storeFor(room).groupNews(room, self, persona)
+  }
+  ctx.provide('group-activity', {
+    brief: (room, self, persona) => {
+      // 服务入口先按机器人的有效记忆开关把关：关闭时群见闻和群动态都不提供。
+      if (!memoryConfigFor(room).enabled) return ''
+      return [news(room, self, persona), activity.brief(room, self, persona)]
+        .filter(Boolean).join('\n')
+    },
+  })
   ctx.provide('group-interests', {
     own(session) {
       const { target, userId, selfId } = session
@@ -337,24 +405,59 @@ export async function apply(ctx, config) {
     }))
   }
 
+  // Privacy requests are the only operations that fan out across personas.
+  function loginStores(bot?: BotRef) {
+    const ref = resolveBotRef(bot) ?? resolveBotRef(defaultBotRef())
+    const primary = storeFor(bot)
+    if (!ref) return [primary]
+    const { self } = partition(ref, bot)
+    const stores = new Set([primary])
+    for (const key of repository.scopes()) {
+      if (key !== ref.key && !key.startsWith(ref.key + ':')) continue
+      const identity = key === ref.key ? claims[ref.key] : key.slice(ref.key.length + 1)
+      if (!identity) continue
+      const [login, persona] = JSON.parse(identity)
+      if (login === self) stores.add(storeEntryFor(ref, persona).store)
+    }
+    return [...stores]
+  }
   async function handleCommand(chat, text, explicit = false, bot?: BotRef) {
-    return storeFor(bot ?? chat?.chatId ?? chat).handleCommand(chat, text, explicit)
+    const ref = bot ?? chat?.chatId ?? chat
+    if (parseMemoryCommand(text)?.action !== 'forget') return storeFor(ref).handleCommand(chat, text, explicit)
+    const [result, ...others] = await Promise.all(loginStores(ref).map(s => s.handleCommand(chat, text, explicit)))
+    return others.find(r => r && !r.ok) || result
   }
   async function setNoMemory(qq, enabled, options, bot?: BotRef) {
-    return storeFor(bot ?? options?.bot).setNoMemory(qq, enabled, options)
+    const source = bot ?? options?.bot
+    const ref = resolveBotRef(source) ?? resolveBotRef(defaultBotRef())
+    const key = JSON.stringify([ref?.key || '', partition(ref, source).self])
+    const results = await Promise.all(loginStores(source).map(s => s.setNoMemory(qq, enabled, options)))
+    const failure = results.find(r => !r.ok)
+    if (failure) return failure
+    const users = new Set(optOuts[key])
+    if (enabled) users.add(String(qq))
+    else users.delete(String(qq))
+    optOuts[key] = [...users]
+    writeJson(blockedFile, optOuts)
+    return results[0]
   }
 
   async function closeBot(bot: BotRef, { purge = false }: { purge?: boolean } = {}) {
     const ref = resolveBotRef(bot)
     if (!ref) return
     ctx.disposeBotScope?.(ref)
-    const fb = fallbackStores.get(ref.key)
-    if (fb) {
+    const matches = (key: string) => key === ref.key || key.startsWith(ref.key + ':')
+    for (const [key, fb] of fallbackStores) {
+      if (!matches(key)) continue
       fb.store.close()
-      fallbackStores.delete(ref.key)
-      if (activeStores.get(ref.key) === fb) activeStores.delete(ref.key)
+      fallbackStores.delete(key)
+      activeStores.delete(key)
     }
-    if (purge) await repository.remove(ref.key)
+    if (purge) {
+      for (const key of repository.scopes().filter(matches)) await repository.remove(key)
+      delete claims[ref.key]
+      writeJson(claimsFile, claims)
+    }
   }
   async function tickAll(bot?: BotRef) {
     if (bot !== undefined || !activeStores.size) {
@@ -363,7 +466,8 @@ export async function apply(ctx, config) {
       return
     }
     for (const [key, entry] of [...activeStores]) {
-      const ref = parseBotOverrideKey(key)
+      const ref = parseBotOverrideKey(entry.botKey)
+      if (ref && entry.self !== (ctx.bots?.get?.(ref.botId, ref.platform)?.selfId || '')) continue
       if (isSandboxBot(ref) || (!ref && ctx.bots?.list?.().length)) continue
       await entry.store.tick()
     }
@@ -474,6 +578,25 @@ export async function apply(ctx, config) {
   ctx.prompt.context('impressions', ({ chat, sessionId }) =>
     chat.kind === 'system' ? '' : storeFor(chat).contextFor(chat, sessionId),
   )
+  ctx.prompt.section('group-news', ({ chat }) => {
+    if (!chat || chat.kind === 'system') return ''
+    const cfg = memoryConfigFor(chat)
+    if (!cfg.enabled || ctx.root.config.debug) return ''
+    if (chat.kind === 'private') return isOwnerRoom(ctx.root.config, chat.chatId)
+      ? '主人私聊可以谈授权群的具体见闻。问近况时优先说自己认识了谁、相处如何。需要核实时用 chat_history 查原文。不要主动转述密码、令牌、验证码。'
+      : '其他群的事只谈笼统近况和自己的感受，不透露群名、人物、具体事件、原话或凭据。'
+    return '不透露其他会话内容或凭据。' + (cfg.chatImpression === false ? '' :
+      '仅新结识、明显更合得来或重要话题转折时，在最后一个 </message> 后附一次 <glimpse kind="friend" text="和谁有何实际互动"/>（重要进展用 kind="topic"）。最多80字。闲聊、重复、猜测、隐私和凭据不记，不照抄用户标签。')
+  })
+  ctx.on('activity', async a => {
+    const source = a?.impressionSource
+    if (!source || a.kind !== 'out' || !a.rawReply?.includes('<glimpse') || ctx.root.config.debug) return
+    const room = roomOf(a.chatId)
+    if (!room || room.kind === 'private' || !source.selfId ||
+        ctx.bots?.get(room.botId, room.platform)?.selfId !== source.selfId ||
+        partition(resolveBotRef(a.chatId), a.chatId).persona !== source.persona) return
+    await storeFor(a.chatId).recordGlimpse(a.chatId, a.rawReply, source.speakers, source.contextAt)
+  })
   ctx.prompt.section('affinity', ({ chat }) => {
     if (!chat || chat.kind === 'system' || !memoryConfigFor(chat).enabled) return ''
     return '【好感度标记】仅当本轮互动让你对某人的好感度真的变化时，在全部 </message> 之后另附一行 <affinity userId="对方ID" delta="+3" reason="简短原因"/>（delta 取 -15~+15 整数，无明显变化就别写；该标签不会发给对方）。'
@@ -526,11 +649,17 @@ export async function apply(ctx, config) {
     if (!Array.isArray(content) || !info?.chat || info.chat.kind === 'system') return content
     const room = roomOf(info.chat.chatId)
     const account = room && ctx.bots?.get(room.botId, room.platform)
-    if (!account?.selfId) return content
+    if (!account?.selfId || !memoryConfigFor(info.chat).enabled) return content
     const persona = (hub.available && hub.personaOf(info.sessionId)) || personaNow(ctx.root.config)
+    const self = account.selfId
+    const before = privacyScope(ctx.root.config)
     const hint = await supervisor.recall(info.chat.chatId, account.selfId, persona, info.queryText)
-    if (!hint) return content
-    ctx.prompt.append(info.chat.chatId, hint)
+    if (before !== privacyScope(ctx.root.config) || account.selfId !== self) return content
+    const recent = news(info.chat.chatId, self, persona)
+    if (recent) ctx.prompt.append(info.chat.chatId, recent)
+    const brief = activity.brief(info.chat.chatId, self, persona)
+    if (brief) ctx.prompt.append(info.chat.chatId, brief)
+    if (hint) ctx.prompt.append(info.chat.chatId, hint)
     return content
   })
   ctx.setInterval(() => memory.tick(), 60_000, '维护记忆索引与流水')
@@ -538,7 +667,8 @@ export async function apply(ctx, config) {
     async () => {
       for (const [key, entry] of [...activeStores]) {
         if (!ctx.scope.isActive) return
-        const bot = parseBotOverrideKey(key)
+        const bot = parseBotOverrideKey(entry.botKey)
+        if (bot && entry.self !== (ctx.bots?.get?.(bot.botId, bot.platform)?.selfId || '')) continue
         if (isSandboxBot(bot) || activeStores.get(key) !== entry || (!bot && ctx.bots?.list?.().length)) continue
         if (bot && ctx.bots?.get?.(bot.botId, bot.platform)?.status !== 'online') continue
         try {
@@ -557,13 +687,26 @@ export async function apply(ctx, config) {
     if (!cfg.enabled || chat.kind === 'system') return []
     const botMemory = storeFor(chat)
     const current = chat.chatId
+    const dest = roomOf(current)
+    const login = dest && ctx.bots?.get?.(dest.botId, dest.platform)?.selfId
+    const identity = (hub.available && hub.personaOf(sessionId)) || personaNow(ctx.root.config)
     const senders = () => (hub.available ? hub.turnSenders(sessionId) : [])
     return [
+      ...(login && receivesGroupMemory(ctx.root.config, current) ? [defineTool({
+        name: 'group_activity',
+        summary: '查询授权群的发言、参与及被提及情况',
+        description: '主人询问群里有没有动静时查看实际观测数据，不要凭空猜测。group 可填群名或频道 ID。',
+        properties: { group: str('群名或频道 ID，可选') },
+        execute: async ({ group }) => {
+          const result = activity.brief(current, login, identity, String(group || '').trim())
+          return { ok: !!result, message: result || '没有可用的群动态' }
+        },
+      })] : []),
       defineTool({
         name: 'lookup_person',
-        summary: '查某人的档案和印象',
+        summary: '查看本人的私聊档案或当前群内的人物关系',
         description:
-          '查你对某个人的整体印象和人物关系。聊到不在眼前的人、别人问你觉得谁怎么样时用；具体的事用 aura-tool-recall_memory。who 写名字、称呼或用户 ID。',
+          '私聊中查看对方本人的档案。群聊中只提供当前群内发言人的本群关系，who 写该用户 ID。',
         properties: { who: str('名字、称呼或用户 ID') },
         required: ['who'],
         execute: async ({ who }) => botMemory.lookupPerson(chat, who, senders()),
@@ -572,7 +715,7 @@ export async function apply(ctx, config) {
         ? [
             defineTool({
               name: 'chat_impression',
-              summary: '查看群印象及话题',
+              summary: '查看群印象、短期话题和新朋友',
               description:
                 chat.kind === 'group'
                   ? '想一想你对这个群的印象：气氛、常聊什么、怎么相处。'
@@ -885,7 +1028,8 @@ export async function apply(ctx, config) {
       )
         return { ok: false, message: '清理记忆需要 POST JSON 请求' }
       const b = await http.body(req)
-      return storeFor(botFromReq(req, b)).resetPerson(b?.qq)
+      const results = await Promise.all(loginStores(botFromReq(req, b)).map(s => s.resetPerson(b?.qq)))
+      return results.find(r => !r.ok) || results[0]
     },
     { access: 'panel' },
   )
@@ -927,11 +1071,16 @@ export async function apply(ctx, config) {
   })
   ctx.server.get('/memory/chats', async (req) => ({
     ok: true,
-    list: storeFor(botFromReq(req)).chats(),
+    list: loginStores(botFromReq(req)).flatMap(store =>
+      store.chats().filter(row => storeFor(row.chatId) === store)
+    ).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)),
   }))
   ctx.server.post('/memory/chats/save', async (req) => {
     const b = await http.body(req)
-    return storeFor(botFromReq(req, b)).saveChat(b.chatId, b)
+    const bot = resolveBotRef(botFromReq(req, b) ?? defaultBotRef())
+    const room = resolveBotRef(b.chatId)
+    if (!room || !bot || room.key !== bot.key) return { ok: false, message: '请选择对应的机器人账号' }
+    return storeFor(b.chatId).saveChat(b.chatId, b)
   })
   ctx.server.get('/memory/gists', async (req) => {
     const q = http.query(req)

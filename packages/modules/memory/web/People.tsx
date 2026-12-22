@@ -1315,6 +1315,18 @@ function PersonaChatCard({ chat, toast, onChanged }) {
           ))}
         </div>
       ) : null}
+      {!!chat.glimpses?.length && (
+        <section className="ab-pm-glimpses">
+          <strong>短期话题见闻</strong>
+          {chat.glimpses.map(g => (
+            <div key={g.at + g.kind}>
+              <span className="ab-pm-chip">{g.kind === 'friend' ? '相处' : '话题'}</span>
+              <span>{g.text}</span>
+              <small>{timeAgo(g.at)}</small>
+            </div>
+          ))}
+        </section>
+      )}
       {chat.impression ? <div className="note">{chat.impression}</div> : null}
       <details className="ab-small">
         <summary>{`相处经验 ${(chat.insights || []).length} 条`}</summary>

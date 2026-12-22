@@ -932,7 +932,7 @@ export function createHub({
       const rows = chatLogDays()
         .slice(-2)
         .flatMap((day) => chatLogOf(day))
-        .filter((row) => row.chatId === id && !row.forgottenAt && row.text)
+        .filter((row) => row.chatId === id && row.selfId === botOf()?.selfId && row.personaId === pnow() && !row.forgottenAt && row.text)
       if (revisit) return revisitHistory(rows, revisit, botOf()?.selfId, pnow())
       return rows
         .slice(-10)

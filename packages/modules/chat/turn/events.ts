@@ -336,6 +336,9 @@ export function createTurnEvents({
       slowNoticeSent.delete(key)
       clearSlowNotices(key)
       const turnToken = st.turnToken
+      // 结束回执只在本轮仍占有房间状态时才释放；turnToken 缺失时退回会话键，
+      // 避免同房间已切到新会话时被旧轮清空运行状态。
+      const releaseTurn = () => release(chatId, turnToken || key)
       if (turnToken?.blocked || turnToken?.superseded) {
         st.text = st.rawReplyText = ''
         st.thinking = null
@@ -427,16 +430,16 @@ export function createTurnEvents({
               agent.followup(msg).catch((error) => {
                 st.markerRetried = false
                 log.warn('重写请求失败：', error.message)
-                release(chatId)
+                releaseTurn()
               })
             } catch (error) {
               st.markerRetried = false
               log.warn('重写请求发不出去：', error.message)
-              release(chatId)
+              releaseTurn()
             }
           } else {
             st.markerRetried = false
-            release(chatId)
+            releaseTurn()
           }
           return
         } else {
@@ -513,7 +516,7 @@ export function createTurnEvents({
           recoverInput(chatId, key, batch)
           onTurnEnd?.({ ok: false, error: '本轮输入被模型服务拒绝' })
         } finally {
-          release(chatId, turnToken)
+          releaseTurn()
         }
         return
       }
@@ -533,7 +536,7 @@ export function createTurnEvents({
         } catch (error) {
           log.debug('本轮失败回执出错：', error.message)
         }
-        release(chatId, turnToken)
+        releaseTurn()
         return
       }
       if (chatId.startsWith('system:')) return
@@ -548,7 +551,7 @@ export function createTurnEvents({
             })
           })
           .catch((error) => log.warn('工具前回复回执出错：', error.message))
-          .finally(() => release(chatId, turnToken))
+          .finally(releaseTurn)
       }
       if (!text) {
         try {
@@ -556,7 +559,7 @@ export function createTurnEvents({
         } catch (error) {
           log.debug('本轮结束回执出错：', error.message)
         }
-        return release(chatId, turnToken)
+        return releaseTurn()
       }
 
       if (suppressDelivery) {
@@ -565,15 +568,21 @@ export function createTurnEvents({
         } catch (error) {
           log.debug('本轮结束回执出错：', error.message)
         }
-        return release(chatId, turnToken)
+        return releaseTurn()
       }
 
       const rawReply = st.rawReplyText || text
       st.rawReplyText = ''
       const replyToken = replySnapshot(turnToken, st)
+      // 按回复捕获自身上下文时间：sendLast 延后执行时 st 可能已被新轮次覆盖
+      const replyContextAt = st.archiveContextAt
       const sendLast = () =>
         deliver(chatId, text, {
           rawReply,
+          impressionSource: !sys && sourceUserIds.length ? {
+            selfId: selfId(), persona: sessionPersona.get(key) || pnow(), speakers: sourceUserIds,
+            contextAt: replyContextAt,
+          } : undefined,
           wantVoice,
           quoteIds,
           sourceUserId,
@@ -602,11 +611,11 @@ export function createTurnEvents({
             log.warn('发送出错：', error.message)
             try {
               onTurnEnd?.({ ok: false, error: error.message })
-            } catch (e) {
-              log.debug('本轮失败回执出错：', e.message)
-            }
-          })
-          .finally(() => release(chatId, turnToken))
+          } catch (e) {
+            log.debug('本轮失败回执出错：', e.message)
+          }
+        })
+          .finally(releaseTurn)
       const pending = sendChain.get(chatId)
       if (pending) {
         const chained = pending.then(sendLast, sendLast)

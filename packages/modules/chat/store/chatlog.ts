@@ -48,7 +48,7 @@ export interface ChatLogDeps {
   log: any
   hooks?: any
 
-  saidElsewhere: Map<string, Array<{ at: number; text: string }>>
+  saidElsewhere: Map<string, Array<{ at: number; text: string; personaId?: string }>>
 
   proactiveLogAt: Map<string, number>
   isBeforeMemoryReset: (chatId: string, uid?: string, at?: number) => boolean
@@ -74,7 +74,7 @@ export function createChatLog(deps: ChatLogDeps) {
   let revision = 0
   const deliveries = new Map<string, Record<string, any>>()
   const deliveryKey = (room: string, identity = deps.logIdentity?.()) =>
-    JSON.stringify([room, identity?.selfId || ''])
+    JSON.stringify([room, identity?.selfId || '', identity?.personaId || ''])
   function deliveryCorrection(room: string) {
     const key = deliveryKey(room)
     const row = deliveries.get(key)
@@ -173,7 +173,11 @@ export function createChatLog(deps: ChatLogDeps) {
       chatId,
       [
         ...(saidElsewhere.get(chatId) || []),
-        { at: Date.now(), text: String(text).slice(0, 300) },
+        {
+          at: Date.now(),
+          text: String(text).slice(0, 300),
+          personaId: deps.logIdentity?.()?.personaId,
+        },
       ].slice(-5),
     )
   }
@@ -198,9 +202,10 @@ export function createChatLog(deps: ChatLogDeps) {
     })
     saidElsewhere.set(
       chatId,
-      [...(saidElsewhere.get(chatId) || []), { at: Date.now(), text: said.slice(0, 300) }].slice(
-        -5,
-      ),
+      [
+        ...(saidElsewhere.get(chatId) || []),
+        { at: Date.now(), text: said.slice(0, 300), personaId: deps.logIdentity?.()?.personaId },
+      ].slice(-5),
     )
   }
 
@@ -252,8 +257,10 @@ export function createChatLog(deps: ChatLogDeps) {
 
   const proactiveQueried = new Set<string>()
   function proactiveFromChatLog(chatId: string) {
-    if (proactiveQueried.has(chatId)) return []
-    proactiveQueried.add(chatId)
+    const identity = deps.logIdentity?.()
+    const key = deliveryKey(chatId, identity)
+    if (proactiveQueried.has(key)) return []
+    proactiveQueried.add(key)
     const since = Math.max(Date.now() - 24 * 3600_000, proactiveLogAt.get(chatId) || 0)
     const days = [0, 1].map((n) => {
       const d = new Date(Date.now() - n * 86400_000)
@@ -265,6 +272,7 @@ export function createChatLog(deps: ChatLogDeps) {
         (r) =>
           r &&
           r.chatId === chatId &&
+          (!identity || (r.selfId === identity.selfId && r.personaId === identity.personaId)) &&
           r.who === 'bot' &&
           r.proactive &&
           !r.forgottenAt &&

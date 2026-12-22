@@ -546,7 +546,6 @@ function AurabotPage() {
   ])
   const [memoryView, pickMemoryView] = usePanelSubview('aurabot.memory-view', 'person', [
     'entries',
-    'sharing',
   ])
   const [botScopes, setBotScopes] = useState({} as Record<string, string>)
   const [pendingBotScopes, setPendingBotScopes] = useState({} as Record<string, string[]>)
