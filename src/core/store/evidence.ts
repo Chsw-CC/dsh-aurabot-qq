@@ -42,6 +42,7 @@ export async function openEvidenceStore(
   db: Database,
   directory: string,
   legacyPersonas?: () => string[],
+  currentSelfId?: () => string | undefined,
 ) {
   db.extend(
     'chat_evidence',
@@ -124,10 +125,15 @@ export async function openEvidenceStore(
         // 旧命名空间是 account:<selfId> 或 instance:<json>。房间键已固定 platform/botId，
         // 同房间旧命名空间的行都属于本实例，要并入新命名空间而不是跳过。
         const hashed = /^[0-9a-f]{64}$/.test(self)
+        // 摘要命名空间下只并入确认属于当前登录的旧 account: 行；登录切换后
+        // 身份不符的旧行一律不迁移，避免把旧登录的私聊资料带进新登录提示词。
+        const currentSelf = hashed && currentSelfId ? currentSelfId() : undefined
         const rows = await tx.get('chat_evidence', { room }, { sort: { at: 'asc', seq: 'asc' } })
         const old = rows.filter((row) => {
           if (!row.scope.startsWith('account:')) return true
-          return hashed && !/^[0-9a-f]{64}$/.test(row.scope.slice('account:'.length))
+          const legacySelf = row.scope.slice('account:'.length)
+          if (!hashed || /^[0-9a-f]{64}$/.test(legacySelf)) return false
+          return currentSelf == null || legacySelf === currentSelf
         })
 
         const blocked = new Set<string>(

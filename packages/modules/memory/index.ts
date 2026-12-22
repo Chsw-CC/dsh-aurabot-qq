@@ -595,7 +595,7 @@ export async function apply(ctx, config) {
     if (!room || room.kind === 'private' || !source.selfId ||
         ctx.bots?.get(room.botId, room.platform)?.selfId !== source.selfId ||
         partition(resolveBotRef(a.chatId), a.chatId).persona !== source.persona) return
-    await storeFor(a.chatId).recordGlimpse(a.chatId, a.rawReply, source.speakers)
+    await storeFor(a.chatId).recordGlimpse(a.chatId, a.rawReply, source.speakers, source.contextAt)
   })
   ctx.prompt.section('affinity', ({ chat }) => {
     if (!chat || chat.kind === 'system' || !memoryConfigFor(chat).enabled) return ''

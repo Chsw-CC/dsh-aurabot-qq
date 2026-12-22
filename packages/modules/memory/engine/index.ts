@@ -133,6 +133,7 @@ export function createMemoryStore({
   }
   let closed = false
   let forgetVersion = 0
+  let lastForgetAt = 0
   const currentForgetVersion = () => forgetVersion
   const { shortTermFresh, shortTermOf } = createShortTerm({ getConfig, load, remembers })
 
@@ -298,10 +299,12 @@ export function createMemoryStore({
   const rememberedRelation = (r, state = load()) =>
     relationPeople(r, state).every((qq) => remembers(qq, state))
 
-  function recordGlimpse(chatId: string, raw: string, speakers: string[]) {
+  function recordGlimpse(chatId: string, raw: string, speakers: string[], sinceContextAt?: number) {
     const item = parseGlimpse(raw)
     if (!item || !speakers?.length) return false
     const state = load()
+    // 回复开始生成之后才发生的遗忘，不应回收这条在途回复的群见闻
+    if (sinceContextAt != null && sinceContextAt < lastForgetAt) return false
     const chat = state.chats?.[chatId] || {}
     if (!canUpdateChat(getConfig().memory, chat, chatId) ||
         speakers.some(id => !id || !remembers(id, state))) return false
@@ -328,7 +331,7 @@ export function createMemoryStore({
     id,
     { keepNoMemory = false, reset = false }: ClearPersonMemoryOptions = {},
   ) {
-    forgetVersion++
+    forgetVersion++; lastForgetAt = Date.now()
     const s = load()
     const names = [s.profiles?.[id]?.name, s.profiles?.[id]?.alias].filter(Boolean)
     const noMemory = keepNoMemory && !remembers(id, s)
@@ -421,7 +424,7 @@ export function createMemoryStore({
     if (!isChatId(id) || typeof enabled !== 'boolean')
       return { ok: false, message: '用户 ID 或开关不对' }
     if (isOwner(id)) return { ok: false, message: '不能对主人设置不再记住' }
-    forgetVersion++
+    forgetVersion++; lastForgetAt = Date.now()
     const s = load()
     s.profiles ||= {}
     s.profiles[id] = { ...(s.profiles[id] || {}), noMemory: enabled }
@@ -1138,7 +1141,7 @@ export function createMemoryStore({
     load,
     save,
     bumpForgetVersion: () => {
-      forgetVersion++
+      forgetVersion++; lastForgetAt = Date.now()
     },
     currentForgetVersion,
     profileKey,
@@ -1542,7 +1545,7 @@ export function createMemoryStore({
 
     close: () => {
       closed = true
-      forgetVersion++
+      forgetVersion++; lastForgetAt = Date.now()
       storage.close()
     },
     dueFollowUp,

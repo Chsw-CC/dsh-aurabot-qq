@@ -579,6 +579,7 @@ export function createTurnEvents({
           rawReply,
           impressionSource: !sys && sourceUserIds.length ? {
             selfId: selfId(), persona: sessionPersona.get(key) || pnow(), speakers: sourceUserIds,
+            contextAt: st.archiveContextAt,
           } : undefined,
           wantVoice,
           quoteIds,
