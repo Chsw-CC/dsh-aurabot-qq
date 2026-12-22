@@ -49,8 +49,11 @@ export function groupActivity(config: () => SharingPolicy, account: (id: string,
   function invalidate(event) {
     for (const bucket of buckets.values()) {
       const source = roomOf(bucket.room)!
+      // 按完整房间身份（平台+bot+类型+id）失效，避免同号的 group:X 与 channel:X 互相误删。
+      // 通知类型只有 private/group；channel 桶没有可靠的事件类型可核对，不参与失效。
       if (bucket.self === event.selfId && source.platform === event.platform && source.botId === event.botId &&
-        source.id === event.channelId) bucket.events.delete(event.messageId)
+        source.id === event.channelId &&
+        (event.type == null || source.kind === event.type)) bucket.events.delete(event.messageId)
     }
   }
   function sweep() {
@@ -92,7 +95,8 @@ export function groupActivity(config: () => SharingPolicy, account: (id: string,
       if (!canReadGroup(cfg, chat, b.room, self, persona)) continue
       const id = roomOf(b.room)!.id
       if (group && group !== id && group !== b.name) continue
-      const events = [...b.events.values()].filter(e => e.at >= time - 24 * hour)
+      // 夏令时回拨日有 25 小时：用本地日历日起点兜底，别把仍属今天的样本截掉。
+      const events = [...b.events.values()].filter(e => e.at >= Math.min(time - 24 * hour, today))
       const incoming = events.filter(e => e.uid)
       const recent = incoming.filter(e => e.at >= time - hour)
       const daily = incoming.filter(e => e.at >= today)
