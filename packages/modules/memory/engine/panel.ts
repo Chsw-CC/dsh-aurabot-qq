@@ -355,8 +355,9 @@ export function createPanelViews(deps: PanelViewDeps) {
     const want = String(who || '').trim()
     if (!want) return { ok: false, message: '要说查谁' }
     if (isSharedRoom(chat.chatId)) {
+      // normalizeRelation 允许只有名称、没有 subjQq/objQq 的关系；按人物的名称/称呼匹配才找得到。
       const relations = speakers.map(String).includes(want)
-        ? visibleRelations(chat).filter(r => relationHas(r, want, [])).slice(-6)
+        ? visibleRelations(chat).filter(r => relationHas(r, want, personNames(want))).slice(-6)
         : []
       return { ok: true, message: relations.map(relationText).join('；') || '没什么印象' }
     }

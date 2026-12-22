@@ -530,6 +530,9 @@ export function createMemoryStore({
       log.info(`[调试] 不写记忆：${String(text || '').slice(0, 120)}`)
       return { ok: true, debug: true, message: '调试模式：不写记忆' }
     }
+    // 机器人级记忆开关（storeEntryFor 注入的有效配置）：关闭时不写入任何新记忆。
+    if (getConfig().memory?.enabled === false)
+      return { ok: false, message: '这个机器人的记忆已关闭，不写入记忆' }
     if (kind === 'seen' && source === 'event') {
       meta = seenMeta(meta)
       about = ''

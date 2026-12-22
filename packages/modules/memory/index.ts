@@ -186,7 +186,10 @@ export async function apply(ctx, config) {
     readMemConfig: () => Record<string, any>,
     part: ReturnType<typeof partition>,
   ) {
-    const storage = repository.open(part.key)
+    // scope.key 已含运行方案分区（bot-scope）；仓库分区键必须保留它，
+    // 否则同登录+人格的不同运行方案会共用同一份记忆分区。
+    const storageKey = part.suffix ? scopeKey + ':' + part.suffix : scopeKey
+    const storage = repository.open(storageKey)
     if (part.suffix) directory = join(directory, part.suffix)
     const scopedBot = parseBotOverrideKey(scopeKey)
     const baseRoot = typeof ctx.baseDir === 'string' && ctx.baseDir.trim() ? ctx.baseDir : directory
@@ -269,8 +272,8 @@ export async function apply(ctx, config) {
         }
       },
     }) as MemoryStore
-    const entry = { store, dir: directory, scopeKey: part.key, botKey: scopeKey, self: part.self }
-    activeStores.set(part.key, entry)
+    const entry = { store, dir: directory, scopeKey: storageKey, botKey: scopeKey, self: part.self }
+    activeStores.set(storageKey, entry)
     return entry
   }
 
@@ -313,8 +316,12 @@ export async function apply(ctx, config) {
     return storeFor(room).groupNews(room, self, persona)
   }
   ctx.provide('group-activity', {
-    brief: (room, self, persona) => [news(room, self, persona), activity.brief(room, self, persona)]
-      .filter(Boolean).join('\n'),
+    brief: (room, self, persona) => {
+      // 服务入口先按机器人的有效记忆开关把关：关闭时群见闻和群动态都不提供。
+      if (!memoryConfigFor(room).enabled) return ''
+      return [news(room, self, persona), activity.brief(room, self, persona)]
+        .filter(Boolean).join('\n')
+    },
   })
   ctx.provide('group-interests', {
     own(session) {
