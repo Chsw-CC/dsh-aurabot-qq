@@ -7,12 +7,12 @@ export function feedRow<T>(
   content: T | string,
   actions?: T,
 ) {
-  return h('article', { className: row.outgoing ? 'out' : '' },
-    h('header', {},
-      h('time', {}, clock.format(row.time)),
-      ...(row.account ? [h('span', {}, row.account)] : []),
-      ...(row.room ? [h('span', {}, row.room)] : []),
-      h('strong', { title: row.userId }, row.sender),
-      ...(actions ? [actions] : [])),
-    h('div', { dir: 'auto', className: 'bubble' }, content))
+  return h('article', { className: row.outgoing ? 'message me right' : 'message' },
+    h('span', { className: 'feed-avatar' }, Array.from(row.sender)[0] || '？'),
+    h('div', {},
+      h('div', { className: 'feed-sender' },
+        h('span', { title: row.userId }, row.sender),
+        h('time', {}, clock.format(row.time)),
+        ...(actions ? [actions] : [])),
+      h('div', { dir: 'auto', className: 'feed-bubble bubble' }, content)))
 }
