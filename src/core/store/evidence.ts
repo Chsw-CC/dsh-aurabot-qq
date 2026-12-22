@@ -43,6 +43,7 @@ export async function openEvidenceStore(
   directory: string,
   legacyPersonas?: () => string[],
   currentSelfId?: () => string | undefined,
+  namespaceOf?: (selfId: string) => string,
 ) {
   db.extend(
     'chat_evidence',
@@ -99,6 +100,10 @@ export async function openEvidenceStore(
     // 迁移期间登录已切换：中止且不写 imported 标记，之后可按正确身份重迁
     if (/^account:[0-9a-f]{64}$/.test(scope) && currentSelfId && frozenSelfId != null &&
         currentSelfId() !== frozenSelfId) return
+    // 目标命名空间必须等于冻结身份对应的命名空间；不符即中止（不写 imported 标记），
+    // 避免登录窗口期切换把旧身份的私聊行写进新身份的命名空间。
+    if (/^account:[0-9a-f]{64}$/.test(scope) && namespaceOf && frozenSelfId != null &&
+        namespaceOf(frozenSelfId) !== scope) return
     const account = scope.startsWith('account:') && legacyPersonas
     if (account) {
 
