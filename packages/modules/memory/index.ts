@@ -188,7 +188,10 @@ export async function apply(ctx, config) {
   ) {
     // scope.key 已含运行方案分区（bot-scope）；仓库分区键必须保留它，
     // 否则同登录+人格的不同运行方案会共用同一份记忆分区。
-    const storageKey = part.suffix ? scopeKey + ':' + part.suffix : scopeKey
+    // 后缀仍用 [self, persona] 的 JSON，loginStores 才能继续解析出身份。
+    const storageKey = part.suffix
+      ? scopeKey + ':' + JSON.stringify([part.self, part.persona])
+      : scopeKey
     const storage = repository.open(storageKey)
     if (part.suffix) directory = join(directory, part.suffix)
     const scopedBot = parseBotOverrideKey(scopeKey)
