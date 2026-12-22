@@ -5,6 +5,7 @@ import { proxyOptions } from '../github-mirrors.ts'
 import { defaultMediaLimits } from '../../message/media/limits.ts'
 import type { KeyPools } from '../state/key-pool.ts'
 import { DEFAULT_GROUP_POLICY } from '../../../chat/policy/rules/group.ts'
+import { defaultInputWait } from '../../../chat/policy/room-settings.ts'
 import { DEFAULT_TIER_DAYS } from '../../../persona/memory-tiers.ts'
 import { defaultEmotions } from '../../../persona/emotions.ts'
 import { DELEGATED_COMMANDS } from '../../../chat/policy/rules/delegation.ts'
@@ -369,6 +370,7 @@ export const DEFAULTS = {
     retryEmptyReply: true,
     turnTimeoutMinutes: 30,
     maxInputWaitSec: 50,
+    inputWait: { ...defaultInputWait },
     thinkingGuard: { enabled: true },
     replyMarker: { enabled: false },
     acpSanitize: {

@@ -247,10 +247,28 @@ function ChatSettingsForm({ draft, setDraft, perRoom = false }) {
       </Card>
       <Card
         title="一条消息怎么变成回复"
-        desc="群聊按参与者的连发节奏合并，其他话题不延长本轮等待。私聊仍按输入完整度等待。"
+        desc="群聊优先参考发言人的连发节奏，样本不足时参考本群。以下私聊设置不影响群聊。"
       >
         <div className="ab-grp-row">
-          <Row label="整轮最长等待" hint="从本轮第一条消息开始计时，连续补充也不会超过这个上限。">
+          <Row label="私聊回复前等待" hint="默认跟随语速，从基础停顿开始，按对方近期连发间隔逐渐调整。选择立即提交会跳过等待和完整度判断。">
+            {f.select('chat.inputWait.mode', [
+              { value: 'adaptive', label: '跟随语速' },
+              { value: 'fixed', label: '固定等待' },
+              { value: 'off', label: '立即提交' },
+            ])}
+          </Row>
+          {draft.chat?.inputWait?.mode !== 'off' && <>
+            <Row label="基础停顿" hint="默认 5 秒。跟随语速时在 1～15 秒内调整。">
+              {f.range('chat.inputWait.quietSec', 1, 15, 0.5, (v) => v + ' 秒')}
+            </Row>
+            <Row label="话没说完时等待" hint="从最后一条消息算起，不与基础停顿叠加。低于基础停顿时按基础停顿计算。">
+              {f.range('chat.inputWait.incompleteSec', 1, 30, 0.5, (v) => v + ' 秒')}
+            </Row>
+            <Row label="完整度阈值" hint="低于此分数时多等一会儿。引子、连续短句和缺少说明的转发也会多等。">
+              {f.num('chat.inputWait.threshold', { min: 0, max: 1, step: 0.05 })}
+            </Row>
+          </>}
+          <Row label="整轮合并最长等待" hint="群聊和私聊共用的上限。从本轮第一条消息开始计时，连续补充也不会超过这个上限。">
             {f.range('chat.maxInputWaitSec', 30, 90, 1, (v) => v + ' 秒')}
           </Row>
           <Row

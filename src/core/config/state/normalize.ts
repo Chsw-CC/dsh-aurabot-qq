@@ -18,7 +18,7 @@ import { normalizeChatModels } from '../chat-model.ts'
 import { normalizeBotOverrides } from '../bot-overrides.ts'
 import { normalizeCommandOverrides } from '../../pipeline/overrides.ts'
 import { normalizePluginFilters } from '../../module/filter.ts'
-import { inputWaitLimit, normalizeRoomSettings } from '../../../chat/policy/room-settings.ts'
+import { inputWaitLimit, normalizeInputWait, normalizeRoomSettings } from '../../../chat/policy/room-settings.ts'
 import { DEFAULT_GROUP_POLICY } from '../../../chat/policy/rules/group.ts'
 import { LEVELS } from '../../../chat/policy/rules/access.ts'
 import { DELEGATED_COMMANDS, isDelegatedCommandKey } from '../../../chat/policy/rules/delegation.ts'
@@ -507,6 +507,7 @@ export function normalize(raw: RawConfig | null | undefined): AurabotConfig {
     modelTimeoutMs: Math.round(num(c.chat.acpSanitize?.modelTimeoutMs, 4000, 500, 15000)),
   }
   c.chat.maxInputWaitSec = inputWaitLimit(c.chat.maxInputWaitSec, DEFAULTS.chat.maxInputWaitSec)
+  c.chat.inputWait = normalizeInputWait(c.chat.inputWait)
   c.chat.turnTimeoutMinutes = num(c.chat.turnTimeoutMinutes, 30, 0, 180)
   c.memory.recallCount = num(c.memory.recallCount, 6, 0, BIG)
 
