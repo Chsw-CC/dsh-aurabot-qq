@@ -10,6 +10,7 @@ import { personaDataDir, seedPersonas } from '../../src/persona/personas.ts'
 import { dataDir } from '../../src/core/store/index.ts'
 import { clientBundleText, injectExports, PanelScript } from '../helpers/client-bundle.js'
 import * as moodMod from '../../packages/modules/mood/index.ts'
+import { profilePlatform } from '../../src/core/config/runtime-profiles.ts'
 
 function withTempDataDir(t) {
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-mood-bots-'))
@@ -613,4 +614,87 @@ test('概览页与心情页共用 bot 心情数据源：概览每 bot 一行、�
   assert.match(text(moodTree), /当前机器人：离线小鱼/)
   assert.match(text(moodTree), /当前人格：小绘精灵/)
   assert.doesNotMatch(text(moodTree), /人格相同，但心情数据独立/)
+})
+
+test('概览与心情页不把运行方案（@profile）当成离线机器人展示', async () => {
+  const profile = {
+    id: 'p-123456789-123456789-123456789',
+    name: '测试方案 · 默认',
+    persona: '',
+    services: {},
+    proxy: '',
+    isolate: [],
+    model: 'magpie::nvidia/qwen/qwen4-35b-a3b',
+    bindings: [{ platform: 'sandbox', botId: 'sandbox-bot', groupId: '' }],
+  }
+  const profileScope = {
+    platform: profilePlatform,
+    botId: profile.id,
+    nickname: '',
+    status: 'offline',
+    stage: 'offline',
+    value: 60,
+    label: '平平常常',
+  }
+  const realBot = {
+    instanceId: 'adapter-onebot@a',
+    platform: 'qq',
+    id: 'bot-a',
+    selfId: '10001',
+    nickname: '大肥鱼A',
+    status: 'online',
+    stage: 'connected',
+    enabled: true,
+    adapterEnabled: true,
+  }
+  const st = {
+    version: '2.0.0',
+    config: {
+      enabled: true,
+      debug: false,
+      runtimeProfiles: [profile],
+      botOverrides: {},
+      persona: { current: 'dafeiyu', bindings: [] },
+      mood: { enabled: true, halfLifeHours: 3, base: 60, judge: false, emotions: [] },
+    },
+    connections: [
+      realBot,
+      { platform: profilePlatform, id: profile.id, status: 'offline', stage: 'offline' },
+    ],
+    personas: [{ id: 'dafeiyu', name: '大肥鱼' }],
+    modules: [{ id: 'mood', running: 'builtin' }],
+    moodBots: [profileScope],
+    mood: profileScope,
+  }
+
+  const { React, render, findAll, text } = loadPanelComponents(() => ({
+    ok: true,
+    bots: [profileScope],
+    history: [],
+  }))
+  const ovTree = render('Overview', {
+    st,
+    boot: { version: '2.0.0' },
+    toast() {},
+    go() {},
+    reload: async () => {},
+    runState: { cls: 'ok', text: '在线' },
+    toggleRuntime() {},
+  })
+  assert.equal(findAll(ovTree, (n) => n.props?.className === 'ab-ov-bot-row').length, 1)
+  assert.doesNotMatch(text(ovTree), /p-123456789-123456789-123456789/)
+  assert.doesNotMatch(text(ovTree), /机器人当前离线/)
+
+  const moodProps = {
+    st,
+    draft: st.config,
+    toast() {},
+  }
+  let moodTree = render('Mood', moodProps, { clear: true })
+  React.runEffects()
+  await new Promise((resolve) => setImmediate(resolve))
+  moodTree = render('Mood', moodProps, { clear: false })
+  const botTabs = findAll(moodTree, (n) => n.type === 'button' && n.props?.role === 'tab')
+  assert.equal(botTabs.length, 1, '心情页只应列出真实机器人账号')
+  assert.doesNotMatch(text(moodTree), /p-123456789-123456789-123456789/)
 })
