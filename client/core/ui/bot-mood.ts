@@ -8,6 +8,7 @@ import {
   STATUS_TEXT,
 } from './bot-account.ts'
 import { collectBotScopeOptions } from '../../tabs/system/bot-scope-state.ts'
+import { profilePlatform } from '../../../src/core/config/runtime-profiles.ts'
 
 export const MOOD_BOT_STORAGE_KEY = 'aurabot.mood.selectedBot'
 
@@ -129,14 +130,16 @@ export function buildBotMoodRows(st: any, draft?: any, fetchedBots?: any[] | nul
   const personas: Array<{ id: string; name?: string }> = Array.isArray(st?.personas)
     ? st.personas
     : []
-  const connections: any[] = (Array.isArray(st?.connections) ? st.connections : []).filter(Boolean)
+  const connections: any[] = (Array.isArray(st?.connections) ? st.connections : []).filter(
+    (row) => row && row.platform !== profilePlatform,
+  )
   const moodMap = new Map<string, any>()
   for (const item of Array.isArray(st?.moodBots) ? st.moodBots : []) {
-    if (!item?.platform || !item?.botId) continue
+    if (!item?.platform || !item?.botId || item.platform === profilePlatform) continue
     moodMap.set(botMoodKey(item.platform, item.botId), item)
   }
   for (const item of Array.isArray(fetchedBots) ? fetchedBots : []) {
-    if (!item?.platform || !item?.botId) continue
+    if (!item?.platform || !item?.botId || item.platform === profilePlatform) continue
     moodMap.set(botMoodKey(item.platform, item.botId), item)
   }
 
@@ -155,7 +158,7 @@ export function buildBotMoodRows(st: any, draft?: any, fetchedBots?: any[] | nul
     ordered.set(key, { platform: item.platform, botId: item.botId, moodRaw: item })
   }
   for (const opt of scopeOptions) {
-    if (!opt.platform || !opt.botId)
+    if (!opt.platform || !opt.botId || opt.platform === profilePlatform)
       continue
     const key = botMoodKey(opt.platform, opt.botId)
     if (ordered.has(key)) continue
