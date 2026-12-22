@@ -1,6 +1,6 @@
 import { inRange, type AdapterRange } from '../core/bot/adapter-range.ts'
 import { boundPersona } from '../persona/bindings.ts'
-import { roomOf, targetOfRoom } from '../core/bot/room.ts'
+import { roomKey, roomOf, targetOfRoom } from '../core/bot/room.ts'
 import { isOwnerRoom, type Owner } from '../core/config/owners.ts'
 import { listMembership, type InboundAccess } from './inbound/filter/global-access.ts'
 export type SharingPolicy = Parameters<typeof boundPersona>[0] & {
@@ -52,11 +52,17 @@ export function sharedGroup(cfg: SharingPolicy, source: string, selfId: string, 
 export function canReadGroup(cfg: SharingPolicy, destination: string, source: string,
   selfId: string, persona: string) {
   const to = targetOfRoom(destination)
+  if (!to || !source || !receivesGroupMemory(cfg, destination)) return false
   const from = targetOfRoom(source)
-  return !!to && !!from && receivesGroupMemory(cfg, destination) &&
-    to.platform === from.platform && to.botId === from.botId &&
+  // 升级前的群回复记录把原始群 id 存在 channel 里：roomOf() 拿不到时，
+  // 退回按目标房间的 platform/bot 作用域匹配，等价于旧的 authorizedGroup 检查。
+  const key = from
+    ? String(source)
+    : roomKey({ platform: to.platform, botId: to.botId, type: 'group', id: String(source) })
+  const origin = from || targetOfRoom(key)
+  return !!origin && to.platform === origin.platform && to.botId === origin.botId &&
     (boundPersona(cfg, to) || persona) === persona &&
-    sharedGroup(cfg, source, selfId, persona)
+    sharedGroup(cfg, key, selfId, persona)
 }
 
 export function privacyScope(cfg: SharingPolicy) {

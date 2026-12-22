@@ -1,6 +1,20 @@
+import { fenceRanges } from './code-fences.ts'
+
 // Only a trailer following a completed model message can write a group impression.
 export function stripGlimpses(text: string) {
-  return text.replace(/<glimpse\b[^<>]*\/?>/gi, '')
+  const strip = (part: string) => part.replace(/<glimpse\b[^<>]*\/?>/gi, '')
+  // 代码块里展示的 <glimpse/> 示例是模型给的代码，不能当尾部标记剥掉。
+  const ranges = fenceRanges(text)
+  if (!ranges.length) return strip(text)
+  let out = ''
+  let cursor = 0
+  for (const { start, end } of ranges) {
+    if (start > cursor) out += strip(text.slice(cursor, start))
+    out += text.slice(start, end)
+    cursor = end
+  }
+  if (cursor < text.length) out += strip(text.slice(cursor))
+  return out
 }
 
 export function parseGlimpse(raw: string) {
