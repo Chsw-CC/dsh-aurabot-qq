@@ -574,12 +574,14 @@ export function createTurnEvents({
       const rawReply = st.rawReplyText || text
       st.rawReplyText = ''
       const replyToken = replySnapshot(turnToken, st)
+      // 按回复捕获自身上下文时间：sendLast 延后执行时 st 可能已被新轮次覆盖
+      const replyContextAt = st.archiveContextAt
       const sendLast = () =>
         deliver(chatId, text, {
           rawReply,
           impressionSource: !sys && sourceUserIds.length ? {
             selfId: selfId(), persona: sessionPersona.get(key) || pnow(), speakers: sourceUserIds,
-            contextAt: st.archiveContextAt,
+            contextAt: replyContextAt,
           } : undefined,
           wantVoice,
           quoteIds,

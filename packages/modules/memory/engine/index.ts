@@ -304,7 +304,7 @@ export function createMemoryStore({
     if (!item || !speakers?.length) return false
     const state = load()
     // 回复开始生成之后才发生的遗忘，不应回收这条在途回复的群见闻
-    if (sinceContextAt != null && sinceContextAt < lastForgetAt) return false
+    if (sinceContextAt != null && sinceContextAt <= lastForgetAt) return false
     const chat = state.chats?.[chatId] || {}
     if (!canUpdateChat(getConfig().memory, chat, chatId) ||
         speakers.some(id => !id || !remembers(id, state))) return false
