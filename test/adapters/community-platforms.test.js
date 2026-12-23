@@ -489,7 +489,7 @@ test('Bilibili DM polling, filtering and sending work while comment feeds are ra
     speak: () => assert.fail('unexpected TTS'),
   })
   await wrapped.sendMessage('private:123', [
-    h('voice', {}, [h.text('你好')]),
+    h.text('你好'),
     h.image('data:image/png;base64,aW1hZ2U='),
   ])
   assert.equal(outgoing[0].content, '你好')
