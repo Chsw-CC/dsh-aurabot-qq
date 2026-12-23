@@ -4,6 +4,7 @@ import { openEvidenceStore } from '../../src/core/store/evidence.ts'
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -13,6 +14,7 @@ import { readMemoryState } from '../helpers/memory-state.js'
 import { startMockOneBot } from '../helpers/mock-onebot.js'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
 import { createConversationArchive } from '../../packages/modules/chat/recall.ts'
+import { privacyScope } from '../../src/chat/memory-sharing.ts'
 import { clientBundleText, injectExports, PanelScript } from '../helpers/client-bundle.js'
 import { cleanupDir } from '../helpers/cleanup.js'
 import { installMemory } from '../helpers/memory-plugin.js'
@@ -753,7 +755,19 @@ test('面板一键清理按 QQ 隔离，旧流水不再读入，下一条私聊�
     const archive = createConversationArchive({
       store: () => Promise.resolve(evidence),
       directory: join(dir, 'conversation-context'),
-      namespace: api.getConfig().persona.current,
+      namespace:
+        'account:' +
+        createHash('sha256')
+          .update(
+            JSON.stringify([
+              'qq',
+              'adapter-onebot',
+              onebot.selfId,
+              api.getConfig().persona.current,
+              privacyScope(api.getConfig()),
+            ]),
+          )
+          .digest('hex'),
     })
     await archive.append(chatId, {
       role: 'user',

@@ -78,7 +78,7 @@ test('群设置主入口直接跳转，可直接编辑名单；浏览不会改�
   assert.equal(fold.props.open, true)
   assert.match(text(fold), /直接编辑群白名单/)
   const link = card.props.right
-  assert.equal(text(link), '打开群聊设置')
+  assert.equal(text(link), '打开聊天设置')
   link.props.onClick()
   assert.deepEqual(p.visits, ['group'])
   assert.deepEqual(p.draft, before)
